@@ -3,6 +3,7 @@ import { isInertUndoEntry } from '../models/UndoUnit';
 import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
+import { waitForPendingForwardActions } from './pendingForwardActions';
 import { redo } from './redo';
 import { undo } from './undo';
 import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
@@ -83,6 +84,9 @@ async function redoUntilApplied(entryId: string, startEpoch: number): Promise<vo
  */
 export async function moveHistoryToStep(targetEntryId: string): Promise<void> {
     await runAfterPendingRecordingSettlement(async () => {
+        for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {
+            await pending;
+        }
         const startEpoch = getUndoHistoryEpoch();
         const state = undoStore.value;
         if (!state) {

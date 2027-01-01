@@ -10,7 +10,11 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { setTrackGain as engineSetTrackGain, setTrackPan as engineSetTrackPan } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { setAutomationRecordingDependencies, stopAutomationRecording } from '#/modules/Automation/useCases';
+import {
+    isRecordingAutomation,
+    setAutomationRecordingDependencies,
+    stopAutomationRecording,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -565,7 +569,7 @@ function strip(): HTMLElement {
     return screen.getByRole('row', { name: 'Lead Vocal channel' });
 }
 
-function armGainAutomation(mode: 'write' | 'latch'): void {
+function armGainAutomation(mode: 'write' | 'latch' | 'touch'): void {
     setAutomationRecordingDependencies({
         getAudioContext: () => zeroLatencyContext,
         getCompensationDelay: () => 0,
@@ -837,4 +841,35 @@ describe('mixer keyboard gesture coalescing and undo', () => {
             expect(points.at(-1)?.value).toBeCloseTo(0.68, 5);
         }
     );
+
+    it('keeps touch automation armed across Shift release and overlapping direction switches until the final key releases', async () => {
+        armGainAutomation('touch');
+        render(<MixerStripRow />);
+        const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
+
+        reportedCursorBeat = 1;
+        fireEvent.keyDown(fader, { key: 'ArrowDown' });
+        expect(isRecordingAutomation(TRACK_ID, 'gain')).toBe(true);
+
+        reportedCursorBeat = 2;
+        fireEvent.keyDown(fader, { key: 'Shift' });
+        fireEvent.keyDown(fader, { key: 'ArrowDown', shiftKey: true, repeat: true });
+        fireEvent.keyUp(fader, { key: 'Shift' });
+        expect(isRecordingAutomation(TRACK_ID, 'gain')).toBe(true);
+
+        reportedCursorBeat = 3;
+        fireEvent.keyDown(fader, { key: 'ArrowUp' });
+        fireEvent.keyUp(fader, { key: 'ArrowUp' });
+        expect(isRecordingAutomation(TRACK_ID, 'gain')).toBe(true);
+        expect(undoLabels()).toEqual([]);
+
+        reportedCursorBeat = 4;
+        fireEvent.keyUp(fader, { key: 'ArrowDown' });
+
+        await vi.waitFor(() => {
+            expect(undoLabels()).toEqual(['Set track gain']);
+        });
+        expect(isRecordingAutomation(TRACK_ID, 'gain')).toBe(false);
+        expect(storedTrack()?.gain).toBeCloseTo(0.799, 5);
+    });
 });

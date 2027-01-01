@@ -27,7 +27,7 @@ export type UseSliderKeyboardGestureOptions = {
 export type SliderKeyboardGesture = {
     handleKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
     handleKeyUp: (event: KeyboardEvent<HTMLDivElement>) => void;
-    finalize: () => void;
+    finalize: () => boolean;
     cancel: () => void;
     isActive: () => boolean;
 };
@@ -88,7 +88,7 @@ function shouldCancelOnRender(
     if (options.disabled) {
         return true;
     }
-    return !options.gestureAuthority && !Object.is(ownerAtStart, options.gestureOwner);
+    return !ownsKeyboardGesture(ownerAtStart, options.gestureAuthority, options.gestureOwner);
 }
 
 function clearGestureState(refs: KeyboardGestureRefs): void {
@@ -98,9 +98,9 @@ function clearGestureState(refs: KeyboardGestureRefs): void {
     refs.ownerAtStartRef.current = undefined;
 }
 
-function finalizeGesture(refs: KeyboardGestureRefs): void {
+function finalizeGesture(refs: KeyboardGestureRefs): boolean {
     if (!refs.activeRef.current) {
-        return;
+        return false;
     }
     const currentOptions = refs.optionsRef.current;
     const ownsCurrent = ownsKeyboardGesture(
@@ -111,11 +111,17 @@ function finalizeGesture(refs: KeyboardGestureRefs): void {
     const shouldCommit = refs.hasEmittedTransientRef.current;
     const gestureValue = currentOptions.currentValueRef.current;
     clearGestureState(refs);
+    if (!ownsCurrent) {
+        currentOptions.currentValueRef.current = currentOptions.value;
+    }
     if (ownsCurrent && shouldCommit) {
         currentOptions.onChange(gestureValue, false);
-    } else if (shouldCommit) {
+        return true;
+    }
+    if (shouldCommit) {
         currentOptions.onGestureCancel?.();
     }
+    return false;
 }
 
 function cancelGesture(refs: KeyboardGestureRefs): void {
@@ -166,9 +172,6 @@ function ensureGestureOwnership(refs: KeyboardGestureRefs): boolean {
 }
 
 function stepWithKey(refs: KeyboardGestureRefs, event: KeyboardEvent<HTMLDivElement>): void {
-    if (!ensureGestureOwnership(refs)) {
-        return;
-    }
     const currentOptions = refs.optionsRef.current;
     const liveValue = currentOptions.currentValueRef.current;
     const nextValue = currentOptions.computeNextValue({
@@ -176,6 +179,12 @@ function stepWithKey(refs: KeyboardGestureRefs, event: KeyboardEvent<HTMLDivElem
         shiftKey: event.shiftKey,
         liveValue,
     });
+    if (!refs.activeRef.current && Object.is(nextValue, liveValue)) {
+        return;
+    }
+    if (!ensureGestureOwnership(refs)) {
+        return;
+    }
     refs.activeRef.current = true;
     refs.heldKeysRef.current.add(event.key);
     if (Object.is(nextValue, liveValue)) {

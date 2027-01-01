@@ -660,6 +660,53 @@ describe('Fader', () => {
             expect(onChange).toHaveBeenNthCalledWith(3, -5.5, true);
             expect(onChange).toHaveBeenNthCalledWith(4, -5.5, false);
         });
+
+        it('starts a pointer drag from the settled keyboard value when started before a re-render', () => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={1} height={76} />);
+            const slider = screen.getByRole('slider');
+            const cap = slider.querySelector('[data-role="fader-cap"]') as HTMLElement;
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 45 });
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+
+            expect(onChange.mock.calls).toEqual([
+                [1, true],
+                [1, false],
+                [6, true],
+                [6, false],
+            ]);
+        });
+
+        it.each([
+            [
+                'double-click',
+                (slider: HTMLElement) => fireEvent.doubleClick(slider),
+            ],
+            [
+                'alt-click',
+                (slider: HTMLElement) => fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientY: 50, altKey: true }),
+            ],
+        ])('resets currentValueRef on %s immediately after a keyboard step before re-render', (_label, reset) => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} defaultValue={0} min={-70} max={6} step={1} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            reset(slider);
+            fireEvent.keyDown(slider, { key: 'ArrowDown' });
+            fireEvent.keyUp(slider, { key: 'ArrowDown' });
+
+            expect(onChange.mock.calls).toEqual([
+                [1, true],
+                [1, false],
+                [0, false],
+                [-1, true],
+                [-1, false],
+            ]);
+        });
     });
 
     // A drag that ends by anything other than pointerup left draggingRef stuck

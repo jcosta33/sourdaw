@@ -333,8 +333,9 @@ export const Fader = ({
         if (draggingRef.current) {
             return;
         }
-        keyboardGesture.finalize();
+        const didCommitKeyboard = keyboardGesture.finalize();
         if (event.altKey) {
+            currentValueRef.current = defaultValue;
             onChange(defaultValue, false);
             return;
         }
@@ -357,8 +358,9 @@ export const Fader = ({
             startValueRef.current = newValue;
             startYRef.current = event.clientY;
         } else {
-            currentValueRef.current = value;
-            startValueRef.current = value;
+            const initialValue = didCommitKeyboard ? currentValueRef.current : value;
+            currentValueRef.current = initialValue;
+            startValueRef.current = initialValue;
             startYRef.current = event.clientY;
         }
         lastYRef.current = event.clientY;
@@ -432,6 +434,7 @@ export const Fader = ({
 
     const handleDoubleClick = () => {
         keyboardGesture.finalize();
+        currentValueRef.current = defaultValue;
         onChange(defaultValue, false);
     };
 

@@ -371,10 +371,11 @@ export const RotaryKnob = ({
         }
     });
 
-    const resetToDefault = () => {
-        if (disabled || Object.is(value, defaultValue)) {
+    const resetToDefault = (bypassEqualityCheck = false) => {
+        if (disabled || (!bypassEqualityCheck && Object.is(value, defaultValue))) {
             return;
         }
+        currentValueRef.current = defaultValue;
         onChange(defaultValue, false);
     };
 
@@ -382,9 +383,9 @@ export const RotaryKnob = ({
         if (disabled || activePointerIdRef.current !== null || event.button !== 0) {
             return;
         }
-        keyboardGesture.finalize();
+        const didCommitKeyboard = keyboardGesture.finalize();
         if (event.altKey) {
-            resetToDefault();
+            resetToDefault(didCommitKeyboard);
             return;
         }
         const gestureToken = gestureAuthorityRef.current?.acquire(() => finalizeDragRef.current()) ?? gestureOwner;
@@ -393,9 +394,10 @@ export const RotaryKnob = ({
         draggingRef.current = true;
         hasEmittedTransientRef.current = false;
         gestureOwnerAtStartRef.current = gestureToken;
+        const initialValue = didCommitKeyboard ? currentValueRef.current : value;
         startYRef.current = event.clientY;
-        startValueRef.current = value;
-        currentValueRef.current = value;
+        startValueRef.current = initialValue;
+        currentValueRef.current = initialValue;
         rootRef.current?.setAttribute('data-dragging', '');
         endDragGestureRef.current = beginDragGesture();
     };
@@ -453,8 +455,8 @@ export const RotaryKnob = ({
     };
 
     const handleDoubleClick = () => {
-        keyboardGesture.finalize();
-        resetToDefault();
+        const didCommitKeyboard = keyboardGesture.finalize();
+        resetToDefault(didCommitKeyboard);
     };
 
     const rotation = -135 + normalized * 270;

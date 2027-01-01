@@ -106,8 +106,9 @@ function GainControl({ track, actions, width, menu, silent }: GainControlProps):
                     data-testid={`channel-gain-${track.id}`}
                     onPointerUp={actions.releaseGainAutomation}
                     onKeyUp={(event) => {
-                        stepping.onKeyUp(event);
-                        actions.releaseGainAutomation();
+                        if (stepping.onKeyUp(event)) {
+                            actions.releaseGainAutomation();
+                        }
                     }}
                     onBlur={stepping.onBlur}
                     onContextMenu={onControlContextMenu}
@@ -183,8 +184,9 @@ function PanControl({
                 data-testid={`channel-pan-${track.id}`}
                 onPointerUp={actions.releasePanAutomation}
                 onKeyUp={(event) => {
-                    stepping.onKeyUp(event);
-                    actions.releasePanAutomation();
+                    if (stepping.onKeyUp(event)) {
+                        actions.releasePanAutomation();
+                    }
                 }}
                 onBlur={stepping.onBlur}
                 onContextMenu={onControlContextMenu}

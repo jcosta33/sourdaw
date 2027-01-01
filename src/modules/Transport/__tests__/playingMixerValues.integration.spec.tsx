@@ -474,25 +474,27 @@ describe('playing audio track mixer automation display', () => {
         await waitFor(() => expect(playing('pan')).toBe('L30'));
 
         fireEvent.keyDown(gainSlider, { key: 'ArrowUp' });
-        await commitLands(1);
+        expect(executeAppAction).not.toHaveBeenCalled();
         expect(strip.getByText('−1.8')).toBeInTheDocument();
         expect(playing('gain')).toBeNull();
 
         fireEvent.keyDown(gainSlider, { key: 'ArrowUp', repeat: true });
-        await commitLands(2);
         fireEvent.keyUp(gainSlider, { key: 'Shift' });
+        expect(executeAppAction).not.toHaveBeenCalled();
         expect(strip.getByText('−1.7')).toBeInTheDocument();
         expect(playing('gain')).toBeNull();
 
         fireEvent.keyUp(gainSlider, { key: 'ArrowUp' });
+        await commitLands(1);
         expect(playing('gain')).toBe('−6.0');
 
         fireEvent.keyDown(panSlider, { key: 'End' });
-        await commitLands(3);
+        expect(executeAppAction).toHaveBeenCalledTimes(1);
         expect(strip.getByText('R50')).toBeInTheDocument();
         expect(playing('pan')).toBeNull();
 
         fireEvent.blur(panSlider);
+        await commitLands(2);
         expect(playing('pan')).toBe('L30');
     });
 

@@ -1422,5 +1422,120 @@ describe('RotaryKnob active drag gesture marker (#9359)', () => {
             fireEvent.keyUp(firstRoot, { key: 'ArrowUp' });
             expect(firstOnChange).toHaveBeenCalledTimes(4);
         });
+
+        it('cancels an active keyboard gesture and re-seeds currentValueRef when gestureAuthority invalidates on render', () => {
+            let tokenValid = true;
+            const authority: GestureAuthority = {
+                acquire: vi.fn(() => 1),
+                isCurrent: vi.fn(() => tokenValid),
+            };
+            const onChange = vi.fn();
+            const onGestureCancel = vi.fn();
+            const { container, rerender } = render(
+                <RotaryKnob
+                    value={50}
+                    onChange={onChange}
+                    onGestureCancel={onGestureCancel}
+                    min={0}
+                    max={100}
+                    step={1}
+                    gestureAuthority={authority}
+                />
+            );
+            const root = getRoot(container);
+
+            fireEvent.keyDown(root, { key: 'ArrowUp' });
+            expect(onChange.mock.calls).toEqual([[51, true]]);
+
+            tokenValid = false;
+            rerender(
+                <RotaryKnob
+                    value={50}
+                    onChange={onChange}
+                    onGestureCancel={onGestureCancel}
+                    min={0}
+                    max={100}
+                    step={1}
+                    gestureAuthority={authority}
+                    title="invalidated"
+                />
+            );
+            expect(onGestureCancel).toHaveBeenCalledOnce();
+
+            tokenValid = true;
+            fireEvent.keyDown(root, { key: 'ArrowUp' });
+            fireEvent.keyUp(root, { key: 'ArrowUp' });
+            expect(onChange.mock.calls).toEqual([
+                [51, true],
+                [51, true],
+                [51, false],
+            ]);
+        });
+
+        it('does not acquire gestureAuthority when already at a bound', () => {
+            const authority = createProtocolAuthority();
+            const acquireSpy = vi.spyOn(authority, 'acquire');
+            const onChange = vi.fn();
+            const { container } = render(
+                <RotaryKnob value={100} onChange={onChange} min={0} max={100} step={1} gestureAuthority={authority} />
+            );
+            const root = getRoot(container);
+
+            fireEvent.keyDown(root, { key: 'ArrowUp' });
+            fireEvent.keyUp(root, { key: 'ArrowUp' });
+
+            expect(acquireSpy).not.toHaveBeenCalled();
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['double-click', (root: HTMLElement) => fireEvent.doubleClick(root)],
+            [
+                'alt-click',
+                (root: HTMLElement) =>
+                    fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100, altKey: true }),
+            ],
+        ])('resets to default on %s immediately after a keyboard step from default before re-render', (_label, reset) => {
+            const onChange = vi.fn();
+            const { container } = render(
+                <RotaryKnob value={50} defaultValue={50} onChange={onChange} min={0} max={100} step={1} />
+            );
+            const root = getRoot(container);
+
+            fireEvent.keyDown(root, { key: 'ArrowUp' });
+            reset(root);
+
+            expect(onChange.mock.calls).toEqual([
+                [51, true],
+                [51, false],
+                [50, false],
+            ]);
+
+            onChange.mockClear();
+            fireEvent.keyDown(root, { key: 'ArrowDown' });
+            fireEvent.keyUp(root, { key: 'ArrowDown' });
+            expect(onChange.mock.calls).toEqual([
+                [49, true],
+                [49, false],
+            ]);
+        });
+
+        it('starts a pointer drag from the settled keyboard value when started before a re-render', () => {
+            const onChange = vi.fn();
+            const { container } = render(<RotaryKnob value={50} onChange={onChange} min={0} max={100} step={10} />);
+            const root = getRoot(container);
+
+            fireEvent.keyDown(root, { key: 'ArrowUp' });
+            fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(root, { pointerId: 1, clientY: 85 });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+
+            expect(onChange.mock.calls).toEqual([
+                [60, true],
+                [60, false],
+                [70, true],
+                [70, false],
+            ]);
+        });
     });
 });

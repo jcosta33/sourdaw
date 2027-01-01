@@ -15,6 +15,7 @@ import { executeAppAction } from './executeAppAction';
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
+import { waitForPendingForwardActions } from './pendingForwardActions';
 import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
@@ -586,6 +587,9 @@ export type UndoOptions = {
 export function undo(options: UndoOptions = {}): Promise<UndoResult> {
     return runUndoRedoExclusive(() =>
         runAfterPendingRecordingSettlement(async () => {
+            for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {
+                await pending;
+            }
             const endNavigation = beginUndoNavigation();
             try {
                 return await undoImpl(options.stepOverConflicts ?? true, options.onCommitted);

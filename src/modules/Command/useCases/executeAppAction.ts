@@ -46,6 +46,7 @@ import { withHistoryReplayNavigation } from './historyReplayNavigation';
 import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
+import { trackForwardAction } from './pendingForwardActions';
 import { publishCommittedUndo } from './publishCommittedUndo';
 import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
@@ -568,4 +569,12 @@ const executeAppActionImpl: ExecuteAppAction = inject({ logger })(
         }
 );
 
-export const executeAppAction: ExecuteAppAction = withHistoryReplayNavigation(executeAppActionImpl);
+const executeTrackedAppAction = withHistoryReplayNavigation(executeAppActionImpl);
+
+export const executeAppAction: ExecuteAppAction = (action, options) => {
+    const promise = executeTrackedAppAction(action, options);
+    if (options?.replaysRecordedAction === true) {
+        return promise;
+    }
+    return trackForwardAction(promise);
+};

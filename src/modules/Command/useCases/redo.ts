@@ -18,6 +18,7 @@ import { executeAppActionBatch } from './executeAppActionBatch';
 import { getCommandHandler } from './getCommandHandler';
 import { recordAction } from './macro/recording/recordAction';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
+import { waitForPendingForwardActions } from './pendingForwardActions';
 import { REDO_NOT_APPLIED } from './redoResult';
 import { runCallbackTransition } from './runCallbackTransition';
 import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
@@ -574,6 +575,9 @@ export type RedoOptions = {
 export async function redo(options: RedoOptions = {}): Promise<void> {
     await runUndoRedoExclusive(() =>
         runAfterPendingRecordingSettlement(async () => {
+            for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {
+                await pending;
+            }
             const endNavigation = beginUndoNavigation();
             try {
                 return await redoImpl(options.stepOverConflicts ?? true, options.onCommitted);
