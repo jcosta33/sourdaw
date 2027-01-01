@@ -1,8 +1,6 @@
 import { expect, test } from './e2eTest';
 import { setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
-const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
-
 test('Gluten Stage 2 returns to its default on undo while the panel stays open', async ({ page }) => {
     test.setTimeout(120000);
     await setupWorkspace(page);
@@ -17,26 +15,28 @@ test('Gluten Stage 2 returns to its default on undo while the panel stays open',
         .first()
         .click({ position: { x: 8, y: 8 } });
     await page.getByText('Drum Glue', { exact: false }).first().click();
+
     const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
     const thenInto = dialog.getByRole('combobox', { name: 'Then into', exact: true });
-    await expect(thenInto).toHaveValue('');
-    await expect(dialog.getByRole('spinbutton', { name: 'Second stage amount', exact: true })).toHaveCount(0);
+    const secondStageAmount = dialog.getByRole('spinbutton', { name: 'Second stage amount', exact: true });
+    const undoButton = page.getByTestId('transport-undo');
+    const redoButton = page.getByTestId('transport-redo');
 
-    const history = page.getByRole('button', { name: 'Toggle undo history panel', exact: true });
-    const initialHistory = await history.textContent();
+    await expect(thenInto).toHaveValue('');
+    await expect(secondStageAmount).toHaveCount(0);
+    await expect(undoButton).toBeDisabled();
+
     await thenInto.selectOption('opto');
     await expect(thenInto).toHaveValue('opto');
-    await expect(dialog.getByRole('spinbutton', { name: 'Second stage amount', exact: true })).toBeVisible();
-    await expect(history).not.toHaveText(initialHistory ?? '');
-    const editedHistory = await history.textContent();
+    await expect(secondStageAmount).toBeVisible();
+    await expect(undoButton).toBeEnabled();
 
-    await page.keyboard.press(`${MOD}+z`);
-    await expect(history).toHaveText(initialHistory ?? '');
+    await undoButton.click();
     await expect(thenInto).toHaveValue('');
-    await expect(dialog.getByRole('spinbutton', { name: 'Second stage amount', exact: true })).toHaveCount(0);
+    await expect(secondStageAmount).toHaveCount(0);
+    await expect(redoButton).toBeEnabled();
 
-    await page.keyboard.press(`${MOD}+Shift+z`);
-    await expect(history).toHaveText(editedHistory ?? '');
+    await redoButton.click();
     await expect(thenInto).toHaveValue('opto');
-    await expect(dialog.getByRole('spinbutton', { name: 'Second stage amount', exact: true })).toBeVisible();
+    await expect(secondStageAmount).toBeVisible();
 });
