@@ -98,7 +98,12 @@ const DEVICE_EDITORS = {
         render: (id: string) => <GrinderPanel deviceId={id} />,
     },
     proof: { label: 'Proof', accent: DEVICE_ACCENTS.mint, render: (id: string) => <ProofPanel deviceId={id} /> },
-    scoring: { label: 'Scoring', accent: DEVICE_ACCENTS.mint, render: (id: string) => <TunerPanel deviceId={id} /> },
+    scoring: {
+        label: 'Scoring',
+        accent: DEVICE_ACCENTS.mint,
+        deviceColor: 'var(--color-device-scoring)',
+        render: (id: string) => <TunerPanel deviceId={id} />,
+    },
     yeast: {
         label: 'Yeast',
         accent: DEVICE_ACCENTS.peach,

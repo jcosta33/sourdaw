@@ -64,7 +64,7 @@ describe('stopAllSlots', () => {
         expect(next.slots[0]!.state).toBe('stopped');
     });
 
-    it('discards an unfinished first recording, returning the slot to empty', () => {
+    it('discards an unfinished first recording, returning the slot to empty and dropping stale overdubFeedback', () => {
         // Stop all must match stopSlot: a recording pass with no committed
         // layer has nothing to hold in stopped, so discard to empty and clear
         // lengthBeats (may be non-zero after undoLastLayer + re-record).
@@ -75,6 +75,7 @@ describe('stopAllSlots', () => {
                     id: 's1',
                     state: 'recording',
                     lengthBeats: 4,
+                    overdubFeedback: 45,
                     layers: [],
                 }),
             ],
@@ -86,6 +87,7 @@ describe('stopAllSlots', () => {
         expect(next.slots[0]!.state).toBe('empty');
         expect(next.slots[0]!.layers).toEqual([]);
         expect(next.slots[0]!.lengthBeats).toBe(0);
+        expect('overdubFeedback' in next.slots[0]!).toBe(false);
     });
 
     it('stops recording, playing, and overdubbing among mixed slots and leaves empty alone', () => {

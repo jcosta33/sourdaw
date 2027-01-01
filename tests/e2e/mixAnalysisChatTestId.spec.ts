@@ -75,7 +75,7 @@ test.describe('Mix analysis and chat', () => {
             .getByRole('tablist', { name: 'Bottom dock' })
             .getByRole('tab', { name: 'Analysis', exact: true });
         await expect(tab).toHaveAttribute('aria-selected', 'true');
-        await expect(page.getByText('Spectrum Analyzer', { exact: true })).toBeVisible();
+        await expect(page.locator('#bottom-dock-tabpanel').getByText('Spectrum', { exact: true })).toBeVisible();
     });
 
     test('Analysis dock and chat can be open together', async ({ page }) => {
@@ -88,7 +88,7 @@ test.describe('Mix analysis and chat', () => {
 
         await expect(dock).toHaveAttribute('aria-pressed', 'true');
         await expect(chat).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.getByText('Spectrum Analyzer', { exact: true })).toBeVisible();
+        await expect(page.locator('#bottom-dock-tabpanel').getByText('Spectrum', { exact: true })).toBeVisible();
         await expect(
             page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
         ).toBeVisible();

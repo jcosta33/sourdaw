@@ -44,6 +44,10 @@ const setSendAction = {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.executeAppAction.mockReset();
+    mocks.getTrackById.mockReset();
+    mocks.engineRemoveSend.mockReset();
+    mocks.engineSetSend.mockReset();
 });
 
 describe('restoreSendEngineFromProjectTruth', () => {
@@ -213,6 +217,55 @@ describe('commitSendLevel', () => {
         await Promise.all([commitSendLevel('track-1', 'bus-1', 0.3), commitSendLevel('track-1', 'bus-1', 0.4)]);
 
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(2);
+        expect(mocks.executeAppAction.mock.lastCall![0]).toMatchObject({
+            type: 'setSend',
+            payload: { level: 0.4, expectedLevel: 0.2 },
+        });
+    });
+
+    it('unblocks a queued step when an earlier commit rejects and cleans up on settlement', async () => {
+        const restoreError = new Error('engine restore failed');
+        mocks.executeAppAction
+            .mockRejectedValueOnce(new Error('conflict'))
+            .mockResolvedValueOnce(undefined)
+            .mockResolvedValueOnce(undefined);
+        mocks.engineSetSend.mockImplementationOnce(() => {
+            throw restoreError;
+        });
+
+        const first = commitSendLevel('track-1', 'bus-1', 0.3);
+        const second = commitSendLevel('track-1', 'bus-1', 0.4);
+        const outcomes = await Promise.allSettled([first, second]);
+
+        expect(outcomes).toEqual([
+            { status: 'rejected', reason: restoreError },
+            { status: 'fulfilled', value: undefined },
+        ]);
+        expect(mocks.executeAppAction).toHaveBeenCalledTimes(2);
+        expect(mocks.executeAppAction.mock.lastCall![0]).toMatchObject({
+            type: 'setSend',
+            payload: { level: 0.4, expectedLevel: 0.2 },
+        });
+
+        await expect(commitSendLevel('track-1', 'bus-1', 0.5)).resolves.toBeUndefined();
+        expect(mocks.executeAppAction).toHaveBeenCalledTimes(3);
+        expect(mocks.executeAppAction.mock.lastCall![0]).toMatchObject({
+            type: 'setSend',
+            payload: { level: 0.5, expectedLevel: 0.2 },
+        });
+    });
+
+    it('allows a subsequent step after a settled rejection', async () => {
+        const readError = new Error('store read failed');
+        mocks.getTrackById.mockImplementationOnce(() => {
+            throw readError;
+        });
+        mocks.executeAppAction.mockResolvedValueOnce(undefined);
+
+        await expect(commitSendLevel('track-1', 'bus-1', 0.3)).rejects.toBe(readError);
+
+        await expect(commitSendLevel('track-1', 'bus-1', 0.4)).resolves.toBeUndefined();
+        expect(mocks.executeAppAction).toHaveBeenCalledOnce();
         expect(mocks.executeAppAction.mock.lastCall![0]).toMatchObject({
             type: 'setSend',
             payload: { level: 0.4, expectedLevel: 0.2 },

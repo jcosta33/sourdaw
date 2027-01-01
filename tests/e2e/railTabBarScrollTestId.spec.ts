@@ -45,28 +45,32 @@ async function getMainRail(page: Page): Promise<MainRail> {
 }
 
 /**
- * Narrows the browser sidebar to its 180px minimum with its keyboard resize
- * handle (each arrow press moves it 10px; five presses from the 222px default
- * reach its 180px floor). The library sub-tabs share the sidebar width and
- * never shrink below their labels, so they only overflow at this narrow width.
+ * Narrows the browser sidebar below what its resize handle allows. Three arrow
+ * presses of 10px take the 222px default to the handle's 200px floor, then a
+ * 600px window makes the shell take 22px more from the sidebar to keep the
+ * arrangement usable. The library sub-tabs share the sidebar width and never
+ * shrink below their labels, so they only overflow at such a narrow width.
  */
-async function narrowBrowserSidebar(page: Page): Promise<void> {
+async function squeezeBrowserSidebar(page: Page): Promise<void> {
     const handle = page.getByRole('separator', { name: 'Resize sidebar' });
     await handle.focus();
-    for (let step = 0; step < 5; step += 1) {
+    for (let step = 0; step < 3; step += 1) {
         await page.keyboard.press('ArrowLeft');
     }
-    await expect(handle).toHaveAttribute('aria-valuenow', '180');
+    await expect(handle).toHaveAttribute('aria-valuenow', '200');
+
+    await page.setViewportSize({ width: 600, height: 720 });
+    await expect(handle).toHaveAttribute('aria-valuenow', '178');
 }
 
 /**
  * Gating note: the scroll buttons are always mounted but inert (opacity-0,
  * pointer-events-none, tabIndex -1) unless the tab strip overflows its
- * container. The sidebar starts at 222px and is resizable down to 180px. The
- * three main tabs fit at the default width. The library sub-tabs overflow at
- * the minimum, and the overflow assertion there is the honest gate: if they
- * ever fit, it fails and says so instead of pretending the buttons were
- * exercised.
+ * container. The sidebar starts at 222px and is resizable down to 200px; a
+ * narrow window squeezes it further. The three main tabs fit at the default
+ * width. The library sub-tabs overflow in the squeezed sidebar, and the
+ * overflow assertion there is the honest gate: if they ever fit, it fails and
+ * says so instead of pretending the buttons were exercised.
  */
 test.describe('DawTabStrip scroll buttons — browser sidebar', () => {
     test.beforeEach(async ({ page }) => {
@@ -89,7 +93,7 @@ test.describe('DawTabStrip scroll buttons — browser sidebar', () => {
     test('library sub-rail scroll buttons are gated and scroll the strip back and forth', async ({ page }) => {
         const { scroller: mainScroller } = await getMainRail(page);
         await mainScroller.getByRole('tab', { name: 'Library', exact: true }).click();
-        await narrowBrowserSidebar(page);
+        await squeezeBrowserSidebar(page);
 
         // The sub-rail mounts inside the library view; find it via its own tab button.
         const browser = page.getByRole('complementary', { name: 'Browser panel' });
@@ -101,7 +105,7 @@ test.describe('DawTabStrip scroll buttons — browser sidebar', () => {
         const subScrollLeft = subWrapper.getByRole('button', { name: 'Scroll tabs left' });
         const subScrollRight = subWrapper.getByRole('button', { name: 'Scroll tabs right' });
 
-        // At the 180px minimum the three sub-tabs no longer fit their strip.
+        // In the squeezed sidebar the three sub-tabs no longer fit their strip.
         const overflow = await subScroller.evaluate((element) => element.scrollWidth - element.clientWidth);
         expect(overflow).toBeGreaterThan(1);
 

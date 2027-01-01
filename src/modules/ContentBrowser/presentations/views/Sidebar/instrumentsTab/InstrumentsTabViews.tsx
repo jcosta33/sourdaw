@@ -10,7 +10,6 @@ import { EmptyState } from '../../../components/Sidebar/EmptyState';
 import { RouteGroup } from '../../../components/Sidebar/RouteGroup';
 import { SearchSummary } from '../../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
-import { SearchPremiumInstrumentCards } from '../searchInstrumentCards';
 import { type SidebarRoute } from '../SidebarTypes';
 
 import {
@@ -46,12 +45,16 @@ export function InstrumentsSearchView({ view }: { view: InstrumentsViewProps }):
     const totalCount = allResults.length + premiumMatches.length;
 
     return (
-        <BrowserRouteBody variant="search">
+        <BrowserRouteBody>
             <SearchSummary count={totalCount} query={catalog.query} />
             {totalCount > 0 ? (
                 <>
-                    <SearchPremiumInstrumentCards ids={premiumMatches} actions={actions.addPremiumInstrument} />
-                    <InstrumentPresetRows presets={allResults} view={view} />
+                    {premiumMatches.length > 0 ? (
+                        <div className="flex flex-col gap-[7px]">
+                            <PremiumInstrumentCards ids={premiumMatches} actions={actions.addPremiumInstrument} />
+                        </div>
+                    ) : null}
+                    {allResults.length > 0 ? <InstrumentPresetRows presets={allResults} view={view} /> : null}
                 </>
             ) : (
                 <EmptyState message="No instruments found." />
@@ -65,9 +68,9 @@ export function InstrumentsCategoryView({ view, slug }: { view: InstrumentsViewP
     const renderPresets = selectCategoryPresets(catalog.soundPresets, catalog.filteredUser, slug);
 
     return (
-        <BrowserRouteBody variant={catalog.query ? 'search' : 'default'}>
+        <BrowserRouteBody>
             {renderPresets.length > 0 ? (
-                <InstrumentPresetRows presets={renderPresets} view={view} hideCategory />
+                <InstrumentPresetRows presets={renderPresets} view={view} hideCategory={slug !== 'user'} />
             ) : (
                 <EmptyState message="No presets in this category." />
             )}
@@ -117,7 +120,7 @@ export function InstrumentsRootView({ view }: { view: InstrumentsViewProps }): R
     const rootPremiumIds = getPremiumMatches('', catalog.crumbsSupported);
     const categoriesWithPresets = getCategoriesWithPresets(catalog.soundPresets);
     return (
-        <BrowserRouteBody variant={catalog.query ? 'search' : 'default'}>
+        <BrowserRouteBody>
             <div className="flex flex-col gap-[7px]">
                 <RouteGroup heading="Play Dough" tone="play-dough" cardGapClassName="gap-[7px]">
                     <PremiumInstrumentCards ids={rootPremiumIds} actions={actions.addPremiumInstrument} />

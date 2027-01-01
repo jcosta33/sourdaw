@@ -86,6 +86,7 @@ vi.mock('#/modules/Project/stores', async (importOriginal) => ({
 }));
 
 vi.mock('../../../stores/loopStationStore', () => ({
+    DEFAULT_OVERDUB_FEEDBACK: 100,
     loopStationStore: { __id: 'loop' },
 }));
 

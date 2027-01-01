@@ -1,20 +1,18 @@
-import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useState } from 'react';
+import { type ReactElement, useEffect, useState } from 'react';
 
-import { Activity, FileUp, Waves } from 'lucide-react';
-
-import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
+import { DawTabStrip, type DawTabStripItem } from '#/components/daw/DawTabStrip';
+import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 
 import { DEFAULT_A4_REFERENCE_HZ, MAX_A4_REFERENCE_HZ, MIN_A4_REFERENCE_HZ } from '../../models/A4Reference';
 import { type DisplayMode } from '../../models/TunerState';
-import { HistoryGraph } from '../components/HistoryGraph';
 import { NeedleDisplay } from '../components/NeedleDisplay';
 import { PolyDisplay } from '../components/PolyDisplay';
 import { StrobeDisplay } from '../components/StrobeDisplay';
 import { type TunerPanelModel } from '../hooks/useTunerPanel';
 
-const MODES: ReadonlyArray<{ id: DisplayMode; label: string }> = [
+const MODES: ReadonlyArray<DawTabStripItem<DisplayMode>> = [
     { id: 'needle', label: 'Needle' },
     { id: 'strobe', label: 'Strobe' },
     { id: 'poly', label: 'Poly' },
@@ -53,50 +51,6 @@ function ReliableAnnouncement({ summary, detail }: { summary: string; detail: st
     return <>{settledDetail || settledSummary}</>;
 }
 
-function SectionCard({
-    title,
-    detail,
-    children,
-}: {
-    title: string;
-    detail?: string;
-    children: ReactNode;
-}): ReactElement {
-    return (
-        <DawPluginSectionCard
-            className="scoring-window min-w-0"
-            title={title}
-            detail={detail}
-            detailMode="badge"
-            titleClassName="text-text-secondary [:root.light_&]:text-[var(--color-accent-indigo)]"
-            detailClassName="text-[10px] text-text-secondary"
-        >
-            {children}
-        </DawPluginSectionCard>
-    );
-}
-
-export function handleDisplayPageScroll(event: KeyboardEvent<HTMLElement>): void {
-    const { currentTarget: viewport, key } = event;
-    if (
-        event.defaultPrevented ||
-        event.target !== viewport ||
-        (key !== 'PageDown' && key !== 'PageUp') ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        viewport.scrollHeight <= viewport.clientHeight
-    ) {
-        return;
-    }
-
-    // Finish paging before Tab reveals the next control. An animated page scroll can bury it again.
-    event.preventDefault();
-    const pageHeight = viewport.clientHeight;
-    viewport.scrollBy({ top: key === 'PageDown' ? pageHeight : -pageHeight, behavior: 'instant' });
-}
-
 export const TunerStatusAnnouncement = ({ panel }: TunerPanelSectionProps): ReactElement => {
     const { pitch } = panel;
     const content = pitch.reliable ? (
@@ -111,123 +65,88 @@ export const TunerStatusAnnouncement = ({ panel }: TunerPanelSectionProps): Reac
     );
 };
 
-const TunerModeGroup = ({ panel }: TunerPanelSectionProps): ReactElement => (
-    <div role="group" aria-label="Display mode" className="flex items-center gap-1">
-        {MODES.map((entry) => (
-            <Button
-                variant="default"
-                size="sm"
-                key={entry.id}
-                type="button"
-                aria-pressed={panel.state.mode === entry.id}
-                aria-label={`${entry.label} display mode`}
-                className="aria-pressed:bg-surface-raised aria-pressed:text-text-primary"
-                onClick={() => panel.changeDisplayMode(entry.id)}
-            >
-                {entry.label}
-            </Button>
-        ))}
-    </div>
+export const TunerHeaderSlots = ({
+    panel,
+    tabsId,
+    panelId,
+}: {
+    panel: TunerPanelModel;
+    tabsId: string;
+    panelId: string;
+}): ReactElement => (
+    <DevicePanelHeaderSlots
+        preset={
+            <span className="ml-2 text-[12px] text-text-tertiary">
+                {panel.pitch.reliable ? 'Tracking' : 'Waiting for pitch'}
+            </span>
+        }
+        actions={
+            <DawTabStrip
+                label="Display mode"
+                idPrefix={tabsId}
+                items={MODES}
+                activeId={panel.state.mode}
+                onChange={panel.changeDisplayMode}
+                panelId={panelId}
+                size="title"
+            />
+        }
+    />
 );
 
-const ConcertAReference = ({ panel }: TunerPanelSectionProps): ReactElement => (
-    <div className="flex items-center gap-1.5">
+const ConcertACorner = ({ panel }: TunerPanelSectionProps): ReactElement => (
+    <section aria-label="Concert A" className="grid grid-cols-[78px_auto] items-center gap-x-[14px]">
         <RotaryKnob
+            size="panel-lg"
             aria-label="Concert A reference"
+            aria-valuetext={`${panel.a4Reference} Hz`}
             value={panel.a4Reference}
             onChange={panel.changeA4Reference}
             min={MIN_A4_REFERENCE_HZ}
             max={MAX_A4_REFERENCE_HZ}
             step={1}
             defaultValue={DEFAULT_A4_REFERENCE_HZ}
-            size="md"
-            tone="indigo"
+            arcOrigin={DEFAULT_A4_REFERENCE_HZ}
+            arcColor="var(--color-device-scoring)"
+            gestureAuthority={panel.a4GestureAuthority}
+            onGestureCancel={panel.cancelA4Gesture}
         />
-        <div className="text-[10px] leading-tight whitespace-nowrap text-text-secondary">
-            <span>Concert A</span>
-            <div className="font-mono text-xs text-text-primary">{panel.a4Reference} Hz</div>
+        <div>
+            <h2 className="text-[13px] leading-[18px] text-text-primary">Concert A</h2>
+            <p className="whitespace-nowrap text-[22px] [font-weight:var(--weight-large)] leading-[28px] tabular-nums text-text-primary">
+                {panel.a4Reference} Hz
+            </p>
         </div>
+    </section>
+);
+
+const ZonesLegend = (): ReactElement => (
+    <div
+        aria-label="Guide"
+        className="grid w-fit grid-cols-[8px_auto_auto] items-center gap-x-[8px] gap-y-[4px] text-[11px] leading-[14px] text-text-tertiary"
+    >
+        <i aria-hidden="true" className="size-2 rounded-[1px] bg-(--color-device-scoring)" />
+        <span>Tight zone</span>
+        <b className="font-medium text-text-primary">±2 ct</b>
+        <i aria-hidden="true" className="size-2 rounded-[1px] bg-(--color-part-amber)" />
+        <span>Usable zone</span>
+        <b className="font-medium text-text-primary">±10 ct</b>
     </div>
 );
 
-const TunerPitchReadout = ({ panel }: TunerPanelSectionProps): ReactElement => {
-    const { state, pitch } = panel;
-    const { noteName, octave } = state;
-    const { toneColor, centsText, frequencyText, confidenceText } = pitch;
-    return (
-        <dl className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-t border-border-soft pt-1 text-[10px] leading-tight text-text-secondary @[570px]:col-span-1 @[570px]:gap-3 @[570px]:border-t-0 @[570px]:border-l @[570px]:pt-0 @[570px]:pl-4">
-            <div>
-                <dt className="sr-only">Pitch status</dt>
-                <dd className={`font-semibold ${toneColor}`}>
-                    {pitch.reliable ? (
-                        <span className="text-lg @[570px]:text-2xl">
-                            <span>
-                                {noteName}
-                                {octave}
-                            </span>{' '}
-                            <span className="font-mono @[570px]:text-xl">{centsText}¢</span>
-                        </span>
-                    ) : (
-                        pitch.unavailableMessage
-                    )}
-                </dd>
-            </div>
-            <div>
-                <dt>Pitch</dt>
-                <dd className="font-mono text-xs whitespace-nowrap text-text-primary">{frequencyText}</dd>
-            </div>
-            <div>
-                <dt>Confidence</dt>
-                <dd className="font-mono text-xs text-text-primary">{confidenceText}</dd>
-            </div>
-        </dl>
-    );
-};
-
-export const TunerHeader = ({ panel }: TunerPanelSectionProps): ReactElement => (
-    <header className="mx-auto grid w-full max-w-5xl shrink-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-2 pt-1.5 pb-2 @[570px]:grid-cols-[auto_auto_minmax(0,1fr)] @[570px]:gap-x-5">
-        <TunerModeGroup panel={panel} />
-        <ConcertAReference panel={panel} />
-        <TunerPitchReadout panel={panel} />
-    </header>
-);
-
-export const TunerPitchDisplaySection = ({ panel }: TunerPanelSectionProps): ReactElement => {
-    const { state, pitch } = panel;
-    const { reliable, alpha: displayConfidence, centerGlow } = pitch;
-    let displayComponent = <PolyDisplay strings={state.polyStrings} />;
-    if (state.mode === 'needle') {
-        displayComponent = <NeedleDisplay cents={state.cents} active={reliable} confidence={displayConfidence} />;
-    } else if (state.mode === 'strobe') {
-        displayComponent = <StrobeDisplay cents={state.cents} active={reliable} />;
-    }
-    return (
-        <div className="grid min-w-0 gap-2">
-            <div className="scoring-window">
-                <div
-                    className="flex min-w-0 items-center justify-center px-3 py-2"
-                    style={{
-                        background: `radial-gradient(circle at 50% 50%, ${centerGlow}, transparent 56%)`,
-                    }}
-                >
-                    {displayComponent}
-                </div>
-            </div>
-            <SectionCard title="Pitch history">
-                <HistoryGraph cents={state.cents} active={reliable} />
-            </SectionCard>
-        </div>
-    );
-};
-
-export const TunerTemperamentSection = ({ panel }: TunerPanelSectionProps): ReactElement => {
+const TemperamentCorner = ({ panel }: TunerPanelSectionProps): ReactElement => {
     const { state, scaleImport } = panel;
     const { setInputElement, importError, openFilePicker, handleFileChange } = scaleImport;
+    const scaleName = state.scaleName || '12-TET';
     return (
-        <SectionCard title="Temperament" detail={state.scaleName ? 'Microtonal' : 'Standard'}>
-            <div className="font-mono text-xs wrap-anywhere text-text-primary">
-                {state.scaleName || '12-TET (Standard)'}
-            </div>
+        <section aria-label="Temperament" className="text-right">
+            <h2 className="text-[13px] leading-[18px] text-text-primary">Temperament</h2>
+            <p
+                className="max-w-[300px] truncate text-[22px] [font-weight:var(--weight-large)] leading-[28px] text-text-primary"
+                title={state.scaleName || undefined}
+            >
+                {scaleName}
+            </p>
             <input
                 ref={setInputElement}
                 type="file"
@@ -235,42 +154,75 @@ export const TunerTemperamentSection = ({ panel }: TunerPanelSectionProps): Reac
                 className="hidden"
                 onChange={handleFileChange}
             />
-            <Button
-                variant="default"
-                size="sm"
-                type="button"
-                className="h-auto min-h-6 whitespace-normal text-left"
-                onClick={openFilePicker}
-            >
-                <FileUp aria-hidden="true" className="size-3.5" />
-                <span>Import Scale (.scl, .tun)</span>
-            </Button>
+            <div className="mt-[10px]">
+                <Button variant="default" size="panel" type="button" onClick={openFilePicker}>
+                    Import scale
+                </Button>
+            </div>
             {importError ? (
-                <div role="alert" className="text-[10px] text-state-danger">
+                <p
+                    role="alert"
+                    className="mt-[7px] ml-auto max-w-[216px] line-clamp-2 text-[11px] leading-[14px] text-state-danger"
+                >
                     {importError}
-                </div>
-            ) : null}
-        </SectionCard>
+                </p>
+            ) : (
+                <p className="mt-[7px] whitespace-nowrap text-[11px] leading-[14px] text-text-tertiary">.scl or .tun</p>
+            )}
+        </section>
     );
 };
 
-export const TunerGuideSection = (): ReactElement => (
-    <SectionCard title="Guide">
-        <dl className="grid gap-2 text-[11px] text-text-secondary">
-            <div className="flex items-center justify-between gap-2">
-                <dt className="flex items-center gap-2">
-                    <Activity aria-hidden="true" className="size-3.5 text-accent-mint" />
-                    Tight zone
-                </dt>
-                <dd className="font-mono text-text-primary">±2c</dd>
+export const TunerStage = ({ panel }: TunerPanelSectionProps): ReactElement => {
+    const { state, pitch } = panel;
+    const { reliable, alpha } = pitch;
+    let displayComponent: ReactElement;
+    if (state.mode === 'needle') {
+        displayComponent = (
+            <NeedleDisplay
+                cents={state.cents}
+                active={reliable}
+                confidence={alpha}
+                noteName={state.noteName}
+                octave={state.octave}
+                frequency={state.frequency}
+                confidenceText={pitch.confidenceText}
+            />
+        );
+    } else if (state.mode === 'strobe') {
+        displayComponent = (
+            <StrobeDisplay
+                cents={state.cents}
+                active={reliable}
+                confidence={alpha}
+                noteName={state.noteName}
+                octave={state.octave}
+                frequency={state.frequency}
+                confidenceText={pitch.confidenceText}
+            />
+        );
+    } else {
+        displayComponent = (
+            <div className="flex h-full w-full items-center justify-center px-4">
+                <PolyDisplay strings={state.polyStrings} />
             </div>
-            <div className="flex items-center justify-between gap-2">
-                <dt className="flex items-center gap-2">
-                    <Waves aria-hidden="true" className="size-3.5 text-accent-cyan" />
-                    Usable zone
-                </dt>
-                <dd className="font-mono text-text-primary">±10c</dd>
+        );
+    }
+
+    return (
+        <div className="relative mx-auto my-auto flex w-full max-w-[1168px] flex-col gap-3 @[760px]:block @[760px]:aspect-[2/1]">
+            <div className="relative order-2 aspect-[2/1] w-full overflow-hidden [border-radius:50%_50%_5px_5px/100%_100%_5px_5px] bg-screen shadow-screen @[760px]:order-none @[760px]:absolute @[760px]:inset-0">
+                {displayComponent}
             </div>
-        </dl>
-    </SectionCard>
-);
+            <div className="order-1 flex flex-wrap items-start justify-between gap-4 @[760px]:contents">
+                <div className="flex flex-col gap-[26px] @[760px]:absolute @[760px]:top-0 @[760px]:left-0 @[760px]:z-10">
+                    <ConcertACorner panel={panel} />
+                    <ZonesLegend />
+                </div>
+                <div className="@[760px]:absolute @[760px]:top-0 @[760px]:right-0 @[760px]:z-10">
+                    <TemperamentCorner panel={panel} />
+                </div>
+            </div>
+        </div>
+    );
+};

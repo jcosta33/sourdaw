@@ -1,5 +1,7 @@
 import { createStore } from '#/infra/store/createStore';
 
+export const DEFAULT_OVERDUB_FEEDBACK = 100;
+
 export type LoopSlotState =
     | 'empty'
     | 'waiting'
@@ -35,6 +37,8 @@ export type LoopSlot = {
     /** Resident cache identity for the committed loop. */
     audioBufferId?: string;
     overdubHistory?: 'undo' | 'redo' | 'pending';
+    /** Runtime overdub feedback percentage (0-100); defaults to 100 when unset. */
+    overdubFeedback?: number;
     layers: LoopLayer[];
     loopCount: number;
     volume: number;

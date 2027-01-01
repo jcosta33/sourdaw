@@ -45,8 +45,9 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     ...SYNTH_FAMILY_GUIDANCE_VERSION_BUMPS,
     ...FAUST_RENAME_VERSION_BUMPS,
     ...GRINDER_CONTRACT_VERSION_BUMP,
-    // Proof Lookahead is unavailable for latency-changing automation.
-    proof: 'descriptor-v1:e1e0d77a',
+    // Proof Lookahead is unavailable for latency-changing automation, and its
+    // non-declared patch controls declare absent-field defaults for undo.
+    proof: 'descriptor-v1:5c26cdb4',
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
     // Bacteria records its immutable Linear crossover revision at creation, and

@@ -9479,11 +9479,6 @@
             "count": 1
         }
     },
-    "src/modules/ContentBrowser/presentations/components/Sidebar/PresetItem.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/ContentBrowser/presentations/hooks/__tests__/usePreviewAudio.spec.tsx": {
         "sourdaw-craft/no-silent-catch": {
             "count": 3
@@ -11876,14 +11871,6 @@
             "count": 1
         }
     },
-    "src/modules/Preferences/presentations/views/ShortcutsSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Preferences/stores/__tests__/validateStoredPreferences.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -12566,7 +12553,7 @@
     },
     "src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

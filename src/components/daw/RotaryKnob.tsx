@@ -12,7 +12,7 @@ import { cn } from '#/utils/Styles/cn';
 import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
-import { buildBipolarArc, buildUnipolarArc, knobFraction } from './knobArc';
+import { buildValueArc, knobFraction, resolveOriginFraction } from './knobArc';
 import { computeKnobKeyValue, computeKnobRawDragValue, quantizeKnobValue } from './knobMath';
 import { KnobModulationHalos, type ModulationHalo } from './KnobModulationHalos';
 import { KnobReachArc, type KnobReach } from './KnobReachArc';
@@ -41,6 +41,8 @@ export type RotaryKnobProps = {
     fineStep?: number;
     defaultValue?: number;
     bipolar?: boolean;
+    /** Value on `[min, max]` where the lit arc starts, for asymmetric center references. */
+    arcOrigin?: number;
     scale?: 'linear' | 'log';
     size?: KnobSize;
     className?: string;
@@ -121,13 +123,6 @@ const resolveArcColor = (arcColor: string | undefined, tone: Tone): string =>
 const DRIVEN_ARC = '--knob-driven-arc';
 const DRIVEN_POINTER_TRANSFORM = '--knob-driven-transform';
 
-function buildValueArc(normalized: number, { bipolar, color }: { bipolar: boolean; color: string }): string {
-    if (bipolar) {
-        return buildBipolarArc(normalized, color);
-    }
-    return buildUnipolarArc(normalized, color);
-}
-
 /**
  * RotaryKnob
  * A domed metal cap with a copper rim, inside a ring that lights as the value arc.
@@ -145,6 +140,7 @@ export const RotaryKnob = ({
     fineStep: fineStepProp,
     defaultValue = 50,
     bipolar = false,
+    arcOrigin,
     size = 'md',
     className,
     label,
@@ -173,6 +169,7 @@ export const RotaryKnob = ({
     const fineStep = fineStepProp ?? step / 10;
     const normalized = knobFraction(value, { min, max, scale });
     const arcColorValue = resolveArcColor(arcColor, tone);
+    const originFraction = resolveOriginFraction(arcOrigin, { min, max, scale });
     const draggingRef = useRef(false);
     const endDragGestureRef = useRef<(() => void) | null>(null);
     const activePointerIdRef = useRef<number | null>(null);
@@ -225,7 +222,10 @@ export const RotaryKnob = ({
         applyDrivenValue: (drivenValue) => {
             const fraction = knobFraction(drivenValue, { min, max, scale });
             const drivenRotation = -135 + fraction * 270;
-            wellRef.current?.style.setProperty(DRIVEN_ARC, buildValueArc(fraction, { bipolar, color: arcColorValue }));
+            wellRef.current?.style.setProperty(
+                DRIVEN_ARC,
+                buildValueArc(fraction, { bipolar, originFraction, color: arcColorValue })
+            );
             pointerRef.current?.style.setProperty(DRIVEN_POINTER_TRANSFORM, `rotate(${drivenRotation}deg)`);
             if (baseMarkRef.current) {
                 baseMarkRef.current.hidden = false;
@@ -457,11 +457,10 @@ export const RotaryKnob = ({
 
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
-    let arcBg = buildValueArc(normalized, { bipolar, color: arcColorValue });
+    let arcBg = buildValueArc(normalized, { bipolar, originFraction, color: arcColorValue });
     if (drivenValueRef) {
         arcBg = `var(${DRIVEN_ARC}, ${arcBg})`;
     }
-
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
