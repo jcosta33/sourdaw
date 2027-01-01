@@ -19,7 +19,7 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { base64ToBytes, bytesToBase64 } from '#/utils/base64';
 
-import { JOIN_VERSION, type PeerId, type PeerMessage, type PresenceData } from '../../../models/CollaborationTypes';
+import { JOIN_VERSION, type PeerId, type PeerMessage, type PresenceDelta } from '../../../models/CollaborationTypes';
 import { DOC_ID_ASSET } from '../../../models/SyncChannelConstants';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { installFakeDurableAssetIndexedDb } from '../../__tests__/fakeDurableAssetIndexedDb';
@@ -53,6 +53,7 @@ type MockPeerManagerRecord = {
     peers: Map<PeerId, FakePeerEntry>;
     connectedPeerIds: Set<PeerId>;
     sent: { peerId: PeerId; message: PeerMessage }[];
+    createPeer: ReturnType<typeof vi.fn<(peerId: PeerId) => FakePeerEntry>>;
     removePeer: ReturnType<typeof vi.fn<(peerId: PeerId) => void>>;
     closeAll: ReturnType<typeof vi.fn<() => void>>;
     sendCrdtSyncImpl: (input: { peerId: PeerId; message: PeerMessage }) => Promise<void>;
@@ -134,6 +135,16 @@ vi.mock('../../../repositories/peerConnection', () => ({
             peers,
             connectedPeerIds,
             sent,
+            createPeer: vi.fn((peerId: PeerId) => {
+                const entry: FakePeerEntry = {
+                    peerId,
+                    acceptAnswer: vi.fn().mockResolvedValue(undefined),
+                    createOffer: vi.fn().mockResolvedValue('offer-sdp'),
+                    acceptOffer: vi.fn().mockResolvedValue('answer-sdp'),
+                };
+                peers.set(peerId, entry);
+                return entry;
+            }),
             removePeer: vi.fn((peerId: PeerId) => {
                 peers.delete(peerId);
                 connectedPeerIds.delete(peerId);
@@ -154,16 +165,7 @@ vi.mock('../../../repositories/peerConnection', () => ({
         wire.managers.push(record);
 
         return {
-            createPeer: (peerId: PeerId) => {
-                const entry: FakePeerEntry = {
-                    peerId,
-                    acceptAnswer: vi.fn().mockResolvedValue(undefined),
-                    createOffer: vi.fn().mockResolvedValue('offer-sdp'),
-                    acceptOffer: vi.fn().mockResolvedValue('answer-sdp'),
-                };
-                peers.set(peerId, entry);
-                return entry;
-            },
+            createPeer: (peerId: PeerId) => record.createPeer(peerId),
             getPeer: (peerId: PeerId) => peers.get(peerId),
             rekeyPeer: (oldPeerId: PeerId, newPeerId: PeerId, localPeerId?: PeerId | null) => {
                 const entry = peers.get(oldPeerId);
@@ -309,7 +311,7 @@ describe('removePeerFromSession', () => {
         await admitJoiner(manager, 'peer-a', 'Ada');
         await admitJoiner(manager, 'peer-b', 'Bea');
 
-        const receivedPresence: PresenceData[] = [];
+        const receivedPresence: PresenceDelta[] = [];
         const unsubscribePresence = onPresence((presence) => receivedPresence.push(presence));
 
         try {
