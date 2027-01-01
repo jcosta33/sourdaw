@@ -12838,11 +12838,6 @@
             "count": 1
         }
     },
-    "src/modules/Setlist/useCases/setlist/addSetlistItem.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Setlist/useCases/setlist/advanceSetlistItemEnd.ts": {
         "eslint/complexity": {
             "count": 1

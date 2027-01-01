@@ -4,7 +4,7 @@ import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
 
-import { defaultSetlistState, setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { defaultSetlistState, setlistStore, type SetlistItem } from '../../../stores/setlistStore';
 import { removeSetlistItem } from '../removeSetlistItem';
 
 function item(id: string, dur: number): SetlistItem {
@@ -61,7 +61,7 @@ describe('removeSetlistItem', () => {
     });
 
     it('does nothing when the store has no value', () => {
-        setlistStore.set(null as unknown as SetlistState);
+        setlistStore.set(null);
 
         removeSetlistItem('x');
 

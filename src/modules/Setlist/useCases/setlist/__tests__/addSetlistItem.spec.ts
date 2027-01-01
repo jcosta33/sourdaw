@@ -5,7 +5,7 @@ import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
 
 import { SETLIST_ITEM_COLORS } from '../../../repositories/setlistItemIdCounter';
-import { setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { setlistStore, type SetlistItem } from '../../../stores/setlistStore';
 import { addSetlistItem } from '../addSetlistItem';
 
 vi.mock('../../../repositories/setlistItemIdCounter', async (importOriginal) => {
@@ -81,7 +81,7 @@ describe('addSetlistItem', () => {
     });
 
     it('does nothing when the store has no value', () => {
-        setlistStore.set(null as unknown as SetlistState);
+        setlistStore.set(null);
 
         addSetlistItem('Song', 60);
 

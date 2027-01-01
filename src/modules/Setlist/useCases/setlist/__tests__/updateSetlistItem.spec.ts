@@ -4,7 +4,7 @@ import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
 
-import { defaultSetlistState, setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { defaultSetlistState, setlistStore, type SetlistItem } from '../../../stores/setlistStore';
 import { MAX_SETLIST_ITEM_DURATION_SECONDS } from '../isValidSetlistDuration';
 import { updateSetlistItem } from '../updateSetlistItem';
 
@@ -143,7 +143,7 @@ describe('updateSetlistItem', () => {
         updateSetlistItem('missing', { name: 'New' });
         expect(executeUserAppAction).not.toHaveBeenCalled();
 
-        setlistStore.set(null as unknown as SetlistState);
+        setlistStore.set(null);
         updateSetlistItem('x', { name: 'New' });
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });

@@ -4,7 +4,7 @@ import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
 
-import { defaultSetlistState, setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { defaultSetlistState, setlistStore, type SetlistItem } from '../../../stores/setlistStore';
 import { reorderSetlistItems } from '../reorderSetlistItems';
 
 function item(id: string): SetlistItem {
@@ -83,7 +83,7 @@ describe('reorderSetlistItems', () => {
     });
 
     it('does nothing when the store has no value', () => {
-        setlistStore.set(null as unknown as SetlistState);
+        setlistStore.set(null);
 
         reorderSetlistItems(0, 1);
 

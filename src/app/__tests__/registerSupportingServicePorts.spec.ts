@@ -245,7 +245,7 @@ describe('registerSupportingServicePorts after registration', () => {
         const renamed = { ...initial, name: 'Tour Set' };
         setlistStores.setlistStore.set(renamed);
         expect(projection.readSetlist()).toBe(renamed);
-        setlistStores.setlistStore.set(null as unknown as typeof initial);
+        setlistStores.setlistStore.set(null);
         expect(projection.readSetlist()).toBeNull();
     });
 
