@@ -105,7 +105,7 @@ impl CrumbsEngine {
                 params.root_note,
                 self.tune_cents + detune_cents,
                 rate_ratio,
-                params.loop_mode == LoopMode::Forward
+                params.effective_loop_mode() == LoopMode::Forward
                     && params.loop_crossfade > 0
                     && params.loop_start > params.start_frame
                     && (params.loop_end == 0 || params.loop_end > params.loop_start),

@@ -20,7 +20,9 @@ use super::modes::quick::QuickMode;
 use super::modes::slice::SliceMode;
 use super::sample::SamplePool;
 use super::smooth::ParamSmoother;
-use super::types::{CrumbsMode, RecordState, SampleId, MAX_VOICES};
+use super::types::{
+    CrumbsMode, LoopMode, RecordState, SampleId, LOOP_CROSSFADE_DEFAULT, MAX_VOICES,
+};
 use super::voice::CrumbsVoice;
 
 mod params;
@@ -280,8 +282,19 @@ impl CrumbsEngine {
     /// Runs on the audio thread (`CrumbsCommand::SetActiveSample`): a pool
     /// lookup is a `Vec` index and the rest are field writes.
     fn select_sample_preserving_drum_default(&mut self, sample_id: SampleId) {
+        let switched_sample = self
+            .active_sample_id
+            .is_some_and(|current| current != sample_id);
         self.active_sample_id = Some(sample_id);
         self.quick.sample_id = sample_id;
+        if switched_sample {
+            self.quick.loop_mode = LoopMode::Off;
+            self.quick.loop_start = 0;
+            self.quick.loop_end = 0;
+            self.quick.loop_crossfade = LOOP_CROSSFADE_DEFAULT;
+            self.slice.loop_mode = LoopMode::Off;
+            self.slice.loop_crossfade = LOOP_CROSSFADE_DEFAULT;
+        }
 
         let frame_count = match self.sample_pool.get(sample_id) {
             Some(sample) => sample.frame_count() as u32,

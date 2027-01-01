@@ -207,4 +207,247 @@ mod tests {
         engine.process_block(&mut left, &mut right);
         assert_eq!(engine.active_voices_with_note(60), 0);
     }
+
+    fn add_constant_mono_sample(engine: &mut CrumbsEngine, frames: usize, value: f32) -> SampleId {
+        let pcm = vec![value; frames];
+        engine.add_sample(std::sync::Arc::new(
+            crate::crumbs::sample::SampleData::from_mono(pcm, 44_100),
+        ))
+    }
+
+    fn render_frames_peak(engine: &mut CrumbsEngine, total_frames: usize) -> f32 {
+        let mut peak = 0.0_f32;
+        let mut remaining = total_frames;
+        let mut left = [0.0_f32; 128];
+        let mut right = [0.0_f32; 128];
+        while remaining > 0 {
+            let chunk = remaining.min(128);
+            left[..chunk].fill(0.0);
+            right[..chunk].fill(0.0);
+            engine.process_block(&mut left[..chunk], &mut right[..chunk]);
+            for &sample in left[..chunk].iter().chain(right[..chunk].iter()) {
+                peak = peak.max(sample.abs());
+            }
+            remaining -= chunk;
+        }
+        peak
+    }
+
+    #[test]
+    fn slice_mode_oneshot_ignores_loop_mode_and_stops_after_slice_ends() {
+        for loop_mode_value in [1.0_f32, 2.0, 3.0] {
+            let mut engine = CrumbsEngine::new(44_100.0);
+            let sample_id = add_constant_mono_sample(&mut engine, 1_600, 0.5);
+            engine.set_active_sample(sample_id);
+            engine.handle_command(CrumbsCommand::SetMode(CrumbsMode::Slice));
+            engine.handle_command(CrumbsCommand::SetParam {
+                param: CrumbsParam::LoopMode,
+                value: loop_mode_value,
+            });
+            engine.handle_command(CrumbsCommand::NoteOn {
+                note: 36,
+                velocity: 100,
+            });
+            engine.handle_command(CrumbsCommand::NoteOff { note: 36 });
+
+            let peak = render_frames_peak(&mut engine, 512);
+            assert!(
+                peak > 0.0,
+                "slice voice with LoopMode={loop_mode_value} must produce audible output"
+            );
+            assert_eq!(engine.playable_voice_count(), 0);
+            assert_eq!(engine.read_active_voice_count(), 0);
+
+            let mut left = [0.0_f32; 128];
+            let mut right = [0.0_f32; 128];
+            engine.process_block(&mut left, &mut right);
+            assert!(left.iter().all(|&sample| sample == 0.0));
+            assert!(right.iter().all(|&sample| sample == 0.0));
+        }
+    }
+
+    #[test]
+    fn quick_mode_sustain_loop_continues_while_held_and_releases_cleanly() {
+        let mut engine = CrumbsEngine::new(44_100.0);
+        let sample_id = add_constant_mono_sample(&mut engine, 512, 0.5);
+        engine.set_active_sample(sample_id);
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopMode,
+            value: 1.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopStart,
+            value: 64.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopEnd,
+            value: 256.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::Release,
+            value: 0.005,
+        });
+        engine.handle_command(CrumbsCommand::NoteOn {
+            note: 60,
+            velocity: 100,
+        });
+
+        let held_peak = render_frames_peak(&mut engine, 1_024);
+        assert!(held_peak > 0.0);
+        assert_eq!(engine.playable_voice_count(), 1);
+        let mut tail_left = [0.0_f32; 128];
+        let mut tail_right = [0.0_f32; 128];
+        engine.process_block(&mut tail_left, &mut tail_right);
+        assert!(
+            tail_left
+                .iter()
+                .chain(tail_right.iter())
+                .any(|&sample| sample.abs() > 0.0),
+            "held sustain loop must still output audio past sample length"
+        );
+
+        engine.handle_command(CrumbsCommand::NoteOff { note: 60 });
+        render_frames_peak(&mut engine, 1_024);
+        assert_eq!(engine.playable_voice_count(), 0);
+        assert_eq!(engine.read_active_voice_count(), 0);
+
+        let mut silent_left = [0.0_f32; 128];
+        let mut silent_right = [0.0_f32; 128];
+        engine.process_block(&mut silent_left, &mut silent_right);
+        assert!(silent_left.iter().all(|&sample| sample == 0.0));
+        assert!(silent_right.iter().all(|&sample| sample == 0.0));
+    }
+
+    #[test]
+    fn quick_mode_oneshot_suppresses_loop_and_matches_admission_work_units() {
+        let mut engine = CrumbsEngine::new(44_100.0);
+        let sample_id = add_constant_mono_sample(&mut engine, 512, 0.5);
+        engine.set_active_sample(sample_id);
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::PlaybackMode,
+            value: 0.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopMode,
+            value: 1.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopStart,
+            value: 128.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopEnd,
+            value: 384.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopCrossfade,
+            value: 64.0,
+        });
+
+        engine.handle_command(CrumbsCommand::NoteOn {
+            note: 60,
+            velocity: 100,
+        });
+        engine.handle_command(CrumbsCommand::NoteOff { note: 60 });
+        assert_eq!(engine.resampling_work_units(), 8);
+
+        let peak = render_frames_peak(&mut engine, 1_024);
+        assert!(peak > 0.0);
+        assert_eq!(engine.playable_voice_count(), 0);
+        assert_eq!(engine.read_active_voice_count(), 0);
+
+        let mut silent_left = [0.0_f32; 128];
+        let mut silent_right = [0.0_f32; 128];
+        engine.process_block(&mut silent_left, &mut silent_right);
+        assert!(silent_left.iter().all(|&sample| sample == 0.0));
+        assert!(silent_right.iter().all(|&sample| sample == 0.0));
+    }
+
+    #[test]
+    fn selecting_a_different_sample_resets_stale_loop_settings() {
+        let mut engine = CrumbsEngine::new(44_100.0);
+        let sample_a = add_constant_mono_sample(&mut engine, 2_048, 0.5);
+        let sample_b = add_constant_mono_sample(&mut engine, 512, 0.5);
+
+        engine.set_active_sample(sample_a);
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopMode,
+            value: 1.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopStart,
+            value: 100.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopEnd,
+            value: 1000.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopCrossfade,
+            value: 128.0,
+        });
+
+        assert_eq!(engine.quick.loop_mode, LoopMode::Forward);
+        assert_eq!(engine.quick.loop_start, 100);
+        assert_eq!(engine.quick.loop_end, 1000);
+        assert_eq!(engine.quick.loop_crossfade, 128);
+        assert_eq!(engine.slice.loop_mode, LoopMode::Forward);
+        assert_eq!(engine.slice.loop_crossfade, 128);
+
+        engine.set_active_sample(sample_b);
+        assert_eq!(engine.quick.loop_mode, LoopMode::Off);
+        assert_eq!(engine.quick.loop_start, 0);
+        assert_eq!(engine.quick.loop_end, 0);
+        assert_eq!(engine.quick.loop_crossfade, LOOP_CROSSFADE_DEFAULT);
+        assert_eq!(engine.slice.loop_mode, LoopMode::Off);
+        assert_eq!(engine.slice.loop_crossfade, LOOP_CROSSFADE_DEFAULT);
+
+        engine.handle_command(CrumbsCommand::NoteOn {
+            note: 60,
+            velocity: 100,
+        });
+        let peak = render_frames_peak(&mut engine, 1_024);
+        assert!(peak > 0.0);
+        assert_eq!(engine.playable_voice_count(), 0);
+    }
+
+    #[test]
+    fn reselecting_same_sample_and_initial_selection_preserve_loop_settings() {
+        let mut engine = CrumbsEngine::new(44_100.0);
+        assert_eq!(engine.active_sample_id(), None);
+
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopMode,
+            value: 1.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopStart,
+            value: 64.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopEnd,
+            value: 256.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopCrossfade,
+            value: 100.0,
+        });
+
+        let sample_a = add_constant_mono_sample(&mut engine, 512, 0.5);
+        engine.set_active_sample(sample_a);
+        assert_eq!(engine.quick.loop_mode, LoopMode::Forward);
+        assert_eq!(engine.quick.loop_start, 64);
+        assert_eq!(engine.quick.loop_end, 256);
+        assert_eq!(engine.quick.loop_crossfade, 100);
+        assert_eq!(engine.slice.loop_mode, LoopMode::Forward);
+        assert_eq!(engine.slice.loop_crossfade, 100);
+
+        engine.set_active_sample(sample_a);
+        assert_eq!(engine.quick.loop_mode, LoopMode::Forward);
+        assert_eq!(engine.quick.loop_start, 64);
+        assert_eq!(engine.quick.loop_end, 256);
+        assert_eq!(engine.quick.loop_crossfade, 100);
+        assert_eq!(engine.slice.loop_mode, LoopMode::Forward);
+        assert_eq!(engine.slice.loop_crossfade, 100);
+    }
 }
