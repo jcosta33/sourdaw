@@ -4,6 +4,7 @@
 
 mod content;
 mod model;
+mod send_solo;
 mod topology;
 mod vca;
 
