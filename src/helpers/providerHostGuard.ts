@@ -59,8 +59,8 @@ export function installProviderHostGuard(): ProviderHostGuard {
     const OriginalWebSocket = typeof WebSocket === 'undefined' ? null : WebSocket;
     if (OriginalWebSocket !== null) {
         globalThis.WebSocket = new Proxy(OriginalWebSocket, {
-            construct(target, args: unknown[]) {
-                const refused = refusal(String(args[0]));
+            construct(target, args: ConstructorParameters<typeof WebSocket>) {
+                const refused = refusal(requestUrl(args[0]));
                 if (refused !== null) {
                     throw refused;
                 }
