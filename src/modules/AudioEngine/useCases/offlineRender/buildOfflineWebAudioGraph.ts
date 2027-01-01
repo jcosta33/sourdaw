@@ -347,6 +347,7 @@ function buildRenderableStripCommand(input: {
         pan: number;
         muted: boolean;
         soloGated: boolean;
+        soloGateAuthoritative?: boolean;
         vcaMultiplier: number;
         soloed?: boolean;
         soloSafe?: boolean;
@@ -356,6 +357,7 @@ function buildRenderableStripCommand(input: {
         pan: level.pan,
         muted: track.muted,
         soloGated: soloGatedByTrackId.get(track.id) ?? false,
+        soloGateAuthoritative: true,
         vcaMultiplier,
     };
     if (track.soloed) {
