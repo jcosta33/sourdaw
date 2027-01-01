@@ -519,7 +519,6 @@ export const plannedTrackByActionType: {
     elasticRemoveMarker: noPlannedTrack,
     elasticToggleMarkerLock: noPlannedTrack,
     elasticSetTool: noPlannedTrack,
-    toggleNodeView: noPlannedTrack,
     setClapAuxReturn: noPlannedTrack,
     setControlSurface: noPlannedTrack,
     addCvOutput: noPlannedTrack,

@@ -173,6 +173,32 @@ describe('macroStore', () => {
         });
     });
 
+    it('should retain persisted macros containing skipped retired actions with those steps stripped', async () => {
+        const state = await loadHydratedMacroState(
+            JSON.stringify([
+                {
+                    id: 'legacy-view',
+                    name: 'Legacy view',
+                    createdAt: 42,
+                    actions: [{ type: 'toggleCountIn' }, { type: 'toggleNodeView' }, { type: 'togglePreRoll' }],
+                },
+            ])
+        );
+
+        expect(state).toEqual({
+            macros: [
+                {
+                    id: 'legacy-view',
+                    name: 'Legacy view',
+                    createdAt: 42,
+                    actions: [{ type: 'toggleCountIn' }, { type: 'togglePreRoll' }],
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+    });
+
     it('should hydrate malformed raw storage text to empty runtime state', async () => {
         const state = await loadHydratedMacroState('{not json');
 

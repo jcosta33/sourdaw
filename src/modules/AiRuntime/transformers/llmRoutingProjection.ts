@@ -339,7 +339,6 @@ const routingProjectionByActionType: RoutingProjectionLookup = {
     toggleControlRoomDim: unchangedContext,
     toggleControlRoomMono: unchangedContext,
     toggleLoopRecord: unchangedContext,
-    toggleNodeView: unchangedContext,
     togglePunchRecording: unchangedContext,
     toggleScratchPad: unchangedContext,
     toggleUndoTree: unchangedContext,

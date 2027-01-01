@@ -386,7 +386,6 @@ export const carriesClipRelativeBeatsByActionType: { readonly [Type in AppAction
     elasticRemoveMarker: false,
     elasticToggleMarkerLock: false,
     elasticSetTool: false,
-    toggleNodeView: false,
     setClapAuxReturn: false,
     setControlSurface: false,
     addCvOutput: false,

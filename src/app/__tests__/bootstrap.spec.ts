@@ -995,7 +995,7 @@ vi.mock('#/modules/PunchRecording/useCases', () => ({
 }));
 
 vi.mock('#/modules/Routing/useCases', () => ({
-    getRoutingHandlers: sentinelHandlers('NodeView'),
+    getRoutingHandlers: sentinelHandlers('Routing'),
     sendTargetStripProjection: { configure: sendTargetStripProjectionConfigureMock, ensureTargetStrip: noop },
 }));
 
@@ -1362,7 +1362,7 @@ describe('bootstrap', () => {
         'Gluten',
         'Grinder',
         'Proof',
-        'NodeView',
+        'Routing',
         'WebMidiInput',
         'Rave',
         'ControlRoom',

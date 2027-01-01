@@ -449,7 +449,6 @@ export const macroGeneratedIdByActionType: {
     elasticRemoveMarker: noGeneratedId,
     elasticToggleMarkerLock: noGeneratedId,
     elasticSetTool: noGeneratedId,
-    toggleNodeView: noGeneratedId,
     setClapAuxReturn: noGeneratedId,
     setControlSurface: noGeneratedId,
     addCvOutput: noGeneratedId,

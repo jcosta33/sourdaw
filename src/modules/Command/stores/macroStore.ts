@@ -2,7 +2,7 @@ import { createStore } from '#/infra/store/createStore';
 import { createPlainJsonLocalStorage } from '#/infra/store/storage/createPlainJsonLocalStorage';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { type Macro } from '../models/Macro';
+import { type Macro, SKIPPED_RETIRED_MACRO_ACTION_TYPES } from '../models/Macro';
 
 const STORAGE_KEY = 'sourdaw:macros';
 
@@ -45,31 +45,45 @@ function isUnknownRecord(value: unknown): value is UnknownRecord {
     return true;
 }
 
-function hasPersistedActionShape(value: unknown): boolean {
-    if (!isUnknownRecord(value)) {
-        return false;
-    }
-    return typeof value.type === 'string' && !RETIRED_MACRO_ACTION_TYPES.has(value.type);
+function isPersistedActionRecord(value: unknown): value is UnknownRecord & { type: string } {
+    return isUnknownRecord(value) && typeof value.type === 'string';
 }
 
-/** Shape-guard a parsed entry before trusting it as a `Macro` (mirrors undoStore's defensive load). */
-function isMacro(value: unknown): value is Macro {
-    if (!isUnknownRecord(value)) {
-        return false;
+function hasPersistedActionShape(value: unknown): boolean {
+    return isPersistedActionRecord(value) && !RETIRED_MACRO_ACTION_TYPES.has(value.type);
+}
+
+/** Shape-guard and decode a parsed entry as a `Macro`, stripping skipped retired actions (mirrors undoStore's defensive load). */
+function decodeMacro(value: unknown): Macro | null {
+    if (
+        !isUnknownRecord(value) ||
+        typeof value.id !== 'string' ||
+        typeof value.name !== 'string' ||
+        typeof value.createdAt !== 'number' ||
+        !Number.isFinite(value.createdAt) ||
+        !Array.isArray(value.actions) ||
+        !value.actions.every(hasPersistedActionShape)
+    ) {
+        return null;
     }
-    return (
-        typeof value.id === 'string' &&
-        typeof value.name === 'string' &&
-        typeof value.createdAt === 'number' &&
-        Number.isFinite(value.createdAt) &&
-        Array.isArray(value.actions) &&
-        value.actions.every(hasPersistedActionShape)
+    const actions = value.actions.filter(
+        (action): action is AppAction =>
+            isPersistedActionRecord(action) && !SKIPPED_RETIRED_MACRO_ACTION_TYPES.has(action.type)
     );
+    return {
+        id: value.id,
+        name: value.name,
+        createdAt: value.createdAt,
+        actions,
+    };
 }
 
 const macroStorage = createPlainJsonLocalStorage<Macro[]>({
     key: STORAGE_KEY,
-    decode: (value) => (Array.isArray(value) ? value.filter(isMacro) : null),
+    decode: (value) =>
+        Array.isArray(value)
+            ? value.map(decodeMacro).filter((macro): macro is Macro => macro !== null)
+            : null,
 });
 
 export const macroStore = createStore<MacroStoreState>({

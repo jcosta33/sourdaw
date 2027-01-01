@@ -91,4 +91,47 @@ describe('stored node view macros', () => {
             configureAutomergeStoragePort(null);
         }
     });
+
+    it('plays a stored macro containing only toggleNodeView as a clean no-op without adding an undo step', async () => {
+        localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify([
+                {
+                    id: 'legacy-view-only',
+                    name: 'Legacy view only',
+                    createdAt: 0,
+                    actions: [{ type: 'toggleNodeView' }],
+                },
+            ])
+        );
+        vi.resetModules();
+
+        const { fillActionDispatchRegisteredPorts } = await import('#/app/__tests__/fillActionDispatchRegisteredPorts');
+        const { configureAutomergeStoragePort } = await import('#/infra/store/storage/createAutomergeStorage');
+        const { getRoutingHandlers } = await import('#/modules/Routing/useCases');
+        const { getTransportHandlers } = await import('#/modules/Transport/useCases');
+        const { clearHandlerRegistry, registerHandlerMap } = await import('../../../stores/handlerRegistry');
+        const { macroStore } = await import('../../../stores/macroStore');
+        const { undoStore } = await import('../../../stores/undoStore');
+        const { clearUndoHistory } = await import('../../clearUndoHistory');
+        const { playMacro } = await import('../playback');
+
+        fillActionDispatchRegisteredPorts();
+        configureAutomergeStoragePort(null);
+        clearHandlerRegistry();
+        registerHandlerMap(getTransportHandlers());
+        registerHandlerMap(getRoutingHandlers());
+        clearUndoHistory();
+
+        try {
+            expect(macroStore.value?.macros[0]?.actions).toEqual([]);
+            await expect(playMacro('legacy-view-only')).resolves.toBeUndefined();
+            expect(undoStore.value?.past).toEqual([]);
+            expect(undoStore.value?.future).toEqual([]);
+        } finally {
+            clearUndoHistory();
+            clearHandlerRegistry();
+            configureAutomergeStoragePort(null);
+        }
+    });
 });

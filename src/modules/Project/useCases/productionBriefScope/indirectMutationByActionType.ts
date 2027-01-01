@@ -391,7 +391,6 @@ export const indirectMutationByActionType: {
     elasticRemoveMarker: indirectMutationRules.none,
     elasticToggleMarkerLock: indirectMutationRules.none,
     elasticSetTool: indirectMutationRules.none,
-    toggleNodeView: indirectMutationRules.none,
     setClapAuxReturn: indirectMutationRules.none,
     setControlSurface: indirectMutationRules.none,
     addCvOutput: indirectMutationRules.none,

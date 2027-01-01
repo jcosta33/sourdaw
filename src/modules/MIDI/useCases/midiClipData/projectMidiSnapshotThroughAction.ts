@@ -558,7 +558,6 @@ const midiSnapshotByActionType: {
     elasticRemoveMarker: unchangedSnapshot,
     elasticToggleMarkerLock: unchangedSnapshot,
     elasticSetTool: unchangedSnapshot,
-    toggleNodeView: unchangedSnapshot,
     setClapAuxReturn: unchangedSnapshot,
     setControlSurface: unchangedSnapshot,
     addCvOutput: unchangedSnapshot,

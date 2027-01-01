@@ -399,7 +399,6 @@ export const recordingHostEffectByActionType: {
     elasticRemoveMarker: leaveHosts,
     elasticToggleMarkerLock: leaveHosts,
     elasticSetTool: leaveHosts,
-    toggleNodeView: leaveHosts,
     setClapAuxReturn: leaveHosts,
     setControlSurface: leaveHosts,
     addCvOutput: leaveHosts,

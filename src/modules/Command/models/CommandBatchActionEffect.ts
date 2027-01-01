@@ -476,7 +476,6 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     elasticRemoveMarker: NONE,
     elasticToggleMarkerLock: NONE,
     elasticSetTool: NONE,
-    toggleNodeView: NONE,
     setClapAuxReturn: { routing: true },
     setControlSurface: NONE,
     addCvOutput: NONE,

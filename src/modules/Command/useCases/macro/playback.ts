@@ -2,6 +2,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
+import { SKIPPED_RETIRED_MACRO_ACTION_TYPES } from '../../models/Macro';
 import { macroGeneratedIdByActionType, noGeneratedId } from '../../models/MacroGeneratedId';
 import {
     type MacroReplayCreate,
@@ -135,6 +136,9 @@ function lookupReplayRoute(action: AppAction): MacroReplayRoute {
 function findRefusalReason(actions: readonly AppAction[]): string | null {
     let refusal: { reason: string; precedence: number } | null = null;
     for (const action of actions) {
+        if (SKIPPED_RETIRED_MACRO_ACTION_TYPES.has(action.type)) {
+            continue;
+        }
         const route = lookupReplayRoute(action);
         if (route.kind === 'refuse' && (refusal === null || route.precedence < refusal.precedence)) {
             refusal = route;
@@ -220,6 +224,9 @@ export async function playMacro(macroId: string): Promise<void> {
     const undoSnapshot = captureMacroUndoSnapshot();
 
     for (const [stepIndex, action] of macro.actions.entries()) {
+        if (SKIPPED_RETIRED_MACRO_ACTION_TYPES.has(action.type)) {
+            continue;
+        }
         try {
             // The preceding step records history after its product transaction.
             // Settle that pending truth before the next owner captures its source.

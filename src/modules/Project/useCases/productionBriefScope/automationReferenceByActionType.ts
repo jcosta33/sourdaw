@@ -396,7 +396,6 @@ export const automationReferenceByActionType: {
     elasticRemoveMarker: automationReferenceRules.namesLaneOrContent,
     elasticToggleMarkerLock: automationReferenceRules.namesLaneOrContent,
     elasticSetTool: automationReferenceRules.namesLaneOrContent,
-    toggleNodeView: automationReferenceRules.namesLaneOrContent,
     setClapAuxReturn: automationReferenceRules.namesLaneOrContent,
     setControlSurface: automationReferenceRules.namesLaneOrContent,
     addCvOutput: automationReferenceRules.namesLaneOrContent,
