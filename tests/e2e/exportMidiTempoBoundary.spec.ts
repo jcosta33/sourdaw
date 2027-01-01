@@ -50,6 +50,7 @@ const SILENCE_WINDOWS = [
 ] as const;
 
 type NoteIslandSpec = (typeof NOTE_ISLANDS)[number];
+type SilenceWindowSpec = (typeof SILENCE_WINDOWS)[number];
 
 async function createTempoBoundaryFixture(page: Page) {
     const fixture = await page.evaluate(
@@ -139,7 +140,10 @@ async function createTempoBoundaryFixture(page: Page) {
     );
 
     expect(fixture.tempo).toBe(120);
-    expect(fixture.changes).toEqual([{ beat: 2, tempo: 60, curve: 'instant' }]);
+    expect(fixture.changes).toEqual([
+        { beat: 0, tempo: 120, curve: 'instant' },
+        { beat: 2, tempo: 60, curve: 'instant' },
+    ]);
     expect(fixture.clip).toEqual({ startBeat: 0, endBeat: 4, type: 'midi' });
     expect(fixture.parameters).toMatchObject(SYNTH_PARAMETERS);
     expect(fixture.notes).toEqual(
@@ -185,8 +189,15 @@ async function exportBoundaryWav(page: Page, path: string): Promise<Buffer> {
         await expect(tailSeconds).toHaveValue('0');
 
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
-        await expect(dialog.getByText('Export complete.', { exact: true })).toBeVisible({ timeout: EXPORT_TIMEOUT_MS });
-        await expect(dialog.getByText(/Export failed/)).toBeHidden();
+        const complete = dialog.getByText('Export complete.', { exact: true });
+        const failed = dialog.getByText(/Export failed/);
+        await expect
+            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), {
+                timeout: EXPORT_TIMEOUT_MS,
+            })
+            .toBe(true);
+        await expect(failed).toBeHidden();
+        await expect(complete).toBeVisible();
 
         await capture.waitForClose();
         capture.assertHealthy();
@@ -204,42 +215,50 @@ async function exportBoundaryWav(page: Page, path: string): Promise<Buffer> {
 }
 
 function measureIsland(wav: WavData, island: NoteIslandSpec) {
-    let firstCrossing: number | null = null;
-    for (let frame = island.start; frame < island.end; frame += 1) {
-        if (wav.channels.some((samples) => Math.abs(samples[frame]) > ATTACK_THRESHOLD)) {
-            firstCrossing = frame;
-            break;
-        }
-    }
-
     const activeStart = island.start + ATTACK_ALLOWANCE_FRAMES;
-    let sumSquares = 0;
-    let sampleCount = 0;
-    for (const samples of wav.channels) {
+    return wav.channels.map((samples, channel) => {
+        let firstCrossing: number | null = null;
+        let peak = 0;
+        for (let frame = island.start; frame < island.end; frame += 1) {
+            const amplitude = Math.abs(samples[frame]);
+            peak = Math.max(peak, amplitude);
+            if (firstCrossing === null && amplitude > ATTACK_THRESHOLD) {
+                firstCrossing = frame;
+            }
+        }
+
+        let sumSquares = 0;
         for (let frame = activeStart; frame < island.end; frame += 1) {
             const sample = samples[frame];
             sumSquares += sample * sample;
-            sampleCount += 1;
         }
-    }
 
-    return {
-        startBeat: island.startBeat,
-        start: island.start,
-        end: island.end,
-        firstCrossing,
-        activeRms: Math.sqrt(sumSquares / sampleCount),
-    };
+        return {
+            channel,
+            startBeat: island.startBeat,
+            start: island.start,
+            end: island.end,
+            firstCrossing,
+            activeRms: Math.sqrt(sumSquares / (island.end - activeStart)),
+            peak,
+        };
+    });
 }
 
-function measureWindowPeak(wav: WavData, start: number, end: number): number {
-    let peak = 0;
-    for (const samples of wav.channels) {
-        for (let frame = start; frame < end; frame += 1) {
+function measureSilenceWindow(wav: WavData, silenceWindow: SilenceWindowSpec) {
+    return wav.channels.map((samples, channel) => {
+        let peak = 0;
+        for (let frame = silenceWindow.start; frame < silenceWindow.end; frame += 1) {
             peak = Math.max(peak, Math.abs(samples[frame]));
         }
-    }
-    return peak;
+        return {
+            channel,
+            label: silenceWindow.label,
+            start: silenceWindow.start,
+            end: silenceWindow.end,
+            peak,
+        };
+    });
 }
 
 test('WAV export places MIDI notes across an instant tempo-map step at exact integrated frame boundaries', async ({
@@ -263,13 +282,8 @@ test('WAV export places MIDI notes across an instant tempo-map step at exact int
     expect(wav.length).toBe(EXPECTED_FRAMES);
     expect(wav.channels.every((samples) => samples.every(Number.isFinite))).toBe(true);
 
-    const islands = NOTE_ISLANDS.map((island) => measureIsland(wav, island));
-    const silenceWindows = SILENCE_WINDOWS.map(({ label, start, end }) => ({
-        label,
-        start,
-        end,
-        peak: measureWindowPeak(wav, start, end),
-    }));
+    const islands = NOTE_ISLANDS.flatMap((island) => measureIsland(wav, island));
+    const silenceWindows = SILENCE_WINDOWS.flatMap((silenceWindow) => measureSilenceWindow(wav, silenceWindow));
 
     await testInfo.attach('midi-tempo-boundary-pcm', {
         contentType: 'application/json',
@@ -284,18 +298,21 @@ test('WAV export places MIDI notes across an instant tempo-map step at exact int
     });
 
     for (const island of islands) {
-        expect(island.firstCrossing, `beat ${island.startBeat} onset`).not.toBeNull();
+        expect(island.firstCrossing, `channel ${island.channel}, beat ${island.startBeat} onset`).not.toBeNull();
         expect(
             island.firstCrossing ?? Number.POSITIVE_INFINITY,
-            `beat ${island.startBeat} onset frame`
+            `channel ${island.channel}, beat ${island.startBeat} onset frame`
         ).toBeLessThanOrEqual(island.start + ATTACK_ALLOWANCE_FRAMES);
-        expect(island.activeRms, `beat ${island.startBeat} active RMS`).toBeGreaterThan(ACTIVE_RMS_MIN);
+        expect(island.activeRms, `channel ${island.channel}, beat ${island.startBeat} active RMS`).toBeGreaterThan(
+            ACTIVE_RMS_MIN
+        );
+        expect(island.peak, `channel ${island.channel}, beat ${island.startBeat} peak`).toBeLessThanOrEqual(1);
     }
 
     for (const silenceWindow of silenceWindows) {
         expect(
             silenceWindow.peak,
-            `${silenceWindow.label} silence [${silenceWindow.start}, ${silenceWindow.end})`
+            `channel ${silenceWindow.channel}, ${silenceWindow.label} silence [${silenceWindow.start}, ${silenceWindow.end})`
         ).toBeLessThan(SILENCE_PEAK_MAX);
     }
 });
