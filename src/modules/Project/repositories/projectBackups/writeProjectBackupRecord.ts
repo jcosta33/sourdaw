@@ -16,11 +16,10 @@ export async function writeProjectBackupRecord(record: ProjectBackupRecord): Pro
         let requestError: DOMException | null = null;
 
         function rejectOnce(error: unknown): void {
-            if (settled) {
-                return;
+            if (!settled) {
+                settled = true;
+                reject(error instanceof Error ? error : new Error(String(error)));
             }
-            settled = true;
-            reject(error);
         }
 
         tx.oncomplete = () => {

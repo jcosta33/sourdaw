@@ -14,7 +14,6 @@ type ValidPayloadFields = {
     audioBufferIds: readonly string[];
     audioOwnershipToken: string;
     storageLocation: ProjectBackupStorageLocation;
-    rootBytes: Uint8Array;
 };
 
 function isNonEmptyString(value: unknown): value is string {
@@ -37,6 +36,16 @@ function isValidByteLength(value: unknown): value is number {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+function toUint8Array(value: unknown): Uint8Array | null {
+    if (value instanceof Uint8Array) {
+        return value;
+    }
+    if (ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]') {
+        return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    }
+    return null;
+}
+
 function hasValidBackupFields(
     candidate: Record<string, unknown>
 ): candidate is Record<string, unknown> & ValidBackupFields {
@@ -57,8 +66,7 @@ function hasValidPayloadFields(
         isNonEmptyString(candidate.sha256) &&
         isAudioBufferIdList(candidate.audioBufferIds) &&
         typeof candidate.audioOwnershipToken === 'string' &&
-        isStorageLocation(candidate.storageLocation) &&
-        candidate.rootBytes instanceof Uint8Array
+        isStorageLocation(candidate.storageLocation)
     );
 }
 
@@ -70,6 +78,11 @@ export function parseProjectBackupRecord(value: unknown): ProjectBackupRecord | 
 
     const candidate = value as Record<string, unknown>;
     if (!hasValidBackupFields(candidate) || !hasValidPayloadFields(candidate)) {
+        return null;
+    }
+
+    const rootBytes = toUint8Array(candidate.rootBytes);
+    if (rootBytes === null) {
         return null;
     }
 
@@ -89,7 +102,7 @@ export function parseProjectBackupRecord(value: unknown): ProjectBackupRecord | 
         audioBufferIds: [...candidate.audioBufferIds],
         audioOwnershipToken: candidate.audioOwnershipToken,
         storageLocation: candidate.storageLocation,
-        rootBytes: candidate.rootBytes,
+        rootBytes,
     };
     if (folderFileName !== undefined) {
         parsed.folderFileName = folderFileName;

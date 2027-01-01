@@ -73,7 +73,7 @@ class InMemoryWritableFileStream
     extends WritableStream<FileSystemWriteChunkType>
     implements FileSystemWritableFileStream
 {
-    constructor(onCommit: (bytes: Uint8Array) => void) {
+    constructor(onCommit: (bytes: Uint8Array<ArrayBuffer>) => void) {
         const chunks: Uint8Array[] = [];
         super({
             write(chunk) {
@@ -110,9 +110,9 @@ class InMemoryWritableFileStream
     async truncate(_size: number): Promise<void> {}
 }
 
-class InMemoryBackupFile implements FileSystemFileHandle {
+class InMemoryBackupFile {
     readonly kind = 'file' as const;
-    private data = new Uint8Array(0);
+    private data: Uint8Array<ArrayBuffer> = new Uint8Array(0);
 
     constructor(readonly name: string) {}
 
@@ -125,21 +125,9 @@ class InMemoryBackupFile implements FileSystemFileHandle {
             this.data = next;
         });
     }
-
-    isSameEntry(other: FileSystemHandle): Promise<boolean> {
-        return Promise.resolve(other === this);
-    }
-
-    queryPermission(): Promise<PermissionState> {
-        return Promise.resolve('granted');
-    }
-
-    requestPermission(): Promise<PermissionState> {
-        return Promise.resolve('granted');
-    }
 }
 
-class InMemoryBackupDirectory implements FileSystemDirectoryHandle {
+class InMemoryBackupDirectory {
     readonly kind = 'directory' as const;
     readonly dirs = new Map<string, InMemoryBackupDirectory>();
     readonly files = new Map<string, InMemoryBackupFile>();
@@ -147,6 +135,10 @@ class InMemoryBackupDirectory implements FileSystemDirectoryHandle {
     requestPermission = vi.fn(async () => this.permission);
 
     constructor(readonly name: string) {}
+
+    asDirectoryHandle(): FileSystemDirectoryHandle {
+        return this as unknown as FileSystemDirectoryHandle;
+    }
 
     async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions): Promise<InMemoryBackupDirectory> {
         const existing = this.dirs.get(name);
@@ -180,38 +172,8 @@ class InMemoryBackupDirectory implements FileSystemDirectoryHandle {
         }
     }
 
-    isSameEntry(other: FileSystemHandle): Promise<boolean> {
-        return Promise.resolve(other === this);
-    }
-
     queryPermission(): Promise<PermissionState> {
         return Promise.resolve(this.permission);
-    }
-
-    async *entries(): AsyncGenerator<[string, FileSystemDirectoryHandle | FileSystemFileHandle], undefined, unknown> {
-        yield* this.dirs;
-        yield* this.files;
-        return undefined;
-    }
-
-    [Symbol.asyncIterator]() {
-        return this.entries();
-    }
-
-    async *keys(): AsyncGenerator<string, undefined, unknown> {
-        yield* this.dirs.keys();
-        yield* this.files.keys();
-        return undefined;
-    }
-
-    async *values(): AsyncGenerator<FileSystemDirectoryHandle | FileSystemFileHandle, undefined, unknown> {
-        yield* this.dirs.values();
-        yield* this.files.values();
-        return undefined;
-    }
-
-    async resolve(): Promise<string[] | null> {
-        return null;
     }
 }
 
@@ -523,7 +485,7 @@ describe('createProjectBackup', () => {
 
     it('rolls back mirrored .sdaw file and retention on non-quota write failure', async () => {
         const projectDir = new InMemoryBackupDirectory('project-1');
-        vi.mocked(projectDirectoryBinding.loadProjectDirectoryRoot).mockResolvedValue(projectDir);
+        vi.mocked(projectDirectoryBinding.loadProjectDirectoryRoot).mockResolvedValue(projectDir.asDirectoryHandle());
         vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
             throw new Error('Unexpected IDB write failure');
         });
@@ -548,7 +510,7 @@ describe('createProjectBackup', () => {
         const workspaceRoot = new InMemoryBackupDirectory('SourdawWorkspace');
         const projectsDir = await workspaceRoot.getDirectoryHandle('projects', { create: true });
         const projectDir = await projectsDir.getDirectoryHandle('project-1', { create: true });
-        vi.mocked(projectDirectoryBinding.loadProjectDirectoryRoot).mockResolvedValue(workspaceRoot);
+        vi.mocked(projectDirectoryBinding.loadProjectDirectoryRoot).mockResolvedValue(workspaceRoot.asDirectoryHandle());
 
         // 1. Granted on workspace root: writes into projects/<projectId>/backups/.
         const createdAt = Date.UTC(2027, 0, 15, 8, 5, 9);
@@ -648,7 +610,7 @@ describe('createProjectBackup', () => {
                 rootBytes: new Uint8Array([99, 98, 97, 96]),
             });
             tx.oncomplete = () => resolve();
-            tx.onabort = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error instanceof Error ? tx.error : new Error('Tamper transaction failed'));
         });
 
         expect(await readProjectBackup(created.backup.backupId)).toBeNull();

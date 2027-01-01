@@ -65,7 +65,7 @@ describe('projectBackupIndexedDb repository', () => {
                 rootBytes: 'not-bytes',
             });
             tx.oncomplete = () => resolve();
-            tx.onabort = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error instanceof Error ? tx.error : new Error('Corrupt record seed failed'));
         });
 
         expect(await readProjectBackupRecord('corrupt-id')).toBeNull();
