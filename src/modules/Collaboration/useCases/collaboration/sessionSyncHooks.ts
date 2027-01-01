@@ -77,7 +77,7 @@ function buildSyncAcceptanceHooks(
 ): Pick<AutomergeSyncHooks, 'captureSyncAcceptance' | 'canApplySync' | 'getProtectedProjectId'> {
     return {
         captureSyncAcceptance: ({ peerId, docId }) => {
-            if (!liveness.canWrite(owner)) {
+            if (!liveness.canWrite(owner) || owner.revokedPeerIds.has(peerId)) {
                 return { accepted: false, senderIsHost: false };
             }
             const state = collaborationStore.value;
@@ -90,7 +90,7 @@ function buildSyncAcceptanceHooks(
             };
         },
         canApplySync: (peerId: PeerId, docId: string) => {
-            if (!liveness.canWrite(owner)) {
+            if (!liveness.canWrite(owner) || owner.revokedPeerIds.has(peerId)) {
                 return false;
             }
             // The host is the session authority: its syncs always apply.
@@ -166,8 +166,8 @@ function buildAutomergeSyncHooks(
             // The peer is still connected but has not received these changes.
             // Saying so is the whole point: the alternative is a session that
             // looks healthy while the other side silently falls behind.
-            // A send cut off by refusing a peer must not replace that message.
-            if (liveness.canWrite(owner) && !owner.refusedPeerIds.has(peerId)) {
+            // A send cut off by refusing or removing a peer must not replace that message.
+            if (liveness.canWrite(owner) && !owner.refusedPeerIds.has(peerId) && !owner.revokedPeerIds.has(peerId)) {
                 setCollaborationError('Could not send project changes to a peer — they may be out of date.');
             }
         },

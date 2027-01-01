@@ -147,6 +147,14 @@ export const PROOF_PRESETS: readonly ProofPreset[] = [
     }),
 ];
 
+/** The presets under their categories, in the order they are listed and stepped through in. */
+export const PROOF_PRESET_GROUPS: readonly { category: string; presets: readonly ProofPreset[] }[] = Array.from(
+    new Set(PROOF_PRESETS.map((entry) => entry.category))
+).map((category) => ({
+    category,
+    presets: PROOF_PRESETS.filter((entry) => entry.category === category),
+}));
+
 export function getProofFactoryPreset(id: string): ProofPreset | undefined {
     return PROOF_PRESETS.find((preset) => preset.id === id);
 }

@@ -170,17 +170,26 @@ async function pressProofSlider(
 }
 
 function selectSection(name: string): void {
-    const group = screen.getByRole('group', { name: 'Proof editor sections' });
-    fireEvent.click(within(group).getByRole('button', { name }));
-    expect(within(group).getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    const tablist = screen.getByRole('tablist', { name: 'Proof editor sections' });
+    fireEvent.click(within(tablist).getByRole('tab', { name }));
+    expect(within(tablist).getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
 }
 
 function chooseTarget(value: string): void {
     fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value } });
 }
 
-function choosePreset(value: string): void {
-    fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), { target: { value } });
+function choosePreset(presetId: string): void {
+    const preset = PROOF_PRESETS.find((entry) => entry.id === presetId);
+    if (!preset) {
+        throw new Error(`Missing Proof preset: ${presetId}`);
+    }
+    const presetsButton = screen.getByRole('button', { name: 'Presets' });
+    if (presetsButton.getAttribute('aria-expanded') !== 'true') {
+        fireEvent.click(presetsButton);
+    }
+    const popover = screen.getByRole('dialog', { name: 'Proof presets' });
+    fireEvent.click(within(popover).getByRole('button', { name: preset.name }));
 }
 
 function beginCeilingDrag(slider: HTMLElement): void {
@@ -418,26 +427,26 @@ describe('Proof cumulative disclosure in project truth', () => {
         registerProofDevice({ deviceId: 'a', bridge: { reorderModules, resetIntegrated: vi.fn() } });
         render(<ProofPanel deviceId="a" />);
         const originalPatch = getProofState('a').patch;
-        const choice = screen.getByRole('combobox', { name: 'Preset' });
+        const choice = screen.getByRole('group', { name: 'Preset' });
         const factory = PROOF_PRESETS.find(({ id }) => id === 'club');
         if (!factory) {
             throw new Error('Missing the Club / DJ factory preset');
         }
-        fireEvent.click(screen.getByRole('button', { name: 'A/B compare' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'A dry' }));
         const expected = { ...getProofPatchParameterValues(factory.patch), unrelated_parameter: 41 };
         audioEngine.updateDeviceParam.mockClear();
         choosePreset('club');
         await waitFor(() => expectProofParameters(expected));
         expect(captureUndoHistory().past).toHaveLength(2);
         expect(getProofState('a').patch).toEqual(factory.patch);
-        expect(choice).toHaveValue('club');
+        expect(choice).toHaveTextContent(/^Club \/ DJ$/);
         expect(reorderModules).toHaveBeenLastCalledWith(factory.patch.chainOrder);
 
         audioEngine.updateDeviceParam.mockClear();
         await act(() => undo());
         expectProofParameters(initial);
         expect(getProofState('a').patch).toEqual(originalPatch);
-        expect(choice).not.toHaveValue('club');
+        expect(choice).not.toHaveTextContent(/^Club \/ DJ$/);
         expect(reorderModules).toHaveBeenLastCalledWith(originalPatch.chainOrder);
         expect(audioEngine.updateDevicePatch).toHaveBeenLastCalledWith('track', 'a', {
             chain_order_0: 3,
@@ -459,7 +468,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         await act(() => redo());
         expectProofParameters(expected);
         expect(getProofState('a').patch).toEqual(factory.patch);
-        expect(choice).toHaveValue('club');
+        expect(choice).toHaveTextContent(/^Club \/ DJ$/);
         expect(reorderModules).toHaveBeenLastCalledWith(factory.patch.chainOrder);
     });
 
@@ -482,9 +491,11 @@ describe('Proof cumulative disclosure in project truth', () => {
     it('reapplies a selected preset and leaves a saved custom Target untouched', async () => {
         render(<ProofPanel deviceId="a" />);
         choosePreset('streaming');
-        await waitFor(() => expect(screen.getByRole('combobox', { name: 'Preset' })).toHaveValue('streaming'));
+        await waitFor(() =>
+            expect(screen.getByRole('group', { name: 'Preset' })).toHaveTextContent(/^Streaming Master$/)
+        );
         audioEngine.updateDeviceParam.mockClear();
-        fireEvent.click(screen.getByRole('button', { name: 'Apply preset' }));
+        choosePreset('streaming');
         await waitFor(() =>
             expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('track', 'a', 'lim_ceiling', -1)
         );
@@ -500,25 +511,25 @@ describe('Proof cumulative disclosure in project truth', () => {
 
     it('recovers explicit preset identity through target Undo and the saved session history', async () => {
         render(<ProofPanel deviceId="a" />);
-        const preset = screen.getByRole('combobox', { name: 'Preset' });
+        const preset = screen.getByRole('group', { name: 'Preset' });
         const target = screen.getByRole('combobox', { name: 'Target' });
         choosePreset('streaming');
-        await waitFor(() => expect(preset).toHaveValue('streaming'));
+        await waitFor(() => expect(preset).toHaveTextContent(/^Streaming Master$/));
         const history = captureUndoHistory();
         expect(history.past).toHaveLength(1);
 
         audioEngine.updateDeviceParam.mockClear();
         await act(() => selectProofPatch('a', { kind: 'preset', presetId: 'streaming' }));
-        expect(preset).toHaveValue('streaming');
+        expect(preset).toHaveTextContent(/^Streaming Master$/);
         expect(captureUndoHistory()).toEqual(history);
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('track', 'a', 'lim_ceiling', -1);
         await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Apply target' })));
-        expect(preset).toHaveValue('streaming');
+        expect(preset).toHaveTextContent(/^Streaming Master$/);
         expect(captureUndoHistory()).toEqual(history);
 
         chooseTarget('broadcast');
         await waitFor(() => expect(target).toHaveValue('broadcast'));
-        expect(preset).not.toHaveValue('streaming');
+        expect(preset).toHaveTextContent(/^Custom · Streaming Master$/);
         expect(getProofState('a').patch.name).toBe('Streaming Master');
         expect(captureUndoHistory().past).toHaveLength(2);
         stampSessionUndoWitness();
@@ -527,7 +538,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(captureUndoHistory().past).toHaveLength(2);
 
         await act(() => undo());
-        expect(preset).toHaveValue('streaming');
+        expect(preset).toHaveTextContent(/^Streaming Master$/);
         expect(target).toHaveValue('streaming');
         expect(getProofState('a').patch.name).toBe('Streaming Master');
         stampSessionUndoWitness();
@@ -535,16 +546,16 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(captureUndoHistory().future).toHaveLength(1);
 
         await act(() => redo());
-        expect(preset).not.toHaveValue('streaming');
+        expect(preset).toHaveTextContent(/^Custom · Streaming Master$/);
         expect(target).toHaveValue('broadcast');
         expect(getProofState('a').patch.name).toBe('Streaming Master');
 
         chooseTarget('streaming');
         await waitFor(() => expect(target).toHaveValue('streaming'));
-        expect(preset).not.toHaveValue('streaming');
+        expect(preset).toHaveTextContent(/^Custom · Streaming Master$/);
         const numericallyEqual = captureUndoHistory();
         choosePreset('streaming');
-        await waitFor(() => expect(preset).toHaveValue('streaming'));
+        await waitFor(() => expect(preset).toHaveTextContent(/^Streaming Master$/));
         expect(captureUndoHistory()).toEqual(numericallyEqual);
     });
 
@@ -764,7 +775,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             chain_order_4: 4,
         });
         render(<ProofPanel deviceId="a" />);
-        const macros = screen.getByRole('region', { name: 'Macros controls' });
+        const macros = screen.getByRole('region', { name: 'Chain controls' });
         const groups = within(macros)
             .getAllByRole('group')
             .filter((group) => group.getAttribute('aria-label')?.endsWith(' stage'));
@@ -801,7 +812,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         render(<ProofPanel deviceId="a" />);
         const history = captureUndoHistory();
         const patch = getProofState('a').patch;
-        const sections = ['Macros', 'EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter', 'Signal Chain', 'Metering'];
+        const sections = ['Chain', 'EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter', 'Metering'];
         for (const section of sections) {
             selectSection(section);
             expect(screen.getByRole('region', { name: `${section} controls` })).toBeVisible();
@@ -836,11 +847,15 @@ describe('Proof cumulative disclosure in project truth', () => {
     it('resets section selection when replacing the device while retaining restored ceiling', async () => {
         seedProofParameters({ lim_ceiling: -1.1 });
         const panel = render(<ProofPanel deviceId="a" />);
-        selectSection('Signal Chain');
+        selectSection('Metering');
         panel.rerender(<ProofPanel deviceId="b" />);
-        expect(screen.getByRole('button', { name: 'Macros' })).toHaveAttribute('aria-pressed', 'true');
+        expect(
+            within(screen.getByRole('tablist', { name: 'Proof editor sections' })).getByRole('tab', { name: 'Chain' })
+        ).toHaveAttribute('aria-selected', 'true');
         panel.rerender(<ProofPanel deviceId="a" />);
-        expect(screen.getByRole('button', { name: 'Macros' })).toHaveAttribute('aria-pressed', 'true');
+        expect(
+            within(screen.getByRole('tablist', { name: 'Proof editor sections' })).getByRole('tab', { name: 'Chain' })
+        ).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute('aria-valuenow', '-1.1');
     });
 
@@ -901,23 +916,14 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(getProofState('a').patch).toBe(instance.patch);
         expect(getProofState('a').tapPeaks).toBe(instance.tapPeaks);
         expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual({ version: 1, data: { uiLevel: 4 } });
-        selectSection('Signal Chain');
+        selectSection('Chain');
         expect(screen.getByRole('group', { name: 'Signal Chain Order' })).toBeVisible();
     });
 
     it('announces one loudness warning across sections', async () => {
         updateProofMeters('a', { ...getProofState('a'), integratedLufs: -4 });
         render(<ProofPanel deviceId="a" />);
-        for (const section of [
-            'Macros',
-            'EQ',
-            'Dynamics',
-            'Imager',
-            'Exciter',
-            'Limiter',
-            'Signal Chain',
-            'Metering',
-        ]) {
+        for (const section of ['Chain', 'EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter', 'Metering']) {
             selectSection(section);
             expect(screen.getByRole('alert')).toHaveTextContent(/LUFS/);
         }
@@ -937,7 +943,8 @@ describe('Proof cumulative disclosure in project truth', () => {
         const history = captureUndoHistory();
         render(<ProofPanel deviceId="a" />);
         const desk = within(screen.getByRole('region', { name: 'Listening comparison' }));
-        expect(desk.getByRole('button', { name: 'A/B compare' })).toBeVisible();
+        const compareGroup = screen.getByRole('radiogroup', { name: 'A/B compare' });
+        expect(compareGroup).toBeVisible();
         expect(desk.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
         expect(desk.getByText('Ceiling -1.0 dBTP')).toBeVisible();
         expect(
@@ -967,10 +974,11 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-17.0 LUFS');
         expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-3.0 dBTP');
         expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('5.0 LU');
-        const compare = desk.getByRole('button', { name: 'A/B compare' });
-        fireEvent.click(compare);
-        expect(compare).toHaveAttribute('aria-pressed', 'true');
-        expect(compare).toHaveTextContent('A / dry');
+        const dry = within(compareGroup).getByRole('radio', { name: 'A dry' });
+        const wet = within(compareGroup).getByRole('radio', { name: 'B wet' });
+        fireEvent.click(dry);
+        expect(dry).toHaveAttribute('aria-checked', 'true');
+        expect(wet).toHaveAttribute('aria-checked', 'false');
         expect(audioEngine.updateDeviceParam.mock.calls.map((args) => args.slice(0, 4))).toContainEqual([
             'track',
             'a',
@@ -996,23 +1004,25 @@ describe('Proof cumulative disclosure in project truth', () => {
         // E2E continues to exercise application mount, device routing and saved
         // disclosure integration.
         render(<ProofPanel deviceId="a" />);
-        const compare = screen.getByRole('button', { name: 'A/B compare' });
+        const compare = screen.getByRole('radiogroup', { name: 'A/B compare' });
+        const dry = within(compare).getByRole('radio', { name: 'A dry' });
+        const wet = within(compare).getByRole('radio', { name: 'B wet' });
 
-        expect(compare).toHaveAttribute('aria-pressed', 'false');
-        expect(compare).toHaveTextContent('B / wet');
+        expect(dry).toHaveAttribute('aria-checked', 'false');
+        expect(wet).toHaveAttribute('aria-checked', 'true');
         expect(getProofState('a').abBypass).toBe(false);
 
-        fireEvent.click(compare);
+        fireEvent.click(dry);
         await waitFor(() => {
-            expect(compare).toHaveAttribute('aria-pressed', 'true');
-            expect(compare).toHaveTextContent('A / dry');
+            expect(dry).toHaveAttribute('aria-checked', 'true');
+            expect(wet).toHaveAttribute('aria-checked', 'false');
             expect(getProofState('a').abBypass).toBe(true);
         });
 
-        fireEvent.click(compare);
+        fireEvent.click(wet);
         await waitFor(() => {
-            expect(compare).toHaveAttribute('aria-pressed', 'false');
-            expect(compare).toHaveTextContent('B / wet');
+            expect(dry).toHaveAttribute('aria-checked', 'false');
+            expect(wet).toHaveAttribute('aria-checked', 'true');
             expect(getProofState('a').abBypass).toBe(false);
         });
 
@@ -1335,7 +1345,7 @@ describe('Proof cumulative disclosure in project truth', () => {
 
     it('settles successive ceiling releases before the bypass write waiting on them', async () => {
         render(<ProofPanel deviceId="a" />);
-        selectSection('Macros');
+        selectSection('Chain');
         const entered = Promise.withResolvers<void>();
         const held = Promise.withResolvers<void>();
         const barrier = transactSnapshot(async () => {
@@ -1516,7 +1526,7 @@ describe('Proof cumulative disclosure in project truth', () => {
 
     it('refuses the held release and its waiting bypass when the owner freezes during admission', async () => {
         render(<ProofPanel deviceId="a" />);
-        selectSection('Macros');
+        selectSection('Chain');
         const entered = Promise.withResolvers<void>();
         const held = Promise.withResolvers<void>();
         const barrier = transactSnapshot(async (snapshotTransaction) => {
@@ -1590,7 +1600,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(getProofState('a').patch.limCeiling).toBeCloseTo(-0.9, 12);
         expect(projectParameter('b', 'lim_ceiling')).toBeUndefined();
 
-        selectSection('Macros');
+        selectSection('Chain');
         await pressProofSlider('Master limiter ceiling', -0.9, -0.8, 'lim_ceiling');
         expect(getProofState('a').patch.limCeiling).toBeCloseTo(-0.8, 12);
 

@@ -91,11 +91,15 @@ vi.mock('#/modules/Transport/stores', async () => {
         timeSignatureMapStore: createStore({ initialData: { changes: [] } }),
     };
 });
-vi.mock('#/modules/Transport/useCases', () => ({
-    createMusicalPositionProjector: vi.fn(),
-    beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
-    secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
-}));
+vi.mock('#/modules/Transport/useCases', async () => {
+    const { mockGetConstantMeterInRange } = await import('../../../__tests__/constantMeterInRangeMock');
+    return {
+        createMusicalPositionProjector: vi.fn(),
+        beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
+        getConstantMeterInRange: mockGetConstantMeterInRange,
+        secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
+    };
+});
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser }));
 
 function createBuffer(channels: number, length: number, sampleRate: number): AudioBuffer {
@@ -371,7 +375,9 @@ describe('Loop Station first-pass Record', () => {
             expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25500);
             expect(readSlot('slot-a')).toMatchObject({ state: 'queuedFinish', layers: [] });
             input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
-            await vi.waitFor(() => expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3 }));
+            await vi.waitFor(() =>
+                expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3, recordedBeatsPerBar: 3 })
+            );
             expect(audio.cacheAudioBuffer).toHaveBeenCalledTimes(1);
             expect(audio.playLoopStationBuffer).not.toHaveBeenCalled();
             triggerSlot('slot-a');
@@ -465,7 +471,9 @@ describe('Loop Station first-pass Record', () => {
         toggleRecord('slot-a');
         expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25500);
         input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
-        await vi.waitFor(() => expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3 }));
+        await vi.waitFor(() =>
+            expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3, recordedBeatsPerBar: 3 })
+        );
         expect(gesture.read).not.toHaveBeenCalled();
     });
 
@@ -533,6 +541,12 @@ describe('Loop Station first-pass Record', () => {
                 slots: [slot('slot-a', { quantize: policy !== 'slot off' })],
             });
             transportStore.set({ ...defaultTransportState, isPlaying: policy !== 'parked' });
+            gesture.read.mockReturnValue({
+                beat: 0,
+                audioTimeSeconds: 23,
+                pendingLoopSeam: null,
+                seamsCrossed: 0,
+            });
             toggleRecord('slot-a');
             expect(readSlot('slot-a')?.state).toBe('waiting');
             expect(startCapture).toHaveBeenCalledExactlyOnceWith({
@@ -546,7 +560,7 @@ describe('Loop Station first-pass Record', () => {
                     latencySeconds: expect.any(Number),
                 }),
             });
-            expect(gesture.read).not.toHaveBeenCalled();
+            expect(gesture.read).toHaveBeenCalledTimes(policy === 'parked' ? 0 : 1);
         }
     );
 
@@ -611,7 +625,12 @@ describe('Loop Station first-pass Record', () => {
 
         expect(loopStationProjectRevisionStore.value).toBe(1);
         const committed = readSlot('slot-a');
-        expect(committed).toMatchObject({ state: 'playing', lengthBeats: 0.08, layers: [{ layerIndex: 0 }] });
+        expect(committed).toMatchObject({
+            state: 'playing',
+            lengthBeats: 0.08,
+            recordedBeatsPerBar: 4,
+            layers: [{ layerIndex: 0 }],
+        });
         const bufferId = committed?.audioBufferId;
         const buffer = bufferId && audio.buffers.get(bufferId);
         if (!buffer) {

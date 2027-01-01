@@ -368,12 +368,12 @@ function deviceWrites(deviceId: string): Array<[string, number]> {
 }
 
 function selectSection(name: string): void {
-    fireEvent.click(within(screen.getByRole('group', { name: 'Proof editor sections' })).getByRole('button', { name }));
+    fireEvent.click(within(screen.getByRole('tablist', { name: 'Proof editor sections' })).getByRole('tab', { name }));
 }
 
 function renderProofPanel() {
     const rendered = render(<ProofPanel deviceId={DEVICE_ID} />);
-    const section = ({ 1: 'Macros', 2: 'Macros', 3: 'EQ', 4: 'Signal Chain', 5: 'Metering' } as const)[
+    const section = ({ 1: 'Chain', 2: 'Chain', 3: 'EQ', 4: 'Chain', 5: 'Metering' } as const)[
         getProofState(DEVICE_ID).uiLevel
     ];
     selectSection(section);
@@ -500,10 +500,12 @@ afterEach(() => {
 });
 
 describe('ProofPanel', () => {
-    it('opens Signal Chain independently of the stored detail level', () => {
+    it('opens Chain independently of the stored detail level', () => {
         render(<ProofPanel deviceId="a" />);
-        const sections = screen.getByRole('group', { name: 'Proof editor sections' });
-        fireEvent.click(within(sections).getByRole('button', { name: 'Signal Chain' }));
+        const sections = screen.getByRole('tablist', { name: 'Proof editor sections' });
+        fireEvent.click(within(sections).getByRole('tab', { name: 'Metering' }));
+        expect(screen.queryByRole('group', { name: 'Signal Chain Order' })).not.toBeInTheDocument();
+        fireEvent.click(within(sections).getByRole('tab', { name: 'Chain' }));
         expect(screen.getByRole('group', { name: 'Signal Chain Order' })).toHaveAttribute(
             'aria-labelledby',
             'a-chain-order-label'
@@ -515,25 +517,31 @@ describe('ProofPanel', () => {
         seedState({ patch: { ...patch, chainOrder: [0, 2, 1, 3, 4], limCeiling: -3 } });
         const { unmount } = renderProofPanel();
 
-        const stages = screen.getByRole('group', { name: 'Processing stages in signal order' });
-        expect(
-            within(stages)
-                .getAllByRole('button')
-                .map((button) => button.textContent)
-        ).toEqual(['EQ', 'Imager', 'Dynamics', 'Exciter', 'Limiter']);
+        const chainControls = screen.getByRole('region', { name: 'Chain controls' });
+        const stageGroups = within(chainControls)
+            .getAllByRole('group')
+            .filter((group) => group.getAttribute('aria-label')?.endsWith(' stage'));
+        expect(stageGroups.map((group) => group.getAttribute('aria-label'))).toEqual([
+            'EQ stage',
+            'Imager stage',
+            'Dynamics stage',
+            'Exciter stage',
+            'Limiter stage',
+        ]);
         expect(screen.getByRole('slider', { name: /^Master limiter ceiling$/ })).toHaveAttribute('aria-valuenow', '-3');
         const bypass = screen.getByRole('button', { name: 'Dynamics module' });
         await act(async () => {
             fireEvent.click(bypass);
         });
         expect(bypass).toHaveAttribute('aria-pressed', 'false');
+        const sections = screen.getByRole('tablist', { name: 'Proof editor sections' });
         await act(async () => {
-            fireEvent.click(within(stages).getByRole('button', { name: 'Dynamics' }));
+            fireEvent.click(within(sections).getByRole('tab', { name: 'Dynamics' }));
         });
         expect(screen.getByRole('region', { name: 'Dynamics controls' })).toBeInTheDocument();
         expect(getProofState(DEVICE_ID).patch.dynBypassed).toBe(true);
-        expect(within(stages).getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
-        expect(within(stages).getAllByRole('button', { pressed: true })).toHaveLength(1);
+        expect(within(sections).getByRole('tab', { name: 'Dynamics' })).toHaveAttribute('aria-selected', 'true');
+        expect(within(sections).getAllByRole('tab', { selected: true })).toHaveLength(1);
         const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
         expect(ceiling).toBeInTheDocument();
         expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
@@ -542,16 +550,23 @@ describe('ProofPanel', () => {
 
     it('renders the panel for the given device without crashing', () => {
         renderProofPanel();
-        expect(screen.getByText('Mastering desk')).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Proof mastering panel' })).toBeInTheDocument();
 
-        const compareToggle = screen.getByRole('button', { name: 'A/B compare' });
-        expect(compareToggle).toHaveAttribute('aria-pressed', String(getProofState(DEVICE_ID).abBypass));
+        const compareGroup = screen.getByRole('radiogroup', { name: 'A/B compare' });
+        expect(within(compareGroup).getByRole('radio', { name: 'A dry' })).toHaveAttribute(
+            'aria-checked',
+            String(getProofState(DEVICE_ID).abBypass)
+        );
+        expect(within(compareGroup).getByRole('radio', { name: 'B wet' })).toHaveAttribute(
+            'aria-checked',
+            String(!getProofState(DEVICE_ID).abBypass)
+        );
     });
 
     it('exposes the compare control inside the mastering region', () => {
         renderProofPanel();
         const panel = screen.getByRole('region', { name: 'Proof mastering panel' });
-        const compare = within(panel).getByRole('button', { name: 'A/B compare' });
+        const compare = within(panel).getByRole('radio', { name: 'B wet' });
         compare.focus();
         expect(compare).toHaveFocus();
     });
@@ -571,13 +586,12 @@ describe('ProofPanel', () => {
     });
 
     it.each([
-        ['Macros', ['Dynamics Threshold', 'Imager Width', 'Exciter Drive']],
+        ['Chain', ['Dynamics Threshold', 'Imager Width', 'Exciter Drive', 'Input gain', 'Output gain']],
         ['EQ', ['EQ Low Cut frequency']],
         ['Dynamics', ['Dynamics Sub threshold']],
         ['Imager', ['Imager Sub width']],
         ['Exciter', ['Exciter Sub drive']],
         ['Limiter', ['Limiter ceiling']],
-        ['Signal Chain', ['Input gain', 'Output gain']],
     ])('exposes named %s controls', (section, names) => {
         renderProofPanel();
         selectSection(section);
@@ -764,7 +778,7 @@ describe('ProofPanel', () => {
         ]);
         expect(deviceWrites(OTHER_DEVICE_ID)).toEqual([]);
 
-        selectSection('Signal Chain');
+        selectSection('Chain');
         const freshKnob = screen.getByRole('slider', { name: 'Input gain' });
         const initialDeviceBGain = getProofState(OTHER_DEVICE_ID).patch.inputGain;
         fireEvent.pointerDown(freshKnob, { button: 0, pointerId: 67, clientY: 100 });
@@ -1015,7 +1029,7 @@ describe('ProofPanel', () => {
 
         const { container } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        expect(knobs).toHaveLength(3);
+        expect(knobs).toHaveLength(5);
         const exciterKnob = knobs[2]!;
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 7, clientY: 100 });
@@ -1042,7 +1056,7 @@ describe('ProofPanel', () => {
 
         const { container, unmount } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        expect(knobs).toHaveLength(3);
+        expect(knobs).toHaveLength(5);
         const exciterKnob = knobs[2]!;
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 8, clientY: 100 });
@@ -1076,9 +1090,7 @@ describe('ProofPanel', () => {
 
         expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
-        fireEvent.click(
-            within(screen.getByRole('group', { name: 'Proof editor sections' })).getByRole('button', { name: 'Macros' })
-        );
+        selectSection('Chain');
 
         await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
         expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
@@ -1106,7 +1118,8 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 15 });
         fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 15 });
-        fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), { target: { value: 'streaming' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Streaming Master' }));
 
         expect(prepareProofPatchSelection).toHaveBeenCalledExactlyOnceWith(DEVICE_ID, {
             kind: 'preset',
@@ -1443,7 +1456,8 @@ describe('ProofPanel', () => {
             fireEvent.pointerMove(knob, { pointerId: 16, clientY: 80 });
             expect(getProofState(DEVICE_ID).patch.presetId).toBeUndefined();
 
-            fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), { target: { value: 'streaming' } });
+            fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Streaming Master' }));
             expect(prepareProofPatchSelection).toHaveBeenCalledExactlyOnceWith(DEVICE_ID, {
                 kind: 'preset',
                 presetId: 'streaming',
@@ -1530,10 +1544,10 @@ describe('ProofPanel', () => {
 
         renderProofPanel();
 
-        // Clicking the compare chip routes through the engine operation and
+        // Clicking the compare segment routes through the engine operation and
         // setProofAbBypass (store) — the prior implementation poked proofStore.set
         // inline from view code.
-        fireEvent.click(screen.getByText('B / wet'));
+        fireEvent.click(screen.getByRole('radio', { name: 'A dry' }));
 
         expect(deviceWrites(DEVICE_ID)).toContainEqual(['ab_bypass', 1]);
         expect(getProofState(DEVICE_ID).abBypass).toBe(true);
@@ -1559,7 +1573,7 @@ describe('ProofPanel', () => {
 
         expect(screen.getByLabelText('Move EQ later in the chain')).toBeInTheDocument();
         expect(screen.getByLabelText('Move Limiter earlier in the chain')).toBeInTheDocument();
-        const status = within(screen.getByRole('region', { name: 'Signal Chain controls' })).getByRole('status');
+        const status = within(screen.getByRole('region', { name: 'Chain controls' })).getByRole('status');
         expect(status.parentElement).toHaveClass('relative');
         expect(status).toHaveTextContent('Signal chain order: EQ, Dynamics, Imager, Exciter, Limiter');
     });
@@ -1770,7 +1784,9 @@ describe('ProofPanel', () => {
         const projectBefore = structuredClone(trackStore.value);
 
         renderProofPanel();
-        fireEvent.click(screen.getByText('B / wet'));
+        const dry = screen.getByRole('radio', { name: 'A dry' });
+        const wet = screen.getByRole('radio', { name: 'B wet' });
+        fireEvent.click(dry);
 
         // `ab_bypass` is runtime state: a persisted 1 replays as a fully
         // bypassed Proof chain on the next project load.
@@ -1778,11 +1794,13 @@ describe('ProofPanel', () => {
         expect(getProofState(DEVICE_ID).abBypass).toBe(true);
         expect(persistDevicePatch).not.toHaveBeenCalled();
         expect(executeUserAppAction).not.toHaveBeenCalled();
-        expect(screen.getByText('A / dry')).toBeInTheDocument();
+        expect(dry).toHaveAttribute('aria-checked', 'true');
+        expect(wet).toHaveAttribute('aria-checked', 'false');
         expect(trackStore.value).toEqual(projectBefore);
-        fireEvent.click(screen.getByText('A / dry'));
+        fireEvent.click(wet);
         expect(deviceWrites(DEVICE_ID)).toContainEqual(['ab_bypass', 0]);
-        expect(screen.getByText('B / wet')).toBeInTheDocument();
+        expect(dry).toHaveAttribute('aria-checked', 'false');
+        expect(wet).toHaveAttribute('aria-checked', 'true');
         expect(getProofState(DEVICE_ID).abBypass).toBe(false);
         expect(persistDevicePatch).not.toHaveBeenCalled();
         expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -1895,6 +1913,7 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 2 });
 
         renderProofPanel();
+        selectSection('EQ');
 
         expect(screen.queryByText('Output Gain')).not.toBeInTheDocument();
     });
@@ -1929,12 +1948,11 @@ describe('ProofPanel', () => {
         (element?.className ?? '').split(/\s+/).filter((token) => token.startsWith('min-h-'));
 
     it('keeps the faceplate overflow-auto with no min-height floor so it scrolls instead of clipping', () => {
-        const { container } = renderProofPanel();
-        const faceplate = container.querySelector<HTMLElement>('.proof-faceplate');
-        expect(faceplate).not.toBeNull();
+        renderProofPanel();
+        const faceplate = screen.getByRole('region', { name: 'Proof mastering panel' });
         expect(faceplate).toHaveClass('h-full');
         expect(faceplate).toHaveClass('overflow-y-auto');
-        expect(faceplate?.tagName).toBe('SECTION');
+        expect(faceplate.tagName).toBe('SECTION');
         expect(faceplate).toHaveAttribute('tabindex', '0');
         expect(faceplate).toHaveClass('[&>*]:shrink-0');
         expect(faceplate).not.toHaveClass('overflow-hidden');
@@ -1942,8 +1960,9 @@ describe('ProofPanel', () => {
     });
 
     it('lets the readout grid shrink inside the scroll region', () => {
-        const { container } = renderProofPanel();
-        const grid = container.querySelector<HTMLElement>('.proof-faceplate .grid');
+        renderProofPanel();
+        const comparison = screen.getByRole('region', { name: 'Listening comparison' });
+        const grid = comparison.querySelector<HTMLElement>('.grid');
         expect(grid).toHaveClass('min-w-0');
     });
 });

@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 
 import { type CommandEntry } from '../../models/CommandEntry';
-import { discoverCommands, fuzzyMatch, searchCommands, updateRecentCommandIds } from '../CommandSearch';
+import {
+    discoverCommands,
+    fuzzyMatch,
+    groupSearchResults,
+    searchCommands,
+    updateRecentCommandIds,
+} from '../CommandSearch';
 
 type TestCommandEntry = CommandEntry<() => void>;
 
@@ -58,7 +64,7 @@ describe('searchCommands', () => {
         expect(searchCommands(registry, 'zzzz')).toEqual([]);
     });
 
-    it('ranks label matches above broad fuzzy description matches', () => {
+    it('excludes weak subsequence fuzzy matches when strong matches exist', () => {
         const quantizeRegistry = [
             entry({
                 id: 'analyze',
@@ -75,11 +81,10 @@ describe('searchCommands', () => {
             'notes',
             'elastic',
             'audio',
-            'analyze',
         ]);
     });
 
-    it('ranks exact, prefix, substring, description, category, and fuzzy matches in that order', () => {
+    it('ranks exact, prefix, substring, description, and category matches while excluding weak fuzzy matches', () => {
         const rankedRegistry = [
             entry({ id: 'fuzzy', label: 'Q-U-A-N-T-I-Z-E', description: 'Nothing relevant' }),
             entry({ id: 'category', label: 'Settings', description: 'Nothing relevant', category: 'Quantize' }),
@@ -95,8 +100,55 @@ describe('searchCommands', () => {
             'substring',
             'description',
             'category',
-            'fuzzy',
         ]);
+    });
+
+    it('returns weak subsequence fuzzy matches only when no strong match exists', () => {
+        const weakOnlyRegistry = [
+            entry({ id: 'fuzzy-category', label: 'Other', description: 'Nothing', category: 'Q-U-A-N-T-I-Z-E' }),
+            entry({ id: 'fuzzy-description', label: 'Other', description: 'Q-U-A-N-T-I-Z-E' }),
+            entry({ id: 'fuzzy-label', label: 'Q-U-A-N-T-I-Z-E', description: 'Nothing' }),
+        ];
+
+        expect(searchCommands(weakOnlyRegistry, 'quantize').map((command) => command.id)).toEqual([
+            'fuzzy-label',
+            'fuzzy-description',
+            'fuzzy-category',
+        ]);
+    });
+});
+
+describe('groupSearchResults', () => {
+    it('groups ranked results once per category ordered by best match and preserves within-category order', () => {
+        const ranked = [
+            entry({ id: 'tool-automation', label: 'Automation Tool', category: 'Tools' }),
+            entry({ id: 'scale-automation', label: 'Scale Automation', category: 'Automation' }),
+            entry({ id: 'invert-automation', label: 'Invert Automation', category: 'Automation' }),
+            entry({ id: 'toggle-automation-panel', label: 'Toggle Automation Panel', category: 'View' }),
+            entry({ id: 'thin-automation', label: 'Thin Automation Points', category: 'Automation' }),
+            entry({ id: 'auto-fix-mix', label: 'Auto-Fix Mix', category: 'AI' }),
+        ];
+
+        expect(
+            groupSearchResults(ranked).map((group) => ({
+                id: group.id,
+                label: group.label,
+                ids: group.entries.map((command) => command.id),
+            }))
+        ).toEqual([
+            { id: 'category-Tools', label: 'Tools', ids: ['tool-automation'] },
+            {
+                id: 'category-Automation',
+                label: 'Automation',
+                ids: ['scale-automation', 'invert-automation', 'thin-automation'],
+            },
+            { id: 'category-View', label: 'View', ids: ['toggle-automation-panel'] },
+            { id: 'category-AI', label: 'AI', ids: ['auto-fix-mix'] },
+        ]);
+    });
+
+    it('returns an empty array when given no results', () => {
+        expect(groupSearchResults([])).toEqual([]);
     });
 });
 

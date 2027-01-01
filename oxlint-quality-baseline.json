@@ -8776,11 +8776,6 @@
             "count": 4
         }
     },
-    "src/modules/Command/presentations/views/UndoHistoryPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Command/repositories/createLocalStorageCommandBatchIdempotencyRepository.ts": {
         "eslint/complexity": {
             "count": 1
@@ -9413,11 +9408,6 @@
     },
     "src/modules/Command/useCases/versionedCommandArgumentKeys.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/CommandInterface/presentations/views/CommandPalette.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -12718,11 +12708,6 @@
     },
     "src/modules/SampleLibrary/useCases/resolveMappedLibraryAssetCandidate.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/SessionLauncher/useCases/sessionLaunch/toggleSessionSlot.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },

@@ -32,7 +32,7 @@ export const SessionSlot = ({ trackId, trackName, sceneIndex, clip, launched }: 
                 className={cn(CLIP_KEY_CLASS_NAME, HOVER_EDGE_CLASS_NAME, launched && 'daw-forced-on')}
                 aria-label={`${trackName} scene ${sceneIndex + 1} - ${clip.name}`}
                 aria-pressed={launched}
-                onClick={() => toggleSessionSlot(trackId, sceneIndex)}
+                onClick={() => toggleSessionSlot(trackId, clip.id)}
             >
                 <ClipFace trackId={trackId} clipId={clip.id} marker={launched ? <LED on size="xs" /> : undefined} />
             </Button>
