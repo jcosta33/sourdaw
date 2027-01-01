@@ -510,7 +510,9 @@ describe('createProjectBackup', () => {
         const workspaceRoot = new InMemoryBackupDirectory('SourdawWorkspace');
         const projectsDir = await workspaceRoot.getDirectoryHandle('projects', { create: true });
         const projectDir = await projectsDir.getDirectoryHandle('project-1', { create: true });
-        vi.mocked(projectDirectoryBinding.loadProjectDirectoryRoot).mockResolvedValue(workspaceRoot.asDirectoryHandle());
+        vi.mocked(projectDirectoryBinding.loadProjectDirectoryRoot).mockResolvedValue(
+            workspaceRoot.asDirectoryHandle()
+        );
 
         // 1. Granted on workspace root: writes into projects/<projectId>/backups/.
         const createdAt = Date.UTC(2027, 0, 15, 8, 5, 9);
