@@ -1023,6 +1023,7 @@ vi.mock('#/modules/Toaster/useCases', async (importOriginal) => {
 vi.mock('#/modules/Transport/useCases', () => ({
     getTransportHandlers: sentinelHandlers('Transport'),
     getTransportState: callbackWiring.getTransportState,
+    initRecoverableRecordingTracking: noop,
     readOwnedAppliedAutomationValue: callbackWiring.readOwnedAppliedAutomationValue,
     createMusicalPositionProjector: noop,
     createSamplePositionProjector: noop,

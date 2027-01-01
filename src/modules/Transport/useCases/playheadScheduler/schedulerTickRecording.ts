@@ -8,6 +8,7 @@ import {
     updateClip,
 } from '#/modules/Arrangement/useCases';
 import { cacheAudioBuffer, getCompensationDelay, startAudioRecording } from '#/modules/AudioEngine/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { beatAtSecondsFromAnchor, secondsBetweenBeats } from '../../models/TempoMap';
@@ -453,7 +454,13 @@ function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession,
             admission.trackId,
             (result) => handleAudioCaptureTerminal(phase, punchSession, admission, result),
             admission.inputId,
-            admission.captureClock.setReader
+            admission.captureClock.setReader,
+            {
+                projectId: getSettledProjectId() ?? null,
+                trackName: track.name,
+                startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
+                latencySeconds: admission.latencySeconds,
+            }
         )
     )
         .then((started) => {

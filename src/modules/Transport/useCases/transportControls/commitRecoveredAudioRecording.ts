@@ -29,20 +29,11 @@ async function retainRecoveredPcm(bufferId: string): Promise<void> {
     }
 }
 
-/** A finite terminal outcome; this says kept, never already saved. */
-export function commitRecoveredAudioRecording(
-    clip: Parameters<typeof prepareRecoveredRecording>[0],
-    endBeat: number,
+function dispatchRecoveredCommit(
+    recovered: Parameters<typeof commitRecording>[0],
+    bufferId: string,
     shouldExecute?: () => boolean
-): Promise<void | 'refused'> {
-    if (shouldExecute?.() === false) {
-        return Promise.resolve('refused');
-    }
-    const recovered = prepareRecoveredRecording(clip, endBeat);
-    if (!recovered || !recovered.audioBufferId) {
-        return Promise.resolve();
-    }
-    const bufferId = recovered.audioBufferId;
+): Promise<void | 'refused' | 'failed'> {
     const closing = commitRecording(recovered, undefined, { shouldExecute })
         .then(() => {
             notifyUser('Audio kept as a muted recording. Align it before playback, then save your project.', 'warning');
@@ -65,8 +56,31 @@ export function commitRecoveredAudioRecording(
                 'The recovered audio could not be added to this project. Keep the project open and try saving again.',
                 'error'
             );
-            return undefined;
+            return 'failed' as const;
         });
     recordingLifecycle.trackCommit(closing);
     return closing;
+}
+
+/** A finite terminal outcome; this says kept, never already saved. */
+export function commitRecoveredAudioRecording(
+    clip: Parameters<typeof prepareRecoveredRecording>[0],
+    endBeat: number,
+    shouldExecute?: () => boolean,
+    options?: { crashedTake?: boolean }
+): Promise<void | 'refused' | 'failed'> {
+    if (shouldExecute?.() === false) {
+        return Promise.resolve('refused');
+    }
+    if (options?.crashedTake) {
+        if (!clip.audioBufferId) {
+            return Promise.resolve('failed');
+        }
+        return dispatchRecoveredCommit(clip, clip.audioBufferId, shouldExecute);
+    }
+    const recovered = prepareRecoveredRecording(clip, endBeat);
+    if (!recovered || !recovered.audioBufferId) {
+        return Promise.resolve();
+    }
+    return dispatchRecoveredCommit(recovered, recovered.audioBufferId, shouldExecute);
 }

@@ -136,6 +136,7 @@ import {
 } from '#/modules/Toaster/useCases';
 import {
     getTransportState,
+    initRecoverableRecordingTracking,
     prepareTimelineMapTimeOperation,
     prepareTimelineMapStateRestore,
     isValidTimelineMapStateRestorePlan,
@@ -493,6 +494,7 @@ function startProjectObservers(): void {
     startMainThreadLongTaskObservation();
     initProjectDirtyTracking(loopStationProjectRevisionStore.subscribe, setlistProjectRevisionStore.subscribe);
     initMissingMediaTracking();
+    initRecoverableRecordingTracking();
     initGrooveTemplateDirtyTracking();
     // Edits made inside a hosted plugin's own editor never pass through this app,
     // so no store changes and neither subscription above sees them.

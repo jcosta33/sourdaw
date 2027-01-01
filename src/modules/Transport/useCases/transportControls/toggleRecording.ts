@@ -12,6 +12,7 @@ import {
     openCachedAudioBufferHold,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getTempoAtBeat, samplesToBeat, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
@@ -434,7 +435,13 @@ async function beginActualRecording(
                     stillOwnsCaptureRoot() &&
                     !captureClock.nativeOwned &&
                     captureClocks.nativeClock.read(ctx).carrier === 'browser'
-            )
+            ),
+            {
+                projectId: getSettledProjectId() ?? null,
+                trackName: track.name,
+                startBeat: anchorBeat ?? getTransportState()?.playheadPosition ?? 0,
+                latencySeconds: totalLatencySec,
+            }
         );
     });
 

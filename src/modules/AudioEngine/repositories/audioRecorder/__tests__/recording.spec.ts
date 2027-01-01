@@ -2,8 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { logger } from '#/infra/logger/appLogger';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
+import {
+    parseRecordingTempId,
+    recordingLockName,
+    recordingMetaFileName,
+} from '../../../models/RecordingRecovery';
 import { startAudioRecording } from '../recording';
 import { stopAudioRecording } from '../stopAudioRecording';
 
@@ -366,5 +372,117 @@ describe('startAudioRecording', () => {
 
         await expect(startAudioRecording('track-both-c', vi.fn())).resolves.toBe(true);
         expect(globalThis.navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+    });
+
+    it('acquires the take Web Lock and writes arrangement recovery metadata before starting the worker', async () => {
+        const originalStorage = Object.getOwnPropertyDescriptor(navigator, 'storage');
+        const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+        const files = new Map<string, string>();
+        const events: string[] = [];
+        const lockManager = createControlledLockManager();
+        Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager.locks });
+        Object.defineProperty(navigator, 'storage', {
+            configurable: true,
+            value: {
+                getDirectory: async () => ({
+                    getFileHandle: async (name: string) => ({
+                        createWritable: async () => {
+                            let content = '';
+                            return {
+                                write: async (chunk: string) => {
+                                    content = chunk;
+                                },
+                                close: async () => {
+                                    events.push(`meta:${name}`);
+                                    files.set(name, content);
+                                },
+                                abort: async () => {},
+                            };
+                        },
+                    }),
+                    removeEntry: async (name: string) => {
+                        files.delete(name);
+                    },
+                }),
+            },
+        });
+        let workerInitTempFile: string | undefined;
+        vi.stubGlobal(
+            'Worker',
+            class {
+                onmessage: ((event: { data: unknown }) => void) | null = null;
+                postMessage = vi.fn((msg: { type: string; tempFile?: string }) => {
+                    if (msg.type === 'init' && msg.tempFile) {
+                        workerInitTempFile = msg.tempFile;
+                        events.push(`worker-init:${msg.tempFile}`);
+                    }
+                });
+                terminate = vi.fn();
+            }
+        );
+
+        try {
+            const started = await startAudioRecording('track-meta', vi.fn(), null, undefined, {
+                projectId: 'proj-42',
+                trackName: 'Bass',
+                startBeat: 16,
+                latencySeconds: 0.008,
+                startedAtMs: 1_700_000_000_000,
+            });
+            expect(started).toBe(true);
+            if (!workerInitTempFile) {
+                throw new Error('Expected worker init tempFile');
+            }
+            const takeId = parseRecordingTempId(workerInitTempFile);
+            if (!takeId) {
+                throw new Error(`Expected valid tempFile, got ${workerInitTempFile}`);
+            }
+            const metaName = recordingMetaFileName(takeId);
+            expect(events).toEqual([`meta:${metaName}`, `worker-init:${workerInitTempFile}`]);
+            expect(JSON.parse(files.get(metaName) ?? '{}')).toEqual({
+                version: 1,
+                takeId,
+                tempFile: workerInitTempFile,
+                projectId: 'proj-42',
+                trackId: 'track-meta',
+                trackName: 'Bass',
+                startBeat: 16,
+                sampleRate: 48000,
+                channelCount: 1,
+                latencySeconds: 0.008,
+                startedAtMs: 1_700_000_000_000,
+                source: 'arrangement',
+            });
+            const availableWhileRecording = await lockManager.locks.request(
+                recordingLockName(takeId),
+                { ifAvailable: true },
+                (lock) => Boolean(lock)
+            );
+            expect(availableWhileRecording).toBe(false);
+
+            const stopping = stopAudioRecording();
+            await vi.advanceTimersByTimeAsync(5_000);
+            await stopping;
+            await vi.advanceTimersByTimeAsync(0);
+
+            const availableAfterStop = await lockManager.locks.request(
+                recordingLockName(takeId),
+                { ifAvailable: true },
+                (lock) => Boolean(lock)
+            );
+            expect(availableAfterStop).toBe(true);
+            expect(files.has(metaName)).toBe(false);
+        } finally {
+            if (originalStorage) {
+                Object.defineProperty(navigator, 'storage', originalStorage);
+            } else {
+                Reflect.deleteProperty(navigator, 'storage');
+            }
+            if (originalLocks) {
+                Object.defineProperty(navigator, 'locks', originalLocks);
+            } else {
+                Reflect.deleteProperty(navigator, 'locks');
+            }
+        }
     });
 });

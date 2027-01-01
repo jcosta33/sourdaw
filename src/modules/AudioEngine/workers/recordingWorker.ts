@@ -30,6 +30,17 @@ import type { RecordingAcquireDiagnostic } from '../models/RecordingRingChunk';
  */
 
 const POLL_MS = 50; // drain interval — plenty of margin ahead of worklet writes
+const SYNC_FLUSH_INTERVAL_MS = 1_000;
+
+type SyncAccessHandle = {
+    write: (buffer: ArrayBufferView | ArrayBuffer, options?: { at?: number }) => number;
+    flush: () => void;
+    close: () => void;
+};
+
+type MaybeSyncFileHandle = {
+    createSyncAccessHandle?: () => Promise<SyncAccessHandle>;
+};
 
 /**
  * Sample rate the WAV header assumes until the `init` message supplies the
@@ -108,6 +119,9 @@ let ringDiagnostics = false;
 let expectedStopCount: number | null = null;
 
 let opfsWritable: FileSystemWritableFileStream | null = null;
+let syncHandle: SyncAccessHandle | null = null;
+let writeOffset = 0;
+let lastFlushAtMs = 0;
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let active = false;
@@ -143,10 +157,19 @@ async function initWorker(
     stopRequested = false;
     workerSampleRate = sampleRate;
     sampleZeroContextFrame = null;
+    opfsWritable = null;
+    syncHandle = null;
+    writeOffset = 0;
+    lastFlushAtMs = 0;
 
     const root = await navigator.storage.getDirectory();
     const handle = await root.getFileHandle(tempFile, { create: true });
-    opfsWritable = await handle.createWritable();
+    const maybeSyncHandle: MaybeSyncFileHandle = handle;
+    if (typeof maybeSyncHandle.createSyncAccessHandle === 'function') {
+        syncHandle = await maybeSyncHandle.createSyncAccessHandle();
+    } else {
+        opfsWritable = await handle.createWritable();
+    }
 }
 
 type DrainResult = 'drained' | 'empty' | 'retry' | 'failed';
@@ -193,8 +216,48 @@ function acquireWorkerRing(
     return acquired;
 }
 
+async function reserveWavHeaderSlot(): Promise<void> {
+    if (syncHandle) {
+        const reservedHeader = buildWavHeader(0, workerSampleRate, workerChannelCount);
+        const written = syncHandle.write(reservedHeader, { at: 0 });
+        if (written !== WAV_HEADER_BYTES) {
+            throw new Error(
+                `Recording storage short header write: wrote ${String(written)} of ${String(WAV_HEADER_BYTES)} bytes`
+            );
+        }
+        syncHandle.flush();
+        writeOffset = WAV_HEADER_BYTES;
+        lastFlushAtMs = Date.now();
+        return;
+    }
+    if (opfsWritable) {
+        await opfsWritable.write(new ArrayBuffer(WAV_HEADER_BYTES));
+    }
+}
+
+async function writePcmChunk(chunk: Uint8Array<ArrayBuffer>): Promise<void> {
+    if (syncHandle) {
+        const written = syncHandle.write(chunk, { at: writeOffset });
+        if (written !== chunk.byteLength) {
+            throw new Error(
+                `Recording storage short write: wrote ${String(written)} of ${String(chunk.byteLength)} bytes`
+            );
+        }
+        writeOffset += written;
+        const nowMs = Date.now();
+        if (nowMs - lastFlushAtMs >= SYNC_FLUSH_INTERVAL_MS) {
+            syncHandle.flush();
+            lastFlushAtMs = nowMs;
+        }
+        return;
+    }
+    if (opfsWritable) {
+        await opfsWritable.write(chunk);
+    }
+}
+
 async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
-    if (!ring || !control || !opfsWritable || takeAbandoned) {
+    if (!ring || !control || (!opfsWritable && !syncHandle) || takeAbandoned) {
         return 'failed';
     }
 
@@ -202,7 +265,7 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     // payload starts at byte WAV_HEADER_BYTES. The header is patched in place on
     // stop; without this reservation it would overwrite the first ~15 samples.
     if (!headerReserved) {
-        await opfsWritable.write(new ArrayBuffer(WAV_HEADER_BYTES));
+        await reserveWavHeaderSlot();
         headerReserved = true;
     }
 
@@ -243,7 +306,7 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
         return 'failed';
     }
     const nextTotalSamples = totalSamplesWritten + chunkSamples;
-    await opfsWritable.write(chunk);
+    await writePcmChunk(chunk);
     localReadHead = nextReadHead;
     totalSamplesWritten = nextTotalSamples;
     return 'drained';
@@ -282,6 +345,14 @@ function abandonTake(message: string, ringReceipt?: object): void {
     if (pollTimer !== null) {
         clearTimeout(pollTimer);
         pollTimer = null;
+    }
+    if (syncHandle) {
+        try {
+            syncHandle.close();
+        } catch {
+            /* ignore close failure while abandoning take */
+        }
+        syncHandle = null;
     }
     if (ringReceipt) {
         self.postMessage({ type: 'error', message, ringReceipt });
@@ -338,12 +409,6 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
         );
     }
 
-    const writable = opfsWritable;
-    if (!writable) {
-        abandonTake('OPFS writable missing on stop');
-        return;
-    }
-
     if (totalSamplesWritten > 0 && sampleZeroContextFrame === null) {
         abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
     }
@@ -351,12 +416,31 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
         return;
     }
 
-    // Patch the reserved header in the original stream. Opening a preserving
+    const activeSyncHandle = syncHandle;
+    const activeWritable = opfsWritable;
+    if (!activeSyncHandle && !activeWritable) {
+        abandonTake('OPFS writable missing on stop');
+        return;
+    }
+
+    // Patch the reserved header in the original handle/stream. Opening a preserving
     // writer would copy all existing PCM into a second file.
     const header = buildWavHeader(totalSamplesWritten, workerSampleRate);
-    await writable.write({ type: 'write', position: 0, data: header });
-    await writable.close();
-    opfsWritable = null;
+    if (activeSyncHandle) {
+        const written = activeSyncHandle.write(header, { at: 0 });
+        if (written !== WAV_HEADER_BYTES) {
+            throw new Error(
+                `Recording storage short header write: wrote ${String(written)} of ${String(WAV_HEADER_BYTES)} bytes`
+            );
+        }
+        activeSyncHandle.flush();
+        activeSyncHandle.close();
+        syncHandle = null;
+    } else if (activeWritable) {
+        await activeWritable.write({ type: 'write', position: 0, data: header });
+        await activeWritable.close();
+        opfsWritable = null;
+    }
 
     self.postMessage({
         type: 'finalized',

@@ -11,6 +11,8 @@ import {
     startLoopStationCapture,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
+import { transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { runAllEffects } from '#/utils/runEffects';
 
@@ -96,6 +98,12 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
                     trackId: slot.trackId,
                     inputId: track.inputId,
                     prepareLivePreview: preview.prepare,
+                    recoveryMetadata: {
+                        projectId: getSettledProjectId() ?? null,
+                        trackName: track.name,
+                        startBeat: transportStore.value?.playheadPosition ?? 0,
+                        latencySeconds: playbackDelay,
+                    },
                 });
                 observeOverdub({
                     slotId: slot.id,

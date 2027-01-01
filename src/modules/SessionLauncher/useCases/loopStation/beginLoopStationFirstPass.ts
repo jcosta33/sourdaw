@@ -9,6 +9,7 @@ import {
     startLoopStationCapture,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
 import { captureGestureClock, DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import {
     beatAtSecondsFromAnchor,
@@ -68,6 +69,12 @@ export const beginLoopStationFirstPass = inject({ startCapture: startLoopStation
                     slotId: slot.id,
                     trackId: slot.trackId,
                     inputId: track.inputId,
+                    recoveryMetadata: {
+                        projectId: getSettledProjectId() ?? null,
+                        trackName: track.name,
+                        startBeat: timing.anchorBeat,
+                        latencySeconds: timing.playbackDelay,
+                    },
                 };
                 if (quantized) {
                     input.startFrame = quantized.start.frame;

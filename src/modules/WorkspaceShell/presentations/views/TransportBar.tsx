@@ -5,6 +5,7 @@ import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { defaultTimelineEditingState, timelineEditingStore, trackStore } from '#/modules/Arrangement/stores';
 import { MissingMediaPanel } from '#/modules/Project/presentations/views';
+import { RecoveredRecordingsPanel } from '#/modules/Transport/presentations/views';
 import { cn } from '#/utils/Styles/cn';
 
 import { windowChromeControls } from '../../useCases/windowChrome';
@@ -240,6 +241,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                             }
                         >
                             <MissingMediaPanel />
+                            <RecoveredRecordingsPanel />
                         </ProjectName>
                         <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
                     </Row>

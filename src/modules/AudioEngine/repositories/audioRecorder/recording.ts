@@ -20,11 +20,17 @@ import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingL
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
+import {
+    recordingMetaFileName,
+    recordingPcmFileName,
+    type RecordingStartRecoveryMetadata,
+} from '../../models/RecordingRecovery';
 import { isRecordingSampleCount, readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 import { AudioEngineToken } from '../../stores/audioEngineToken';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
 
+import { acquireRecordingTakeLock } from './acquireRecordingTakeLock';
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { cleanupRecordingNode } from './cleanupRecordingNode';
@@ -42,6 +48,7 @@ import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 import { settleRecordingSession } from './settleRecordingSession';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
 import { waitForRecordingSessions } from './waitForRecordingSessions';
+import { writeRecordingTakeMetadata } from './writeRecordingTakeMetadata';
 
 export { audioRecordingStore };
 export type { AudioRecordingState } from '../../stores/audioRecordingStore';
@@ -56,7 +63,8 @@ type StartAudioRecording = (
     trackId: string,
     onTerminal: RecordingTerminalCallback,
     inputId?: string | null,
-    onCaptureClock?: CaptureClockObserver
+    onCaptureClock?: CaptureClockObserver,
+    recoveryMetadata?: RecordingStartRecoveryMetadata
 ) => Promise<boolean>;
 
 export const startAudioRecording: StartAudioRecording = inject({ audioEngine: AudioEngineToken, logger })(
@@ -65,7 +73,8 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
             trackId: string,
             onTerminal: RecordingTerminalCallback,
             inputId: string | null = null,
-            onCaptureClock?: CaptureClockObserver
+            onCaptureClock?: CaptureClockObserver,
+            recoveryMetadata?: RecordingStartRecoveryMetadata
         ): Promise<boolean> {
             // One-time maintenance on the repository's first use: temp files a
             // crashed previous run left behind have no session to settle them.
@@ -76,6 +85,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
             let recordingNode: AudioWorkletNode | null = null;
             let recordingWorker: Worker | null = null;
             let registeredSession: RecordingSession | null = null;
+            let releaseTakeLock: (() => Promise<void>) | null = null;
             try {
                 const currentSession = activeSessions.get(trackId);
                 if (currentSession?.status === 'stopping') {
@@ -130,17 +140,53 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 );
                 sourceNode.connect(recordingNode);
 
+                // The main thread mints the take id and temp file name: settlement
+                // must be able to remove the entry on every path, including a
+                // worker crash that arrives before the worker has said anything.
+                const takeId = crypto.randomUUID();
+                const tempFile = recordingPcmFileName(takeId);
+                releaseTakeLock = await acquireRecordingTakeLock(takeId);
+                if (startGeneration !== recordingLifecycleState.startGeneration || activeSessions.has(trackId)) {
+                    await releaseTakeLock();
+                    releaseTakeLock = null;
+                    recordingNode.disconnect();
+                    sourceNode.disconnect();
+                    releaseSharedMediaStream(mediaStream);
+                    mediaStream = null;
+                    return false;
+                }
+                if (recoveryMetadata) {
+                    await writeRecordingTakeMetadata({
+                        version: 1,
+                        takeId,
+                        tempFile,
+                        projectId: recoveryMetadata.projectId,
+                        trackId,
+                        trackName: recoveryMetadata.trackName,
+                        startBeat: recoveryMetadata.startBeat,
+                        sampleRate: ctx.sampleRate,
+                        channelCount: 1,
+                        latencySeconds: recoveryMetadata.latencySeconds,
+                        startedAtMs: recoveryMetadata.startedAtMs ?? Date.now(),
+                        source: 'arrangement',
+                    });
+                    if (startGeneration !== recordingLifecycleState.startGeneration || activeSessions.has(trackId)) {
+                        await cleanupAbortedRecoveryMetadata(takeId, releaseTakeLock);
+                        releaseTakeLock = null;
+                        recordingNode.disconnect();
+                        sourceNode.disconnect();
+                        releaseSharedMediaStream(mediaStream);
+                        mediaStream = null;
+                        return false;
+                    }
+                }
+
                 // ── OPFS Worker ──────────────────────────────────────────────────────
                 recordingWorker = new Worker(new URL('../../workers/recordingWorker.ts', import.meta.url), {
                     type: 'module',
                 });
                 const readyRecordingNode = recordingNode;
                 const readyRecordingWorker = recordingWorker;
-
-                // The main thread mints the temp file's name: settlement must be
-                // able to remove the entry on every path, including a worker
-                // crash that arrives before the worker has said anything.
-                const tempFile = `rec-tmp-${crypto.randomUUID()}.pcm`;
 
                 const session: RecordingSession = {
                     trackId,
@@ -154,6 +200,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     stopFlushTimer: null,
                     producerStopFrameCount: null,
                     tempFile,
+                    releaseTakeLock,
                 };
                 if (hasBrowserStopClock) {
                     session.manualStop = { context: ctx, hasBrowserClock: hasBrowserStopClock };
@@ -270,6 +317,11 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     sourceNode?.disconnect();
                     releaseSharedMediaStream(mediaStream);
                 }
+                if (!sessionWasRegistered && releaseTakeLock) {
+                    await releaseTakeLock().catch((releaseError: unknown) =>
+                        logger.debug('Failed to release recording take lock after start failure', releaseError)
+                    );
+                }
                 // Every genuine start failure rejects, even one a stop raced:
                 // the start generation also moves on a punch-out, a seek or a
                 // repair, so it cannot say the musician stopped. The caller
@@ -280,6 +332,20 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
 );
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+async function cleanupAbortedRecoveryMetadata(takeId: string, releaseTakeLock: () => Promise<void>): Promise<void> {
+    const storage: Partial<StorageManager> | undefined = typeof navigator === 'undefined' ? undefined : navigator.storage;
+    try {
+        if (storage && typeof storage.getDirectory === 'function') {
+            const root = await storage.getDirectory();
+            await root.removeEntry(recordingMetaFileName(takeId));
+        }
+    } catch {
+        /* ignore missing metadata file */
+    } finally {
+        await releaseTakeLock().catch(() => undefined);
+    }
+}
 
 function recordStopPrefix(
     manualStop: NonNullable<RecordingSession['manualStop']>,

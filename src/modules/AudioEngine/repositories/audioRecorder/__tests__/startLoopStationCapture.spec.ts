@@ -2,8 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
+import {
+    parseRecordingTempId,
+    recordingLockName,
+    recordingMetaFileName,
+} from '../../../models/RecordingRecovery';
 import {
     publishInvalidRecordingInput,
     storeRecordingCorrectedQuanta,
@@ -132,6 +138,14 @@ function backingName(index: number): string {
         throw new TypeError('The worker did not claim an OPFS backing');
     }
     return init.tempFile;
+}
+
+function pairedMetaFile(tempFile: string): string {
+    const takeId = parseRecordingTempId(tempFile);
+    if (takeId === null) {
+        throw new Error(`Expected rec-tmp-*.pcm temp file, got ${tempFile}`);
+    }
+    return recordingMetaFileName(takeId);
 }
 
 function writeFloat32WavHeader(target: Uint8Array, frameCount: number, channelCount: 1 | 2, sampleRate = 48000): void {
@@ -312,7 +326,7 @@ describe('startLoopStationCapture', () => {
         });
         expect(stereo.track.stop).toHaveBeenCalledTimes(1);
         expect(liveLoopRecordingTempFiles.size).toBe(0);
-        expect(removeEntry).toHaveBeenCalledTimes(3);
+        expect(removeEntry).toHaveBeenCalledTimes(6);
     });
 
     it('disposes a pending grant without opening or stopping a successor on that same input', async () => {
@@ -511,7 +525,7 @@ describe('startLoopStationCapture', () => {
         ]);
         expect(readWindow.mock.calls[3]![2]).toBe(backing.byteLength);
         expect(getFileHandle).toHaveBeenCalledTimes(1);
-        expect(removeEntry).toHaveBeenCalledTimes(1);
+        expect(removeEntry).toHaveBeenCalledTimes(2);
     });
 
     it.each(['dispose', 'timeout'] as const)(
@@ -567,11 +581,19 @@ describe('startLoopStationCapture', () => {
             successor.stop();
             complete(1, 200, 8, 2);
             await expect(successor.terminal).resolves.toMatchObject({ kind: 'completed', sampleZeroContextFrame: 200 });
-            expect(removeEntry).toHaveBeenCalledExactlyOnceWith(successorName);
+            expect(removeEntry.mock.calls.map(([backing]) => backing)).toEqual([
+                successorName,
+                pairedMetaFile(successorName),
+            ]);
 
             pendingRead.resolve(new ArrayBuffer(262144));
-            await vi.waitFor(() => expect(removeEntry).toHaveBeenCalledWith(name));
-            expect(removeEntry.mock.calls.map(([backing]) => backing)).toEqual([successorName, name]);
+            await vi.waitFor(() => expect(removeEntry).toHaveBeenCalledWith(pairedMetaFile(name)));
+            expect(removeEntry.mock.calls.map(([backing]) => backing)).toEqual([
+                successorName,
+                pairedMetaFile(successorName),
+                name,
+                pairedMetaFile(name),
+            ]);
             expect(readWindow.mock.calls.filter(([, start]) => start >= WAV_HEADER_BYTES)).toHaveLength(2);
             expect(recordingTempFilesBeingRead.has(name)).toBe(false);
             await expect(slot.terminal).resolves.toBe(retired);
@@ -600,7 +622,7 @@ describe('startLoopStationCapture', () => {
             });
             await expect(slot.terminal).resolves.toMatchObject({ kind: 'failed' });
             expect(getFileHandle).not.toHaveBeenCalled();
-            expect(removeEntry).toHaveBeenCalledTimes(1);
+            expect(removeEntry).toHaveBeenCalledTimes(2);
         }
     );
 
@@ -628,7 +650,7 @@ describe('startLoopStationCapture', () => {
         expect(readWindow.mock.calls.filter(([, start]) => start >= WAV_HEADER_BYTES)).toHaveLength(
             kind === 'window' ? 1 : 0
         );
-        expect(removeEntry).toHaveBeenCalledTimes(1);
+        expect(removeEntry).toHaveBeenCalledTimes(2);
     });
 
     it('does not upmix a grant whose channel count is unknown', async () => {
@@ -655,5 +677,115 @@ describe('startLoopStationCapture', () => {
         expect(nodes[0]!.port.close).toHaveBeenCalledTimes(1);
         expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
         expect(getFileHandle).not.toHaveBeenCalled();
+    });
+
+    it('acquires the take Web Lock and writes loopStation recovery metadata before starting the worker', async () => {
+        const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+        const originalStorage = Object.getOwnPropertyDescriptor(navigator, 'storage');
+        const lockManager = createControlledLockManager();
+        Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager.locks });
+        const metaContents = new Map<string, string>();
+        const events: string[] = [];
+        Object.defineProperty(navigator, 'storage', {
+            configurable: true,
+            value: {
+                getDirectory: () =>
+                    Promise.resolve({
+                        getFileHandle: (name: string) =>
+                            Promise.resolve({
+                                getFile: () => Promise.reject(new Error(`Unexpected getFile for ${name}`)),
+                                createWritable: async () => {
+                                    let written = '';
+                                    return {
+                                        write: async (data: string) => {
+                                            written = data;
+                                        },
+                                        close: async () => {
+                                            events.push(`meta:${name}`);
+                                            metaContents.set(name, written);
+                                        },
+                                        abort: async () => {},
+                                    };
+                                },
+                            }),
+                        removeEntry: (name: string) => {
+                            metaContents.delete(name);
+                            return Promise.resolve();
+                        },
+                    }),
+            },
+        });
+
+        try {
+            getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+            const handle = startLoopStationCapture(
+                {
+                    slotId: 'slot-recovery',
+                    trackId: 'loop-track',
+                    inputId: 'mic',
+                    recoveryMetadata: {
+                        projectId: 'proj-loop',
+                        trackName: 'Loop 1',
+                        startBeat: 0,
+                        latencySeconds: 0.004,
+                        startedAtMs: 1_700_000_555_000,
+                    },
+                },
+                audioEngine
+            );
+            await vi.advanceTimersByTimeAsync(0);
+            expect(workers).toHaveLength(1);
+            const tempFile = backingName(0);
+            const takeId = parseRecordingTempId(tempFile);
+            if (!takeId) {
+                throw new Error(`Expected valid tempFile, got ${tempFile}`);
+            }
+            const metaName = recordingMetaFileName(takeId);
+            expect(events).toEqual([`meta:${metaName}`]);
+            expect(JSON.parse(metaContents.get(metaName) ?? '{}')).toEqual({
+                version: 1,
+                takeId,
+                tempFile,
+                projectId: 'proj-loop',
+                trackId: 'loop-track',
+                trackName: 'Loop 1',
+                startBeat: 0,
+                sampleRate: 48000,
+                channelCount: 2,
+                latencySeconds: 0.004,
+                startedAtMs: 1_700_000_555_000,
+                source: 'loopStation',
+            });
+            const availableWhileOpen = await lockManager.locks.request(
+                recordingLockName(takeId),
+                { ifAvailable: true },
+                (lock) => Boolean(lock)
+            );
+            expect(availableWhileOpen).toBe(false);
+
+            handle.dispose();
+            await expect(handle.terminal).resolves.toEqual({ kind: 'cancelled' });
+            await expect(handle.firstFrame).rejects.toThrow('Loop recording cancelled');
+            await vi.advanceTimersByTimeAsync(0);
+
+            const availableAfterDispose = await lockManager.locks.request(
+                recordingLockName(takeId),
+                { ifAvailable: true },
+                (lock) => Boolean(lock)
+            );
+            expect(availableAfterDispose).toBe(true);
+            expect(metaContents.has(metaName)).toBe(false);
+        } finally {
+            if (originalStorage) {
+                Object.defineProperty(navigator, 'storage', originalStorage);
+            } else {
+                Reflect.deleteProperty(navigator, 'storage');
+            }
+            if (originalLocks) {
+                Object.defineProperty(navigator, 'locks', originalLocks);
+            } else {
+                Reflect.deleteProperty(navigator, 'locks');
+            }
+        }
     });
 });

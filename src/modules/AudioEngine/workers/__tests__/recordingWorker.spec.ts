@@ -1189,3 +1189,190 @@ describe('recordingWorker WAV header does not clobber the first samples', () => 
         expect(pcm[0]).toBeCloseTo(0.01, 5);
     });
 });
+
+describe('recordingWorker SyncAccessHandle crash durability', () => {
+    class FakeSyncAccessHandle {
+        stagedBytes = new Uint8Array(0);
+        diskBytes = new Uint8Array(0);
+        flushCount = 0;
+        closed = false;
+        shortWriteBytes: number | null = null;
+        events: string[] = [];
+
+        write(input: ArrayBuffer | ArrayBufferView, options?: { at?: number }): number {
+            if (this.closed) {
+                throw new Error('SyncAccessHandle already closed');
+            }
+            const bytes =
+                input instanceof ArrayBuffer
+                    ? new Uint8Array(input)
+                    : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            if (this.shortWriteBytes !== null) {
+                return this.shortWriteBytes;
+            }
+            const at = options?.at ?? 0;
+            const end = at + bytes.byteLength;
+            if (end > this.stagedBytes.byteLength) {
+                const expanded = new Uint8Array(end);
+                expanded.set(this.stagedBytes);
+                this.stagedBytes = expanded;
+            }
+            this.stagedBytes.set(bytes, at);
+            this.events.push(`write@${String(at)}:${String(bytes.byteLength)}`);
+            return bytes.byteLength;
+        }
+
+        flush(): void {
+            if (this.closed) {
+                throw new Error('SyncAccessHandle already closed');
+            }
+            this.flushCount += 1;
+            this.diskBytes = this.stagedBytes.slice();
+            this.events.push('flush');
+        }
+
+        close(): void {
+            this.closed = true;
+            this.events.push('close');
+        }
+    }
+
+    async function loadSyncWorker(syncHandle: FakeSyncAccessHandle) {
+        vi.doUnmock('../../models/RecordingWavLimits');
+        vi.resetModules();
+        const events: Array<{ type: string; closedAtPost: boolean; message: Record<string, unknown> }> = [];
+        const createWritable = vi.fn(() => Promise.reject(new Error('Unexpected createWritable fallback')));
+        const handle = {
+            createSyncAccessHandle: vi.fn().mockResolvedValue(syncHandle),
+            createWritable,
+            getFile: () => Promise.reject(new Error('The recording worker must not read the finalized backing')),
+        };
+        (navigator as unknown as { storage: unknown }).storage = {
+            getDirectory: () => Promise.resolve({ getFileHandle: vi.fn().mockResolvedValue(handle) }),
+        };
+        const onmessageHolder: { fn: ((e: MessageEvent) => void) | null } = { fn: null };
+        Object.defineProperty(globalThis, 'self', {
+            configurable: true,
+            value: {
+                set onmessage(fn: ((e: MessageEvent) => void) | null) {
+                    onmessageHolder.fn = fn;
+                },
+                get onmessage() {
+                    return onmessageHolder.fn;
+                },
+                postMessage: (message: Record<string, unknown>) => {
+                    events.push({
+                        type: String(message.type),
+                        closedAtPost: syncHandle.closed,
+                        message,
+                    });
+                },
+            },
+        });
+        await import('../recordingWorker');
+        return {
+            send: (data: unknown) => onmessageHolder.fn?.({ data } as MessageEvent),
+            events,
+            createWritable,
+            createSyncAccessHandle: handle.createSyncAccessHandle,
+        };
+    }
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('flushes reserved WAV header and periodic PCM writes to disk even without stop', async () => {
+        const syncHandle = new FakeSyncAccessHandle();
+        const { send, events, createWritable, createSyncAccessHandle } = await loadSyncWorker(syncHandle);
+        let nowMs = 10_000;
+        vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
+
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.25, -0.5]);
+        publishCount(control, 2, 17);
+
+        send({ type: 'init', sab, sampleRate: 48_000, tempFile: 'rec-tmp-sync.pcm' });
+        await vi.waitFor(() => expect(events.some((event) => event.type === 'ready')).toBe(true));
+        expect(createSyncAccessHandle).toHaveBeenCalledOnce();
+        expect(createWritable).not.toHaveBeenCalled();
+
+        send({ type: 'start' });
+        await vi.waitFor(() => expect(syncHandle.stagedBytes.byteLength).toBe(WAV_HEADER_BYTES + 8));
+        // Header was flushed immediately; first chunk was written below the 1s periodic interval.
+        expect(syncHandle.flushCount).toBe(1);
+        expect(syncHandle.diskBytes.byteLength).toBe(WAV_HEADER_BYTES);
+
+        nowMs = 11_050;
+        beginRecordingRingWrite(control);
+        ring[2] = 0.75;
+        ring[3] = -0.125;
+        storeRecordingSampleCount(control, 4);
+        completeRecordingRingWrite(control);
+
+        await vi.waitFor(() => expect(syncHandle.diskBytes.byteLength).toBe(WAV_HEADER_BYTES + 16));
+        expect(syncHandle.flushCount).toBe(2);
+        expect(syncHandle.closed).toBe(false);
+        expect(Array.from(readFloatPcm(syncHandle.diskBytes, WAV_HEADER_BYTES, 4))).toEqual([0.25, -0.5, 0.75, -0.125]);
+        expect(events.some((event) => event.type === 'finalized')).toBe(false);
+    });
+
+    it('closes syncHandle before posting finalized on stop and updates header in place', async () => {
+        const syncHandle = new FakeSyncAccessHandle();
+        const { send, events } = await loadSyncWorker(syncHandle);
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.125, -0.25, 0.5, -0.75]);
+        publishCount(control, 4, 32);
+
+        send({ type: 'init', sab, sampleRate: 48_000, channelCount: 2, tempFile: 'rec-tmp-sync-stop.pcm' });
+        await vi.waitFor(() => expect(events.some((event) => event.type === 'ready')).toBe(true));
+
+        send({ type: 'stop', expectedFinalSampleCount: 4 });
+        await vi.waitFor(() => expect(events.some((event) => event.type === 'finalized')).toBe(true));
+
+        const finalizedEvent = events.find((event) => event.type === 'finalized')!;
+        expect(finalizedEvent.closedAtPost).toBe(true);
+        expect(finalizedEvent.message).toEqual({
+            type: 'finalized',
+            frameCount: 2,
+            channelCount: 2,
+            sampleZeroContextFrame: 32,
+            sampleRate: 48_000,
+        });
+        expect(syncHandle.diskBytes.byteLength).toBe(WAV_HEADER_BYTES + 16);
+        const header = new DataView(syncHandle.diskBytes.buffer, 0, WAV_HEADER_BYTES);
+        expect(header.getUint16(22, true)).toBe(2);
+        expect(header.getUint32(46, true)).toBe(2);
+        expect(header.getUint32(54, true)).toBe(16);
+    });
+
+    it('closes syncHandle before posting error when a short write abandons the take', async () => {
+        const syncHandle = new FakeSyncAccessHandle();
+        const { send, events } = await loadSyncWorker(syncHandle);
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.25, -0.5]);
+        publishCount(control, 2, 17);
+
+        send({ type: 'init', sab, sampleRate: 48_000, tempFile: 'rec-tmp-sync-short.pcm' });
+        await vi.waitFor(() => expect(events.some((event) => event.type === 'ready')).toBe(true));
+
+        // Reserve header succeeds, then PCM write returns fewer bytes than chunk.byteLength.
+        const originalWrite = syncHandle.write.bind(syncHandle);
+        let calls = 0;
+        syncHandle.write = (input, options) => {
+            calls += 1;
+            if (calls === 2) {
+                return 4;
+            }
+            return originalWrite(input, options);
+        };
+
+        send({ type: 'start' });
+        await vi.waitFor(() => expect(events.some((event) => event.type === 'error')).toBe(true));
+
+        const errorEvent = events.find((event) => event.type === 'error')!;
+        expect(errorEvent.closedAtPost).toBe(true);
+        expect(String(errorEvent.message.message)).toMatch(/short write/i);
+        expect(events.some((event) => event.type === 'finalized')).toBe(false);
+    });
+});
