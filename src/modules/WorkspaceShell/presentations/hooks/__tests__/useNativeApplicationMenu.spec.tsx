@@ -2179,6 +2179,8 @@ describe('useNativeApplicationMenu', () => {
     });
 
     it('skips backup recovery when native Open Recent returns newer-version', async () => {
+        projectActions.offerBackupRecoveryForFailedOpen.mockClear();
+        notifications.notifyUser.mockClear();
         projectActions.getRecentProjects.mockReturnValue([
             {
                 key: 'sourdaw:project:100',

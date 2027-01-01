@@ -1357,7 +1357,11 @@ describe('pickAndImportProjectFile', () => {
             };
             const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
             const chunks: Uint8Array<ArrayBuffer>[] = [];
-            const writer = createStreamingStoreZipWriter({ sink: (chunk) => chunks.push(chunk) });
+            const writer = createStreamingStoreZipWriter({
+                sink: (chunk) => {
+                    chunks.push(chunk);
+                },
+            });
 
             for (const entry of [
                 { path: snapshotPath, bytes: snapshotBytes },
@@ -1433,7 +1437,11 @@ describe('pickAndImportProjectFile', () => {
         async function buildPortableFileWithRawManifest(manifestObject: Record<string, unknown>): Promise<File> {
             const manifestBytes = new TextEncoder().encode(JSON.stringify(manifestObject));
             const chunks: Uint8Array<ArrayBuffer>[] = [];
-            const writer = createStreamingStoreZipWriter({ sink: (chunk) => chunks.push(chunk) });
+            const writer = createStreamingStoreZipWriter({
+                sink: (chunk) => {
+                    chunks.push(chunk);
+                },
+            });
             const crc = createCrc32();
             crc.update(manifestBytes);
             await writer.beginEntry({

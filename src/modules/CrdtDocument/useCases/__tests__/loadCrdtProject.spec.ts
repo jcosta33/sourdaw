@@ -406,8 +406,6 @@ describe('loadCrdtProject', () => {
             authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
             bundle,
         });
-        const corruptLoadError = new Error('corrupt automerge bytes');
-        mocks.loadAll.mockRejectedValueOnce(corruptLoadError);
 
         let thrown: unknown;
         try {
@@ -416,7 +414,8 @@ describe('loadCrdtProject', () => {
             thrown = error;
         }
 
-        expect(thrown).toBe(corruptLoadError);
+        expect(thrown).toBeInstanceOf(RangeError);
         expect(isNewerDocumentVersionError(thrown)).toBe(false);
+        expect(mocks.loadAll).not.toHaveBeenCalled();
     });
 });
