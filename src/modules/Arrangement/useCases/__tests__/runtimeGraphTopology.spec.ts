@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
+import { getPluginById } from '../../models/DeviceParameter';
 import { BACTERIA_DESCRIPTOR } from '../../models/PluginDescriptors/BacteriaDescriptor';
 import { CRUST_DESCRIPTOR } from '../../models/PluginDescriptors/CrustDescriptor';
 import { FERMENTER_DESCRIPTOR } from '../../models/PluginDescriptors/FermenterDescriptor';
@@ -15,7 +16,15 @@ vi.mock('../../repositories/track/getAllTracks', () => ({
     getAllTracks: mocks.getAllTracks,
 }));
 
-function currentTopology(): readonly RuntimeGraphTopologyNode[] {
+function declaredControlIds(deviceType: string): string[] {
+    const descriptor = getPluginById(deviceType);
+    if (!descriptor) {
+        throw new Error(`Missing descriptor for ${deviceType}`);
+    }
+    return descriptor.parameters.map(({ id }) => id).sort((left, right) => left.localeCompare(right));
+}
+
+function currentTracks() {
     const source = TrackDummy.create({
         id: 'source',
         kind: 'audio',
@@ -31,7 +40,17 @@ function currentTopology(): readonly RuntimeGraphTopologyNode[] {
     });
     const target = TrackDummy.create({ id: 'target', kind: 'bus' });
     mocks.getAllTracks.mockReturnValue([source, target]);
+    return { source, target };
+}
+
+function currentTopology(): readonly RuntimeGraphTopologyNode[] {
+    const { source, target } = currentTracks();
     return [runtimeGraphTopology.createNode(source), runtimeGraphTopology.createNode(target)];
+}
+
+function webAudioTopology(): readonly RuntimeGraphTopologyNode[] {
+    const { source, target } = currentTracks();
+    return [runtimeGraphTopology.createWebAudioNode(source), runtimeGraphTopology.createWebAudioNode(target)];
 }
 
 describe('runtime graph project topology', () => {
@@ -47,7 +66,8 @@ describe('runtime graph project topology', () => {
             kind: 'audio',
             devices: [{ id: 'compressor', type: 'builtin-compressor', parameterIds: ['attack', 'ratio'] }],
         });
-        expect(runtimeGraphTopology.matchesCurrentProject(currentTopology())).toBe(true);
+        expect(runtimeGraphTopology.matchesCurrentProject(currentTopology())).toBe(false);
+        expect(runtimeGraphTopology.matchesCurrentProject(webAudioTopology())).toBe(true);
     });
 
     it.each([
@@ -60,7 +80,13 @@ describe('runtime graph project topology', () => {
             (nodes: readonly RuntimeGraphTopologyNode[]) => [
                 {
                     ...nodes[0]!,
-                    devices: [{ id: 'compressor', type: 'builtin-limiter', parameterIds: ['attack', 'ratio'] }],
+                    devices: [
+                        {
+                            id: 'compressor',
+                            type: 'builtin-limiter',
+                            parameterIds: declaredControlIds('builtin-compressor'),
+                        },
+                    ],
                 },
                 nodes[1]!,
             ],
@@ -70,7 +96,13 @@ describe('runtime graph project topology', () => {
             (nodes: readonly RuntimeGraphTopologyNode[]) => [
                 {
                     ...nodes[0]!,
-                    devices: [{ id: 'compressor', type: 'builtin-compressor', parameterIds: ['attack'] }],
+                    devices: [
+                        {
+                            id: 'compressor',
+                            type: 'builtin-compressor',
+                            parameterIds: declaredControlIds('builtin-compressor').slice(1),
+                        },
+                    ],
                 },
                 nodes[1]!,
             ],
@@ -84,7 +116,9 @@ describe('runtime graph project topology', () => {
                         {
                             id: 'compressor',
                             type: 'builtin-compressor',
-                            parameterIds: ['attack', 'ratio', 'threshold'],
+                            parameterIds: [...declaredControlIds('builtin-compressor'), 'threshold'].sort(
+                                (left, right) => left.localeCompare(right)
+                            ),
                         },
                     ],
                 },
@@ -92,7 +126,7 @@ describe('runtime graph project topology', () => {
             ],
         ],
     ])('rejects changed %s', (_label, mutate) => {
-        const topology = currentTopology();
+        const topology = webAudioTopology();
 
         expect(runtimeGraphTopology.matchesCurrentProject(mutate(topology))).toBe(false);
     });
@@ -292,5 +326,146 @@ describe('runtime graph project topology', () => {
         expect(runtimeGraphTopology.createWebAudioNode(track).devices).toEqual([
             { id: 'unknown', type: 'unknown-unbuildable', parameterIds: [] },
         ]);
+    });
+
+    it.each([
+        ['gluten', 'gluten', { threshold: -24 }, 'bypass'],
+        ['levain', 'levain', { masterGain: 1.1 }, 'expression'],
+        ['grand-boule', 'grand-boule', { lidPosition: 0.5 }, 'temperament'],
+        ['toaster', 'toaster', { masterGain: 1.2 }, 'reverbDecay'],
+        ['knead', 'knead', {}, 'retuneSpeed'],
+        ['Knead', 'knead', {}, 'retuneSpeed'],
+        ['builtin-eq', 'builtin-eq', { 'eq-low-gain': 3 }, 'eq-bypass'],
+        ['builtin-crumbs', 'builtin-crumbs', { tune: -5 }, 'samplePath'],
+        ['transient-shaper', 'transient-shaper', { attackGain: 1.4 }, 'transientTrim'],
+        ['dutch-oven', 'dutch-oven', { fdn_damping_version: 2, mix: 0.4 }, 'presetMode'],
+        ['faust-gain-utility', 'faust-gain-utility', { gain: -3 }, 'customFlag'],
+    ] as const)(
+        'projects declared controls for %s while keeping sparse project identity',
+        (deviceType, descriptorId, partialParams, sparseKey) => {
+            const declaredIds = declaredControlIds(descriptorId);
+            const sparseValues: Record<string, number> = { ...partialParams, [sparseKey]: 1 };
+            const emptyTrack = TrackDummy.create({
+                devices: [{ id: 'dev-1', name: deviceType, type: deviceType, bypassed: false, parameterValues: {} }],
+            });
+            const partialTrack = TrackDummy.create({
+                devices: [
+                    {
+                        id: 'dev-1',
+                        name: deviceType,
+                        type: deviceType,
+                        bypassed: false,
+                        parameterValues: { ...partialParams },
+                    },
+                ],
+            });
+            const sparseTrack = TrackDummy.create({
+                devices: [
+                    {
+                        id: 'dev-1',
+                        name: deviceType,
+                        type: deviceType,
+                        bypassed: false,
+                        parameterValues: sparseValues,
+                    },
+                ],
+            });
+
+            const expectedWebDevice = [{ id: 'dev-1', type: deviceType, parameterIds: declaredIds }];
+            expect(runtimeGraphTopology.createWebAudioNode(emptyTrack).devices).toEqual(expectedWebDevice);
+            expect(runtimeGraphTopology.createWebAudioNode(partialTrack).devices).toEqual(expectedWebDevice);
+            expect(runtimeGraphTopology.createWebAudioNode(sparseTrack).devices).toEqual(expectedWebDevice);
+            expect(runtimeGraphTopology.createNode(sparseTrack).devices[0]?.parameterIds).toEqual(
+                Object.keys(sparseValues).sort((left, right) => left.localeCompare(right))
+            );
+
+            mocks.getAllTracks.mockReturnValue([sparseTrack]);
+            const webNode = runtimeGraphTopology.createWebAudioNode(sparseTrack);
+            expect(runtimeGraphTopology.matchesCurrentProject([webNode])).toBe(true);
+            expect(runtimeGraphTopology.matchesCurrentProject([runtimeGraphTopology.createNode(sparseTrack)])).toBe(
+                false
+            );
+            if (declaredIds.length > 0) {
+                expect(
+                    runtimeGraphTopology.matchesCurrentProject([
+                        {
+                            ...webNode,
+                            devices: [{ ...webNode.devices[0]!, parameterIds: declaredIds.slice(1) }],
+                        },
+                    ])
+                ).toBe(false);
+            }
+            expect(
+                runtimeGraphTopology.matchesCurrentProject([
+                    {
+                        ...webNode,
+                        devices: [
+                            {
+                                ...webNode.devices[0]!,
+                                parameterIds: [...declaredIds, 'unexpected-control'].sort((left, right) =>
+                                    left.localeCompare(right)
+                                ),
+                            },
+                        ],
+                    },
+                ])
+            ).toBe(false);
+        }
+    );
+
+    it('keeps external-plugin and unknown devices on sparse parameterValues alongside a built-in device', () => {
+        const track = TrackDummy.create({
+            devices: [
+                {
+                    id: 'eq-1',
+                    name: 'EQ',
+                    type: 'builtin-eq',
+                    bypassed: false,
+                    parameterValues: { 'eq-low-gain': 3, 'eq-bypass': 1 },
+                },
+                {
+                    id: 'ext-1',
+                    name: 'Hosted',
+                    type: 'external-plugin',
+                    bypassed: false,
+                    externalInstanceId: 'instance-1',
+                    parameterValues: { 0: 0.25, 4: 0.8 },
+                },
+                {
+                    id: 'unk-1',
+                    name: 'Unknown',
+                    type: 'unknown-unbuildable',
+                    bypassed: false,
+                    parameterValues: { customA: 1, customB: 2 },
+                },
+            ],
+        });
+
+        const webNode = runtimeGraphTopology.createWebAudioNode(track);
+        expect(webNode.devices).toEqual([
+            { id: 'eq-1', type: 'builtin-eq', parameterIds: declaredControlIds('builtin-eq') },
+            {
+                id: 'ext-1',
+                type: 'external-plugin',
+                externalInstanceId: 'instance-1',
+                parameterIds: ['0', '4'],
+            },
+            { id: 'unk-1', type: 'unknown-unbuildable', parameterIds: ['customA', 'customB'] },
+        ]);
+
+        mocks.getAllTracks.mockReturnValue([track]);
+        expect(runtimeGraphTopology.matchesCurrentProject([webNode])).toBe(true);
+        expect(
+            runtimeGraphTopology.matchesCurrentProject([
+                {
+                    ...webNode,
+                    devices: [
+                        webNode.devices[0]!,
+                        { ...webNode.devices[1]!, parameterIds: ['0'] },
+                        webNode.devices[2]!,
+                    ],
+                },
+            ])
+        ).toBe(false);
     });
 });
