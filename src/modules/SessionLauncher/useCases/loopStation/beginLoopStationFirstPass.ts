@@ -26,11 +26,12 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { getNextLayerId } from '../../repositories/loopStationIdCounter/getNextLayerId';
 import { loopStationStore } from '../../stores/loopStationStore';
 
-import { createLoopRecordClock, resolveConstantMeterBeatsPerBar } from './createLoopRecordClock';
+import { createLoopRecordClock } from './createLoopRecordClock';
 import { describeCommittedLoopSlot } from './describeCommittedLoopSlot';
 import { loopSlotAudio, type LoopSlotCapture } from './loopSlotAudio';
 import { prepareCapturedLoop } from './prepareCapturedLoop';
 import { publishCommittedLoopTake } from './publishCommittedLoopTake';
+import { resolveConstantMeterBeatsPerBar } from './resolveConstantMeterBeatsPerBar';
 import { stopSlot } from './stopSlot';
 import { triggerSlot } from './triggerSlot';
 import { updateLoopSlot } from './updateLoopSlot';
@@ -450,9 +451,9 @@ function collectFreePassSpans({
     if (fullPasses >= 1) {
         spans.push([loopStart, loopEnd]);
     }
-    const tail = pastFirstSeam - fullPasses * period;
-    if (tail > 0) {
-        spans.push([loopStart, loopStart + tail]);
+    const tailEnd = loopStart + (pastFirstSeam - fullPasses * period);
+    if (tailEnd > loopStart) {
+        spans.push([loopStart, tailEnd]);
     }
     return spans;
 }
