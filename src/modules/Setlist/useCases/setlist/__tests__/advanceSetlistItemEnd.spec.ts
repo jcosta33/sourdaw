@@ -29,7 +29,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     generateGroupId: (label: string) => ({ groupId: 'setlist-transport-test', groupLabel: label }),
     executeUserAppAction: vi.fn(async (action: { type: string }) => {
         if (action.type === 'setSetlist') {
-            handleSetSetlist.execute(action as Parameters<typeof handleSetSetlist.execute>[0]);
+            await handleSetSetlist.execute(action as Parameters<typeof handleSetSetlist.execute>[0]);
         }
     }),
 }));
