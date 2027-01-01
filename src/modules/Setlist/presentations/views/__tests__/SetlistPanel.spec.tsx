@@ -904,11 +904,13 @@ describe('SetlistPanel', () => {
         );
 
         it('moves from the Now card to the empty state’s Add when an undo empties the set under a key’s focus', () => {
-            seed({ items: [threeSongs[0]!] });
+            seed({ items: [threeSongs[0]!, threeSongs[1]!] });
             render(<SetlistPanel />);
             const now = screen.getByRole('group', { name: 'Now' });
             now.tabIndex = 0;
             act(() => now.focus());
+            undoTo([threeSongs[0]!]);
+            expect(document.activeElement).toBe(now);
             undoTo([]);
             expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add setlist item' }));
         });
