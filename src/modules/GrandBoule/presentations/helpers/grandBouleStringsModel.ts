@@ -70,7 +70,10 @@ export function temperamentOffsetCents(temperament: TemperamentIndex, key: numbe
 
 export function railsbackSmoothCents(key: number): number {
     const clamped = Math.max(1, Math.min(PIANO_KEY_COUNT, key));
-    if (clamped <= 49) {
+    if (clamped === 49) {
+        return 0;
+    }
+    if (clamped < 49) {
         const t = (49 - clamped) / 48;
         return -(14 * t ** 1.35 + 3 * t * t * t);
     }

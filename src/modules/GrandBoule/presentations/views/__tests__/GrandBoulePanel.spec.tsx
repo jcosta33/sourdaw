@@ -393,6 +393,11 @@ describe('GrandBoulePanel', () => {
         const releaseA = vi.fn();
         const releaseB = vi.fn();
         const startPreviewNote = vi.fn().mockReturnValueOnce(releaseA).mockReturnValueOnce(releaseB);
+        projectTrackState.current = {
+            tracks: [{ id: 'track-1', devices: [{ id: 'dev-1', parameterValues: {} }] }],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        };
         runtime.nodes = [
             {
                 deviceId: 'dev-1',
@@ -433,6 +438,11 @@ describe('GrandBoulePanel', () => {
         'releases a held Strings screen preview after %s without a pointer release',
         (interruption) => {
             const release = vi.fn();
+            projectTrackState.current = {
+                tracks: [{ id: 'track-1', devices: [{ id: 'dev-1', parameterValues: {} }] }],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            };
             runtime.nodes = [
                 {
                     deviceId: 'dev-1',
@@ -469,6 +479,11 @@ describe('GrandBoulePanel', () => {
 
     it('releases held preview and clears last note when a different device takes over the panel', () => {
         const release = vi.fn();
+        projectTrackState.current = {
+            tracks: [{ id: 'track-1', devices: [{ id: 'dev-1', parameterValues: {} }] }],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        };
         runtime.nodes = [
             {
                 deviceId: 'dev-1',
