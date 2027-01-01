@@ -349,21 +349,21 @@ describe('clip metadata handler replay', () => {
             },
             "inverseAction": {
                 "type": "setClipFollowAction",
-                "payload": { "clipId": "${clip.id}", "followAction": null, "expectedFollowAction": "stop" }
+                "payload": { "clipId": "${clip.id}", "followAction": null, "expectedFollowAction": "explode" }
             },
             "redoAction": {
                 "type": "setClipFollowAction",
-                "payload": { "clipId": "${clip.id}", "followAction": "stop", "expectedFollowAction": null }
+                "payload": { "clipId": "${clip.id}", "followAction": "explode", "expectedFollowAction": null }
             }
         }`);
         const invalidExpectedFollowActionEntry: HandlerSessionActionEntry = JSON.parse(`{
             "action": {
                 "type": "setClipFollowAction",
-                "payload": { "clipId": "${clip.id}", "followAction": "stop" }
+                "payload": { "clipId": "${clip.id}", "followAction": "stop", "expectedFollowAction": "explode" }
             },
             "inverseAction": {
                 "type": "setClipFollowAction",
-                "payload": { "clipId": "${clip.id}", "followAction": null, "expectedFollowAction": "explode" }
+                "payload": { "clipId": "${clip.id}", "followAction": null, "expectedFollowAction": "stop" }
             },
             "redoAction": {
                 "type": "setClipFollowAction",
