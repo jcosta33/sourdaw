@@ -60,7 +60,10 @@ describe('isDeviceEditorControlTarget with a device editor popover', () => {
         const unmarked = mount(inDevicePopover('<button type="button">Preset</button>'), 'button');
         expect(isDeviceEditorControlTarget(unmarked)).toBe(true);
 
-        const nonModal = mount(inDevicePopover('<button type="button">Preset</button>', 'aria-modal="false"'), 'button');
+        const nonModal = mount(
+            inDevicePopover('<button type="button">Preset</button>', 'aria-modal="false"'),
+            'button'
+        );
         expect(isDeviceEditorControlTarget(nonModal)).toBe(true);
     });
 
