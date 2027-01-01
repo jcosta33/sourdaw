@@ -4414,7 +4414,7 @@
     },
     "src/modules/Arrangement/repositories/trackTemplate/loadTrackTemplates.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -13097,11 +13097,6 @@
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Inspector/ExternalPluginParameterList.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
         }

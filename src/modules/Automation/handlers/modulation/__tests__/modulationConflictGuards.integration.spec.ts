@@ -27,6 +27,8 @@ import {
     sameMappingTarget,
 } from '../modulationConflictGuards';
 
+import { registerModulationDisplayTestDependencies } from './registerModulationDisplayTestDependencies';
+
 const TRACK_ID = 'track-mod';
 const MOD_ID = 'mod-lfo-1';
 
@@ -54,6 +56,7 @@ describe('Modulation conflict guards and untrusted payload safety (#8414 Slice 2
     let document: Record<string, unknown>;
 
     beforeEach(() => {
+        registerModulationDisplayTestDependencies();
         fillActionDispatchRegisteredPorts();
         setNotificationEventBus(
             createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 
 import { trackStore } from '#/modules/Arrangement/stores';
 import { clearClipSelection, selectAllClips, zoomTimelineBy } from '#/modules/Arrangement/useCases';
-import { executeUserAppAction, redo, undo } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserRedo, executeUserUndo } from '#/modules/Command/useCases';
 import { dispatchCanvasEditorCommand, isNativeTextEditableTarget } from '#/modules/CommandInterface/useCases';
 import { captureProjectRevision, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
@@ -310,10 +310,10 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
             await exportProjectFile();
             return;
         case 'edit:undo':
-            void undo();
+            void executeUserUndo();
             return;
         case 'edit:redo':
-            void redo();
+            void executeUserRedo();
             return;
         case 'edit:cut':
             await executeUserAppAction({ type: 'cutClip' });

@@ -30,6 +30,7 @@ import { defaultSampleIntervalMs, hostPressureSampleIntervalMs } from './resourc
 import { guardCleanupEvidence, type OutputTail, rethrowWithRetainedStorage } from './run-result.ts';
 import { publishTrackedProcesses, releaseResourceSession, setSessionProcessIdentity } from './session-admission.ts';
 
+import type { GuardMonitorStop } from '../guardFailureReceipt.ts';
 import type { ChildProcess } from 'node:child_process';
 
 export type GuardChildCompletion = {
@@ -80,6 +81,7 @@ type MonitorState = {
     treeExitProved: boolean;
     peakRssBytes: number;
     reason: GuardedCommandResult['reason'];
+    monitorStop: GuardMonitorStop | undefined;
     interruptedSignal: NodeJS.Signals | undefined;
     childStartedAt: string | undefined;
     stopProcessGroup: GroupSnapshot | undefined;
@@ -99,6 +101,7 @@ function createMonitorState(): MonitorState {
         treeExitProved: false,
         peakRssBytes: 0,
         reason: undefined,
+        monitorStop: undefined,
         interruptedSignal: undefined,
         childStartedAt: undefined,
         stopProcessGroup: undefined,
@@ -164,7 +167,7 @@ function snapshotGroup(context: GuardMonitorContext, pid: number | undefined): G
 
 type StopControls = {
     terminateTree: (signal: NodeJS.Signals) => void;
-    stop: (reason: NonNullable<GuardedCommandResult['reason']>) => void;
+    stop: (reason: NonNullable<GuardedCommandResult['reason']>, monitorDiagnostic?: GuardMonitorStop) => void;
 };
 
 type StopDiagnosticWriteOutcome = 'written' | 'not-written';
@@ -190,12 +193,15 @@ function createStopControls(context: GuardMonitorContext, state: MonitorState): 
             );
         }
     };
-    const stop = (nextReason: NonNullable<GuardedCommandResult['reason']>) => {
+    const stop = (nextReason: NonNullable<GuardedCommandResult['reason']>, monitorDiagnostic?: GuardMonitorStop) => {
         const childPid = context.child.pid;
         if (state.reason !== undefined || childPid === undefined) {
             return;
         }
         state.reason = nextReason;
+        if (nextReason === 'monitor') {
+            state.monitorStop = monitorDiagnostic;
+        }
         const stopMonotonicNs = process.hrtime.bigint().toString();
         state.stopProcessGroup = snapshotGroup(context, childPid);
         const diagnostic = `guard stop diagnostic: ${JSON.stringify({
@@ -275,20 +281,20 @@ function sampleHostPressure(context: GuardMonitorContext, state: MonitorState, s
     const publishFail = !publishTrackedProcesses(context.session, context.tree);
     state.publishFailures = publishFail ? state.publishFailures + 1 : 0;
     if (state.publishFailures >= 3) {
-        stop('monitor');
+        stop('monitor', { source: 'reservation-publication', failureStreak: state.publishFailures });
         return;
     }
     context.storage.recordProcesses(undefined, context.tree.identities);
     const diskFailure = diskStorageFailure(context.diskPaths, context.diskReserveBytes, context.input.diskSampler);
     if (diskFailure !== undefined) {
         context.output.append(Buffer.from(`\n${diskFailure.message}\n`));
-        stop(diskFailure.reason);
+        stop(diskFailure.reason, diskFailure.reason === 'monitor' ? { source: 'runtime-disk' } : undefined);
         return;
     }
     const currentAvailableBytes = context.readAvailableMemory();
     state.hostSamplerFailures = currentAvailableBytes === undefined ? state.hostSamplerFailures + 1 : 0;
     if (state.hostSamplerFailures >= 3) {
-        stop('monitor');
+        stop('monitor', { source: 'host-memory', sharedHostFailureStreak: state.hostSamplerFailures });
     } else if (currentAvailableBytes !== undefined && currentAvailableBytes < context.memoryReserveBytes) {
         stop('pressure');
     }
@@ -307,14 +313,15 @@ function sampleProcess(context: GuardMonitorContext, state: MonitorState, stop: 
     if (rssBytes === undefined) {
         state.processSamplerFailures += 1;
         if (state.processSamplerFailures >= MAX_CONSECUTIVE_PROCESS_SAMPLER_FAILURES) {
-            stop('monitor');
+            stop('monitor', { source: 'runtime-process-tree', failureStreak: state.processSamplerFailures });
+            return;
         }
-        return;
-    }
-    state.processSamplerFailures = 0;
-    state.peakRssBytes = Math.max(state.peakRssBytes, rssBytes);
-    if (rssBytes > context.maxRssBytes) {
-        stop('memory');
+    } else {
+        state.processSamplerFailures = 0;
+        state.peakRssBytes = Math.max(state.peakRssBytes, rssBytes);
+        if (rssBytes > context.maxRssBytes) {
+            stop('memory');
+        }
     }
     const now = Date.now();
     if (now - state.lastHostPressureSample >= (context.input.hostSampleIntervalMs ?? hostPressureSampleIntervalMs)) {
@@ -329,7 +336,7 @@ function sampleTick(context: GuardMonitorContext, state: MonitorState, stop: Sto
     } catch {
         state.hostSamplerFailures += 1;
         if (state.hostSamplerFailures >= 3) {
-            stop('monitor');
+            stop('monitor', { source: 'interval-exception', sharedHostFailureStreak: state.hostSamplerFailures });
         }
     }
 }
@@ -453,6 +460,9 @@ function buildFinalResult(
         durationMs: Date.now() - context.startedAt,
         cleanupEvidence: guardCleanupEvidence(context.storage, context.evidenceState.verdict, processState),
     };
+    if (state.monitorStop !== undefined) {
+        guarded.monitorStop = state.monitorStop;
+    }
     const { code: childCode, signal: childSignal } = completion;
     if (state.reason !== undefined || childSignal !== null || childCode === null || childCode >= 128) {
         const termination: GuardTerminationDiagnostic = {

@@ -1,4 +1,4 @@
-import type { GuardOriginalEvidence } from '../guardFailureReceipt.ts';
+import type { GuardMonitorStop, GuardOriginalEvidence } from '../guardFailureReceipt.ts';
 import type { ProcessGroupSnapshot } from '../processSnapshot.ts';
 import type { ResourceProfile } from '../resourceGuardBudgets.ts';
 import type { ProcessTreeHost, ProcessTreeSnapshot } from '../resourceGuardProcessTree.ts';
@@ -72,6 +72,7 @@ export type GuardedCommandResult = {
     refusedBeforeStart?: true;
     cleanupEvidence?: Omit<GuardOriginalEvidence, 'reason'>;
     termination?: GuardTerminationDiagnostic;
+    monitorStop?: GuardMonitorStop;
 };
 
 export type GuardedCommandInput = {

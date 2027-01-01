@@ -19,6 +19,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppAction: vi.fn(),
     executeAppActionBatch: vi.fn(),
     executeUserAppAction: vi.fn(),
+    executeUserUndo: vi.fn(),
     undo: vi.fn(),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
     UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
@@ -91,11 +92,11 @@ describe('aiPanelActions injectables', () => {
         });
     });
 
-    it('undoLastAction forwards to undo', async () => {
-        const { undo } = await import('#/modules/Command/useCases');
+    it('undoLastAction forwards to executeUserUndo', async () => {
+        const { executeUserUndo } = await import('#/modules/Command/useCases');
         undoLastAction();
 
-        expect(undo).toHaveBeenCalledTimes(1);
+        expect(executeUserUndo).toHaveBeenCalledTimes(1);
     });
 
     it('toggleChat forwards to toggleChatPanel', async () => {

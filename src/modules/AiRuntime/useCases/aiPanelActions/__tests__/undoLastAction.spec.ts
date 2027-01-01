@@ -3,12 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { undoLastAction } from '../undoLastAction';
 
 const mocks = vi.hoisted(() => ({
-    undo: vi.fn(),
+    executeUserUndo: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: vi.fn(),
-    undo: mocks.undo,
+    executeUserUndo: mocks.executeUserUndo,
 }));
 
 describe('undoLastAction', () => {
@@ -16,8 +16,8 @@ describe('undoLastAction', () => {
         vi.clearAllMocks();
     });
 
-    it('calls undo from Command module', () => {
+    it('calls executeUserUndo from Command module', () => {
         undoLastAction();
-        expect(mocks.undo).toHaveBeenCalledTimes(1);
+        expect(mocks.executeUserUndo).toHaveBeenCalledTimes(1);
     });
 });

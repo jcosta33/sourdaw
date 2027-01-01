@@ -9,6 +9,7 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { type Modulator, type ModulatorMapping } from '../../models/Modulator';
 import { beginMappingAmountDrag } from '../../useCases/modulation/beginMappingAmountDrag';
 import { endMappingAmountDrag } from '../../useCases/modulation/endMappingAmountDrag';
+import { formatModulationDestination } from '../../useCases/modulation/formatModulationDestination';
 import { isMappingAmountDragActive } from '../../useCases/modulation/isMappingAmountDragActive';
 import { paintMappingAmountDrag } from '../../useCases/modulation/paintMappingAmountDrag';
 import { type MappingTarget } from '../../useCases/modulation/removeMapping';
@@ -69,13 +70,6 @@ function targetFor(mapping: ModulatorMapping): MappingTarget {
 
 function sourceLabelFor(modulator: Modulator): string {
     return `${modulator.name} · ${KIND_LABELS[modulator.kind]}`;
-}
-
-function destinationLabelFor(mapping: ModulatorMapping, destination: DestinationLabel | null): string {
-    if (destination !== null) {
-        return `${destination.trackName} · ${destination.deviceName} · ${destination.paramName}`;
-    }
-    return `${mapping.targetTrackId} · ${mapping.targetDeviceId} · ${mapping.targetParamId} (unresolved)`;
 }
 
 function MappingAmountControl({
@@ -150,7 +144,7 @@ function MappingAmountControl({
 
 export const MappingRow = ({ modulator, mapping, destination }: MappingRowProps): ReactElement => {
     const sourceLabel = sourceLabelFor(modulator);
-    const destinationLabel = destinationLabelFor(mapping, destination);
+    const destinationLabel = formatModulationDestination(mapping, destination);
 
     return (
         <tr className="border-b border-border-hairline">

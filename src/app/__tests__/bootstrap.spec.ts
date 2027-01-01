@@ -34,6 +34,7 @@ import type {
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
 } from '#/modules/AudioEngine/useCases';
+import type { modulationDisplayPort } from '#/modules/Automation/ports';
 import type { setModulationDependencies } from '#/modules/Automation/useCases';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
@@ -88,9 +89,11 @@ const callbackWiring = vi.hoisted(() => {
         getAudioContext: vi.fn<() => { currentTime: number }>(),
         getDeviceParameterRange: vi.fn(),
         getPluginById: vi.fn(),
+        getPlannedDisplayTrackState: vi.fn(),
         keptLinkedDeviceParameterValues: vi.fn(),
         linkedDeviceParameterValues: vi.fn(),
         setModulationDependencies: vi.fn<(dependencies: ModulationDependencies) => void>(),
+        configureModulationDisplay: vi.fn<(dependencies: ModulationDisplayDependencies) => void>(),
         configureCompoundModulationRestore: vi.fn(),
         readOwnedAppliedAutomationValue: vi.fn(),
         updateDeviceParameters: vi.fn(),
@@ -131,6 +134,7 @@ const briefAdmissionWiring = vi.hoisted(() => ({
 
 type HandlerMapSentinel = { moduleId: string };
 type ModulationDependencies = Parameters<typeof setModulationDependencies>[0];
+type ModulationDisplayDependencies = Parameters<typeof modulationDisplayPort.configure>[0];
 type ArrangementEventBus = Parameters<typeof setArrangementEventBus>[0];
 type RuntimeGraphProjectRevisionValidator = NonNullable<
     Parameters<typeof configureRuntimeGraphProjectRevisionValidator>[0]
@@ -576,6 +580,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getAutomationParameterUnavailableReason: getAutomationParameterUnavailableReasonMock,
     getDeviceParameterRange: callbackWiring.getDeviceParameterRange,
     getPluginById: callbackWiring.getPluginById,
+    getPlannedDisplayTrackState: callbackWiring.getPlannedDisplayTrackState,
     keptLinkedDeviceParameterValues: callbackWiring.keptLinkedDeviceParameterValues,
     linkedDeviceParameterValues: callbackWiring.linkedDeviceParameterValues,
     persistDevicePatch: noop,
@@ -1053,11 +1058,13 @@ vi.mock('#/modules/Yeast/stores', () => ({
 }));
 
 vi.mock('#/modules/Yeast/useCases', () => ({
+    captureYeastTemplateState: noop,
     configureYeastRuntime: callbackWiring.configureYeastRuntime,
     copyYeastRack: callbackWiring.copyYeastRack,
     createOfflineYeastMidiProcessor: noop,
     getYeastCommandDeviceTypes: () => ({}),
     getYeastHandlers: sentinelHandlers('Yeast'),
+    prepareYeastTemplateRestore: noop,
     processRealtimeMidiInput: noop,
     teardownYeastRuntime: callbackWiring.teardownYeastRuntime,
 }));
@@ -1094,6 +1101,7 @@ vi.mock('../registerProjectLifecycle', () => ({
 
 vi.mock('#/modules/Automation/ports', () => ({
     compoundModulationRestorePort: { configure: callbackWiring.configureCompoundModulationRestore },
+    modulationDisplayPort: { configure: callbackWiring.configureModulationDisplay },
 }));
 
 vi.mock('../registerDeviceEnginePorts', () => ({
@@ -2210,6 +2218,14 @@ describe('bootstrap', () => {
             return call[0];
         }
 
+        function getModulationDisplayDependencies(): ModulationDisplayDependencies {
+            const call = callbackWiring.configureModulationDisplay.mock.calls[0];
+            if (!call) {
+                throw new Error('bootstrap never registered the modulation display dependencies');
+            }
+            return call[0];
+        }
+
         it('wires automation value resolution into modulation', () => {
             expect(getModulationDependencies().resolveAutomationValues).toBe(
                 engineParameterAdmissionRegistry.resolveAutomation
@@ -2298,6 +2314,30 @@ describe('bootstrap', () => {
 
             expect(getModulationDependencies().getPluginParamRange('filter', 'missing')).toBeNull();
             expect(getModulationDependencies().getPluginParamRange('absent', 'cutoff')).toBeNull();
+        });
+
+        it('wires planned track state and plugin parameter names for modulation display labels', () => {
+            expect(getModulationDisplayDependencies().getPlannedDisplayTrackState).toBe(
+                callbackWiring.getPlannedDisplayTrackState
+            );
+            callbackWiring.getPluginById.mockReturnValue({
+                parameters: [
+                    { id: 'cutoff', name: 'Cutoff' },
+                    { id: 'drive', name: 'Drive' },
+                ],
+            });
+
+            expect(getModulationDisplayDependencies().getParameterName('filter', 'drive')).toBe('Drive');
+            expect(callbackWiring.getPluginById).toHaveBeenCalledExactlyOnceWith('filter');
+        });
+
+        it('returns undefined when modulation display asks for an unknown parameter or device type', () => {
+            callbackWiring.getPluginById.mockReturnValueOnce({
+                parameters: [{ id: 'cutoff', name: 'Cutoff' }],
+            });
+
+            expect(getModulationDisplayDependencies().getParameterName('filter', 'missing')).toBeUndefined();
+            expect(getModulationDisplayDependencies().getParameterName('absent', 'cutoff')).toBeUndefined();
         });
 
         it('lets MIDI learn read the transport play state and playhead', () => {

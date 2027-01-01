@@ -6,6 +6,8 @@ import {
     buildExternalPluginParameterRows,
     filterExternalPluginParameterRows,
     resolveExternalPluginParameterStatus,
+    resolveExternalPluginSliderBounds,
+    resolveExternalPluginSliderValue,
 } from '../externalPluginParameterRows';
 
 const parameter = (overrides: Partial<ExternalPluginParameter>): ExternalPluginParameter => ({
@@ -157,13 +159,18 @@ describe('filterExternalPluginParameterRows', () => {
 });
 
 describe('resolveExternalPluginParameterStatus', () => {
-    const device = { externalPluginId: 'p', externalInstanceId: 'i' };
+    const device = { name: 'Reverb', externalPluginId: 'p', externalInstanceId: 'i' };
     const active = { status: 'active' as const };
 
     it.each([
         {
             name: 'a device with no instance',
-            input: { device: { externalPluginId: 'p' }, pluginSupported: true, activation: active, parameterCount: 3 },
+            input: {
+                device: { name: 'Reverb', externalPluginId: 'p' },
+                pluginSupported: true,
+                activation: active,
+                parameterCount: 3,
+            },
             kind: 'not-loaded',
         },
         {
@@ -209,7 +216,7 @@ describe('resolveExternalPluginParameterStatus', () => {
         });
         expect(status).toEqual({
             kind: 'failed',
-            message: 'This plugin failed to load: not among the scanned plugins',
+            message: 'Reverb could not be started: not among the scanned plugins',
         });
     });
 
@@ -220,6 +227,28 @@ describe('resolveExternalPluginParameterStatus', () => {
             activation: { status: 'error', message: 'bad binary' },
             parameterCount: undefined,
         });
-        expect(status).toEqual({ kind: 'failed', message: 'This plugin failed to load: bad binary' });
+        expect(status).toEqual({ kind: 'failed', message: 'Reverb could not be started: bad binary' });
+    });
+});
+
+describe('external plugin slider values', () => {
+    it('keeps finite bounds and falls back to 0, 100 and 1 where the plugin gives none', () => {
+        expect(resolveExternalPluginSliderBounds({ min: -2, max: 2, step: 0.5 })).toEqual({
+            min: -2,
+            max: 2,
+            step: 0.5,
+        });
+        expect(resolveExternalPluginSliderBounds({ min: Number.NaN, max: Number.POSITIVE_INFINITY, step: 0 })).toEqual({
+            min: 0,
+            max: 100,
+            step: 1,
+        });
+    });
+
+    it('rests a value that is no number in the middle of the travel', () => {
+        const bounds = { min: 10, max: 20, step: 1 };
+
+        expect(resolveExternalPluginSliderValue(12, bounds)).toBe(12);
+        expect(resolveExternalPluginSliderValue(Number.NaN, bounds)).toBe(15);
     });
 });

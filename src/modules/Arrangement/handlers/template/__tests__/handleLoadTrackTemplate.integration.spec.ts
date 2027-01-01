@@ -21,6 +21,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { type Track } from '../../../models/Track';
+import { setDeviceTemplateStateAdapters } from '../../../ports/deviceTemplateStateAdapters';
 import { trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { updateMidiFxParam } from '../../../useCases/device/updateMidiFxParam';
@@ -88,6 +89,7 @@ const noActionHistoryMetadataPort = {
 
 describe('loadTrackTemplate undo/redo integration', () => {
     beforeEach(() => {
+        setDeviceTemplateStateAdapters({});
         fillAudioEngineToken();
         // Restoring a removed track rearms its committed input monitoring.
         initInputMonitoringProjectAccess();

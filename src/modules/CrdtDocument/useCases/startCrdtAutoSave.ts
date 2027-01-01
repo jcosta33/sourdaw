@@ -6,6 +6,7 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { automergeRepository } from '../repositories/automergeRepository';
+import { type AutoSaveFailureReason, autoSaveHealthStore } from '../stores/autoSaveHealthStore';
 import { crdtAutoSavePendingStore } from '../stores/crdtAutoSavePendingStore';
 
 import { compactProject } from './compactProject';
@@ -16,6 +17,7 @@ const INITIAL_DURABILITY_RETRY_MS = 250;
 const MAX_DURABILITY_RETRY_MS = 30_000;
 const INITIAL_INCREMENTAL_RETRY_MS = 250;
 const MAX_INCREMENTAL_RETRY_MS = 30_000;
+const FAILURE_NOTICE_THRESHOLD = 4;
 /**
  * Upper bound on persistence lag while edits keep arriving. The plain
  * debounce re-arms on every change, so a continuous edit gesture (long
@@ -26,8 +28,43 @@ const MAX_INCREMENTAL_RETRY_MS = 30_000;
  */
 const MAX_WAIT_MS = 10_000;
 
-const autoSaveHealth = { consecutiveFailures: 0 };
 let activeGeneration = 0;
+
+function isQuotaError(error: unknown): boolean {
+    const visited = new Set<unknown>();
+    let current: unknown = error;
+    while (current !== null && current !== undefined && typeof current === 'object' && !visited.has(current)) {
+        visited.add(current);
+        if (
+            'name' in current &&
+            (current.name === 'QuotaExceededError' || current.name === 'NS_ERROR_DOM_QUOTA_REACHED')
+        ) {
+            return true;
+        }
+        current = 'cause' in current ? current.cause : undefined;
+    }
+    return false;
+}
+
+function classifyAutoSaveFailureReason(error: unknown): AutoSaveFailureReason {
+    return isQuotaError(error) ? 'quota' : 'storage';
+}
+
+function extractFailureMessage(error: unknown): string {
+    if (error !== null && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+        const trimmed = error.message.trim();
+        if (trimmed.length > 0) {
+            return trimmed;
+        }
+    }
+    if (typeof error === 'string') {
+        const trimmed = error.trim();
+        if (trimmed.length > 0) {
+            return trimmed;
+        }
+    }
+    return 'Background save failed';
+}
 
 export function startCrdtAutoSave(): () => void {
     const generation = ++activeGeneration;
@@ -40,6 +77,8 @@ export function startCrdtAutoSave(): () => void {
     let durabilityAttemptRunning = false;
     let durabilityRetryMs = INITIAL_DURABILITY_RETRY_MS;
     let burstStartMs: number | null = null;
+    let consecutiveFailures = 0;
+    let failingSinceMs: number | null = null;
     let stopped = false;
 
     function isStopped(): boolean {
@@ -63,6 +102,42 @@ export function startCrdtAutoSave(): () => void {
         }
     }
 
+    function resetHealthStoreIfNeeded(): void {
+        if (autoSaveHealthStore.value?.status !== 'healthy') {
+            autoSaveHealthStore.set({ status: 'healthy' });
+        }
+    }
+
+    function recordSuccess(): void {
+        if (isStopped()) {
+            return;
+        }
+        consecutiveFailures = 0;
+        failingSinceMs = null;
+        resetHealthStoreIfNeeded();
+    }
+
+    function recordFailure(error: unknown): void {
+        if (isStopped()) {
+            return;
+        }
+        consecutiveFailures++;
+        if (failingSinceMs === null) {
+            failingSinceMs = Date.now();
+        }
+        if (consecutiveFailures >= FAILURE_NOTICE_THRESHOLD) {
+            autoSaveHealthStore.set({
+                status: 'failing',
+                consecutiveFailures,
+                failingSinceMs,
+                reason: classifyAutoSaveFailureReason(error),
+                errorMessage: extractFailureMessage(error),
+            });
+        }
+    }
+
+    resetHealthStoreIfNeeded();
+
     function scheduleDurabilityAttempt(delay: number): void {
         if (isStopped() || durabilityTimer !== null) {
             return;
@@ -75,6 +150,20 @@ export function startCrdtAutoSave(): () => void {
         syncPendingState();
     }
 
+    async function attemptDurabilityCompact(onFailure: (error: unknown) => void): Promise<boolean> {
+        try {
+            await compactProject();
+            if (!isStopped()) {
+                recordSuccess();
+                durabilityRetryMs = INITIAL_DURABILITY_RETRY_MS;
+            }
+            return true;
+        } catch (error) {
+            onFailure(error);
+            return isStopped();
+        }
+    }
+
     async function establishProjectDurability(): Promise<void> {
         if (isStopped() || durabilityAttemptRunning) {
             return;
@@ -83,38 +172,31 @@ export function startCrdtAutoSave(): () => void {
         syncPendingState();
         let retryRequired = false;
         try {
-            try {
-                await compactProject();
-                autoSaveHealth.consecutiveFailures = 0;
-                durabilityRetryMs = INITIAL_DURABILITY_RETRY_MS;
-                return;
-            } catch (error) {
+            const firstCompleted = await attemptDurabilityCompact((error) => {
                 logger.warn('[CrdtAutoSave] Full project persist failed; retrying immediately:', error);
-                if (isStopped()) {
-                    return;
-                }
+            });
+            if (firstCompleted) {
+                return;
             }
 
-            try {
-                await compactProject();
-                autoSaveHealth.consecutiveFailures = 0;
-                durabilityRetryMs = INITIAL_DURABILITY_RETRY_MS;
-                return;
-            } catch (error) {
-                retryRequired = true;
+            const recoveryCompleted = await attemptDurabilityCompact((error) => {
                 logger.error(
                     new Error('[CrdtAutoSave] Immediate full project persist recovery failed', { cause: error })
                 );
-                if (isStopped()) {
-                    return;
-                }
+            });
+            if (recoveryCompleted) {
+                return;
             }
+            retryRequired = true;
 
             try {
                 await persistCrdtProject();
-                autoSaveHealth.consecutiveFailures = 0;
+                recordSuccess();
             } catch (error) {
-                autoSaveHealth.consecutiveFailures++;
+                if (isStopped()) {
+                    return;
+                }
+                recordFailure(error);
                 logger.error(
                     new Error('[CrdtAutoSave] Incremental recovery failed; full persistence remains scheduled', {
                         cause: error,
@@ -171,20 +253,26 @@ export function startCrdtAutoSave(): () => void {
         }
         persistPromise
             .then(() => {
-                autoSaveHealth.consecutiveFailures = 0;
+                if (isStopped()) {
+                    return null;
+                }
+                recordSuccess();
                 incrementalRetryMs = INITIAL_INCREMENTAL_RETRY_MS;
                 cancelIncrementalRetry();
                 return null;
             })
-            .catch((error) => {
-                autoSaveHealth.consecutiveFailures++;
-                const errorMessage = error instanceof Error ? error.message : String(error);
-                if (autoSaveHealth.consecutiveFailures <= 3) {
+            .catch((error: unknown) => {
+                if (isStopped()) {
+                    return null;
+                }
+                recordFailure(error);
+                const errorMessage = extractFailureMessage(error);
+                if (consecutiveFailures < FAILURE_NOTICE_THRESHOLD) {
                     logger.warn('[CrdtAutoSave] Incremental persist failed:', error);
                 } else {
                     logger.error(
                         new Error(
-                            `[CrdtAutoSave] Auto-save has failed ${autoSaveHealth.consecutiveFailures} times consecutively. ` +
+                            `[CrdtAutoSave] Auto-save has failed ${consecutiveFailures} times consecutively. ` +
                                 `Recent edits may not survive a browser restart. Check storage quota. Last error: ${errorMessage}`
                         )
                     );
@@ -300,6 +388,9 @@ export function startCrdtAutoSave(): () => void {
     return () => {
         stopped = true;
         incrementalPersistQueued = false;
+        consecutiveFailures = 0;
+        failingSinceMs = null;
+        resetHealthStoreIfNeeded();
         try {
             unsubscribe();
         } finally {

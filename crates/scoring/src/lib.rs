@@ -65,6 +65,12 @@ impl AnalysisBuffer {
         }
     }
 
+    fn reset(&mut self) {
+        self.data.fill(0.0);
+        self.write_pos = 0;
+        self.samples_since_analysis = 0;
+    }
+
     fn push(&mut self, sample: f32) -> bool {
         self.data[self.write_pos] = sample;
         self.write_pos = (self.write_pos + 1) % self.data.len();
@@ -296,6 +302,24 @@ impl ScoringEngine {
         }
     }
 
+    fn reset_analysis(&mut self) {
+        self.dc_blocker.reset();
+        self.bandpass.reset();
+        self.rms.reset();
+        self.analysis_buf.reset();
+        self.poly.reset_analysis();
+        self.stabilizer.reset();
+        self.vibrato.reset();
+        self.smoothed_freq = 0.0;
+        self.frequency = 0.0;
+        self.cents = 0.0;
+        self.confidence = 0.0;
+        self.note_index = 0;
+        self.octave = 4;
+        self.midi_note = 69;
+        self.active = false;
+    }
+
     pub fn set_param(&mut self, name: &str, value: f32) {
         if !value.is_finite() {
             return;
@@ -483,6 +507,10 @@ impl ScoringInstance {
 
 #[wasm_bindgen]
 impl ScoringInstance {
+    pub fn reset_analysis(&mut self) {
+        self.engine.reset_analysis();
+    }
+
     #[wasm_bindgen(constructor)]
     pub fn new(sample_rate: f32) -> Self {
         Self {
@@ -682,6 +710,36 @@ mod tests {
             engine.midi_note, expected_midi,
             "engine {freq} Hz mapped to wrong note"
         );
+    }
+
+    #[test]
+    fn reset_analysis_clears_history_and_relocks() {
+        for sample_rate in [48_000.0, 96_000.0] {
+            let mut engine = ScoringEngine::new(sample_rate);
+            engine.set_param("instrument", 0.0);
+            engine.set_param("poly", 1.0);
+            run_engine(&mut engine, 82.41, sample_rate, 3.0);
+            assert!(engine.active);
+            assert!(engine.poly.results[0].active);
+            engine.reset_analysis();
+            assert!(!engine.active);
+            assert_eq!(engine.frequency, 0.0);
+            assert!(engine.poly.results.iter().all(|result| {
+                !result.active
+                    && result.confidence == 0.0
+                    && result.freq == 0.0
+                    && result.cents == 0.0
+            }));
+            let mut silence = [0.0; 128];
+            let mut right = [0.0; 128];
+            engine.process(&mut silence, &mut right);
+            assert!(!engine.active);
+            run_engine(&mut engine, 110.0, sample_rate, 3.0);
+            assert!(engine.active);
+            assert_eq!(engine.midi_note, 45);
+            assert!(engine.poly.results[1].active);
+            assert!(!engine.poly.results[0].active);
+        }
     }
 
     #[test]
@@ -1478,7 +1536,7 @@ mod no_alloc_tests {
     static ALLOCATOR: AllocDisabler = AllocDisabler;
 
     #[test]
-    fn process_does_not_allocate_in_steady_state() {
+    fn reset_and_reacquire_do_not_allocate_at_96khz() {
         // Worst case: largest windows (8192) at 96 kHz, poly enabled.
         let mut engine = ScoringEngine::new(96000.0);
         engine.set_param("instrument", 0.0); // guitar standard
@@ -1499,9 +1557,23 @@ mod no_alloc_tests {
             engine.process(&mut left, &mut right);
         }
 
-        // 64 callbacks cover several engine analysis ticks (hop = 3200
-        // samples) and at least one poly tick (hop = 6400 samples).
+        assert!(engine.active);
+        assert!(engine.poly.results[0].active);
+
+        // 64 callbacks cover several mono ticks and a full six-string poly round.
         assert_no_alloc(|| {
+            for _ in 0..64 {
+                for i in 0..128 {
+                    let s = (TAU * 82.41 * n as f32 / 96000.0).sin() * 0.8;
+                    left[i] = s;
+                    right[i] = s;
+                    n += 1;
+                }
+                engine.process(&mut left, &mut right);
+            }
+        });
+        assert_no_alloc(|| {
+            engine.reset_analysis();
             for _ in 0..64 {
                 for i in 0..128 {
                     let s = (TAU * 82.41 * n as f32 / 96000.0).sin() * 0.8;
