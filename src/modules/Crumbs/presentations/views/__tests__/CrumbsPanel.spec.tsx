@@ -25,6 +25,9 @@ import { CrumbsPanel } from '../CrumbsPanel';
 
 import type { SampleMeta } from '../../../models/CrumbsTypes';
 
+// The shared setup stubs the tooltip out; the slice marker note observes the real one.
+vi.unmock('#/components/ui/tooltip');
+
 // Whether a native runtime is in question at all is a desktop-bridge read; the
 // panel's readout is what is under test, so the answer is what is stubbed. The
 // double is hoisted rather than imported back: presentation code, tests
