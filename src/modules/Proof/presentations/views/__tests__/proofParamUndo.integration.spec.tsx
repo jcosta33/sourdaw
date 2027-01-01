@@ -1228,8 +1228,11 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
                 ],
             });
             trackStore.set({ ...defaultTrackState, tracks: projectBTracks.tracks });
-            mutateCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>('root', (doc) => {
-                doc.tracks = { tracks: projectBTracks.tracks };
+            mutateCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    doc.tracks = { tracks: projectBTracks.tracks };
+                },
             });
             flushAutomergeStorageWrites();
             updateProofPatch({ deviceId: 'a', patch: { inputGain: -4 } });

@@ -143,7 +143,7 @@ function installDefaultCommandMocks(): void {
         options?.onCommitted?.();
     });
     vi.mocked(executeUserAppActionBatch).mockImplementation(async (actions, options) => {
-        if (options?.shouldExecute?.() === false || options?.shouldCommit?.() === false) {
+        if (options?.shouldExecute?.() === false) {
             return;
         }
         const state = readTrackState();
