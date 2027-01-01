@@ -1153,18 +1153,17 @@ describe('ValueField', () => {
             const originalSelect = HTMLInputElement.prototype.select;
             const events: string[] = [];
 
-            const focusSpy = vi
-                .spyOn(HTMLInputElement.prototype, 'focus')
-                .mockImplementation(function (this: HTMLInputElement, options?: FocusOptions) {
-                    events.push('focus');
-                    originalFocus.call(this, options);
-                });
-            const selectSpy = vi
-                .spyOn(HTMLInputElement.prototype, 'select')
-                .mockImplementation(function (this: HTMLInputElement) {
-                    events.push('select');
-                    originalSelect.call(this);
-                });
+            function recordFocus(this: HTMLInputElement, options?: FocusOptions): void {
+                events.push('focus');
+                originalFocus.call(this, options);
+            }
+            function recordSelect(this: HTMLInputElement): void {
+                events.push('select');
+                originalSelect.call(this);
+            }
+
+            const focusSpy = vi.spyOn(HTMLInputElement.prototype, 'focus').mockImplementation(recordFocus);
+            const selectSpy = vi.spyOn(HTMLInputElement.prototype, 'select').mockImplementation(recordSelect);
             Object.defineProperty(HTMLInputElement.prototype, 'value', {
                 configurable: true,
                 get: getValue,
