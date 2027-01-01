@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
 
-import { type CollaborationState } from '../../useCases/collaborationQueries';
+import { type CollaborationState } from '../../models/CollaborationTypes';
 import { acceptAnswer } from '../../useCases/collaboration/acceptAnswer';
 import { createSession } from '../../useCases/collaboration/createSession';
 import { generateInvite } from '../../useCases/collaboration/generateInvite';
@@ -11,6 +11,7 @@ import { leaveSession } from '../../useCases/collaboration/leaveSession';
 import { openRemovedPeerPreJoinCopy } from '../../useCases/collaboration/openRemovedPeerPreJoinCopy';
 import { removePeerFromSession } from '../../useCases/collaboration/removePeerFromSession';
 import { findHostPeer } from '../helpers/collaborationPanelModel';
+
 import { useClipboardFeedback } from './useClipboardFeedback';
 
 function useSessionInviteControls() {

@@ -277,9 +277,7 @@ describe('CollaborationPanel', () => {
             expect(screen.getByRole('status')).toHaveTextContent('The session has ended');
             expect(screen.getByText('Nadia’s connection is gone and did not come back.')).toBeInTheDocument();
             expect(screen.getByText('Your copy of the song is intact')).toBeInTheDocument();
-            expect(
-                screen.getByText('Then you can go on working alone, or join again with a new invite.')
-            ).toBeInTheDocument();
+            expect(screen.getByText('Then you can go on working alone, or join again with a new invite.')).toBeInTheDocument();
             expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         });
 
@@ -304,12 +302,8 @@ describe('CollaborationPanel', () => {
             expect(alert).toHaveTextContent(
                 'This answer does not match your invite. It may have expired: create a new one.'
             );
-            expect(
-                Boolean(status.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING)
-            ).toBe(true);
-            expect(
-                Boolean(alert.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING)
-            ).toBe(true);
+            expect(Boolean(status.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+            expect(Boolean(alert.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
         });
 
         it('names a quarantined peer in its own alert alongside a transient error', () => {

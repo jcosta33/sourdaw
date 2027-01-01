@@ -5,7 +5,7 @@ import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { closeCollaborationPanel } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 
-import { type RemovedPeerRecovery } from '../../models/CollaborationTypes';
+import { type CollaborationState, type RemovedPeerRecovery } from '../../models/CollaborationTypes';
 import { preJoinRecoveryStore } from '../../stores/preJoinRecoveryStore';
 import { dismissRemovedPeerRecovery } from '../../useCases/collaboration/dismissRemovedPeerRecovery';
 import { CollaborationStatusRow } from '../components/CollaborationStatusRow';
@@ -154,23 +154,14 @@ const CollaborationEnabledBody = ({
     );
 };
 
-export const CollaborationPanel = (): ReactElement | null => {
-    const workspace = useStore(workspaceStore, defaultWorkspaceState);
-    const recoveries = useStore(preJoinRecoveryStore, EMPTY_RECOVERIES);
-    const state = useCollaborationState();
-    const controller = useCollaborationPanelController(state);
-
-    if (!workspace.collaborationPanelOpen) {
-        return null;
+function handlePanelKeyDown(event: KeyboardEvent<HTMLElement>): void {
+    if (event.key === 'Escape') {
+        event.stopPropagation();
+        closeCollaborationPanel();
     }
+}
 
-    const handlePanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-        if (event.key === 'Escape') {
-            event.stopPropagation();
-            closeCollaborationPanel();
-        }
-    };
-
+function buildPanelViewModel(state: CollaborationState, joinAnswer: string) {
     const status = deriveCollaborationStatus(state);
     const guestLost = isGuestConnectionLost(state);
     const showPeople = state.isEnabled && (state.peers.length > 0 || !state.isHost);
@@ -182,12 +173,24 @@ export const CollaborationPanel = (): ReactElement | null => {
         state.isEnabled &&
         !state.isHost &&
         state.connectionStatus === 'connecting' &&
-        controller.joinAnswer.length > 0;
+        joinAnswer.length > 0;
     const quarantinedNotice = formatQuarantinedNotice(state);
     let inlineError: string | null = null;
     if (state.error !== null && !guestLost) {
         inlineError = formatCollaborationError(state.error);
     }
+
+    return { status, guestLost, people, showGuestAnswer, quarantinedNotice, inlineError };
+}
+
+type CollaborationPanelContentProps = {
+    state: CollaborationState;
+    controller: ReturnType<typeof useCollaborationPanelController>;
+    recoveries: readonly RemovedPeerRecovery[];
+};
+
+const CollaborationPanelContent = ({ state, controller, recoveries }: CollaborationPanelContentProps): ReactElement => {
+    const viewModel = buildPanelViewModel(state, controller.joinAnswer);
 
     let body: ReactElement;
     if (state.isEnabled) {
@@ -195,9 +198,9 @@ export const CollaborationPanel = (): ReactElement | null => {
             <CollaborationEnabledBody
                 isHost={state.isHost}
                 hasPeers={state.peers.length > 0}
-                people={people}
-                showGuestAnswer={showGuestAnswer}
-                guestLost={guestLost}
+                people={viewModel.people}
+                showGuestAnswer={viewModel.showGuestAnswer}
+                guestLost={viewModel.guestLost}
                 leaveNote={deriveLeaveNote(state)}
                 controller={controller}
             />
@@ -230,8 +233,12 @@ export const CollaborationPanel = (): ReactElement | null => {
             )}
         >
             <CollaborationHeader />
-            <CollaborationStatusRow dot={status.dot} title={status.title} subtitle={status.subtitle} />
-            {inlineError !== null ? <AlertBanner message={inlineError} /> : null}
+            <CollaborationStatusRow
+                dot={viewModel.status.dot}
+                title={viewModel.status.title}
+                subtitle={viewModel.status.subtitle}
+            />
+            {viewModel.inlineError !== null ? <AlertBanner message={viewModel.inlineError} /> : null}
             {body}
             <RemovedPeerRecoveryBlock
                 recoveries={recoveries}
@@ -239,7 +246,20 @@ export const CollaborationPanel = (): ReactElement | null => {
                 onOpenPreJoinCopy={controller.handleOpenPreJoinCopy}
                 onDismiss={dismissRemovedPeerRecovery}
             />
-            {quarantinedNotice !== null ? <AlertBanner message={quarantinedNotice} /> : null}
+            {viewModel.quarantinedNotice !== null ? <AlertBanner message={viewModel.quarantinedNotice} /> : null}
         </section>
     );
+};
+
+export const CollaborationPanel = (): ReactElement | null => {
+    const workspace = useStore(workspaceStore, defaultWorkspaceState);
+    const recoveries = useStore(preJoinRecoveryStore, EMPTY_RECOVERIES);
+    const state = useCollaborationState();
+    const controller = useCollaborationPanelController(state);
+
+    if (!workspace.collaborationPanelOpen) {
+        return null;
+    }
+
+    return <CollaborationPanelContent state={state} controller={controller} recoveries={recoveries} />;
 };

@@ -100,9 +100,7 @@ function buildLocalWirePerson(state: CollaborationState): WirePerson {
         };
     }
 
-    const subtitle = state.isHost
-        ? 'Host. Changes everything, branches too'
-        : 'Changes everything except branches';
+    const subtitle = state.isHost ? 'Host. Changes everything, branches too' : 'Changes everything except branches';
     return {
         key: 'local',
         id: state.localPeerId ?? 'local',
