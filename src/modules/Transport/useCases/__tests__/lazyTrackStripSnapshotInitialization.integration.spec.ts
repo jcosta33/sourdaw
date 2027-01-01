@@ -481,8 +481,20 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         expect(proofDefaults).not.toHaveProperty('target_lufs');
 
         master.devices = [
-            { id: 'proof-1', type: 'proof', name: 'Proof', bypassed: false, parameterValues: { ...proofDefaults } },
-            { id: 'crust-1', type: 'crust', name: 'Crust', bypassed: false, parameterValues: { ...crustDefaults } },
+            {
+                id: 'proof-1',
+                type: 'proof',
+                name: 'Proof',
+                bypassed: false,
+                parameterValues: Object.fromEntries(Object.entries(proofDefaults)),
+            },
+            {
+                id: 'crust-1',
+                type: 'crust',
+                name: 'Crust',
+                bypassed: false,
+                parameterValues: Object.fromEntries(Object.entries(crustDefaults)),
+            },
         ];
         installTracks([master]);
 

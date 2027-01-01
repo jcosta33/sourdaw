@@ -346,7 +346,7 @@ describe('runtime graph project topology', () => {
                     name: deviceType,
                     type: deviceType,
                     bypassed: false,
-                    parameterValues: { ...partialParams },
+                    parameterValues: Object.fromEntries(Object.entries(partialParams)),
                 },
             ],
         });
