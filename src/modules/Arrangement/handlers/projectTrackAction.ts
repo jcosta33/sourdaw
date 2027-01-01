@@ -529,6 +529,7 @@ export const trackProjectionByActionType: {
     completeMidiLearn: keepTrack,
     removeMidiMapping: keepTrack,
     restoreMidiLearnMappings: keepTrack,
+    setSetlist: keepTrack,
     toggleScratchPad: keepTrack,
     captureScratchPad: keepTrack,
     commitScratchPad: keepTrack,

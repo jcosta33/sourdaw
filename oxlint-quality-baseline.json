@@ -943,11 +943,6 @@
             "count": 1
         }
     },
-    "src/app/registerProjectLifecycle.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/components/daw/DawGridHeaderCell.tsx": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
@@ -12817,11 +12812,6 @@
     },
     "src/modules/SessionLauncher/useCases/sessionLaunch/toggleSessionSlot.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/Setlist/useCases/setlist/addSetlistItem.ts": {
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },

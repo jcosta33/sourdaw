@@ -17,12 +17,14 @@ import {
 import { cvGateStore } from '#/modules/CvGate/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 import { clapAuxReturnStore } from '#/modules/Routing/stores';
+import { setlistStore } from '#/modules/Setlist/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { installFakeIndexedDb } from '../../../../__tests__/fakeIndexedDb';
 import { captureWrittenPortableBundle } from '../../../../__tests__/portableBundleTestHelper';
 import { NAMED_PROJECT_KEY_PREFIX, type ProjectData } from '../../../../models/ProjectData';
+import { setlistProjection } from '../../../../ports/setlistProjection';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
@@ -263,6 +265,7 @@ function replaceRootWithMalformedAdjustmentLayers(): void {
 // stores: the registrar itself cannot load while whole module barrels are
 // mocked.
 midiLearnProjection.configure({ readMidiLearn: () => midiLearnStore.value });
+setlistProjection.configure({ readSetlist: () => setlistStore.value });
 cvGateProjection.configure({ readCvGate: () => cvGateStore.value });
 
 describe('exportProjectFile round-trip shape', () => {

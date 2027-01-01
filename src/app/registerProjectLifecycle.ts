@@ -28,6 +28,7 @@ import {
     setSidechainRoutes,
 } from '#/modules/Routing/useCases';
 import { resetLoopStationForProject, restoreCommittedLoopStationSnapshot } from '#/modules/SessionLauncher/useCases';
+import { restoreSetlistSnapshot } from '#/modules/Setlist/useCases';
 import { resetToasterForProject } from '#/modules/Toaster/useCases';
 import {
     defaultTransportState,
@@ -60,6 +61,88 @@ function buildRoutingParticipant(): ProjectLifecycleParticipants[number] {
             restoreClapAuxReturnFromProject(data.clapAuxReturn ?? null);
         },
     };
+}
+
+function buildTimelineAndModuleParticipants(): ProjectLifecycleParticipants {
+    return [
+        {
+            module: 'MIDI',
+            resetForProject: ({ resetMidiState, createNewMidiProbabilitySeed, resetGrooveTemplates }) => {
+                if (resetMidiState) {
+                    resetMidiStoreForProject({ generateProbabilitySeed: createNewMidiProbabilitySeed });
+                }
+                if (resetGrooveTemplates) {
+                    hydrateGrooveTemplates({ templates: [], assignments: [] });
+                }
+            },
+            hydrateFromProjectData: (data) => {
+                replaceChordTrackState(data.chordTrack);
+                hydrateGrooveTemplates(data.grooves ?? { templates: [], assignments: [] });
+            },
+        },
+        {
+            module: 'Yeast',
+            resetForProject: ({ resetYeastState }) => {
+                if (resetYeastState) {
+                    hydrateYeastState(undefined);
+                }
+            },
+            hydrateFromProjectData: (data) => hydrateYeastState(data.yeast),
+        },
+        {
+            module: 'Transport',
+            part: 'timeline maps',
+            resetForProject: () =>
+                restoreTimelineMapSnapshot({ tempoMap: { changes: [] }, timeSignatureMap: { changes: [] } }),
+        },
+        {
+            // Unconditional: each owner clears its store when the field is
+            // absent, so a project that carries no mix state of a given kind
+            // cannot inherit the outgoing project's.
+            module: 'Arrangement',
+            part: 'mix state',
+            hydrateFromProjectData: (data) => {
+                hydrateClipGainEnvelopes(data.gainEnvelopes);
+                hydrateClipWarpStates(data.warpStates);
+                hydrateMixerSnapshots(data.mixerSnapshots);
+            },
+        },
+        {
+            module: 'Automation',
+            part: 'modulation',
+            hydrateFromProjectData: (data) => hydrateModulationState(data.modulation),
+        },
+        { module: 'CvGate', hydrateFromProjectData: (data) => hydrateCvGateState(data.cvGate) },
+        { module: 'ControlSurface', hydrateFromProjectData: (data) => restoreMidiLearnSnapshot(data.midiLearn) },
+        {
+            module: 'Setlist',
+            resetForProject: () => restoreSetlistSnapshot(undefined),
+            hydrateFromProjectData: (data) => restoreSetlistSnapshot(data.setlist),
+        },
+    ];
+}
+
+function buildDeviceResetParticipants(): ProjectLifecycleParticipants {
+    return [
+        { module: 'Gluten', resetForProject: () => resetGlutenForProject() },
+        { module: 'Fermenter', resetForProject: () => resetFermenterForProject() },
+        { module: 'Grinder', resetForProject: () => resetGrinderForProject() },
+        { module: 'Bacteria', resetForProject: () => resetBacteriaForProject() },
+        { module: 'Proof', resetForProject: () => resetProofForProject() },
+        { module: 'Tuner', resetForProject: () => resetTunerForProject() },
+        { module: 'Toaster', resetForProject: () => resetToasterForProject() },
+        { module: 'Levain', resetForProject: () => resetLevainForProject() },
+        {
+            // Grand Boule keeps a Map of per-device store instances, not one
+            // Record<deviceId, State> store, so one `.set(default)` would leave
+            // every other device's slice to leak into the next project;
+            // resetGrandBouleForProject resets every per-device store (§13.1).
+            module: 'GrandBoule',
+            resetForProject: () => resetGrandBouleForProject(),
+        },
+        { module: 'Crust', resetForProject: () => resetCrustForProject() },
+        { module: 'Knead', resetForProject: () => resetKneadForProject() },
+    ];
 }
 
 /**
@@ -118,74 +201,9 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
             hydrateFromProjectData: (data) => restoreAdjustmentLayerSnapshot(data.adjustmentLayers),
         },
         { module: 'Automation', resetForProject: () => restoreAutomationSnapshot({ lanes: [] }) },
-        {
-            module: 'MIDI',
-            resetForProject: ({ resetMidiState, createNewMidiProbabilitySeed, resetGrooveTemplates }) => {
-                if (resetMidiState) {
-                    resetMidiStoreForProject({ generateProbabilitySeed: createNewMidiProbabilitySeed });
-                }
-                if (resetGrooveTemplates) {
-                    hydrateGrooveTemplates({ templates: [], assignments: [] });
-                }
-            },
-            hydrateFromProjectData: (data) => {
-                replaceChordTrackState(data.chordTrack);
-                hydrateGrooveTemplates(data.grooves ?? { templates: [], assignments: [] });
-            },
-        },
-        {
-            module: 'Yeast',
-            resetForProject: ({ resetYeastState }) => {
-                if (resetYeastState) {
-                    hydrateYeastState(undefined);
-                }
-            },
-            hydrateFromProjectData: (data) => hydrateYeastState(data.yeast),
-        },
-        {
-            module: 'Transport',
-            part: 'timeline maps',
-            resetForProject: () =>
-                restoreTimelineMapSnapshot({ tempoMap: { changes: [] }, timeSignatureMap: { changes: [] } }),
-        },
-        {
-            // Unconditional: each owner clears its store when the field is
-            // absent, so a project that carries no mix state of a given kind
-            // cannot inherit the outgoing project's.
-            module: 'Arrangement',
-            part: 'mix state',
-            hydrateFromProjectData: (data) => {
-                hydrateClipGainEnvelopes(data.gainEnvelopes);
-                hydrateClipWarpStates(data.warpStates);
-                hydrateMixerSnapshots(data.mixerSnapshots);
-            },
-        },
-        {
-            module: 'Automation',
-            part: 'modulation',
-            hydrateFromProjectData: (data) => hydrateModulationState(data.modulation),
-        },
-        { module: 'CvGate', hydrateFromProjectData: (data) => hydrateCvGateState(data.cvGate) },
-        { module: 'ControlSurface', hydrateFromProjectData: (data) => restoreMidiLearnSnapshot(data.midiLearn) },
+        ...buildTimelineAndModuleParticipants(),
         buildRoutingParticipant(),
-        { module: 'Gluten', resetForProject: () => resetGlutenForProject() },
-        { module: 'Fermenter', resetForProject: () => resetFermenterForProject() },
-        { module: 'Grinder', resetForProject: () => resetGrinderForProject() },
-        { module: 'Bacteria', resetForProject: () => resetBacteriaForProject() },
-        { module: 'Proof', resetForProject: () => resetProofForProject() },
-        { module: 'Tuner', resetForProject: () => resetTunerForProject() },
-        { module: 'Toaster', resetForProject: () => resetToasterForProject() },
-        { module: 'Levain', resetForProject: () => resetLevainForProject() },
-        {
-            // Grand Boule keeps a Map of per-device store instances, not one
-            // Record<deviceId, State> store, so one `.set(default)` would leave
-            // every other device's slice to leak into the next project;
-            // resetGrandBouleForProject resets every per-device store (§13.1).
-            module: 'GrandBoule',
-            resetForProject: () => resetGrandBouleForProject(),
-        },
-        { module: 'Crust', resetForProject: () => resetCrustForProject() },
-        { module: 'Knead', resetForProject: () => resetKneadForProject() },
+        ...buildDeviceResetParticipants(),
     ];
 }
 

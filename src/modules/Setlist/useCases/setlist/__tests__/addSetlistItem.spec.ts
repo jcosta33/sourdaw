@@ -1,17 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
 
 import { SETLIST_ITEM_COLORS } from '../../../repositories/setlistItemIdCounter';
-import { type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { setlistStore, type SetlistItem } from '../../../stores/setlistStore';
 import { addSetlistItem } from '../addSetlistItem';
-
-const mockSetlistStore = vi.hoisted(() => ({
-    value: null as SetlistState | null,
-    set: vi.fn<(state: SetlistState | ((prev: SetlistState) => SetlistState)) => void>(),
-}));
-
-vi.mock('../../../stores/setlistStore', () => ({
-    setlistStore: mockSetlistStore,
-}));
 
 vi.mock('../../../repositories/setlistItemIdCounter', async (importOriginal) => {
     const mod = await importOriginal<typeof import('../../../repositories/setlistItemIdCounter')>();
@@ -39,20 +34,26 @@ function item(id: string): SetlistItem {
 }
 
 describe('addSetlistItem', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
+    let executeUserAppAction: ReturnType<typeof vi.fn<typeof ExecuteUserAppAction>>;
 
-    it('appends the item to the set', () => {
-        const state: SetlistState = {
+    beforeEach(() => {
+        Container.clear();
+        executeUserAppAction = vi.fn<typeof ExecuteUserAppAction>(async () => undefined);
+        injectDependencies(addSetlistItem, { executeUserAppAction });
+        setlistStore.set({
             name: 'S',
             items: [],
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
-        mockSetlistStore.value = state;
+        });
+    });
 
+    afterEach(() => {
+        Container.clear();
+    });
+
+    it('dispatches setSetlist appending the item to the set', () => {
         addSetlistItem('Song', 60);
 
         const expectedItem: SetlistItem = {
@@ -69,56 +70,54 @@ describe('addSetlistItem', () => {
             gapSeconds: 2,
             markers: [],
         };
-        const expectedState: SetlistState = {
-            ...state,
-            items: [expectedItem],
-        };
-        expect(mockSetlistStore.set).toHaveBeenCalledWith(expectedState);
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSetlist',
+            payload: {
+                label: 'Add setlist item: Song',
+                expected: { name: 'S', items: [], autoAdvance: false, countInBars: 1 },
+                replacement: { name: 'S', items: [expectedItem], autoAdvance: false, countInBars: 1 },
+            },
+        });
     });
 
     it('does nothing when the store has no value', () => {
-        mockSetlistStore.value = null;
+        setlistStore.set(null);
 
         addSetlistItem('Song', 60);
 
-        expect(mockSetlistStore.set).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('defaults estimatedDuration to 180 seconds when omitted', () => {
-        mockSetlistStore.value = {
-            name: 'S',
-            items: [],
-            currentIndex: 0,
-            autoAdvance: false,
-            countInBars: 1,
-        };
-
         addSetlistItem('Encore');
 
-        expect(mockSetlistStore.set).toHaveBeenCalledWith(
-            expect.objectContaining({
-                items: [expect.objectContaining({ estimatedDuration: 180 })],
-            })
-        );
+        const action = executeUserAppAction.mock.calls[0]?.[0];
+        expect(action).toMatchObject({
+            type: 'setSetlist',
+            payload: {
+                replacement: {
+                    items: [expect.objectContaining({ estimatedDuration: 180 })],
+                },
+            },
+        });
     });
 
     it('cycles item color through the palette by item count, wrapping after 6', () => {
         const sixItems: SetlistItem[] = Array.from({ length: 6 }, (_, index) => item(`item-${index}`));
-        mockSetlistStore.value = {
+        setlistStore.set({
             name: 'S',
             items: sixItems,
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
+        });
 
         addSetlistItem('Wraps around', 1);
 
-        const call = mockSetlistStore.set.mock.calls[0]![0];
-        if (typeof call === 'function') {
-            throw new TypeError('expected addSetlistItem to set a plain state object, not an updater function');
+        const action = executeUserAppAction.mock.calls[0]?.[0];
+        if (action?.type !== 'setSetlist') {
+            throw new TypeError('expected setSetlist action');
         }
-        const seventhItem = call.items[6]!;
-        expect(seventhItem.color).toBe(SETLIST_ITEM_COLORS[0]);
+        expect(action.payload.replacement.items[6]?.color).toBe(SETLIST_ITEM_COLORS[0]);
     });
 });

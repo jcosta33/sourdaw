@@ -502,6 +502,7 @@ const applicationIdMaterializerByActionType: {
     completeMidiLearn: materializeByIdRule,
     removeMidiMapping: materializeByIdRule,
     restoreMidiLearnMappings: materializeByIdRule,
+    setSetlist: materializeByIdRule,
     toggleScratchPad: materializeByIdRule,
     captureScratchPad: materializeByIdRule,
     commitScratchPad: materializeByIdRule,

@@ -19,6 +19,7 @@ import { cvGateStore, defaultCvGateState } from '#/modules/CvGate/stores';
 import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '#/modules/ElasticAudio/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { clapAuxReturnStore } from '#/modules/Routing/stores';
+import { setlistStore } from '#/modules/Setlist/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -174,6 +175,64 @@ function createMidiLearnFixture(): Slice1DivergedFixture {
         },
         cleanup: () => {
             midiLearnStore.set(saved);
+            saved = null;
+        },
+    };
+}
+
+function createSetlistFixture(): Slice1DivergedFixture {
+    const liveItem = {
+        id: 'setlist-live',
+        name: 'Live Opener',
+        projectPath: null,
+        bpm: null,
+        timeSignature: null,
+        estimatedDuration: 180,
+        notes: '',
+        programChange: null,
+        color: '#111111',
+        autoStop: true,
+        gapSeconds: 2,
+        markers: [],
+    };
+    let saved: typeof setlistStore.value = null;
+    return {
+        title: 'setSetlist refuses when live setlist diverged from expected',
+        actionType: 'setSetlist',
+        createDivergedAction: () => {
+            saved = structuredClone(setlistStore.value);
+            setlistStore.set({
+                name: 'Live Tour',
+                items: [liveItem],
+                currentIndex: 0,
+                autoAdvance: false,
+                countInBars: 1,
+            });
+            return {
+                type: 'setSetlist',
+                payload: {
+                    label: 'Rename setlist: Stale Tour',
+                    expected: {
+                        name: 'Untitled Setlist',
+                        items: [],
+                        autoAdvance: false,
+                        countInBars: 1,
+                    },
+                    replacement: {
+                        name: 'Stale Tour',
+                        items: [],
+                        autoAdvance: false,
+                        countInBars: 1,
+                    },
+                },
+            };
+        },
+        verifyRefusalNonEffects: () => {
+            expect(setlistStore.value?.name).toBe('Live Tour');
+            expect(setlistStore.value?.items).toEqual([liveItem]);
+        },
+        cleanup: () => {
+            setlistStore.set(saved);
             saved = null;
         },
     };
@@ -455,6 +514,7 @@ function createWarpFixture(actionType: 'setWarpAlgorithm' | 'setWarpPitchShift')
 export const SLICE_1_CONFLICT_FIXTURES: readonly Slice1DivergedFixture[] = [
     createGrandBouleFixture(),
     createMidiLearnFixture(),
+    createSetlistFixture(),
     createProductionBriefFixture(),
     createProjectTuningFixture(),
     createClapAuxReturnFixture(),

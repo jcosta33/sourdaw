@@ -1,33 +1,23 @@
-import { pushUndoEntry } from '#/modules/Command/useCases';
+import { inject } from '#/infra/di/inject';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { setlistStore } from '../../stores/setlistStore';
 
-export function renameSetlist(name: string): void {
-    const state = setlistStore.value;
-    if (!state) {
-        return;
-    }
-    const previous = state.name;
-    if (previous === name) {
-        return;
-    }
-    setlistStore.set({ ...state, name });
+import { snapshotSetlistDocument } from './snapshotSetlistDocument';
 
-    pushUndoEntry(
-        `Rename setlist: ${name}`,
-        () => {
-            const current = setlistStore.value;
-            if (!current) {
+export const renameSetlist = inject({ executeUserAppAction })(
+    ({ executeUserAppAction }) =>
+        function renameSetlist(name: string): void {
+            const state = setlistStore.value;
+            if (!state || state.name === name) {
                 return;
             }
-            setlistStore.set({ ...current, name: previous });
-        },
-        () => {
-            const current = setlistStore.value;
-            if (!current) {
-                return;
-            }
-            setlistStore.set({ ...current, name });
+
+            const expected = snapshotSetlistDocument(state);
+            const replacement = { ...expected, name };
+            void executeUserAppAction({
+                type: 'setSetlist',
+                payload: { label: `Rename setlist: ${name}`, expected, replacement },
+            });
         }
-    );
-}
+);

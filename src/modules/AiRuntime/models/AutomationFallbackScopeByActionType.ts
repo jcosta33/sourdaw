@@ -335,6 +335,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     completeMidiLearn: noFallbackScope,
     removeMidiMapping: noFallbackScope,
     restoreMidiLearnMappings: noFallbackScope,
+    setSetlist: noFallbackScope,
     toggleScratchPad: noFallbackScope,
     captureScratchPad: noFallbackScope,
     commitScratchPad: noFallbackScope,

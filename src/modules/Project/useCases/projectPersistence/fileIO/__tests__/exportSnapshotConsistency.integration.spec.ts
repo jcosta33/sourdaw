@@ -147,7 +147,7 @@ const ORIGINAL_BYTES = new TextEncoder().encode('original source bytes');
 const ORIGINAL_HASH = hashBytesSha256(ORIGINAL_BYTES);
 
 const SETLIST_SENTENCE =
-    'Setlist is not included in the exported project file — it stays in this live session only. Committed Loop Station pads and their audio are included; live Loop Station setup and runtime settings are not.';
+    'Committed Loop Station pads and their audio are included; live Loop Station setup and runtime settings are not.';
 const CHANGES_SENTENCE =
     'Changes made during the export are not in it — the file holds the project from when the export began.';
 const NOT_READY = 'Project not exported — it is still loading. Try again in a moment.';

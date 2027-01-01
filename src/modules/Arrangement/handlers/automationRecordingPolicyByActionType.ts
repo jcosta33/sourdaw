@@ -332,6 +332,7 @@ export const automationRecordingPolicyByActionType: {
     completeMidiLearn: noPolicy,
     removeMidiMapping: noPolicy,
     restoreMidiLearnMappings: noPolicy,
+    setSetlist: noPolicy,
     toggleScratchPad: noPolicy,
     captureScratchPad: noPolicy,
     commitScratchPad: noPolicy,

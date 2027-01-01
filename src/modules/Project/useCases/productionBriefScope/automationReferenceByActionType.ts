@@ -332,6 +332,7 @@ export const automationReferenceByActionType: {
     completeMidiLearn: automationReferenceRules.namesLaneOrContent,
     removeMidiMapping: automationReferenceRules.namesLaneOrContent,
     restoreMidiLearnMappings: automationReferenceRules.namesLaneOrContent,
+    setSetlist: automationReferenceRules.namesLaneOrContent,
     toggleScratchPad: automationReferenceRules.namesLaneOrContent,
     captureScratchPad: automationReferenceRules.namesLaneOrContent,
     commitScratchPad: automationReferenceRules.namesLaneOrContent,

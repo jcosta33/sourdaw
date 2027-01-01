@@ -377,6 +377,7 @@ const runtimeActionMembershipByActionType = {
     completeMidiLearn: false,
     removeMidiMapping: false,
     restoreMidiLearnMappings: false,
+    setSetlist: false,
     removeScratchPadSection: false,
     renameScratchPadSection: false,
     reorderScratchPadSection: false,

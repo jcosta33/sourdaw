@@ -396,6 +396,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     completeMidiLearn: describeAsPlanned,
     removeMidiMapping: describeAsPlanned,
     restoreMidiLearnMappings: describeAsPlanned,
+    setSetlist: describeAsPlanned,
     toggleScratchPad: describeAsPlanned,
     captureScratchPad: describeAsPlanned,
     commitScratchPad: describeAsPlanned,
