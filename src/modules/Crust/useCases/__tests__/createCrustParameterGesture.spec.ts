@@ -296,9 +296,112 @@ describe('Crust numeric controller with real Command and CRDT', () => {
         setCrustParamWithAudio(DEVICE, 'style', 'loud');
         setCrustParamWithAudio(DEVICE, 'algorithm', 'punchy');
         await vi.waitFor(() => {
-            expect(rawDevice().parameterValues).toMatchObject({ style: 2, algorithm: 1 });
+            expect(captureUndoHistory().past).toHaveLength(2);
+            expect(rawDevice().parameterValues).toEqual({ gain: 0, ceiling: -0.3, style: 2, algorithm: 1 });
             expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'punchy' });
         });
+
+        await undo();
+        expect(rawDevice().parameterValues).toEqual({ gain: 0, ceiling: -0.3, style: 2, algorithm: 7 });
+        expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'wall' });
+
+        await undo();
+        expect(rawDevice().parameterValues).toEqual({ gain: 0, ceiling: -0.3 });
+        expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'transparent', algorithm: 'transparent' });
+    });
+
+    it('prevents a pending choice commit from overwriting a replacement device with the same id', async () => {
+        controller();
+        const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        const waitSpy = vi
+            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+            .mockImplementationOnce(async (transaction) => {
+                await crdtApi.transactSnapshot((snapshotTransaction) => {
+                    mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                        id: 'root',
+                        snapshotTransaction,
+                        changeFn: (doc) => {
+                            const track = doc.tracks.tracks.find((candidate) => candidate.id === TRACK)!;
+                            track.devices.splice(0, 1, {
+                                id: DEVICE,
+                                type: 'crust',
+                                name: 'Replacement Crust',
+                                bypassed: false,
+                                parameterValues: { gain: 0, ceiling: -0.3, algorithm: 4 },
+                            });
+                        },
+                    });
+                    return Promise.resolve();
+                });
+                trackStore.hydrate();
+                return originalWait(transaction);
+            });
+
+        setCrustParamWithAudio(DEVICE, 'algorithm', 'punchy');
+
+        await vi.waitFor(() => {
+            expect(waitSpy).toHaveBeenCalledTimes(1);
+            expect(rawDevice().parameterValues.algorithm).toBe(4);
+            expect(getCrustState(DEVICE).patch.algorithm).toBe('aggressive');
+            expect(captureUndoHistory().past).toHaveLength(0);
+        });
+        expect(audio.updateDeviceParam).not.toHaveBeenCalledWith(TRACK, DEVICE, 'algorithm', 1, expect.any(Symbol));
+    });
+
+    it('conflicts cleanly when a peer changes algorithm before a pending algorithm commit executes', async () => {
+        controller();
+        const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        const waitSpy = vi
+            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+            .mockImplementationOnce(async (transaction) => {
+                await crdtApi.transactSnapshot((snapshotTransaction) => {
+                    mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                        id: 'root',
+                        snapshotTransaction,
+                        changeFn: (doc) => {
+                            const values = doc.tracks.tracks.find((candidate) => candidate.id === TRACK)!.devices[0]!
+                                .parameterValues;
+                            values.algorithm = 2;
+                        },
+                    });
+                    return Promise.resolve();
+                });
+                trackStore.hydrate();
+                return originalWait(transaction);
+            });
+
+        setCrustParamWithAudio(DEVICE, 'algorithm', 'punchy');
+
+        await vi.waitFor(() => {
+            expect(waitSpy).toHaveBeenCalledTimes(1);
+            expect(notices).toContainEqual(expect.objectContaining({ level: 'warning' }));
+            expect(rawDevice().parameterValues.algorithm).toBe(2);
+            expect(getCrustState(DEVICE).patch.algorithm).toBe('dynamic');
+            expect(captureUndoHistory().past).toHaveLength(0);
+        });
+        expect(audio.updateDeviceParam).not.toHaveBeenCalledWith(TRACK, DEVICE, 'algorithm', 1, expect.any(Symbol));
+    });
+
+    it('preserves an active numeric drag preview when committing a switch choice', async () => {
+        const edit = controller();
+        await edit.change('gain', 9, true);
+        expect(getCrustState(DEVICE).patch.gain).toBe(9);
+        expect(rawDevice().parameterValues.gain).toBe(0);
+
+        setCrustParamWithAudio(DEVICE, 'truePeak', false);
+        await vi.waitFor(() => {
+            expect(rawDevice().parameterValues.truePeak).toBe(0);
+            expect(captureUndoHistory().past).toHaveLength(1);
+        });
+
+        expect(getCrustState(DEVICE).patch.gain).toBe(9);
+        expect(getCrustState(DEVICE).patch.truePeak).toBe(false);
+        expect(rawDevice().parameterValues.gain).toBe(0);
+        expect(projectedDevice().parameterValues.gain).toBe(0);
+
+        await edit.settle('gain');
+        expect(rawDevice().parameterValues.gain).toBe(9);
+        expect(captureUndoHistory().past).toHaveLength(2);
     });
 
     it('keeps samples runtime-only then records one clamped final action and replays it', async () => {
