@@ -5591,7 +5591,9 @@ print('fixture passed')
                     RESULTS: makeValidationResults({ static: { result: 'failure' } }),
                 },
                 encoding: 'utf8',
+                timeout: SPAWN_CEILING_MS,
             });
+            expect(validationGateFailure.error).toBeUndefined();
             expect(validationGateFailure.status).not.toBe(0);
 
             const gateRun = assertHealthGatesWiring(workflows['health-gates.yml']);
@@ -5602,9 +5604,11 @@ print('fixture passed')
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
                 },
                 encoding: 'utf8',
+                timeout: SPAWN_CEILING_MS,
             });
+            expect(healthGateFailure.error).toBeUndefined();
             expect(healthGateFailure.status).not.toBe(0);
-        });
+        }, 2 * SPAWN_CEILING_MS + 5_000);
 
         it('resolves SOURDAW_SIZE_BASELINE_BASE for merge-commit and direct-head checkouts and propagates check failures', () => {
             const stepRun = assertPrSizeBaselineShrinkStep(workflows);
@@ -5632,6 +5636,9 @@ print('fixture passed')
                     encoding: 'utf8',
                     timeout: SPAWN_CEILING_MS,
                 });
+                if (result.error !== undefined) {
+                    throw result.error;
+                }
                 if (result.status !== 0) {
                     throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
                 }
@@ -5685,6 +5692,7 @@ print('fixture passed')
                     encoding: 'utf8',
                     timeout: SPAWN_CEILING_MS,
                 });
+                expect(mergeCheckoutResult.error).toBeUndefined();
                 expect(mergeCheckoutResult.status, mergeCheckoutResult.stderr).toBe(0);
                 expect(mergeCheckoutResult.stdout.trim()).toBe(mainAdvanceSha);
 
@@ -5699,6 +5707,7 @@ print('fixture passed')
                     encoding: 'utf8',
                     timeout: SPAWN_CEILING_MS,
                 });
+                expect(headCheckoutResult.error).toBeUndefined();
                 expect(headCheckoutResult.status, headCheckoutResult.stderr).toBe(0);
                 expect(headCheckoutResult.stdout.trim()).toBe(baseSha);
 
@@ -5713,10 +5722,11 @@ print('fixture passed')
                     encoding: 'utf8',
                     timeout: SPAWN_CEILING_MS,
                 });
-                expect(failureResult.status).not.toBe(0);
+                expect(failureResult.error).toBeUndefined();
+                expect(failureResult.status).toBe(1);
             } finally {
                 rmSync(tempRepo, { recursive: true, force: true });
             }
-        });
+        }, 20 * SPAWN_CEILING_MS + 5_000);
     });
 });
