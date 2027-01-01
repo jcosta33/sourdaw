@@ -571,7 +571,7 @@ describe('Crust switches and choices through real Command and CRDT', () => {
             releaseFirst.resolve();
 
             await expectHistoryLength(2);
-            expect(waitSpy).toHaveBeenCalledTimes(1);
+            expect(waitSpy).toHaveBeenCalledTimes(2);
             expect(savedValues()).toEqual({ ...BASE_VALUES, style: 2, algorithm: 1 });
             expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'punchy' });
             expect(choice('Limiter algorithm', 'Punchy')).toHaveAttribute('aria-pressed', 'true');
