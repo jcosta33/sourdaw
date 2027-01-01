@@ -4,7 +4,7 @@ import { Button } from '#/components/ui/button';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import { type CrustPatch } from '../../models/CrustPatch';
-import { getCrustPatchEffectiveAttackMs } from '../../models/getCrustEffectiveAttackMs';
+import { getCrustPatchEffectiveAttackMs } from '../../models/CrustEffectiveAttackMs';
 import { CRUST_HEADING_CLASS_NAME } from '../helpers/crustHeadingClassName';
 
 import { CrustKnob, type CrustKnobGestures, type CrustSetParam } from './CrustKnob';
