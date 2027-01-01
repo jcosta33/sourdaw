@@ -1,15 +1,15 @@
 import { recordingLockName } from '../../models/RecordingRecovery';
 
-export type RecordingTakeLockProbeResult<T> = { acquired: true; value: T } | { acquired: false };
+export type RecordingTakeLockProbeResult<TResult> = { acquired: true; value: TResult } | { acquired: false };
 
 /**
  * Run `fn` while holding an exclusive Web Lock for `takeId` only if it is
  * immediately available (never queues behind an active recording tab).
  */
-export async function withRecordingTakeLockIfAvailable<T>(
+export async function withRecordingTakeLockIfAvailable<TResult>(
     takeId: string,
-    fn: () => Promise<T>
-): Promise<RecordingTakeLockProbeResult<T>> {
+    fn: () => Promise<TResult>
+): Promise<RecordingTakeLockProbeResult<TResult>> {
     const locks: Partial<LockManager> | undefined = typeof navigator === 'undefined' ? undefined : navigator.locks;
     if (!locks || typeof locks.request !== 'function') {
         return { acquired: true, value: await fn() };

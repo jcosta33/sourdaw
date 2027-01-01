@@ -152,7 +152,13 @@ async function commitToExistingAudioTrack(input: {
     endBeat: number;
     stillOwnsRoot: () => boolean;
 }): Promise<boolean> {
-    const recoveredClip = buildRecoveredClip(input);
+    const recoveredClip = buildRecoveredClip({
+        trackId: input.trackId,
+        color: input.trackColor,
+        bufferId: input.bufferId,
+        startBeat: input.startBeat,
+        endBeat: input.endBeat,
+    });
     const outcome = await commitRecoveredAudioRecording(recoveredClip, input.endBeat, input.stillOwnsRoot, {
         crashedTake: true,
     });
@@ -205,11 +211,12 @@ export async function recoverCrashedRecording(takeId: string): Promise<boolean> 
     if (!take || (getSettledProjectId() ?? null) !== take.projectId || projectStore.value?.loading) {
         return false;
     }
+    const expectedProjectId = take.projectId;
     const rootIdentity = captureProjectRootIdentity();
     function stillOwnsRoot(): boolean {
         return (
             captureProjectRootIdentity() === rootIdentity &&
-            (getSettledProjectId() ?? null) === take.projectId &&
+            (getSettledProjectId() ?? null) === expectedProjectId &&
             !projectStore.value?.loading
         );
     }

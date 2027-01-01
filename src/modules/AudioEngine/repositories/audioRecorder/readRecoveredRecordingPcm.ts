@@ -72,6 +72,7 @@ export async function readRecoveredRecordingPcm(
     if (!storage || typeof storage.getDirectory !== 'function') {
         return null;
     }
+    const getDirectory = storage.getDirectory.bind(storage);
 
     const result = await withRecordingTakeLockIfAvailable(take.takeId, async () => {
         if (recordingTempFilesBeingRead.has(take.tempFile)) {
@@ -79,7 +80,7 @@ export async function readRecoveredRecordingPcm(
         }
         recordingTempFilesBeingRead.add(take.tempFile);
         try {
-            const root = await storage.getDirectory();
+            const root = await getDirectory();
             return await readTakePcm(root, take, context);
         } finally {
             recordingTempFilesBeingRead.delete(take.tempFile);
