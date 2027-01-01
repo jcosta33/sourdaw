@@ -37,7 +37,6 @@
     "src/modules/AiGeneration/useCases/generateDrumPattern/algorithm.ts": 600,
     "src/modules/AiGeneration/useCases/generateMelody/algorithm.ts": 600,
     "src/modules/AiGeneration/useCases/generateMidiVariations.ts": 600,
-    "src/modules/AiRuntime/models/SemanticCommandList.ts": 669,
     "src/modules/AiRuntime/presentations/components/ChatComposer.tsx": 600,
     "src/modules/AiRuntime/presentations/hooks/useVoiceRecording.ts": 600,
     "src/modules/AiRuntime/presentations/views/ChatPanel.tsx": 600,

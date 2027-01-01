@@ -1,9 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
+import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest';
 
 import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { getTrackStoreState, persistDevicePatch } from '#/modules/Arrangement/useCases';
 import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
-import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { DEFAULT_PATCH, type ProofPatch } from '../../../models/ProofPatch';
 import { getProofPatchParameterValues } from '../../../services/getProofPatchParameterValues';
@@ -11,14 +10,10 @@ import { getProofState, proofStore, setProofAbBypass } from '../../../stores/pro
 import { PROOF_PRESETS } from '../../proofPresets';
 import { bridges, type ProofAudioBridge } from '../helpers';
 import { loadProofPatchWithAudio } from '../loadProofPatchWithAudio';
-import { proofParamCommit } from '../proofParamCommit';
-import { proofPatchProjection } from '../reconcileProofPatch';
 import { setProofParamWithPatch } from '../setProofParamWithPatch';
 import { syncFullPatch } from '../syncFullPatch';
 
-vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
-    captureDevicePatchCommitValidation: () => ({ matchesCommittedParameters: () => true }),
+vi.mock('#/modules/Arrangement/useCases', () => ({
     getTrackStoreState: vi.fn(() => null),
     persistDevicePatch: vi.fn(),
 }));
@@ -33,22 +28,9 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     resolveEligibleDeviceWriteTarget: vi.fn(),
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    captureDeviceParameterRuntimeWriteAuthority: () => ({
-        owner: Symbol(),
-        canCommit: () => true,
-        isCurrent: () => true,
-        release: () => undefined,
-    }),
+vi.mock('#/modules/AudioEngine/useCases', () => ({
     updateDeviceParam: vi.fn(),
     updateDevicePatch: vi.fn(),
-}));
-
-vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    executeUserAppAction: vi.fn(),
-    executeUserAppActionBatch: vi.fn(),
 }));
 
 type MockedProofBridge = {
@@ -211,35 +193,12 @@ describe('loadProofPatchWithAudio', () => {
         bridges.clear();
         proofStore.set({});
         vi.clearAllMocks();
-        proofPatchProjection.reset();
-        proofParamCommit.reset();
         vi.mocked(getTrackStoreState).mockReturnValue(null);
         vi.mocked(resolveEligibleDeviceWriteTarget).mockImplementation((deviceId) => ({
             status: 'eligible',
             trackId: 'track-1',
             deviceId,
         }));
-        vi.mocked(executeUserAppAction).mockImplementation(async (action, options) => {
-            if (options?.shouldExecute?.() === false || options?.shouldCommit?.() === false) {
-                return;
-            }
-            if (action.type === 'setDeviceParameter') {
-                const state = getTrackStoreState();
-                const device = state?.tracks[0]?.devices.find((candidate) => candidate.id === action.payload.deviceId);
-                if (device) {
-                    device.parameterValues = {
-                        ...device.parameterValues,
-                        [action.payload.paramId]: action.payload.value,
-                    };
-                }
-            }
-            options?.onCommitted?.();
-        });
-    });
-
-    afterEach(() => {
-        proofPatchProjection.reset();
-        proofParamCommit.reset();
     });
 
     it('projects a committed patch into the store and sends the full patch to the engine', () => {
@@ -589,7 +548,7 @@ describe('loadProofPatchWithAudio', () => {
         expect(calls.get('lim_ceiling')).toBe(-4.5);
     });
 
-    it('hydrates saved fields before an edit made ahead of bridge registration', async () => {
+    it('hydrates saved fields before an edit made ahead of bridge registration', () => {
         vi.mocked(getTrackStoreState).mockReturnValue(
             makeTrackState({
                 eq_band1_freq: 1_200,
@@ -598,7 +557,6 @@ describe('loadProofPatchWithAudio', () => {
         );
 
         setProofParamWithPatch({ deviceId: DEVICE_ID, key: 'inputGain', value: 3 });
-        await proofParamCommit.settlement(DEVICE_ID)?.done;
 
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);

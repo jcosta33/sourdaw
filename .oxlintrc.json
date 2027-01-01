@@ -895,7 +895,6 @@
             // Burn-down baseline for func-style: these files already violate it. A path leaves once the file complies; none is ever added.
             "files": [
                 "src/modules/AgentAdapters/stores/externalClientSessionStore.ts",
-                "src/modules/AiRuntime/models/SemanticCommandList.ts",
                 "src/modules/AiRuntime/repositories/cloudLlm/cloudInference/requestAnthropicStream.ts",
                 "src/modules/AiRuntime/repositories/cloudLlm/cloudInference/streamOpenAiCompatibleChatCompletion.ts",
                 "src/modules/AiRuntime/repositories/cloudLlm/cloudInference/streamOpenAiResponses.ts",

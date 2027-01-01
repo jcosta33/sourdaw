@@ -345,7 +345,6 @@
                 "src/modules/AiGeneration/useCases/generateDrumPattern/algorithm.ts",
                 "src/modules/AiGeneration/useCases/generateMelody/algorithm.ts",
                 "src/modules/AiGeneration/useCases/generateMidiVariations.ts",
-                "src/modules/AiRuntime/models/SemanticCommandList.ts",
                 "src/modules/AiRuntime/presentations/components/ChatComposer.tsx",
                 "src/modules/AiRuntime/presentations/hooks/useVoiceRecording.ts",
                 "src/modules/AiRuntime/presentations/views/ChatPanel.tsx",
