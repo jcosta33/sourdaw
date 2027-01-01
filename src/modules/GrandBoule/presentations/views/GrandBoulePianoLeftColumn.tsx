@@ -18,7 +18,7 @@ type ColumnSectionProps = {
 
 const VoicingGroup = ({ panel }: ColumnSectionProps): ReactElement => {
     const morphOffTitle = panel.morph.enabled ? undefined : 'Morph is off.';
-    const morphDisabled = !panel.morph.enabled || undefined;
+    const morphDimmed = !panel.morph.enabled || undefined;
 
     return (
         <section className="grand-boule-grp grand-boule-grp-a" aria-label="Voicing">
@@ -46,7 +46,7 @@ const VoicingGroup = ({ panel }: ColumnSectionProps): ReactElement => {
                         className="grand-boule-pickone"
                         role="radiogroup"
                         aria-label="Piano B"
-                        aria-disabled={morphDisabled}
+                        data-dimmed={morphDimmed}
                         title={morphOffTitle}
                     >
                         {BUILTIN_PIANO_MODELS.map((model) => (

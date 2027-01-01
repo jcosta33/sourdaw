@@ -141,6 +141,7 @@ describe('GrandBoulePianoLeftColumn', () => {
         const pianoB = within(voicing).getByRole('radiogroup', { name: 'Piano B' });
         expect(within(pianoA).getByRole('radio', { name: 'Balanced Grand' })).toHaveAttribute('aria-checked', 'true');
         expect(within(pianoB).getByRole('radio', { name: 'Singing Grand' })).toHaveAttribute('aria-checked', 'true');
+        expect(pianoB).not.toHaveAttribute('data-dimmed');
         expect(pianoB).not.toHaveAttribute('aria-disabled');
         expect(within(voicing).getByRole('button', { name: 'Morph' })).toHaveAttribute('aria-pressed', 'true');
         expect(within(voicing).getByText('70%, 30%')).toBeInTheDocument();
@@ -163,7 +164,8 @@ describe('GrandBoulePianoLeftColumn', () => {
         render(<GrandBoulePianoLeftColumn panel={panel} />);
 
         const pianoB = screen.getByRole('radiogroup', { name: 'Piano B' });
-        expect(pianoB).toHaveAttribute('aria-disabled', 'true');
+        expect(pianoB).toHaveAttribute('data-dimmed', 'true');
+        expect(pianoB).not.toHaveAttribute('aria-disabled');
         expect(pianoB).toHaveAttribute('title', 'Morph is off.');
         expect(screen.getByText('100%, 0%')).toBeInTheDocument();
 

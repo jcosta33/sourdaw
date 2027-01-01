@@ -186,22 +186,22 @@
     cursor: pointer;
 }
 
-.grand-boule-pickone:not([aria-disabled='true']) > button:hover {
+.grand-boule-pickone:not([data-dimmed='true']) > button:hover {
     color: var(--gb-ink);
     background: color-mix(in srgb, var(--gb-pick) 50%, transparent);
 }
 
 .grand-boule-pickone > button[aria-checked='true'],
-.grand-boule-pickone:not([aria-disabled='true']) > button[aria-checked='true']:hover {
+.grand-boule-pickone:not([data-dimmed='true']) > button[aria-checked='true']:hover {
     color: var(--gb-ink);
     background: var(--gb-pick);
 }
 
-.grand-boule-pickone[aria-disabled='true'] > button {
+.grand-boule-pickone[data-dimmed='true'] > button {
     color: var(--gb-off);
 }
 
-.grand-boule-pickone[aria-disabled='true'] > button[aria-checked='true'] {
+.grand-boule-pickone[data-dimmed='true'] > button[aria-checked='true'] {
     background: var(--gb-pick);
 }
 
