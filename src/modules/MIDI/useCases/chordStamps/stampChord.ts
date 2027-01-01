@@ -3,6 +3,7 @@ import { clampVelocity } from '#/utils/midiData';
 import { CHORD_TYPES, type ChordType } from '../../models/ChordTypes';
 import { createMidiNote, type MidiNote } from '../../models/MidiNote';
 import { midiStore } from '../../stores/midiStore';
+import { resolveMidiClipBeatFloor } from '../midiEvent/resolveMidiClipBeatFloor';
 
 /**
  * Shift `pitch` by whole octaves so it lands within the valid MIDI range
@@ -39,6 +40,7 @@ export function stampChord(
 
     const intervals = CHORD_TYPES[chordType];
     const newNotes: MidiNote[] = [];
+    const safeStartBeat = Math.max(resolveMidiClipBeatFloor(clipId), startBeat);
 
     // Clamp velocity to the audible MIDI range [1, 127]. A velocity of 0 is a
     // silent note; values above 127 are out of range.
@@ -51,7 +53,7 @@ export function stampChord(
         // every pitch class has a representative in that span).
         const pitch = fitPitchIntoRange(rootPitch + interval);
         if (pitch !== null) {
-            newNotes.push(createMidiNote(pitch, startBeat, duration, safeVelocity));
+            newNotes.push(createMidiNote(pitch, safeStartBeat, duration, safeVelocity));
         }
     }
 

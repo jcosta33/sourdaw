@@ -37,10 +37,11 @@ import {
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { AutomationBottomPanel } from '../../AutomationBottomPanel';
 import { TrackAutomationSection as AutomationTrackSection } from '../../AutomationView/TrackAutomationSection';
 import { TrackAutomationSection } from '../TrackAutomationSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

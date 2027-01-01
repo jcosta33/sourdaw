@@ -351,6 +351,7 @@ export const deviceChainMutationTrackIdByActionType: {
     completeMidiLearn: noMutatedTrack,
     removeMidiMapping: noMutatedTrack,
     restoreMidiLearnMappings: noMutatedTrack,
+    setSetlist: noMutatedTrack,
     toggleScratchPad: noMutatedTrack,
     captureScratchPad: noMutatedTrack,
     commitScratchPad: noMutatedTrack,

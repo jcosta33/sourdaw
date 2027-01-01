@@ -1,5 +1,8 @@
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
+
 import { type UndoEntry } from '../models/UndoEntry';
 import { isInertUndoEntry } from '../models/UndoUnit';
+import { waitForPendingForwardActions } from '../stores/pendingForwardActions';
 import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
@@ -86,7 +89,11 @@ type MoveHistoryToStepOptions = {
  * entries undo or redo drop on the way cannot shift where the move stops.
  */
 export async function moveHistoryToStep(targetEntryId: string, options?: MoveHistoryToStepOptions): Promise<void> {
+    flushActiveKeyboardGestures();
     await runAfterPendingRecordingSettlement(async () => {
+        for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {
+            await pending;
+        }
         const startEpoch = getUndoHistoryEpoch();
         const state = undoStore.value;
         if (!state) {

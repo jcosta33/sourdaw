@@ -28,6 +28,8 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { loopStationProjectRevisionStore } from '#/modules/SessionLauncher/stores';
+import { defaultSetlistState, setlistProjectRevisionStore, setlistStore } from '#/modules/Setlist/stores';
+import { getSetlistHandlers } from '#/modules/Setlist/useCases';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
@@ -48,7 +50,10 @@ describe('project dirty tracking subscriptions', () => {
         trackStore.set(structuredClone(defaultTrackState));
         takeLaneStore.set({ lanes: [] });
         flushAutomergeStorageWrites();
-        dispose = initProjectDirtyTracking(loopStationProjectRevisionStore.subscribe);
+        dispose = initProjectDirtyTracking(
+            loopStationProjectRevisionStore.subscribe,
+            setlistProjectRevisionStore.subscribe
+        );
         expect(projectStore.value?.dirty).toBe(false);
     });
 
@@ -64,6 +69,10 @@ describe('project dirty tracking subscriptions', () => {
 
     function publishLoopCommit(): void {
         loopStationProjectRevisionStore.set((loopStationProjectRevisionStore.value ?? 0) + 1);
+    }
+
+    function publishSetlistCommit(): void {
+        setlistProjectRevisionStore.set((setlistProjectRevisionStore.value ?? 0) + 1);
     }
 
     function publishMixerSnapshotCommit(): void {
@@ -94,10 +103,58 @@ describe('project dirty tracking subscriptions', () => {
         expect(projectStore.value?.dirty).toBe(true);
     });
 
-    it('marks dirty for a committed Loop Station revision', () => {
+    it('marks dirty for a committed Loop Station or Setlist revision', () => {
         expect(projectStore.value?.dirty).toBe(false);
         publishLoopCommit();
         expect(projectStore.value?.dirty).toBe(true);
+
+        projectStore.set({ ...projectStore.value!, dirty: false });
+        publishSetlistCommit();
+        expect(projectStore.value?.dirty).toBe(true);
+    });
+
+    it('marks dirty only for committed setlist changes via executeAppAction, not for aborted/no-op/conflict paths', async () => {
+        fillActionDispatchRegisteredPorts();
+        registerProjectSlotProjections();
+        clearHandlerRegistry();
+        registerHandlerMap(getSetlistHandlers());
+        clearUndoHistory();
+        setlistStore.set({ ...defaultSetlistState, items: [] });
+        flushAutomergeStorageWrites();
+        projectStore.set({ ...projectStore.value!, dirty: false });
+
+        try {
+            const renameAction = {
+                type: 'setSetlist',
+                payload: {
+                    label: 'Rename setlist: Tour',
+                    expected: { name: 'Untitled Setlist', items: [], autoAdvance: false, countInBars: 1 },
+                    replacement: { name: 'Tour', items: [], autoAdvance: false, countInBars: 1 },
+                },
+            } as const;
+
+            await executeAppAction(renameAction, { shouldCommit: () => false });
+            expect(projectStore.value?.dirty).toBe(false);
+            expect(setlistStore.value?.name).toBe('Untitled Setlist');
+
+            await executeAppAction(renameAction);
+            expect(projectStore.value?.dirty).toBe(true);
+            expect(setlistStore.value?.name).toBe('Tour');
+
+            projectStore.set({ ...projectStore.value!, dirty: false });
+            await executeAppAction({
+                type: 'setSetlist',
+                payload: {
+                    label: 'Noop',
+                    expected: { name: 'Tour', items: [], autoAdvance: false, countInBars: 1 },
+                    replacement: { name: 'Tour', items: [], autoAdvance: false, countInBars: 1 },
+                },
+            });
+            expect(projectStore.value?.dirty).toBe(false);
+        } finally {
+            clearHandlerRegistry();
+            clearUndoHistory();
+        }
     });
 
     it('marks dirty only for committed mixer snapshot changes, without creating undo history', async () => {
@@ -176,7 +233,7 @@ describe('project dirty tracking subscriptions', () => {
         expect(getCrdtDoc<{ projectMeta: { scaleName: string } }>('root')?.projectMeta.scaleName).toBe('dorian');
     });
 
-    it('suppresses track, take-lane, tempo, committed loop and mixer snapshot dirty notifications throughout project loading', () => {
+    it('suppresses track, take-lane, tempo, committed loop, setlist and mixer snapshot dirty notifications throughout project loading', () => {
         projectStore.set({ ...projectStore.value!, loading: true });
         trackStore.set({
             ...defaultTrackState,
@@ -185,6 +242,7 @@ describe('project dirty tracking subscriptions', () => {
         publishSelectedTake();
         publishTempoCommit();
         publishLoopCommit();
+        publishSetlistCommit();
         publishMixerSnapshotCommit();
         expect(projectStore.value?.dirty).toBe(false);
 
@@ -194,7 +252,7 @@ describe('project dirty tracking subscriptions', () => {
         expect(projectStore.value?.dirty).toBe(true);
     });
 
-    it('disposes the track, take-lane, tempo, committed loop and mixer snapshot subscriptions', () => {
+    it('disposes the track, take-lane, tempo, committed loop, setlist and mixer snapshot subscriptions', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [createTrack({ id: 'first-track', name: 'First', kind: 'audio' })],
@@ -206,6 +264,7 @@ describe('project dirty tracking subscriptions', () => {
         publishSelectedTake();
         publishTempoCommit();
         publishLoopCommit();
+        publishSetlistCommit();
         publishMixerSnapshotCommit();
         expect(projectStore.value?.dirty).toBe(false);
         trackStore.set({

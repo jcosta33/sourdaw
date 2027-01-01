@@ -382,6 +382,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     completeMidiLearn: replayRoute,
     removeMidiMapping: replayRoute,
     restoreMidiLearnMappings: replayRoute,
+    setSetlist: replayRoute,
     toggleScratchPad: replayRoute,
     captureScratchPad: replayRoute,
     commitScratchPad: replayRoute,

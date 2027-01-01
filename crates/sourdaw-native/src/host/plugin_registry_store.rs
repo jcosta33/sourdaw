@@ -58,6 +58,8 @@ use std::time::{Instant, UNIX_EPOCH};
 mod io;
 mod location;
 mod persisted;
+mod persistence;
+mod quarantine;
 mod rescan;
 mod state;
 mod store;

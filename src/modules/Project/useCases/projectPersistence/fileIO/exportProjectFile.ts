@@ -173,11 +173,11 @@ function announceWritten(written: WrittenExport): void {
         : '';
     const [first, ...others] = warnings;
     if (first === undefined) {
-        // Export serializes the project document, including committed Loop
-        // Station pads and their audio; Setlist and live Loop Station setup are
-        // session-only and must not be implied as included.
+        // Export serializes the project document, including Setlist and committed
+        // Loop Station pads and their audio; live Loop Station setup and runtime
+        // settings are session-only and must not be implied as included.
         notifyUser(
-            `${exported}. Setlist is not included in the exported project file — it stays in this live session only. Committed Loop Station pads and their audio are included; live Loop Station setup and runtime settings are not.${changes}`,
+            `${exported}. Committed Loop Station pads and their audio are included; live Loop Station setup and runtime settings are not.${changes}`,
             'info'
         );
         return;

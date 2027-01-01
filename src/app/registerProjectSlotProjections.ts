@@ -28,6 +28,7 @@ import {
     stageTrackLoopRemoval,
     stageTrackLoopRestore,
 } from '#/modules/SessionLauncher/useCases';
+import { setlistStore } from '#/modules/Setlist/stores';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { yeastStore } from '#/modules/Yeast/stores';
 import { hydrateYeastCrdtProjection } from '#/modules/Yeast/useCases';
@@ -74,6 +75,7 @@ function buildProductionProjections(): ProjectSlotProjections {
         slotProjection({ slot: 'projectMeta', getStore: () => projectStore }),
         slotProjection({ slot: 'cvGate', getStore: () => cvGateStore }),
         slotProjection({ slot: 'midiLearn', getStore: () => midiLearnStore }),
+        slotProjection({ slot: 'setlist', getStore: () => setlistStore }),
         kernelSlotProjections.actionHistory,
         kernelSlotProjections.commandBatchIdempotency,
         slotProjection({ slot: 'midi', getStore: () => midiStore }),

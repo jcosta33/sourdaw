@@ -67,6 +67,19 @@ beforeEach(() => {
 });
 
 describe('handleSetBacteriaFactoryPatch', () => {
+    it('rejects replay against an unsupported live or planned envelope', () => {
+        const action = actionOf(capture());
+        mocks.readBacteriaFactoryPatchTarget.mockReturnValue({
+            trackId: 'track-1',
+            deviceIds: ['bacteria-1'],
+            state: { deviceState: { version: 2, data: { futureKey: 'keep' } }, parameterValues: parameters },
+        });
+
+        expect(handleSetBacteriaFactoryPatch.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(mocks.applyDevicePatchState).not.toHaveBeenCalled();
+        expect(mocks.captureDevicePatchCommitValidation).not.toHaveBeenCalled();
+    });
+
     it('validates a legacy six-key capture with the owner default deviceState scope', () => {
         const action = actionOf(capture());
         expect(Object.keys(action.payload)).toHaveLength(6);

@@ -1,7 +1,6 @@
 import {
     type ReactElement,
     type PointerEvent,
-    type KeyboardEvent,
     type Ref,
     useState,
     useRef,
@@ -24,6 +23,7 @@ import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
 import { type Tone, TONE_CLASS_NAMES } from './faderTones';
+import { type SliderKeyStepInput, useSliderKeyboardGesture } from './useSliderKeyboardGesture';
 
 type FaderProps = ClosedProps<{
     value: number;
@@ -81,6 +81,31 @@ const DB_MARKS = [6, 0, -6, -12, -24, -48] as const;
 /** Keyboard coarse step (PageUp/PageDown) as a multiple of the normal step. */
 const COARSE_STEP_MULTIPLIER = 10;
 
+type FaderKeyComputation = SliderKeyStepInput & {
+    min: number;
+    max: number;
+    step: number;
+    fineStep: number;
+    defaultValue: number;
+    bipolar: boolean;
+};
+
+type FaderClampInput = {
+    value: number;
+    min: number;
+    max: number;
+    defaultValue: number;
+    bipolar: boolean;
+};
+
+function clampAndSnapFaderValue({ value, min, max, defaultValue, bipolar }: FaderClampInput): number {
+    let clamped = Number.isNaN(value) ? min : Math.max(min, Math.min(max, value));
+    if (bipolar && Math.abs(clamped - defaultValue) < (max - min) * 0.05) {
+        clamped = defaultValue;
+    }
+    return clamped;
+}
+
 /**
  * Snap onto the step grid without the binary-float residue that bare
  * `Math.round(v / step) * step` leaves behind — at `step = 0.1` it turns 5.1
@@ -92,6 +117,32 @@ function snapToStep(value: number, stepSize: number): number {
         return value;
     }
     return Number((Math.round(value / stepSize) * stepSize).toPrecision(12));
+}
+
+function computeFaderKeyValue({
+    key,
+    shiftKey,
+    liveValue,
+    min,
+    max,
+    step,
+    fineStep,
+    defaultValue,
+    bipolar,
+}: FaderKeyComputation): number {
+    if (key === 'Home') {
+        return clampAndSnapFaderValue({ value: min, min, max, defaultValue, bipolar });
+    }
+    if (key === 'End') {
+        return clampAndSnapFaderValue({ value: max, min, max, defaultValue, bipolar });
+    }
+    let currentStep = shiftKey ? fineStep : step;
+    if (key === 'PageUp' || key === 'PageDown') {
+        currentStep = step * COARSE_STEP_MULTIPLIER;
+    }
+    const direction = key === 'ArrowDown' || key === 'ArrowLeft' || key === 'PageDown' ? -1 : 1;
+    const snapped = snapToStep(liveValue + direction * currentStep, currentStep);
+    return clampAndSnapFaderValue({ value: snapped, min, max, defaultValue, bipolar });
 }
 
 /** The cap's travel in px, or `null` when there is none to divide by. A filled fader reads its track as it is now. */
@@ -176,13 +227,24 @@ export const Fader = ({
         [min, max, valueScale]
     );
 
-    const clampAndSnap = (value1: number) => {
-        let clamped = Number.isNaN(value1) ? min : Math.max(min, Math.min(max, value1));
-        if (bipolar && Math.abs(clamped - defaultValue) < (max - min) * 0.05) {
-            clamped = defaultValue;
-        }
-        return clamped;
-    };
+    const clampAndSnap = (value1: number) => clampAndSnapFaderValue({ value: value1, min, max, defaultValue, bipolar });
+
+    /**
+     * audit M-083: the APG slider keyboard contract — arrows step, Shift for the
+     * fine step, Home/End to the bounds, PageUp/PageDown coarse. Held keys and
+     * overlapping direction switches coalesce into one transient-then-settled
+     * gesture matching pointer drag.
+     * https://www.w3.org/WAI/ARIA/apg/patterns/slider/
+     */
+    const keyboardGesture = useSliderKeyboardGesture({
+        value,
+        isDraggingRef: draggingRef,
+        currentValueRef,
+        includePageKeys: true,
+        onChange,
+        computeNextValue: (input) =>
+            computeFaderKeyValue({ ...input, min, max, step, fineStep, defaultValue, bipolar }),
+    });
 
     /**
      * audit M-082: the single exit from a drag. Previously only `pointerup` on
@@ -230,10 +292,10 @@ export const Fader = ({
     // the gesture's own record and the prop may legitimately lag behind, since a
     // transient-aware caller is not writing it.
     useLayoutEffect(() => {
-        if (!draggingRef.current) {
+        if (!draggingRef.current && !keyboardGesture.isActive()) {
             currentValueRef.current = value;
         }
-    }, [value]);
+    });
 
     // audit M-082: a drag interrupted by a window/tab switch never sees pointerup.
     useEffect(() => {
@@ -274,7 +336,9 @@ export const Fader = ({
         if (draggingRef.current) {
             return;
         }
+        const didCommitKeyboard = keyboardGesture.finalize();
         if (event.altKey) {
+            currentValueRef.current = defaultValue;
             onChange(defaultValue, false);
             return;
         }
@@ -297,8 +361,9 @@ export const Fader = ({
             startValueRef.current = newValue;
             startYRef.current = event.clientY;
         } else {
-            currentValueRef.current = value;
-            startValueRef.current = value;
+            const initialValue = didCommitKeyboard ? currentValueRef.current : value;
+            currentValueRef.current = initialValue;
+            startValueRef.current = initialValue;
             startYRef.current = event.clientY;
         }
         lastYRef.current = event.clientY;
@@ -367,61 +432,12 @@ export const Fader = ({
     // as the window `blur`/`visibilitychange` listeners above.
     const handleForceFinalize = (): void => {
         finalizeDrag();
-    };
-
-    /**
-     * audit M-083: the APG slider keyboard contract — arrows step, Shift for the
-     * fine step, Home/End to the bounds, PageUp/PageDown coarse. Each keypress is
-     * one committed write, not a stream — it is emitted with `isTransient` false.
-     * https://www.w3.org/WAI/ARIA/apg/patterns/slider/
-     */
-    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-        if (draggingRef.current) {
-            return;
-        }
-
-        const isIncrement = event.key === 'ArrowUp' || event.key === 'ArrowRight';
-        const isDecrement = event.key === 'ArrowDown' || event.key === 'ArrowLeft';
-        const isCoarseIncrement = event.key === 'PageUp';
-        const isCoarseDecrement = event.key === 'PageDown';
-        const isHome = event.key === 'Home';
-        const isEnd = event.key === 'End';
-        if (!isIncrement && !isDecrement && !isCoarseIncrement && !isCoarseDecrement && !isHome && !isEnd) {
-            return;
-        }
-
-        event.preventDefault();
-
-        let nextValue: number;
-        if (isHome) {
-            nextValue = clampAndSnap(min);
-        } else if (isEnd) {
-            nextValue = clampAndSnap(max);
-        } else {
-            let currentStep = step;
-            if (event.shiftKey) {
-                currentStep = fineStep;
-            }
-            if (isCoarseIncrement || isCoarseDecrement) {
-                currentStep = step * COARSE_STEP_MULTIPLIER;
-            }
-            let direction = 1;
-            if (isDecrement || isCoarseDecrement) {
-                direction = -1;
-            }
-            nextValue = clampAndSnap(snapToStep(value + direction * currentStep, currentStep));
-        }
-
-        if (Object.is(nextValue, value)) {
-            return;
-        }
-        // A keypress is a whole gesture, so it commits directly — there is no
-        // transient phase to settle.
-        currentValueRef.current = nextValue;
-        onChange(nextValue, false);
+        keyboardGesture.finalize();
     };
 
     const handleDoubleClick = () => {
+        keyboardGesture.finalize();
+        currentValueRef.current = defaultValue;
         onChange(defaultValue, false);
     };
 
@@ -490,7 +506,8 @@ export const Fader = ({
             onPointerCancel={handlePointerInterrupt}
             onLostPointerCapture={handlePointerInterrupt}
             onBlur={handleForceFinalize}
-            onKeyDown={handleKeyDown}
+            onKeyDown={keyboardGesture.handleKeyDown}
+            onKeyUp={keyboardGesture.handleKeyUp}
             onDoubleClick={handleDoubleClick}
         >
             {/* dB numbers, ending 2px left of the long marks however wide the root is. */}

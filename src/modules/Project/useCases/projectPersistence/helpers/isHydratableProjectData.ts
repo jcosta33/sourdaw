@@ -78,6 +78,8 @@ export type HydratableProjectData = {
      * reason as the fields above: one unreadable mapping must degrade to an
      * empty table, not reject the entire project file. */
     midiLearn?: unknown;
+    /** Owner-decoded by Setlist's `sanitizeSetlistState` so one invalid item degrades cleanly. */
+    setlist?: unknown;
     history?: unknown;
 };
 

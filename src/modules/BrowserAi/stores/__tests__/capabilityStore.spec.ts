@@ -6,6 +6,7 @@ import {
     isWebGpuAvailable,
     settleCapabilityError,
     settleCapabilityReport,
+    settleCapabilityTimedOut,
 } from '../capabilityStore';
 
 import type { CapabilityReport } from '../../models/CapabilityReport';
@@ -115,5 +116,21 @@ describe('capabilityStore', () => {
 
         expect(capabilityStore.value).toEqual({ phase: 'error', message: 'adapter unavailable' });
         expect(isWebGpuAvailable()).toBe(false);
+    });
+
+    it('settles the current attempt as timed-out and ignores stale attempts', () => {
+        const timedOutAttempt = beginCapabilityDetection();
+        settleCapabilityTimedOut(timedOutAttempt);
+
+        expect(capabilityStore.value).toEqual({ phase: 'timed-out' });
+        expect(isWebGpuAvailable()).toBe(false);
+
+        const staleAttempt = beginCapabilityDetection();
+        const newerAttempt = beginCapabilityDetection();
+        settleCapabilityReport(newerAttempt, createCapabilityReport());
+        settleCapabilityTimedOut(staleAttempt);
+
+        expect(capabilityStore.value?.phase).toBe('done');
+        expect(isWebGpuAvailable()).toBe(true);
     });
 });

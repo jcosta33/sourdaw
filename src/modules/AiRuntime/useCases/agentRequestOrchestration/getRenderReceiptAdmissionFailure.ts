@@ -333,6 +333,7 @@ const renderReceiptGateByActionType: GateLookup = {
     completeMidiLearn: notRenderReceiptGated,
     removeMidiMapping: notRenderReceiptGated,
     restoreMidiLearnMappings: notRenderReceiptGated,
+    setSetlist: notRenderReceiptGated,
     toggleScratchPad: notRenderReceiptGated,
     captureScratchPad: notRenderReceiptGated,
     commitScratchPad: notRenderReceiptGated,

@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
-import { installProviderHostGuard } from '#/helpers/__tests__/providerHostGuard';
+import { installProviderHostGuard } from '#/helpers/providerHostGuard';
 
 installProviderHostGuard();
 

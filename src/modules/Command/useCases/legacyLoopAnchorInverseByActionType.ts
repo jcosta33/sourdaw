@@ -348,6 +348,7 @@ export const legacyLoopAnchorInverseByActionType: {
     completeMidiLearn: keepAction,
     removeMidiMapping: keepAction,
     restoreMidiLearnMappings: keepAction,
+    setSetlist: keepAction,
     toggleScratchPad: keepAction,
     captureScratchPad: keepAction,
     commitScratchPad: keepAction,

@@ -481,7 +481,9 @@ describe('actual registered Distortion curve through real project and history', 
         move(60);
         end();
         await committed(50, 2);
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Drive' }), { key: 'End' });
+        const drive = screen.getByRole('slider', { name: 'Drive' });
+        fireEvent.keyDown(drive, { key: 'End' });
+        fireEvent.keyUp(drive, { key: 'End' });
         await waitFor(() => expect(depth()).toBe(3));
         await act(() => undo());
         expect(rawValues()[PARAM_ID]).toBe(50);

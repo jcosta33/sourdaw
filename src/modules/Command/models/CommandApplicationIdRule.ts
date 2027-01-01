@@ -325,6 +325,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     completeMidiLearn: noApplicationIdRule,
     removeMidiMapping: noApplicationIdRule,
     restoreMidiLearnMappings: noApplicationIdRule,
+    setSetlist: noApplicationIdRule,
     toggleScratchPad: noApplicationIdRule,
     captureScratchPad: noApplicationIdRule,
     commitScratchPad: noApplicationIdRule,

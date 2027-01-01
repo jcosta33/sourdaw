@@ -21,11 +21,17 @@ import { kneadClipOperations } from '#/modules/Knead/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { midiLearnRouting } from '#/modules/MIDI/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
-import { committedLoopSlotsPort, yeastGroundingPort, yeastScalarReadPort } from '#/modules/Project/ports';
+import {
+    committedLoopSlotsPort,
+    setlistProjection,
+    yeastGroundingPort,
+    yeastScalarReadPort,
+} from '#/modules/Project/ports';
 import { cvGateProjection, midiLearnProjection, sampleDiscoverySource } from '#/modules/Project/useCases';
 import { libraryStore } from '#/modules/SampleLibrary/stores';
 import { searchAgentCatalog } from '#/modules/SampleLibrary/useCases';
 import { committedLoopStationStore, readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
+import { setlistStore } from '#/modules/Setlist/stores';
 import { loopStationCapturePort } from '#/modules/Transport/ports';
 import {
     isSameYeastProcessorSnapshot,
@@ -40,6 +46,7 @@ type SupportingServicePorts = {
     cvGateProjection: Parameters<typeof cvGateProjection.configure>[0];
     midiLearnRouting: Parameters<typeof midiLearnRouting.configure>[0];
     midiLearnProjection: Parameters<typeof midiLearnProjection.configure>[0];
+    setlistProjection: Parameters<typeof setlistProjection.configure>[0];
     midiNoteEditSource: Parameters<typeof midiNoteEditSource.configure>[0];
     onboardingTourLauncher: Parameters<typeof onboardingTourLauncher.configure>[0];
     sampleDiscoverySource: Parameters<typeof sampleDiscoverySource.configure>[0];
@@ -63,6 +70,7 @@ function buildProductionPorts(): SupportingServicePorts {
             applyMidiMappings: handleMidiMessage,
         },
         midiLearnProjection: { readMidiLearn: () => midiLearnStore.value },
+        setlistProjection: { readSetlist: () => setlistStore.value },
         midiNoteEditSource: { subscribe: (listener) => midiStore.subscribe(listener) },
         onboardingTourLauncher: { startTour: startOnboardingTour },
         sampleDiscoverySource: {
@@ -104,6 +112,7 @@ export function registerSupportingServicePorts(): void {
     cvGateProjection.configure(productionPorts.cvGateProjection);
     midiLearnRouting.configure(productionPorts.midiLearnRouting);
     midiLearnProjection.configure(productionPorts.midiLearnProjection);
+    setlistProjection.configure(productionPorts.setlistProjection);
     midiNoteEditSource.configure(productionPorts.midiNoteEditSource);
     onboardingTourLauncher.configure(productionPorts.onboardingTourLauncher);
     sampleDiscoverySource.configure(productionPorts.sampleDiscoverySource);

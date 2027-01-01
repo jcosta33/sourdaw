@@ -33,6 +33,10 @@ vi.mock('../../../stores/crustStore', () => ({
     setCrustParam: mocks.setCrustParam,
 }));
 
+vi.mock('../commitCrustChoice', () => ({
+    commitCrustChoice: vi.fn(),
+}));
+
 import { type CrustPatch } from '../../../models/CrustPatch';
 import { crustParameterPersistencePort } from '../../crustParameterPersistencePort';
 import { paramBatcher } from '../helpers';

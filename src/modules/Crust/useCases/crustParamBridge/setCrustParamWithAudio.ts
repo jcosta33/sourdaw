@@ -1,9 +1,8 @@
 import { type CrustPatch } from '../../models/CrustPatch';
 import { setCrustParam } from '../../stores/crustStore';
 
-import { algorithmFromStyle } from './algorithmFromStyle';
+import { commitCrustChoice } from './commitCrustChoice';
 import { createFlushHandlers } from './createFlushHandlers';
-import { crustChoicePreviews } from './crustChoicePreviews';
 import { crustBridgeDeps, encodeCrustValue, paramBatcher } from './helpers';
 
 const { flushParam: flushCrustParam } = createFlushHandlers(crustBridgeDeps);
@@ -21,7 +20,8 @@ export function setCrustParamWithAudio<Key extends keyof CrustPatch>(
     //                name). Still write the store; only the engine push is
     //                skipped — otherwise selecting a loudness target would
     //                never reach patch.streamingPreset.
-    //  - number    → encoded; write the store and schedule the engine push.
+    //  - number    → encoded; a switch or choice is committed as an undo step,
+    //                a number is written and its engine push scheduled.
     const encodedValue = encodeCrustValue(key, value);
     if (encodedValue === null) {
         return;
@@ -32,47 +32,16 @@ export function setCrustParamWithAudio<Key extends keyof CrustPatch>(
         return;
     }
 
-    let algorithm: ReturnType<typeof algorithmFromStyle> = null;
-    if (key === 'style' && typeof value === 'string') {
-        algorithm = algorithmFromStyle(value);
-    }
-    const encodedAlgorithm = algorithm === null ? undefined : encodeCrustValue('algorithm', algorithm);
-    const derivedAlgorithm = typeof encodedAlgorithm === 'number' ? encodedAlgorithm : undefined;
-
-    const choice = crustChoicePreviews.isProjectedChoice(key) && typeof encodedValue === 'number';
-    if (choice && !crustChoicePreviews.capture(deviceId, key, encodedValue, derivedAlgorithm)) {
+    if (encodedValue !== undefined && typeof value !== 'number') {
+        void commitCrustChoice(deviceId, key, value, encodedValue);
         return;
     }
 
     setCrustParam(deviceId, key, value);
-
-    if (algorithm !== null) {
-        // Style must precede its derived algorithm in the persisted record.
-        setCrustParam(deviceId, 'algorithm', algorithm);
-    }
-
     if (encodedValue === undefined) {
         return;
     }
 
     const compositeKey = `${deviceId}:${key}`;
-    paramBatcher.schedule(compositeKey, { deviceId, key, value: encodedValue, derivedAlgorithm }, (batchKey, entry) => {
-        if (!choice) {
-            flushCrustParam(batchKey, entry);
-            return;
-        }
-        const effectiveAlgorithm = key === 'style' ? crustChoicePreviews.readEffectiveAlgorithm(deviceId) : undefined;
-        const fields = crustChoicePreviews.take(deviceId, key);
-        if (!fields) {
-            return;
-        }
-        const derived = key === 'style' ? fields.get('algorithm') : undefined;
-        flushCrustParam(batchKey, { ...entry, derivedAlgorithm: derived });
-        if (key === 'style' && derived === undefined && effectiveAlgorithm !== undefined) {
-            const target = crustBridgeDeps.resolveEligibleDeviceWriteTarget(deviceId);
-            if (target.status === 'eligible') {
-                crustBridgeDeps.updateDeviceParam(target.trackId, deviceId, 'algorithm', effectiveAlgorithm);
-            }
-        }
-    });
+    paramBatcher.schedule(compositeKey, { deviceId, key, value: encodedValue }, flushCrustParam);
 }

@@ -14,6 +14,7 @@ import {
 } from '#/modules/MIDI/useCases';
 
 import { type MidiCC } from '../../../models/MidiNoteViewTypes';
+import { beatToPianoRollX, pianoRollXToBeat } from '../../helpers/audibleNoteWindow';
 import { handleClipLaneInsertKeyDown, readLaneValueAtBeat } from '../../helpers/clipLaneKeyboardInsert';
 import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
 import { POINT_LANE_LEAD } from '../../helpers/pianoRollConstants';
@@ -118,7 +119,7 @@ function addCCPointWithUndo(clipId: string, controller: number, beat: number, va
 }
 
 export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps): ReactElement => {
-    const { canvasRef, containerRef, height, color } = usePointLane({
+    const { canvasRef, containerRef, height, color, originBeat } = usePointLane({
         clipId,
         scrollRef,
         beatWidth,
@@ -139,7 +140,7 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
     );
 
     const curve = points.map((point: MidiCC) => ({
-        x: point.beat * beatWidth,
+        x: beatToPianoRollX(point.beat, beatWidth, originBeat),
         y: ccToY(point.value, height),
     }));
 
@@ -158,7 +159,7 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
         const x = event.clientX - rect.left;
         const y = event.clientY - rect.top;
 
-        const beat = Math.max(0, x / beatWidth);
+        const beat = Math.max(originBeat, pianoRollXToBeat(x, beatWidth, originBeat));
         const value = ccFromY(y, rect.height);
         addCCPointWithUndo(clipId, controller, beat, value);
     };
@@ -195,7 +196,7 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
 
         // The drag is relative to the press, so a press off the handle's centre moves nothing.
         const onMove = ({ clientX, clientY }: LanePointerPosition) => {
-            const beat = beatDraggedBy(origBeat, clientX - pressX, beatWidth);
+            const beat = beatDraggedBy(origBeat, clientX - pressX, beatWidth, originBeat);
 
             let value = origValue;
             if (clientY !== pressY) {
@@ -328,7 +329,7 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
                 <PointLaneHandle
                     key={point.id}
                     kind="cc"
-                    x={point.beat * beatWidth}
+                    x={beatToPianoRollX(point.beat, beatWidth, originBeat)}
                     y={ccToY(point.value, height)}
                     color={color}
                     isDragging={dragId === point.id}

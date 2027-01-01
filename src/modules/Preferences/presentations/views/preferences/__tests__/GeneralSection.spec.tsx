@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
 
@@ -17,6 +17,10 @@ const StoredGeneralSection = () => {
 const radiosIn = (group: string) => within(screen.getByRole('radiogroup', { name: group })).getAllByRole('radio');
 
 describe('GeneralSection', () => {
+    afterEach(() => {
+        resetPreferences();
+    });
+
     it('marks the active track height as selected and calls update on click', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, trackHeight: 'compact' }} update={update} />);
@@ -34,8 +38,16 @@ describe('GeneralSection', () => {
 
         const icons = screen.getAllByRole('button', { name: /^About / });
 
-        expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['About Auto Save', 'About Solo Mode']);
-        expect(icons.map((icon) => icon.previousElementSibling?.textContent)).toEqual(['Auto Save', 'Solo Mode']);
+        expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual([
+            'About Auto Save',
+            'About Automatic Backups',
+            'About Solo Mode',
+        ]);
+        expect(icons.map((icon) => icon.previousElementSibling?.textContent)).toEqual([
+            'Auto Save',
+            'Automatic Backups',
+            'Solo Mode',
+        ]);
         expect(icons.filter((icon) => icon.closest('label') !== null)).toEqual([]);
     });
 
@@ -112,6 +124,7 @@ describe('GeneralSection', () => {
         { name: 'Snap to Grid', key: 'snapToGrid' },
         { name: 'Snap to Zero Crossing', key: 'snapToZeroCrossing' },
         { name: 'Auto Save', key: 'autoSave' },
+        { name: 'Automatic Backups', key: 'autoBackupEnabled' },
         { name: 'Show Minimap', key: 'showMinimap' },
         { name: 'Metronome', key: 'metronomeEnabled' },
         { name: 'Pre-roll', key: 'preRollEnabled' },
@@ -122,6 +135,7 @@ describe('GeneralSection', () => {
                 snapToGrid: false,
                 snapToZeroCrossing: false,
                 autoSave: false,
+                autoBackupEnabled: false,
                 showMinimap: false,
                 metronomeEnabled: false,
                 preRollEnabled: false,
@@ -171,6 +185,50 @@ describe('GeneralSection', () => {
 
         fireEvent.click(toggle);
         expect(screen.getByRole('combobox', { name: 'Auto-save interval' })).toHaveValue('120000');
+    });
+
+    it('configures automatic backup interval and retention count when enabled', () => {
+        const update = vi.fn();
+        render(
+            <GeneralSection
+                prefs={{
+                    ...defaultPreferences,
+                    autoBackupEnabled: true,
+                    autoBackupIntervalMs: 300_000,
+                    autoBackupMaxCount: 10,
+                }}
+                update={update}
+            />
+        );
+
+        const policy = /keeps dated copies of your project when it changes/i;
+        const toggle = screen.getByRole('switch', { name: 'Automatic Backups' });
+        const interval = screen.getByRole('combobox', { name: 'Backup interval' });
+        const retention = screen.getByRole('combobox', { name: 'Backups to keep' });
+        expect(toggle).toHaveAccessibleDescription(policy);
+        expect(interval).toHaveAccessibleDescription(policy);
+        expect(retention).toHaveAccessibleDescription(policy);
+
+        fireEvent.change(interval, { target: { value: '60000' } });
+        expect(update).toHaveBeenCalledWith({ autoBackupIntervalMs: 60_000 });
+
+        fireEvent.change(retention, { target: { value: '20' } });
+        expect(update).toHaveBeenCalledWith({ autoBackupMaxCount: 20 });
+    });
+
+    it('offers backup interval and retention count only while Automatic Backups is on, and keeps chosen values', () => {
+        resetPreferences();
+        updatePreferences({ patch: { autoBackupIntervalMs: 900_000, autoBackupMaxCount: 50 } });
+        render(<StoredGeneralSection />);
+        const toggle = screen.getByRole('switch', { name: 'Automatic Backups' });
+
+        fireEvent.click(toggle);
+        expect(screen.queryByRole('combobox', { name: 'Backup interval' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('combobox', { name: 'Backups to keep' })).not.toBeInTheDocument();
+
+        fireEvent.click(toggle);
+        expect(screen.getByRole('combobox', { name: 'Backup interval' })).toHaveValue('900000');
+        expect(screen.getByRole('combobox', { name: 'Backups to keep' })).toHaveValue('50');
     });
 
     it('hides the metronome volume slider when the metronome is disabled', () => {

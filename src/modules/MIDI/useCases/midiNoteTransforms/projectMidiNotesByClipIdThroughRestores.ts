@@ -529,6 +529,7 @@ const notesProjectionByActionType: {
     completeMidiLearn: noNotesProjection,
     removeMidiMapping: noNotesProjection,
     restoreMidiLearnMappings: noNotesProjection,
+    setSetlist: noNotesProjection,
     toggleScratchPad: noNotesProjection,
     captureScratchPad: noNotesProjection,
     commitScratchPad: noNotesProjection,

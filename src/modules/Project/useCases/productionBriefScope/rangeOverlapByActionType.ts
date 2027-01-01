@@ -331,6 +331,7 @@ export const rangeOverlapByActionType: {
     completeMidiLearn: rangeOverlapRules.none,
     removeMidiMapping: rangeOverlapRules.none,
     restoreMidiLearnMappings: rangeOverlapRules.none,
+    setSetlist: rangeOverlapRules.none,
     toggleScratchPad: rangeOverlapRules.none,
     captureScratchPad: rangeOverlapRules.none,
     commitScratchPad: rangeOverlapRules.none,

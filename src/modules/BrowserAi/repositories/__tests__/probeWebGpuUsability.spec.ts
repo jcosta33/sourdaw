@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type WebGpuProbeRequest, type WebGpuProbeResponse } from '../../models/WebGpuProbe';
+import { type WebGpuProbeRequest, type WebGpuProbeResponse, WebGpuProbeTimeoutError } from '../../models/WebGpuProbe';
 import { probeWebGpuUsability } from '../probeWebGpuUsability';
 
 type FakeWorker = {
@@ -186,13 +186,71 @@ describe('probeWebGpuUsability', () => {
         vi.useFakeTimers();
         const result = probeWebGpuUsability();
         const worker = installedWorker();
-        const rejection = expect(result).rejects.toThrow('WebGPU probe worker timed out');
+        const rejection = expect(result).rejects.toBeInstanceOf(WebGpuProbeTimeoutError);
 
         await vi.runAllTimersAsync();
 
         await rejection;
+        await expect(result).rejects.toThrow('WebGPU probe worker timed out');
         expect(worker.terminate).toHaveBeenCalledTimes(1);
         expect(worker.onmessage).toBeNull();
         expect(worker.onerror).toBeNull();
+    });
+
+    it('shares one in-flight probe worker for concurrent callers', async () => {
+        const first = probeWebGpuUsability();
+        const second = probeWebGpuUsability();
+
+        expect(installedWorkers).toHaveLength(1);
+        expect(second).toBe(first);
+
+        const worker = installedWorker();
+        worker.onmessage?.({
+            data: {
+                type: 'webgpu-probe-result',
+                result: { status: 'supported' },
+                workerCrossOriginIsolated: true,
+            },
+        } as MessageEvent<WebGpuProbeResponse>);
+
+        await expect(first).resolves.toEqual({
+            webGpu: { status: 'supported' },
+            crossOriginIsolated: true,
+            workerAvailable: true,
+        });
+        await expect(second).resolves.toEqual({
+            webGpu: { status: 'supported' },
+            crossOriginIsolated: true,
+            workerAvailable: true,
+        });
+    });
+
+    it('starts a fresh worker after a previous probe timed out', async () => {
+        vi.useFakeTimers();
+        const first = probeWebGpuUsability();
+        const firstWorker = installedWorker();
+        const firstRejection = expect(first).rejects.toBeInstanceOf(WebGpuProbeTimeoutError);
+
+        await vi.runAllTimersAsync();
+        await firstRejection;
+        expect(firstWorker.terminate).toHaveBeenCalledTimes(1);
+
+        const second = probeWebGpuUsability();
+        expect(installedWorkers).toHaveLength(2);
+        const secondWorker = installedWorker();
+        secondWorker.onmessage?.({
+            data: {
+                type: 'webgpu-probe-result',
+                result: { status: 'supported' },
+                workerCrossOriginIsolated: true,
+            },
+        } as MessageEvent<WebGpuProbeResponse>);
+
+        await expect(second).resolves.toEqual({
+            webGpu: { status: 'supported' },
+            crossOriginIsolated: true,
+            workerAvailable: true,
+        });
+        expect(secondWorker.terminate).toHaveBeenCalledTimes(1);
     });
 });

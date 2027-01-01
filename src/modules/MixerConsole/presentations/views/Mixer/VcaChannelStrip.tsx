@@ -15,6 +15,7 @@ import { ChannelStripName, describeStripKind } from './expandedChannelStrip/Chan
 import { ArmRow, ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
 import { ChannelValueMenus } from './expandedChannelStrip/ChannelValueMenu';
 import { type ChannelValueMenuController, useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
+import { useKeyStepping } from './expandedChannelStrip/useKeyStepping';
 import { useStripMenu } from './expandedChannelStrip/useStripMenu';
 import { HiddenChannelBadge } from './HiddenChannelBadge';
 import { StripValueLine } from './MixerLevelReadout';
@@ -41,6 +42,7 @@ function VcaFaderSection({
     narrow: boolean;
 }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const stepping = useKeyStepping();
     const level = withMinusSign(formatGainDb(actions.displayGain));
     return (
         <>
@@ -49,10 +51,19 @@ function VcaFaderSection({
                 role="presentation"
                 className={cn('flex w-[34px] flex-1 flex-col', narrow ? 'min-h-[47px]' : 'min-h-[70px]')}
                 data-testid={`channel-gain-${track.id}`}
+                onPointerDown={stepping.onPointerDown}
                 onPointerUp={actions.releaseGainAutomation}
-                onKeyUp={actions.releaseGainAutomation}
+                onKeyUp={(event) => {
+                    if (stepping.onKeyUp(event)) {
+                        actions.releaseGainAutomation();
+                    }
+                }}
+                onBlur={stepping.onBlur}
                 onContextMenu={onControlContextMenu}
-                onKeyDown={onControlKeyDown}
+                onKeyDown={(event) => {
+                    stepping.onKeyDown(event);
+                    onControlKeyDown(event);
+                }}
             >
                 <Fader
                     value={actions.displayGain}

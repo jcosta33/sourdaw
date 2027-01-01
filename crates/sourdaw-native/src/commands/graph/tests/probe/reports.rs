@@ -2,6 +2,7 @@ use crate::block_on_test;
 use crate::commands::graph::device::*;
 use crate::commands::graph::offline::*;
 use crate::commands::graph::probe::*;
+use crate::commands::graph::tests::live::preparation::prepare_versioned_native_test_sample;
 use crate::commands::graph::tests::support::{
     knead_insert, midi_batch, note_at, sample_pool, strip_state, track_strip, MIDI_PROBABILITY_SEED,
 };
@@ -157,5 +158,178 @@ fn map_graph_batch_counts_note_events_across_the_prior_and_the_batch() {
                 .expect("a rejection names its reason")
         ),
         "probe: {over}; render: {single}"
+    );
+}
+
+#[test]
+fn map_graph_batch_advertises_fractional_fades_only_on_correlated_stateless_empty_probe() {
+    let state = AppState::default();
+    let correlation = json!({ "appRevision": 0, "projectRevision": "probe" });
+    let probe = json!({ "schemaVersion": 1, "correlation": correlation, "commands": [] });
+    let run = |prior: Value, batch: Value, session: Option<Value>| {
+        block_on_test(map_graph_batch(prior, batch, 48_000.0, session, &state))
+            .expect("mapping resolves")
+    };
+    let accepted = run(json!([]), probe.clone(), None);
+    assert_eq!(accepted["acceptance"], "accepted");
+    assert_eq!(accepted["application"], "applied");
+    assert_eq!(accepted["correlation"], correlation);
+    assert_eq!(
+        accepted["graphCapabilities"],
+        json!({ "fractionalClipFadeIntervals": true })
+    );
+    for (prior, batch, session) in [
+        (
+            json!([]),
+            json!({ "schemaVersion": 1, "commands": [] }),
+            None,
+        ),
+        (json!([track_strip("t1")]), probe.clone(), None),
+        (
+            json!([]),
+            json!({ "schemaVersion": 1, "correlation": correlation, "commands": [track_strip("t1")] }),
+            None,
+        ),
+        (
+            json!([]),
+            json!({ "schemaVersion": 2, "correlation": correlation, "commands": [] }),
+            None,
+        ),
+        (
+            json!([]),
+            json!({ "schemaVersion": 1, "correlation": correlation, "replaceTopology": true, "commands": [] }),
+            None,
+        ),
+        (
+            json!([]),
+            json!({ "schemaVersion": 1, "correlation": correlation, "timelineLease": "unknown", "commands": [] }),
+            None,
+        ),
+        (
+            json!([]),
+            probe.clone(),
+            Some(json!({ "sessionId": "probe", "revision": 0 })),
+        ),
+    ] {
+        assert!(run(prior, batch, session)
+            .get("graphCapabilities")
+            .is_none());
+    }
+}
+
+#[test]
+fn map_graph_batch_advertises_on_warm_material_runtime() {
+    use crate::commands::timeline_sample_lifecycle::timeline_sample_lifecycle;
+
+    let state = AppState::default();
+    let correlation =
+        json!({ "appRevision": 0, "projectRevision": "8d978bbf-604c-4b18-9102-d4322145f050" });
+    let probe = json!({ "schemaVersion": 1, "correlation": correlation, "commands": [] });
+    let run = || {
+        block_on_test(map_graph_batch(
+            json!([]),
+            probe.clone(),
+            48_000.0,
+            None,
+            &state,
+        ))
+        .expect("mapping resolves")
+    };
+    let assert_probe = |reply: &Value| {
+        assert_eq!(reply["acceptance"], "accepted", "reply: {reply:#}");
+        assert_eq!(reply["application"], "applied", "reply: {reply:#}");
+        assert_eq!(reply["correlation"], correlation, "reply: {reply:#}");
+        assert_eq!(
+            reply["graphCapabilities"],
+            json!({ "fractionalClipFadeIntervals": true }),
+            "reply: {reply:#}"
+        );
+    };
+    assert_probe(&run());
+
+    let opened = block_on_test(timeline_sample_lifecycle(
+        json!({ "action": "open" }),
+        &state,
+    ))
+    .expect("timeline owner opens");
+    let owner = opened["owner"].as_str().expect("owner returned");
+    let lease = prepare_versioned_native_test_sample(&state, owner, 1.0);
+    let prepared = block_on_test(timeline_sample_lifecycle(
+        json!({ "action": "prepare", "owner": owner, "materials": [{
+            "sourceId": "take", "version": "v1", "frames": 4,
+            "channels": 1, "sampleRate": 48000
+        }] }),
+        &state,
+    ))
+    .expect("resident material is reusable");
+    assert_eq!(prepared["missing"], json!([]));
+    let samples = state.timeline_samples.lock().unwrap();
+    assert_eq!(samples.timeline_lease_owner(&lease).unwrap(), owner);
+    let before_bytes = samples.total_bytes();
+    let (material, _) = samples
+        .resolve_timeline_sample(Some(&lease), "take", Some("v1"))
+        .unwrap();
+    let before_left = material.left.clone();
+    let before_right = material.right.clone();
+    let before_rate = material.sample_rate;
+    drop(samples);
+    let before_revision = state.graph.lock().unwrap().runtime_revision;
+    let before_sessions = {
+        let sessions = state.graph_mapping_sessions.lock().unwrap();
+        (sessions.sessions.len(), sessions.touch_counter)
+    };
+
+    assert_probe(&run());
+
+    let operational = |batch: Value| {
+        block_on_test(map_graph_batch(json!([]), batch, 48_000.0, None, &state))
+            .expect("mapping resolves")
+    };
+    let leased = operational(
+        json!({ "schemaVersion": 1, "timelineLease": lease, "commands": [track_strip("t1")] }),
+    );
+    assert_eq!(leased["acceptance"], "accepted", "reply: {leased:#}");
+    assert_eq!(leased["application"], "applied", "reply: {leased:#}");
+    assert!(leased.get("graphCapabilities").is_none());
+    let unleased = operational(json!({ "schemaVersion": 1, "commands": [track_strip("t1")] }));
+    assert_eq!(unleased["acceptance"], "rejected", "reply: {unleased:#}");
+    assert_eq!(
+        unleased["application"], "not-applied",
+        "reply: {unleased:#}"
+    );
+    assert_eq!(
+        unleased["reason"],
+        "Graph batch requires a timeline material lease"
+    );
+    assert!(unleased.get("graphCapabilities").is_none());
+    for invalid in [
+        json!(null),
+        json!({"appRevision": 1, "projectRevision": "p"}),
+        json!({"appRevision": 0, "projectRevision": ""}),
+        json!({"appRevision": "0", "projectRevision": "p"}),
+    ] {
+        let reply =
+            operational(json!({ "schemaVersion": 1, "correlation": invalid, "commands": [] }));
+        assert!(reply.get("graphCapabilities").is_none(), "reply: {reply:#}");
+        assert_eq!(reply["acceptance"], "rejected", "reply: {reply:#}");
+    }
+    let samples = state.timeline_samples.lock().unwrap();
+    assert_eq!(samples.total_bytes(), before_bytes);
+    assert_eq!(samples.timeline_lease_owner(&lease).unwrap(), owner);
+    let (material, _) = samples
+        .resolve_timeline_sample(Some(&lease), "take", Some("v1"))
+        .unwrap();
+    assert_eq!(material.left, before_left);
+    assert_eq!(material.right, before_right);
+    assert_eq!(material.sample_rate, before_rate);
+    drop(samples);
+    assert_eq!(
+        state.graph.lock().unwrap().runtime_revision,
+        before_revision
+    );
+    let sessions = state.graph_mapping_sessions.lock().unwrap();
+    assert_eq!(
+        (sessions.sessions.len(), sessions.touch_counter),
+        before_sessions
     );
 }

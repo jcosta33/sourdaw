@@ -387,7 +387,9 @@ describe('Setlist transport changes use guarded project actions', () => {
         const navigation = goToItem(0);
         await firstTransitionHeld;
         updateSetlistItem('selected', { name: 'After rename' });
+        await vi.waitFor(() => expect(currentSetlist().items[0]?.name).toBe('After rename'));
         reorderSetlistItems(0, 1);
+        await vi.waitFor(() => expect(currentSetlist().items[1]?.id).toBe('selected'));
         releaseFirstTransition();
         await navigation;
 

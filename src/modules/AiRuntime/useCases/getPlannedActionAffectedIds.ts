@@ -486,6 +486,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     completeMidiLearn: unaffected,
     removeMidiMapping: unaffected,
     restoreMidiLearnMappings: unaffected,
+    setSetlist: unaffected,
     toggleScratchPad: unaffected,
     captureScratchPad: unaffected,
     commitScratchPad: unaffected,

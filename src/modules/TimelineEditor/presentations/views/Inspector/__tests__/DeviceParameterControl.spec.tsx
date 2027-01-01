@@ -6,9 +6,10 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getPluginById } from '#/modules/Arrangement/useCases';
 import * as audioEngineUseCases from '#/modules/AudioEngine/useCases';
 
-import { openFoldRows } from '../../../../__tests__/foldRows';
 import { DeviceParameterControl } from '../DeviceParameterControl';
 import { TrackAutomationSection } from '../TrackAutomationSection';
+
+import { openFoldRows } from './foldRows';
 
 import type { DeviceParameterView } from '../../../../models/PluginDescriptorViewTypes';
 import type { Device, Track } from '../../../../models/TrackViewTypes';

@@ -456,6 +456,7 @@ export const grooveTemplateProjectorByActionType: {
     completeMidiLearn: leaveGrooveTemplateStateUnchanged,
     removeMidiMapping: leaveGrooveTemplateStateUnchanged,
     restoreMidiLearnMappings: leaveGrooveTemplateStateUnchanged,
+    setSetlist: leaveGrooveTemplateStateUnchanged,
     toggleScratchPad: leaveGrooveTemplateStateUnchanged,
     captureScratchPad: leaveGrooveTemplateStateUnchanged,
     commitScratchPad: leaveGrooveTemplateStateUnchanged,

@@ -317,6 +317,7 @@ describe('MasterChannelStrip', () => {
             await waitFor(() => expect(setMasterGain).toHaveBeenCalledTimes(2));
 
             fireEvent.keyDown(fader, { key: 'ArrowUp' });
+            fireEvent.keyUp(fader, { key: 'ArrowUp' });
             await waitFor(() => expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(2));
             expect(commandMocks.executeUserAppAction).toHaveBeenNthCalledWith(
                 2,
@@ -381,6 +382,7 @@ describe('MasterChannelStrip', () => {
         expect(fader).toHaveFocus();
 
         fireEvent.keyDown(fader, { key: 'ArrowUp' });
+        fireEvent.keyUp(fader, { key: 'ArrowUp' });
         await waitFor(() =>
             expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith(
                 {

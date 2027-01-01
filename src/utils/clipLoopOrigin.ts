@@ -50,6 +50,66 @@ export function resolveClipLoopOriginAdvance({ startBeat, loopOriginBeat, loopEn
     return startBeat - loopOriginBeat;
 }
 
+export type ClipAudibleWindowInput = Readonly<{
+    startBeat: number;
+    endBeat: number;
+    midiOffsetBeats?: number;
+    loopEnabled?: boolean;
+    loopLength?: number;
+    loopOriginBeat?: number;
+}>;
+
+export type ClipAudibleWindow = Readonly<{
+    /** Start of the span playback renders, in stored (clip-relative) note beats. */
+    startBeat: number;
+    /** End of that span; nothing at or past it sounds. */
+    endBeat: number;
+    /** Span of one pass: the clip's visual length, or the loop length while looping. */
+    windowLengthBeats: number;
+}>;
+
+/**
+ * The span of stored-note time one pass of a clip renders: from the clip's
+ * MIDI offset, carried back by a loop anchor's trim advance, for the clip's
+ * length or its loop length while looping. Returns `undefined` for a clip
+ * without a finite positive length.
+ */
+export function resolveClipAudibleWindow(clip: ClipAudibleWindowInput): ClipAudibleWindow | undefined {
+    const clipDurationBeats = clip.endBeat - clip.startBeat;
+    if (!Number.isFinite(clipDurationBeats) || clipDurationBeats <= 0) {
+        return undefined;
+    }
+    const loopEnabled = clip.loopEnabled ?? false;
+    const { loopLengthBeats } = projectClipLoopExpansion({
+        clipDurationBeats,
+        configuredLoopLengthBeats: clip.loopLength,
+        loopEnabled,
+    });
+    const advanceBeats = resolveClipLoopOriginAdvance({
+        startBeat: clip.startBeat,
+        loopOriginBeat: clip.loopOriginBeat,
+        loopEnabled,
+    });
+    const startBeat = (clip.midiOffsetBeats ?? 0) - advanceBeats;
+    return { startBeat, endBeat: startBeat + loopLengthBeats, windowLengthBeats: loopLengthBeats };
+}
+
+/**
+ * Earliest stored clip-relative beat rendered and editable in the piano roll
+ * and control lanes: `0` unless a start-trimmed loop shifts the audible window
+ * to negative beats.
+ */
+export function resolveClipBeatOrigin(clip: ClipAudibleWindowInput | undefined | null): number {
+    if (!clip) {
+        return 0;
+    }
+    const window = resolveClipAudibleWindow(clip);
+    if (window === undefined || !Number.isFinite(window.startBeat)) {
+        return 0;
+    }
+    return Math.min(0, window.startBeat) || 0;
+}
+
 /**
  * The source-anchored start the occurrence index and comping resolvers stamp:
  * the anchor's start while the loop is on, the clip's own start otherwise —

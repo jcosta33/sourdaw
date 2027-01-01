@@ -16,6 +16,7 @@ import { initWebMidi } from '#/modules/MIDI/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { projectStore } from '#/modules/Project/stores';
 import {
+    createProjectBackup,
     loadProject,
     reportProjectLoadFailure,
     saveProject,
@@ -267,6 +268,84 @@ export const useAppInitialization = (): void => {
 
         applyAutosaveSchedule();
         const unsubscribe = preferencesStore.subscribe(applyAutosaveSchedule);
+        return () => {
+            disposed = true;
+            if (interval !== null) {
+                clearInterval(interval);
+            }
+            unsubscribe();
+        };
+    }, []);
+
+    useEffect(() => {
+        let interval: ReturnType<typeof setInterval> | null = null;
+        let backupInFlight = false;
+        let disposed = false;
+        let activeEnabled: boolean | null = null;
+        let activeIntervalMs: number | null = null;
+
+        const canRunAutoBackup = (
+            prefs: typeof preferencesStore.value,
+            project: typeof projectStore.value
+        ): boolean => {
+            const enabled = prefs?.autoBackupEnabled ?? true;
+            if (!enabled || !project?.projectId) {
+                return false;
+            }
+            if (
+                project.loading === true ||
+                project.identityMigrationPending === true ||
+                project.initialized === false
+            ) {
+                return false;
+            }
+            return getTransportState()?.isRecording !== true;
+        };
+
+        const runAutoBackup = async (): Promise<void> => {
+            if (backupInFlight || disposed) {
+                return;
+            }
+
+            const prefs = preferencesStore.value;
+            if (!canRunAutoBackup(prefs, projectStore.value)) {
+                return;
+            }
+
+            backupInFlight = true;
+            try {
+                await createProjectBackup({ maxCount: prefs?.autoBackupMaxCount ?? 10 });
+            } catch (error) {
+                logger.warn('[useAppInitialization] Automatic project backup tick failed:', error);
+            } finally {
+                backupInFlight = false;
+            }
+        };
+
+        const applyAutoBackupSchedule = (): void => {
+            const prefs = preferencesStore.value;
+            const enabled = prefs?.autoBackupEnabled ?? true;
+            const intervalMs = prefs?.autoBackupIntervalMs ?? 300_000;
+            if (enabled === activeEnabled && intervalMs === activeIntervalMs) {
+                return;
+            }
+
+            activeEnabled = enabled;
+            activeIntervalMs = intervalMs;
+            if (interval !== null) {
+                clearInterval(interval);
+                interval = null;
+            }
+            if (!enabled) {
+                return;
+            }
+            interval = setInterval(() => {
+                void runAutoBackup();
+            }, intervalMs);
+        };
+
+        applyAutoBackupSchedule();
+        const unsubscribe = preferencesStore.subscribe(applyAutoBackupSchedule);
         return () => {
             disposed = true;
             if (interval !== null) {

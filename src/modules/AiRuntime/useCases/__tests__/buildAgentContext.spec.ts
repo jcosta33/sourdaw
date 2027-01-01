@@ -697,9 +697,9 @@ describe('buildAgentContext', () => {
         it.each([
             [
                 'a five-track first turn with capability data',
-                'ff064a3bbbe2572aadc911655d8ddbbea43e311c718e46b18013ab525cbe7adc',
+                '42af6903953c3698098aafbffc672161f648f960df62a31b4997460d3925ef67',
             ],
-            ['a five-track receipt turn', 'ec2006b2d341b3ac31d9744f3b85c379485e327d6dd59421c9911f71ac381299'],
+            ['a five-track receipt turn', '89b521c1e71e060ca7e3b59ccd151d020a2a5d775d8be30ecd3c52c7ad02faea'],
         ] as const)('keeps the hosted message for %s byte-identical', (label, expectedDigest) => {
             const built = buildAgentContext(hostedInputs[label]);
 

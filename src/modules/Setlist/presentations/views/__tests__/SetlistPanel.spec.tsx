@@ -110,28 +110,18 @@ describe('SetlistPanel', () => {
         vi.clearAllMocks();
     });
 
-    it('keeps the session-only disclosure visible as the setlist changes', () => {
+    it('does not render any session-only or not-saved notice in either empty or populated state', () => {
         render(<SetlistPanel />);
-        const disclosure =
-            'Setlist setup is session-only. It is not saved with the project and is lost when the browser reloads.';
-        // Empty or not, the words are short on screen, and whole for a screen reader and on hover.
-        const emptyForm = screen.getByText('Not saved with the project: lost on reload');
-        expect(emptyForm).toBeVisible();
-        expect(emptyForm).toHaveAttribute('aria-hidden', 'true');
-        expect(screen.getByText(disclosure)).toHaveClass('sr-only');
-        expect(screen.getByTitle(disclosure)).toContainElement(emptyForm);
+        expect(screen.queryByText(/session-only/i)).toBeNull();
+        expect(screen.queryByText(/not saved/i)).toBeNull();
+        expect(screen.queryByText(/lost on reload/i)).toBeNull();
         expect(screen.getByText('No songs yet')).toBeVisible();
 
         act(() => seed({ items: [makeItem({ id: 'a', name: 'Opener' })] }));
         expect(screen.getByRole('grid', { name: 'Setlist items' })).toBeVisible();
-        const shortForm = screen.getByText('Not saved');
-        expect(shortForm).toBeVisible();
-        expect(shortForm).toHaveAttribute('aria-hidden', 'true');
-        expect(shortForm).toHaveTextContent('Not saved: lost on reload');
-        // A narrow panel drops the reason and keeps the warning.
-        expect(screen.getByText(': lost on reload')).toHaveClass('@max-[720px]/setlist:hidden');
-        expect(screen.getByText(disclosure)).toHaveClass('sr-only');
-        expect(screen.getByTitle(disclosure)).toContainElement(shortForm);
+        expect(screen.queryByText(/session-only/i)).toBeNull();
+        expect(screen.queryByText(/not saved/i)).toBeNull();
+        expect(screen.queryByText(/lost on reload/i)).toBeNull();
     });
 
     describe('empty state', () => {

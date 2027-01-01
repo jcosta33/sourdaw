@@ -24,7 +24,7 @@ a gate.
 
 Run these commands from the protected primary checkout:
 
-- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:release`,
+- Lane and tracker operations — `lane:publish`, `lane:resume`, `lane:sync-parent`, `issue:claim`, `issue:release`,
   `issue:migrate-status`, `issue:handback`, `issue:reconcile`, `branch:prune`, `pr:supersede`, `pr:retire`.
 - Session boards — `session-board` creates, lists, adds to and retires one session's board.
 - Review and delivery — `review:publish`, `review:publish:recover`, `review:repair`,
@@ -75,6 +75,10 @@ apply only to real issues. [Session boards](references/session-boards.md)
    claim. Follow [tracker requirements](references/lane-publication.md#issue-filing-and-reconciliation) for longer work.
 
 [Claim refusals](references/lane-publication.md#issue-claims) · [Stack procedure](references/lane-publication.md#stack-synchronization)
+
+For an incumbent whose unpublished lane directory is missing, preserve its registration,
+branch and index. Follow [same-owner admission](references/lane-operations.md#resume-a-missing-unpublished-lane)
+instead of making or releasing a claim.
 
 ### b. Author the change
 

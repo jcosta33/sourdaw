@@ -9,12 +9,15 @@ import {
     ProofChamberControlGroups,
     ProofChamberSignalFlow,
 } from './ProofChamberPanelSections';
-import { ProofChamberTailSection } from './ProofChamberPanelTailSections';
+import { ProofChamberDecayTimes, ProofChamberTailSection } from './ProofChamberPanelTailSections';
 import { useProofChamberPanel, type ProofChamberPanelModel } from './useProofChamberPanel';
 
 const ProofChamberReverbView = ({ panel }: { panel: ProofChamberPanelModel }): ReactElement => (
     <Stack className="min-w-0">
-        <ProofChamberAlgorithmKeys panel={panel} />
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <ProofChamberAlgorithmKeys panel={panel} />
+            <ProofChamberDecayTimes panel={panel} />
+        </div>
         <ProofChamberTailSection panel={panel} />
         <ProofChamberControlGroups panel={panel} />
     </Stack>

@@ -1,4 +1,6 @@
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { type KeyboardEvent as ReactKeyboardEvent } from 'react';
+
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -9,9 +11,11 @@ import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 import { readThemeToken } from '#/styles/testing/themeTokens';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
 
 import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
+import { useKeyStepping } from '../expandedChannelStrip/useKeyStepping';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
@@ -806,7 +810,9 @@ describe('ExpandedChannelStrip', () => {
     it('moves pan right from center with the keyboard', async () => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), { key: 'ArrowRight' });
+        const pan = screen.getByRole('slider', { name: 'Track 1 pan' });
+        fireEvent.keyDown(pan, { key: 'ArrowRight' });
+        fireEvent.keyUp(pan, { key: 'ArrowRight' });
         await waitFor(() =>
             expect(mocks.executeAppAction).toHaveBeenCalledWith({
                 type: 'setTrackPan',
@@ -1065,6 +1071,7 @@ describe('ExpandedChannelStrip', () => {
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         await act(async () => releaseRead('gain:0.25'));
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
     });
@@ -1315,5 +1322,81 @@ describe('ExpandedChannelStrip', () => {
             })
         );
         expect(mocks.removeTrack).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['window blur', () => fireEvent(window, new Event('blur'))],
+        [
+            'visibilitychange hidden',
+            () => {
+                const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+                fireEvent(document, new Event('visibilitychange'));
+                visibility.mockRestore();
+            },
+        ],
+        [
+            'non-Shift non-slider keydown',
+            (onKeyDown: (event: ReactKeyboardEvent) => void) =>
+                onKeyDown({ key: 'Escape', defaultPrevented: false } as ReactKeyboardEvent),
+        ],
+        ['flushActiveKeyboardGestures()', () => flushActiveKeyboardGestures()],
+    ])('resets useKeyStepping and held keys on %s', (_label, resetTrigger) => {
+        const { result } = renderHook(() => useKeyStepping());
+
+        act(() => {
+            result.current.onKeyDown({ key: 'ArrowUp', defaultPrevented: true } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(true);
+
+        // Shift keydown does not clear an active stepping hold.
+        act(() => {
+            result.current.onKeyDown({ key: 'Shift', defaultPrevented: false } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(true);
+
+        act(() => {
+            resetTrigger(result.current.onKeyDown);
+        });
+        expect(result.current.isStepping).toBe(false);
+
+        let shouldRelease = true;
+        act(() => {
+            shouldRelease = result.current.onKeyUp({ key: 'ArrowUp' } as ReactKeyboardEvent);
+        });
+        expect(shouldRelease).toBe(false);
+    });
+
+    it('ignores stray post-finalize repeats and clears stepping on pointerDown', () => {
+        const { result } = renderHook(() => useKeyStepping());
+
+        act(() => {
+            result.current.onKeyDown({ key: 'ArrowUp', defaultPrevented: true } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(true);
+
+        act(() => {
+            result.current.onKeyDown({ key: 'Escape', defaultPrevented: false } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(false);
+
+        // Stray OS repeat arriving after Escape must not re-arm stepping.
+        act(() => {
+            result.current.onKeyDown({
+                key: 'ArrowUp',
+                repeat: true,
+                defaultPrevented: true,
+            } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(false);
+
+        act(() => {
+            result.current.onKeyDown({ key: 'ArrowUp', defaultPrevented: true } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(true);
+
+        act(() => {
+            result.current.onPointerDown();
+        });
+        expect(result.current.isStepping).toBe(false);
     });
 });

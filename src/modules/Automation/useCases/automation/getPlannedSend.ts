@@ -481,6 +481,7 @@ const plannedSendByActionType: {
     completeMidiLearn: unchangedSend,
     removeMidiMapping: unchangedSend,
     restoreMidiLearnMappings: unchangedSend,
+    setSetlist: unchangedSend,
     toggleScratchPad: unchangedSend,
     captureScratchPad: unchangedSend,
     commitScratchPad: unchangedSend,

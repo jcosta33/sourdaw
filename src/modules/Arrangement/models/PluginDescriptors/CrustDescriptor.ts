@@ -59,8 +59,18 @@ const CRUST_DESCRIPTOR_DATA: PluginDescriptor = {
     format: 'builtin',
     category: 'effect',
     hasCustomUI: true,
-    // The panel's format choice is not automatable; semantic Undo still needs its absent-field default.
-    undeclaredParameterDefaults: { outputBitDepth: 24 },
+    // The panel's switches and choices are not automatable; semantic Undo still needs each absent-field default.
+    undeclaredParameterDefaults: {
+        style: 0,
+        algorithm: 0,
+        satAlgorithm: 0,
+        multiBand: 0,
+        stereoMode: 0,
+        dither: 0,
+        unityGain: 0,
+        scHpfEnabled: 0,
+        outputBitDepth: 24,
+    },
     parameters: CRUST_PARAMS.map((param) => {
         const parameter: DeviceParameter = {
             id: param.id,

@@ -651,7 +651,6 @@
                 "src/modules/Proof/presentations/views/ProofPanel.tsx",
                 "src/modules/Proof/services/isValidProofPatch.ts",
                 "src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts",
-                "src/modules/ProofChamber/presentations/components/DecayEqOverlay.tsx",
                 "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx",
                 "src/modules/PunchRecording/presentations/views/PunchRecordingControls.tsx",
                 "src/modules/Routing/presentations/views/RoutingGraph.tsx",

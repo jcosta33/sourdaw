@@ -103,6 +103,7 @@ describe('real MIDI Learn entries against the cached platform route', () => {
             expect(midiTimeoutCount()).toBe(timersBefore);
 
             fireEvent.keyDown(knob, { key: 'ArrowUp' });
+            fireEvent.keyUp(knob, { key: 'ArrowUp' });
             expect(onChange).toHaveBeenCalledWith(50.5, false);
 
             vi.stubGlobal('navigator', { requestMIDIAccess: vi.fn() });

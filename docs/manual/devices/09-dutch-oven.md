@@ -6,9 +6,9 @@ colours the output. Both stay off, or **Modern**, until you change them.
 
 The window's title row reads **Dutch Oven** and holds the preset name with previous and next
 arrows, **Presets**, and the tabs **Reverb** and **Signal flow**. The panel is labelled
-**Dutch Oven controls** and opens on **Reverb**: the algorithm keys at the top, the **Tail view**
-with its **Decay EQ** sliders under them, then the controls in four groups. A new device is on
-**Plate**, and its preset name reads **Custom**.
+**Dutch Oven controls** and opens on **Reverb**: the algorithm keys at the top with the **Decay
+time** beside them, the **Tail view** with its six **Decay EQ** points under them, then the controls
+in four groups. A new device is on **Plate**, and its preset name reads **Custom**.
 
 **Type** Audio effect · **Category** Reverb · **Load from** Sidebar → Effects → Dutch Oven
 
@@ -19,7 +19,7 @@ with its **Decay EQ** sliders under them, then the controls in four groups. A ne
 - Mix, decay, pre-delay, size, low and high cuts, modulation, and an optional shimmer and saturator.
 - Two tabs: **Reverb** and **Signal flow**.
 - Four control groups: **First reflections**, **Tail**, **Character**, and **Output**.
-- A **Tail view** with a six-band **Decay EQ** curve and a slider for each band.
+- A **Tail view** of the measured decay by frequency, with the six-band **Decay EQ** on its curve.
 
 ## First moves
 
@@ -120,6 +120,9 @@ device restores that spacing.
 | **Density**   | 0 to 100%      | 100%    | How tightly the plate tank is coupled. Grey off **Plate**.                                                                                                                                                                                                                                                                                                  |
 | **Gravity**   | −1.00 to +1.00 | +0.50   | Changes how the plate tank rings. Grey off **Plate**.                                                                                                                                                                                                                                                                                                       |
 
+Once the tail has been measured, the **Decay** readout shows the measured 1 kHz time in seconds, on
+**Plate** and **Spring** too.
+
 ## Character
 
 | Control                 | Range                  | Default    | What it does                                                                                                       |
@@ -147,16 +150,25 @@ On **Plate**, **Freeze** silences shimmer in the tank while keeping the **Shimme
 
 ## Tail view and Decay EQ
 
-The **Tail view** sits between the algorithm keys and the control groups. The **Decay EQ** curve is
-drawn over it, with six nodes, and six sliders under it set the same bands: **LF** (100 Hz), **LM**
-(400 Hz), **Mid** (1.2 kHz), **UM** (3.5 kHz), **HF** (8 kHz), and **Air** (12 kHz). Drag a node or
-move its slider. Each value is a multiplier on that band's decay, from 0.25× to 4.0×. 1.0× is the
-base decay — the default for every band, and the setting that leaves that band alone.
+The **Tail view** sits between the algorithm keys and the control groups. It shows how long the tail
+rings at each frequency, from 20 Hz to 20 kHz: the top line is the number of seconds until the tail
+is 60 dB down, a thinner line marks every 10 dB before that, and the shade runs from orange through
+dark ember to ash as the tail dies away. The times are measured by running the reverb itself, not
+estimated. While a new setting is measured the last curve stays, and if it cannot be measured the
+view says so. The axis steps up as the tail grows, to 60 seconds; a longer tail reads **Over 60
+seconds**.
+
+Six points sit on the curve: **LF** (100 Hz), **LM** (400 Hz), **Mid** (1.2 kHz), **UM** (3.5 kHz),
+**HF** (8 kHz), and **Air** (12 kHz). Drag a point up or down, or focus it and use the arrow keys.
+Each value is a multiplier on that band's decay, from 0.25× to 4.0×. 1.0× is the base decay — the
+default for every band, and the setting that leaves that band alone. One drag is one undo step.
 
 Decay EQ is relative to what the tail already loses on each pass. It does nothing while **Freeze**
-is on (there is no decay to multiply). On **Plate** it also does nothing at **Decay** 0.999 or
-above — turn Decay down to use it. On **Reverse** it has no loop to act on. In each case the nodes
-and sliders refuse to move, the saved curve stays drawn, and a line under the view says why.
+is on (there is no decay to multiply): the view shows a held block with no points. On **Reverse** it
+has no loop to act on: the view shows the length of the reversed build-up, with no points. On
+**Plate** it also does nothing at **Decay** 0.999 or above: the points stay on the curve but do not
+move until you turn Decay down. Hover or focus the view or a point to read why. The saved values are
+kept throughout.
 
 ## Signal flow tab
 
@@ -177,10 +189,11 @@ while you move between the two tabs.
 
 The knobs and the **Tail view** are on the **Reverb** tab.
 
-| Readout           | Shows                                                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Knob readouts** | Each knob's value. **Decay** shows a coefficient, or seconds on **FDN 8** / **FDN 16**.                                  |
-| **Tail view**     | Illustrative picture driven by **Decay** and **Damping**, not a live meter of the audio. Carries the **Decay EQ** curve. |
+| Readout           | Shows                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Knob readouts** | Each knob's value. **Decay** shows the measured 1 kHz time once there is one.                               |
+| **Tail view**     | The measured seconds until the tail is 60 dB down, by frequency, with the **Decay EQ** points on the curve. |
+| **Decay time**    | The same measured time at 100 Hz, 1 kHz and 8 kHz, beside the algorithm keys. **Length** on **Reverse**.    |
 
 ## Automation and control
 

@@ -338,6 +338,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     completeMidiLearn: anyArguments,
     removeMidiMapping: anyArguments,
     restoreMidiLearnMappings: anyArguments,
+    setSetlist: anyArguments,
     toggleScratchPad: anyArguments,
     captureScratchPad: anyArguments,
     commitScratchPad: anyArguments,

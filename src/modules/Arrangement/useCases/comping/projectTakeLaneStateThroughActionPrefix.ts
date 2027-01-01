@@ -481,6 +481,7 @@ const projectTakeLaneActionByActionType: {
     completeMidiLearn: keepLanes,
     removeMidiMapping: keepLanes,
     restoreMidiLearnMappings: keepLanes,
+    setSetlist: keepLanes,
     toggleScratchPad: keepLanes,
     captureScratchPad: keepLanes,
     commitScratchPad: keepLanes,

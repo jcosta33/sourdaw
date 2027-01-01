@@ -345,6 +345,7 @@ export const legacyRangeRemovalByActionType: {
     completeMidiLearn: notLegacyRangeWrite,
     removeMidiMapping: notLegacyRangeWrite,
     restoreMidiLearnMappings: notLegacyRangeWrite,
+    setSetlist: notLegacyRangeWrite,
     toggleScratchPad: notLegacyRangeWrite,
     captureScratchPad: notLegacyRangeWrite,
     commitScratchPad: notLegacyRangeWrite,

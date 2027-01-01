@@ -20,6 +20,8 @@ import {
     type GainCurveAnchor,
 } from '#/utils/clipGainEnvelopeSchedule';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
+import { type LoopedClipFadeRamp } from '#/utils/projectLoopedClipFadeEnvelope';
+import { windowLoopedClipFadeRamp } from '#/utils/windowLoopedClipFadeRamp';
 
 export type OfflineClipFadeIn = {
     /**
@@ -50,6 +52,13 @@ export type OfflineClipEnvelopeAnchor = Readonly<{
     timeSec: number;
     gain: number;
 }>;
+
+export type OfflineCrossingFades = {
+    fadeIn?: LoopedClipFadeRamp;
+    fadeOut?: LoopedClipFadeRamp;
+    partial: boolean;
+    isLastSegment: boolean;
+};
 
 export type ScheduleOfflineClipSourceInput = {
     context: BaseAudioContext;
@@ -83,6 +92,7 @@ export type ScheduleOfflineClipSourceInput = {
     fadeIn?: OfflineClipFadeIn;
     /** Absent when the sound continues past this playback. */
     fadeOut?: OfflineClipFadeOut;
+    crossingFades?: OfflineCrossingFades;
     /**
      * The clip's gain-envelope curve over this playback, in destination
      * seconds (#2865). Absent when the clip carries no envelope the render
@@ -228,6 +238,111 @@ function scheduleStandardFades(input: FadeScheduleInput): void {
     }
 }
 
+function setCrossingPoints(
+    fadeGain: GainNode,
+    clipGainValue: number,
+    points: ReturnType<typeof windowLoopedClipFadeRamp>
+): void {
+    for (const point of points) {
+        const gain = point.gain * clipGainValue;
+        if (point.kind === 'set') {
+            fadeGain.gain.setValueAtTime(gain, point.time);
+        } else {
+            fadeGain.gain.linearRampToValueAtTime(gain, point.time);
+        }
+    }
+}
+
+function scheduleCrossingContainedAttack(input: FadeScheduleInput, partial: boolean, plateau: number): number {
+    const { fadeGain, startSec, playDuration, clipGainValue, fadeIn, microFadeSeconds } = input;
+    if (fadeIn?.userEndSec !== undefined) {
+        if (partial || isPartialFadeSchedule(input.fadeIn, input.fadeOut)) {
+            return schedulePartialFadeIn({ ...input, fadeOut: undefined });
+        }
+        const attackEnd =
+            startSec + clampClipFadeInDurationSeconds(fadeIn.userEndSec - startSec, playDuration, microFadeSeconds);
+        fadeGain.gain.setValueAtTime(0, startSec);
+        fadeGain.gain.linearRampToValueAtTime(clipGainValue, attackEnd);
+        return attackEnd;
+    }
+    if (fadeIn) {
+        fadeGain.gain.setValueAtTime(0, startSec);
+        fadeGain.gain.linearRampToValueAtTime(plateau, startSec + microFadeSeconds);
+    } else {
+        fadeGain.gain.setValueAtTime(plateau, startSec);
+    }
+    return startSec;
+}
+
+function scheduleCrossingAttack(input: FadeScheduleInput, crossing: OfflineCrossingFades): number {
+    const { fadeGain, startSec, endSec, clipGainValue } = input;
+    const { fadeIn: crossingIn, fadeOut: crossingOut } = crossing;
+    if (crossingIn) {
+        setCrossingPoints(fadeGain, clipGainValue, windowLoopedClipFadeRamp(crossingIn, startSec, endSec));
+        return Math.max(startSec, Math.min(endSec, crossingIn.endTime));
+    }
+    if (crossingOut && crossingOut.startTime <= startSec) {
+        return startSec;
+    }
+    const fadeOutRef = crossingOut ?? input.fadeOut;
+    const plateau = (fadeOutRef?.startGain ?? 1) * clipGainValue;
+    return scheduleCrossingContainedAttack(input, crossing.partial, plateau);
+}
+
+function scheduleCrossingContainedRelease(
+    input: FadeScheduleInput,
+    crossing: OfflineCrossingFades,
+    attackEnd: number
+): void {
+    const { fadeGain, startSec, endSec, playDuration, clipGainValue, fadeOut, microFadeSeconds } = input;
+    if (!fadeOut) {
+        return;
+    }
+    if (crossing.partial || isPartialFadeSchedule(input.fadeIn, input.fadeOut)) {
+        const crossingIn = crossing.fadeIn;
+        let partialInput = input;
+        if (crossingIn) {
+            partialInput = { ...input, fadeIn: { userEndSec: crossingIn.endTime, endGain: crossingIn.endGain } };
+        }
+        schedulePartialFadeOut(partialInput, attackEnd);
+        return;
+    }
+    let releaseStart = Math.max(startSec, endSec - microFadeSeconds);
+    if (fadeOut.userStartSec !== undefined) {
+        releaseStart = clampClipFadeOutStartSeconds(
+            Math.min(fadeOut.userStartSec, releaseStart),
+            startSec,
+            playDuration
+        );
+    }
+    fadeGain.gain.setValueAtTime(clipGainValue, releaseStart);
+    fadeGain.gain.linearRampToValueAtTime(0, endSec);
+}
+
+function scheduleCrossingRelease(input: FadeScheduleInput, crossing: OfflineCrossingFades, attackEnd: number): void {
+    const { fadeGain, startSec, endSec, clipGainValue } = input;
+    const crossingOut = crossing.fadeOut;
+    if (!crossingOut) {
+        scheduleCrossingContainedRelease(input, crossing, attackEnd);
+        return;
+    }
+    let releaseEnd = endSec;
+    if (
+        crossing.isLastSegment &&
+        endSec < crossingOut.endTime &&
+        crossingOut.endTime - endSec <= FADE_BOUNDARY_TOLERANCE_SECONDS
+    ) {
+        releaseEnd = crossingOut.endTime;
+    }
+    const points = windowLoopedClipFadeRamp(crossingOut, startSec, releaseEnd);
+    setCrossingPoints(fadeGain, clipGainValue, crossingOut.startTime <= startSec ? points : points.slice(1));
+}
+
+function scheduleCrossingFades(input: FadeScheduleInput, crossing: OfflineCrossingFades): void {
+    const attackEnd = scheduleCrossingAttack(input, crossing);
+    scheduleCrossingRelease(input, crossing, attackEnd);
+}
+
 export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput): AudioBufferSourceNode {
     const {
         context,
@@ -295,7 +410,9 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
         fadeOut,
         microFadeSeconds,
     };
-    if (isPartialFadeSchedule(fadeIn, fadeOut)) {
+    if (input.crossingFades) {
+        scheduleCrossingFades(fadeScheduleInput, input.crossingFades);
+    } else if (isPartialFadeSchedule(fadeIn, fadeOut)) {
         schedulePartialFades(fadeScheduleInput);
     } else {
         scheduleStandardFades(fadeScheduleInput);

@@ -12,6 +12,7 @@ import {
     AUTHOR_LOCK_REASON,
     REQUIRED_REPOSITORY,
 } from '../githubAppIdentity.ts';
+import { guardFailureReceiptPath, writeGuardFailureReceipt } from '../guardFailureReceipt.ts';
 import {
     composePublishBody,
     laneAdoptionPath,
@@ -22,7 +23,7 @@ import {
     type LaneAdoption,
     type LaneAdoptionIntent,
 } from '../prContract.ts';
-import { prepareAdoptedPublication, publishLane, type PublishLanePort } from '../publishLane.ts';
+import { prepareAdoptedPublication, publishLane, shellPort, type PublishLanePort } from '../publishLane.ts';
 
 const OLD = 'a'.repeat(40);
 const HEAD = 'c'.repeat(40);
@@ -166,6 +167,51 @@ function fixture() {
 }
 
 describe('one successor of the exact adopted PR', () => {
+    it('adoption guard receipt diagnostics: publishes original successor and retains former-lane evidence', () => {
+        const f = fixture();
+        const formerLane = 'former-publication-lane';
+        writeGuardFailureReceipt(f.root, {
+            version: 1,
+            lane: formerLane,
+            branch: f.pr.branch,
+            headSha: OLD,
+            failedAt: '2026-10-30T15:00:00.000Z',
+            reason: 'monitor',
+            command: 'pnpm',
+            args: ['test:run', 'historical.spec.ts'],
+            profile: 'focused',
+            peakRssBytes: 1,
+            maxRssBytes: 2,
+            durationMs: 3,
+        });
+        const path = guardFailureReceiptPath(f.root, formerLane);
+        const bytes = readFileSync(path);
+        const custody = readFileSync(laneAdoptionPath(f.root, f.pr.branch));
+        f.port.adoptionRecord = shellPort(
+            { configDir: f.root, env: {}, dispose: () => undefined },
+            f.lane,
+            f.root
+        ).adoptionRecord;
+
+        expect(publishLane(12, f.port)).toBe(12);
+        expect(f.effects).toEqual(['intent', 'push', 'label', 'edit:12']);
+        expect(readLaneAdoptionRecord(f.root, f.pr.branch, true)).toEqual({
+            version: 1,
+            kind: 'present-pr-publication',
+            nonce: f.adoption.nonce,
+            oldHead: OLD,
+            head: HEAD,
+        });
+        expect(f.port.remoteBranchSha(f.pr.branch)).toEqual({ kind: 'present', sha: HEAD });
+        expect(readFileSync(laneAdoptionPath(f.root, f.pr.branch))).toEqual(custody);
+        expect(readFileSync(path)).toEqual(bytes);
+
+        f.effects.length = 0;
+        f.setPublic({ id: 'PR_foreign' });
+        expect(() => publishLane(12, f.port)).toThrow('changed');
+        expect(f.effects).toEqual([]);
+        expect(readFileSync(path)).toEqual(bytes);
+    });
     it('publishes only the original PR while preserving its base and retains a strict immutable intent', () => {
         const f = fixture();
         expect(publishLane(12, f.port)).toBe(12);

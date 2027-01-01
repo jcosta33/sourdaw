@@ -417,6 +417,7 @@ export const macroReplayPayloadResetByActionType: {
     completeMidiLearn: keepRecordedPayload,
     removeMidiMapping: keepRecordedPayload,
     restoreMidiLearnMappings: keepRecordedPayload,
+    setSetlist: keepRecordedPayload,
     toggleScratchPad: keepRecordedPayload,
     captureScratchPad: keepRecordedPayload,
     commitScratchPad: keepRecordedPayload,

@@ -712,7 +712,9 @@ describe('actual registered Synth envelope through real project and history', ()
         move(0.45);
         end();
         await committed('builtin-synth', 'attack', 0.45, 2);
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Decay' }), { key: 'End' });
+        const decay = screen.getByRole('slider', { name: 'Decay' });
+        fireEvent.keyDown(decay, { key: 'End' });
+        fireEvent.keyUp(decay, { key: 'End' });
         await waitFor(() => expect(depth()).toBe(3));
         expect(rawValues().decay).toBe(2);
         await act(() => undo());
@@ -728,7 +730,9 @@ describe('actual registered Synth envelope through real project and history', ()
         render(<Layout />);
         begin();
         move(0.45);
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Attack' }), { key: 'End' });
+        const attack = screen.getByRole('slider', { name: 'Attack' });
+        fireEvent.keyDown(attack, { key: 'End' });
+        fireEvent.keyUp(attack, { key: 'End' });
         await committed('builtin-synth', 'attack', 2);
         const before = structuredClone(writes());
         end();

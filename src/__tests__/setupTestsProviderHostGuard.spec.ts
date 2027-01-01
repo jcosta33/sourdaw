@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 
 const root = process.cwd();
 const wrapper = join(root, 'scripts/runVitestZeroTestGuard.ts');
-const fixtures = join(root, 'src/__tests__/fixtures');
+const guardSupportDir = join(root, 'src/__tests__');
 const childTimeout = 60_000;
 
 it(
@@ -22,8 +22,8 @@ it(
                 test: {
                     environment: 'jsdom',
                     globals: true,
-                    include: [join(fixtures, 'providerHostGuard.fixture.ts')],
-                    setupFiles: [join(fixtures, 'providerHostTransports.ts'), join(root, 'src/setupTests.ts')],
+                    include: [join(guardSupportDir, 'providerHostGuard.fixture.ts')],
+                    setupFiles: [join(guardSupportDir, 'providerHostTransports.ts'), join(root, 'src/setupTests.ts')],
                     sequence: { setupFiles: 'list' },
                     maxWorkers: 1,
                 },

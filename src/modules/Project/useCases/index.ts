@@ -103,3 +103,7 @@ export { parseYeastCommandArpPattern } from './parseYeastCommandArpPattern';
 export { isYeastCommandScalarValue } from './isYeastCommandScalarValue';
 
 export { isSameYeastCommandSnapshot } from './isSameYeastCommandSnapshot';
+
+export { createProjectBackup } from './projectBackups/createProjectBackup';
+export { listProjectBackups } from './projectBackups/listProjectBackups';
+export { readProjectBackup } from './projectBackups/readProjectBackup';

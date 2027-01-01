@@ -126,9 +126,11 @@ vi.mock('../../../../stores/arrangementStore', async (importOriginal) => {
 });
 
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
+import { setlistStore } from '#/modules/Setlist/stores';
 import { readYeastRack } from '#/modules/Yeast/stores';
 
 import { type ProjectClapAuxReturn, type ProjectSidechainRoute } from '../../../../models/ProjectData';
+import { setlistProjection } from '../../../../ports/setlistProjection';
 import { sanitize_arrangement_store_state } from '../../../../stores/arrangementStore';
 import { buildProjectData } from '../buildProjectData';
 import { cvGateProjection } from '../cvGateProjection';
@@ -141,6 +143,7 @@ import { rackProcessorReader } from '../rackProcessorReader';
 // are mocked.
 rackProcessorReader.configure({ readProcessors: (deviceId) => readYeastRack(deviceId).processors });
 midiLearnProjection.configure({ readMidiLearn: () => midiLearnStore.value });
+setlistProjection.configure({ readSetlist: () => setlistStore.value });
 cvGateProjection.configure({ readCvGate: () => null });
 
 // Minimal runtime track for the builder's walks (devices, clips,

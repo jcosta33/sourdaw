@@ -376,6 +376,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     completeMidiLearn: noUnprojectedWrite,
     removeMidiMapping: noUnprojectedWrite,
     restoreMidiLearnMappings: noUnprojectedWrite,
+    setSetlist: noUnprojectedWrite,
     toggleScratchPad: noUnprojectedWrite,
     captureScratchPad: noUnprojectedWrite,
     commitScratchPad: noUnprojectedWrite,

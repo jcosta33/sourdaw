@@ -1,5 +1,6 @@
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 
+import { beatToPianoRollX } from './audibleNoteWindow';
 import {
     PITCH_RAIL_WIDTH,
     ROW_HEIGHT,
@@ -23,6 +24,7 @@ type OpeningScrollInput = {
     beatWidth: number;
     /** Omitted by existing pure callers to use the standard initial scale. */
     rowHeight?: number;
+    originBeat?: number;
 };
 
 export type OpeningScroll = {
@@ -68,6 +70,7 @@ export const getPianoRollOpeningScroll = (input: OpeningScrollInput): OpeningScr
         scrollLeft,
         beatWidth,
         rowHeight = ROW_HEIGHT,
+        originBeat = 0,
     } = input;
     if (!(viewportHeight > 0) || !(viewportWidth > 0) || visiblePitches.length === 0) {
         return null;
@@ -86,8 +89,11 @@ export const getPianoRollOpeningScroll = (input: OpeningScrollInput): OpeningScr
     const maxScrollTop = Math.max(0, getPianoRollContentHeight(visiblePitches.length, rowHeight) - viewportHeight);
     const scrollTop = Math.min(maxScrollTop, Math.max(0, wanted));
 
-    const earliestX = shown.length > 0 ? Math.min(...shown.map((note) => note.startBeat)) * beatWidth : null;
+    if (shown.length === 0) {
+        return { scrollTop, scrollLeft: null };
+    }
+    const earliestX = beatToPianoRollX(Math.min(...shown.map((note) => note.startBeat)), beatWidth, originBeat);
     const visibleWidth = viewportWidth - PITCH_RAIL_WIDTH;
-    const inView = earliestX === null || (earliestX >= scrollLeft && earliestX < scrollLeft + visibleWidth);
+    const inView = earliestX >= scrollLeft && earliestX < scrollLeft + visibleWidth;
     return { scrollTop, scrollLeft: inView ? null : Math.max(0, earliestX - LEFT_MARGIN_PX) };
 };

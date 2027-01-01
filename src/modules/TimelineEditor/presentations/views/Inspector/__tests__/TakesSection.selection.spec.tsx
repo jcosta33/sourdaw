@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TakesSection } from '../TakesSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 type TakeFixture = { id: string; name: string; startBeat: number; endBeat: number; selected: boolean };
 type TakeLanesStateFixture = { lanes: { trackId: string; takes: TakeFixture[] }[] };

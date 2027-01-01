@@ -4,10 +4,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TRACK_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackColorSection } from '../TrackColorSection';
 import { TrackFreezeSection } from '../TrackFreezeSection';
 import { TrackHeaderSection as TrackTitleRow } from '../TrackHeaderSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 

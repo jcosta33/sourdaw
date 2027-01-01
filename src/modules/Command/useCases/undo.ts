@@ -1,8 +1,10 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
 
 import { AppActionBlockedError, type AppActionCommittedError } from '../errors/AppActionExecutionError';
 import { isActionEntry, type UndoEntry } from '../models/UndoEntry';
 import { isInertUndoUnit, newestUndoUnit, undoEntryLabel } from '../models/UndoUnit';
+import { waitForPendingForwardActions } from '../stores/pendingForwardActions';
 import { getUndoEditEpoch, getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { beginUndoNavigation } from '../stores/undoNavigationStore';
 import { undoStore } from '../stores/undoStore';
@@ -584,8 +586,12 @@ export type UndoOptions = {
 };
 
 export function undo(options: UndoOptions = {}): Promise<UndoResult> {
+    flushActiveKeyboardGestures();
     return runUndoRedoExclusive(() =>
         runAfterPendingRecordingSettlement(async () => {
+            for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {
+                await pending;
+            }
             const endNavigation = beginUndoNavigation();
             try {
                 return await undoImpl(options.stepOverConflicts ?? true, options.onCommitted);

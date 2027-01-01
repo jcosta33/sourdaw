@@ -28,6 +28,29 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     const { backend, offeredModels, machineMemory, selectedModelId, failure } = control;
 
     if (backend === 'none') {
+        if (control.unavailable.retryCheck !== undefined) {
+            const { retryCheck } = control.unavailable;
+            return (
+                <Row gap={1.5} shrink={false}>
+                    <span className="truncate text-[11px] text-text-tertiary" title={control.unavailable.title}>
+                        {control.unavailable.label}
+                    </span>
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        type="button"
+                        disabled={retryCheck.disabled}
+                        title={
+                            retryCheck.disabled ? retryCheck.disabledTitle : 'Check graphics card availability again'
+                        }
+                        onClick={retryCheck.onRetry}
+                        className="h-6 px-2 font-medium text-text-secondary hover:text-text-primary hover:bg-accent transition-all"
+                    >
+                        Check again
+                    </Button>
+                </Row>
+            );
+        }
         return (
             <span className="truncate text-[11px] text-text-tertiary" title={control.unavailable.title}>
                 {control.unavailable.label}
