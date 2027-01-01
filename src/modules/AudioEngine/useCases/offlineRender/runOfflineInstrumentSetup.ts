@@ -15,6 +15,7 @@ export type RunOfflineInstrumentSetupInput = {
     applyPatch?: (patch: Record<string, unknown>) => void;
     /** The chain's injected logger, so a swallowed failure is still reported. */
     logger: { warn: (message: string) => void };
+    onFailure?: (error: unknown) => void;
     /**
      * The render's cancellation signal, when this chain belongs to a render
      * that owns user cancellation. `undefined` for callers that do not
@@ -58,18 +59,14 @@ function exportCancelled(): Error {
  * silent instead, which is a symptom a user reports rather than one they ship.
  * Silence is recoverable; a plausible wrong instrument is not.
  *
- * This is defence in depth for the seam, not a device's own load path:
- * `prepareOfflineLevain` delegates to `autoLoadLevainSamples`, which catches its
- * own load failures, records them on the device's panel and resolves normally,
- * so a broken Levain manifest never reaches here. The next device type wired
- * onto `prepareOfflineInstrument` gets the guarantee without rediscovering why
- * it is needed.
+ * The caller can surface the degraded device to the musician.
  */
 export async function runOfflineInstrumentSetup({
     device,
     port,
     applyPatch,
     logger,
+    onFailure,
     prepare,
     signal,
     refuseFailure,
@@ -114,6 +111,7 @@ export async function runOfflineInstrumentSetup({
         logger.warn(
             `Offline setup failed for ${device.type} (${device.id}); it will render silent rather than be replaced: ${String(error)}`
         );
+        onFailure?.(error);
     } finally {
         signal?.removeEventListener('abort', callerAborts);
         clearTimeout(deadline);

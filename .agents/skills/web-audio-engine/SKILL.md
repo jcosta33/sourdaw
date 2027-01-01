@@ -23,11 +23,11 @@ Root sources, worklets, buses, automation targets, metering, and monitor output 
 
 ### 2. Custom real-time DSP runs in `AudioWorklet`
 
-Never `ScriptProcessorNode`. Worklet code stays isolated from app modules, helpers, and the desktop bridge. The depcruise `worklets-*` rules cover `src/modules/<M>/worklets/**`. The dedicated `public/audio/worklets/` tree admits only portable `.js` and `.mjs` files and directories. The release inventory validates every file there, allowing only static relative imports of files in that tree and rejecting dynamic imports.
+Never `ScriptProcessorNode`. Worklet code stays isolated from app modules, helpers, and the desktop bridge. The depcruise `worklets-*` rules cover each module's worklets folder. The dedicated public worklets tree admits only portable `.js` and `.mjs` files and directories. The release inventory validates every file there, allowing only static relative imports of files in that tree and rejecting dynamic imports.
 
 **Why:** `ScriptProcessorNode` runs on the main thread; worklets run on the audio render thread and must stay isolated.
 
-**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` for `src/modules/<M>/worklets/**`, plus `audioWorkletReleaseInventoryContract` for `public/audio/worklets/`; does not catch `ScriptProcessorNode`.
+**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` for the module worklets folders, plus `audioWorkletReleaseInventoryContract` for the public worklets tree; does not catch `ScriptProcessorNode`.
 
 ### 3. Continuous control uses `AudioParam`
 
@@ -107,9 +107,8 @@ owner or edit must not overwrite an earlier render needed by Undo or a saved pro
 
 ## Out of scope
 
-Native plugin host isolation beyond the shared RT rules — see `plugin-hosting`.
+Native plugin host isolation beyond the shared RT rules — see the plugin-hosting skill.
 
 ## References
 
-- [src/modules/AudioEngine/AGENTS.md](../../../src/modules/AudioEngine/AGENTS.md) — WASM pipeline and worklet wiring.
-- `.dependency-cruiser.cjs` — `worklets-*`, `presentation-no-engine-runtime-imports`, `react-only-in-presentation`.
+- Dependency-cruiser rules `worklets-*`, `presentation-no-engine-runtime-imports` and `react-only-in-presentation`.

@@ -22,6 +22,22 @@ const knob = (name: string): HTMLElement => screen.getByRole('slider', { name })
 const autoKey = (name: string): HTMLElement => screen.getByRole('button', { name });
 
 describe('Crust timing', () => {
+    it('reports the capped attack while retaining the requested value', () => {
+        const setParam = vi.fn();
+        render(
+            <CrustTimingSection
+                patch={{ ...DEFAULT_CRUST_PATCH, attack: 50, attackAuto: false, lookahead: 2, truePeak: true }}
+                setParam={setParam}
+                gestures={openKnobGestures()}
+                sampleRate={48000}
+            />
+        );
+
+        expect(knob('Attack')).toHaveAttribute('aria-valuenow', '50');
+        expect(knob('Attack')).toHaveAttribute('aria-valuetext', '50 ms · Effective 1.88 ms');
+        expect(setParam).not.toHaveBeenCalled();
+    });
+
     it('prints literal Lookahead values at zero and at fractions of a millisecond', () => {
         const { rerenderPatch } = renderTiming({ lookahead: 0 });
         expect(knob('Lookahead')).toHaveAttribute('aria-valuetext', '0 ms');

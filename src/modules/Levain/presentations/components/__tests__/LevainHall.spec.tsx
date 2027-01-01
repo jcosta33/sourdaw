@@ -15,6 +15,7 @@ const BANK: LevainBankSummary = {
         { articulationId: 0, ...KEYS, loVel: 64, hiVel: 127 },
         { articulationId: 10, ...KEYS, loVel: 0, hiVel: 127 },
     ],
+    recordedSlurs: false,
 };
 
 const ARTICULATIONS = createDefaultPatch('violin-1').articulations;
@@ -52,7 +53,8 @@ describe('LevainHall', () => {
         ).toBeInTheDocument();
         expect(seats(container)).toHaveLength(3);
         expect(screen.getByText('2 of 3 recordings')).toBeInTheDocument();
-        expect(screen.getByText('Each seat is one recording')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'About the seats' })).toBeInTheDocument();
+        expect(screen.getByText('Each seat is one recording.')).toBeInTheDocument();
         expect(screen.getByText('Samples ready')).toBeInTheDocument();
     });
 
@@ -80,17 +82,37 @@ describe('LevainHall', () => {
         }
     });
 
-    it('lights the chosen articulation coral and rests the others in the quiet tone of their family', () => {
+    it('lights a held block sage, a short block coral and a plucked block amber', () => {
+        const families = [
+            ['sustain', '--color-part-sage'],
+            ['spiccato', '--color-device-levain'],
+            ['pizzicato', '--color-part-amber'],
+        ] as const;
+        const spiccato = { articulationId: ARTICULATION_ID_BY_TYPE.spiccato, ...KEYS, loVel: 0, hiVel: 127 };
+        const bank = { ...BANK, recordings: [...BANK.recordings, spiccato] };
+
+        for (const [type, colour] of families) {
+            const { container, unmount } = renderHall({ bank, currentArticulation: type });
+            const seat = container.querySelector(`[data-seat^="${ARTICULATION_ID_BY_TYPE[type]}:"]`)!;
+
+            expect(seat.querySelector('path'), type).toHaveClass(
+                'fill-(--part-color)',
+                'forced-colors:fill-[Highlight]'
+            );
+            expect(seat.closest('[class*="--part-color"]'), type).toHaveClass(`[--part-color:var(${colour})]`);
+            unmount();
+        }
+    });
+
+    it('rests a block that is not chosen in the quiet tone of its family', () => {
         const { container } = renderHall({ currentArticulation: 'pizzicato' });
-        const chosen = container.querySelector('[data-seat^="10:"] path')!;
         const resting = container.querySelector('[data-seat^="0:"] path')!;
 
-        expect(chosen).toHaveClass('fill-device-levain', 'forced-colors:fill-[Highlight]');
         expect(resting).toHaveClass(
             'fill-[color-mix(in_srgb,var(--part-color)_var(--levain-rest-mix),var(--color-screen))]',
             'forced-colors:fill-[CanvasText]'
         );
-        expect(resting).not.toHaveClass('fill-device-levain');
+        expect(resting).not.toHaveClass('fill-(--part-color)');
     });
 
     it('shows a load error in place of the chosen articulation', () => {
@@ -173,15 +195,15 @@ describe('LevainHall', () => {
         expect(screen.getByRole('img')).not.toHaveAttribute('aria-describedby');
     });
 
-    it('lays the caption and the readings in one row, where the caption gives way', () => {
+    it('lays the seats icon and the readings in one row, where both keep their width and take a pointer', () => {
         renderHall();
-        const caption = screen.getByText('Each seat is one recording');
+        const about = screen.getByRole('button', { name: 'About the seats' }).parentElement!;
         const readings = screen.getByText('Samples ready');
 
-        expect(readings.parentElement).toBe(caption.parentElement);
-        expect(caption.parentElement).toHaveClass('flex', 'gap-3');
-        expect(caption).toHaveClass('min-w-0', 'truncate');
-        expect(readings).toHaveClass('shrink-0');
+        expect(readings.parentElement).toBe(about.parentElement);
+        expect(about.parentElement).toHaveClass('flex', 'gap-3', 'pointer-events-none');
+        expect(about).toHaveClass('shrink-0', 'pointer-events-auto');
+        expect(readings).toHaveClass('shrink-0', 'pointer-events-auto');
     });
 
     it('names the seat under the pointer until the pointer leaves it', () => {

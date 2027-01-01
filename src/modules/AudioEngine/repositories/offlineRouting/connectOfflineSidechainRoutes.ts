@@ -1,3 +1,4 @@
+import { resolveSidechainInput } from '../../models/SidechainInputByDeviceType';
 import { type OfflineDeviceNode } from '../devices/types';
 
 /** Mirrors the live engine's `SIDECHAIN_KEY_MAX_DELAY_SECONDS` so a route that
@@ -56,7 +57,8 @@ export function connectOfflineSidechainRoutes({
         if (
             !sourceStrip ||
             connectedRoutes.has(routeKey) ||
-            targetDevice?.deviceType !== 'builtin-sidechain-compressor' ||
+            !targetDevice ||
+            !resolveSidechainInput(targetDevice.deviceType) ||
             targetDevice.node.inputNode.numberOfInputs < 2
         ) {
             continue;

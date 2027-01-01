@@ -33,6 +33,7 @@ describe('DesktopStartupError', () => {
 
         expect(screen.getByRole('alert')).toHaveAccessibleName('Sourdaw could not start');
         expect(screen.getByText(/desktop connection did not load/i)).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Reload Sourdaw' })).toHaveAttribute('data-size', 'lg');
 
         fireEvent.click(screen.getByRole('button', { name: 'Reload Sourdaw' }));
 

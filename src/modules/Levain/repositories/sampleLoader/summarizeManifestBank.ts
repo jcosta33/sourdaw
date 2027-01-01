@@ -1,4 +1,5 @@
 import { isZoneWithinLod, type SampleLodConfig } from './helpers';
+import { isTransitionPlayable } from './isTransitionPlayable';
 
 import type { LevainBankSummary } from '../../models/LevainBankSummary';
 import type { SampleManifest } from './sampleManifest';
@@ -26,5 +27,10 @@ export function summarizeManifestBank(manifest: SampleManifest, lod: SampleLodCo
             take: zone.rrPos,
         }));
 
-    return { instrumentId: manifest.instrumentId, recordings };
+    const playableMicIds = new Set(noteOns.map(({ zone }) => zone.micId));
+    const recordedSlurs = manifest.legatoTransitions.some((transition) =>
+        isTransitionPlayable(transition, playableMicIds)
+    );
+
+    return { instrumentId: manifest.instrumentId, recordings, recordedSlurs };
 }

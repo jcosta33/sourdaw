@@ -97,7 +97,7 @@ export const SpeakerField = ({ deviceId, patch }: { deviceId: string; patch: Gri
                 className="absolute size-5 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/18 shadow-[0_0_24px_rgba(111,177,198,0.25)]"
                 style={{ left: `${mic1.positionX * 100}%`, top: `${mic1.positionY * 100}%` }}
             >
-                <span className="text-dense font-semibold text-[var(--color-accent-cyan)]">1</span>
+                <span className="text-dense font-semibold text-[var(--color-cyan-on-shade)]">1</span>
             </Row>
             {patch.mic2.enabled ? (
                 <Row
@@ -106,7 +106,7 @@ export const SpeakerField = ({ deviceId, patch }: { deviceId: string; patch: Gri
                     style={{ left: `${mic2.positionX * 100}%`, top: `${mic2.positionY * 100}%` }}
                     data-mic="2"
                 >
-                    <span className="text-dense font-semibold text-[var(--color-accent-peach)]">2</span>
+                    <span className="text-dense font-semibold text-[var(--color-peach-on-shade)]">2</span>
                 </Row>
             ) : null}
         </Row>

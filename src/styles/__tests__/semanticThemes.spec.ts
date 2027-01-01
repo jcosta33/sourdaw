@@ -126,6 +126,20 @@ const crustTargetMenuSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustTargetMenu.tsx'),
     'utf8'
 );
+const crustRoutingPictureSource = [
+    'src/modules/Crust/presentations/components/CrustScreen.tsx',
+    'src/modules/Crust/presentations/components/CrustHitHandle.tsx',
+    'src/modules/Crust/presentations/components/CrustLandScreen.tsx',
+    'src/modules/Crust/presentations/components/CrustLandSurface.tsx',
+    'src/modules/Crust/presentations/components/CrustLandBands.tsx',
+    'src/modules/Crust/presentations/components/CrustStyleScreen.tsx',
+    'src/modules/Crust/presentations/components/CrustFieldScreen.tsx',
+    'src/modules/Crust/presentations/components/CrustDitherScreen.tsx',
+    'src/modules/Crust/presentations/helpers/crustScreenInk.ts',
+    'src/modules/Crust/presentations/helpers/crustPictureLabels.ts',
+]
+    .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
+    .join('\n');
 const grinderPanelSource = [
     'src/modules/Grinder/presentations/views/GrinderPanel.tsx',
     'src/modules/Grinder/presentations/views/grinderPanel/GrinderPanelPrimitives.tsx',
@@ -813,7 +827,7 @@ describe('semantic light theme', () => {
             expect(contrast(secondary, background), `Gain labels on ${surface}`).toBeGreaterThanOrEqual(4.5);
             for (const { stateToken, colorToken } of [
                 { stateToken: '--color-text-primary', colorToken: '--color-text-primary' },
-                { stateToken: '--color-state-warning', colorToken: '--color-accent-amber' },
+                { stateToken: '--color-state-warning', colorToken: '--color-state-warning' },
                 { stateToken: '--color-state-danger', colorToken: '--color-accent-red' },
             ]) {
                 expect(
@@ -933,6 +947,32 @@ describe('semantic light theme', () => {
         expect(
             contrast(readThemeToken(theme, '--color-screen-label'), readThemeToken(theme, '--color-screen'))
         ).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(THEMES)('keeps the Crust Routing pictures readable on their screens in %s', (theme) => {
+        expect(crustRoutingPictureSource).toContain('daw-screen');
+        expect(crustRoutingPictureSource).not.toMatch(/\b(?:text|fill|stroke)-[a-z][a-z-]*\/\d+/u);
+        expect(crustRoutingPictureSource).not.toMatch(/\b(?:blur-|backdrop-|drop-shadow|mix-blend-)|<filter\b/u);
+
+        const bed = readThemeToken(theme, '--color-screen');
+        for (const token of ['--color-screen-label', '--color-text-primary', '--color-screen-reduction']) {
+            expect(contrast(readThemeToken(theme, token), bed), `${token} text`).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const token of ['--color-choice-idle', '--color-screen-reference', '--color-border-focus']) {
+            expect(contrast(readThemeToken(theme, token), bed), `${token} mark`).toBeGreaterThanOrEqual(3);
+        }
+
+        const bands = ['coral', 'pink', 'lavender', 'indigo', 'steel'].map((part) => `--color-part-${part}`);
+        const text = readThemeToken(theme, '--color-text-primary');
+        for (const token of [...bands, '--color-device-crust']) {
+            const band = readThemeToken(theme, token);
+            expect(crustRoutingPictureSource).toContain(`var(${token})`);
+            expect(contrast(band, bed), `${token} mark`).toBeGreaterThanOrEqual(3);
+
+            // A band's figure can lie where two bands' fills cross, at their strongest.
+            const crossed = composite(band, composite(band, bed, 0.24), 0.24);
+            expect(contrast(text, crossed), `figure over ${token}`).toBeGreaterThanOrEqual(4.5);
+        }
     });
 
     it('keeps the shared choice row detail text opaque', () => {
@@ -1297,6 +1337,76 @@ describe('semantic light theme', () => {
         for (const alpha of [16, 18, 20, 24, 25, 30]) {
             const background = composite('#000000', stops.windowTop, alpha / 100);
             expect(contrast(primary, background), `primary on black/${alpha} well`).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
+    it('keeps the Grinder Snapshots heading readable on its black well in Light', () => {
+        const headingClass = /<div className="([^"]*)">Snapshots<\/div>/u.exec(grinderPanelSource)?.[1];
+        expect(headingClass?.split(' ')).toContain('text-[var(--color-cyan-on-shade)]');
+
+        const label = readLightColor('--color-cyan-on-shade');
+        for (const [stop, windowBackground] of Object.entries(grinderWindowStops())) {
+            const background = composite('#000000', windowBackground, 0.2);
+            expect(contrast(label, background), `Snapshots on black/20 over ${stop}`).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
+    it('keeps the Grinder tone curve visible on its black box in Light', () => {
+        const chart = /<svg[^>]*?\bbg-black\/(\d+)\b[^>]*?aria-label="Tone stack response"[\s\S]*?<\/svg>/u.exec(
+            grinderPanelSource
+        );
+        const strength = Number(chart?.[1]) / 100;
+        const strokeToken = /fill="none"\s+stroke="var\((--[a-z-]+)\)"/u.exec(chart?.[0] ?? '')?.[1];
+        if (strokeToken === undefined) {
+            throw new Error('Missing Grinder tone curve stroke');
+        }
+
+        const curve = readLightColor(strokeToken);
+        for (const [stop, windowBackground] of Object.entries(grinderWindowStops())) {
+            const background = composite('#000000', windowBackground, strength);
+            expect(contrast(curve, background), `tone curve over ${stop}`).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it('keeps the Grinder microphone numbers readable on their handles in Light', () => {
+        const speakerSource = readFileSync(
+            resolve(process.cwd(), 'src/modules/Grinder/presentations/views/SpeakerField.tsx'),
+            'utf8'
+        );
+        const handles = Array.from(
+            speakerSource.matchAll(
+                /bg-\[var\((--[a-z-]+)\)\]\/(\d+)\b[^"]*"\s+style=\{[^\n]*\}(?:\s+data-mic="2")?\s*>\s*<span className="[^"]*\btext-\[var\((--[a-z-]+)\)\]">([12])<\/span>/gu
+            ),
+            ([, tintToken = '', strength = '', inkToken = '', digit = '']) => ({ tintToken, strength, inkToken, digit })
+        );
+        expect(handles.map((handle) => handle.digit)).toEqual(['1', '2']);
+
+        const field = /bg-\[(radial-gradient[^"\]]*)\]"\s+aria-label="Speaker field preview"/u.exec(speakerSource)?.[1];
+        const [cyanGlow, amberGlow, topWash, bottomWash] = Array.from(
+            (field ?? '').matchAll(/rgba\([\d.,]+\)/gu),
+            (match) => parseCssColor(match[0])
+        );
+        if (cyanGlow === undefined || amberGlow === undefined || topWash === undefined || bottomWash === undefined) {
+            throw new Error('Missing Grinder speaker field layers');
+        }
+
+        const over = (layer: CssColor, under: string): string => composite(layer.color, under, layer.alpha);
+        const backdrops = Object.entries(grinderWindowStops()).flatMap(([stop, windowBackground]) =>
+            [topWash, bottomWash].flatMap((wash) => {
+                const washed = over(wash, windowBackground);
+                return [
+                    { name: stop, background: washed },
+                    { name: `${stop} under both glows`, background: over(cyanGlow, over(amberGlow, washed)) },
+                ];
+            })
+        );
+
+        for (const { tintToken, strength, inkToken, digit } of handles) {
+            const ink = readLightColor(inkToken);
+            for (const { name, background } of backdrops) {
+                const handle = composite(readLightColor(tintToken), background, Number(strength) / 100);
+                expect(contrast(ink, handle), `digit ${digit} over ${name}`).toBeGreaterThanOrEqual(4.5);
+            }
         }
     });
 

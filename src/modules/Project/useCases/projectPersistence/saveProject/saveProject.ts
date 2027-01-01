@@ -33,6 +33,7 @@ import { buildPreparedProjectSaveData } from './buildPreparedProjectSaveData';
 import { captureExternalPluginStates } from './captureExternalPluginStates';
 import { collectProjectDirectoryPcm } from './collectProjectDirectoryPcm';
 import { pluginStateEditCount } from './pluginStateEditCount';
+import { ProjectSnapshotSupersededError } from './ProjectSnapshotSupersededError';
 
 const {
     beginProjectDirectorySelection,
@@ -162,19 +163,6 @@ async function commitLockedProjectSnapshot(input: {
         return true;
     } finally {
         audioDurabilityReceipt?.release();
-    }
-}
-
-/**
- * A later edit moved the project revision while this snapshot was being
- * persisted. The refusal is deliberate: the old snapshot must not certify the
- * newer changes. A background save treats that interruption as expected, while
- * an explicit Save still reports failure.
- */
-class ProjectSnapshotSupersededError extends Error {
-    constructor() {
-        super('[saveProject] Project or audio changed during snapshot persistence: the project revision moved');
-        this.name = 'ProjectSnapshotSupersededError';
     }
 }
 

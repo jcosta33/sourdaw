@@ -98,11 +98,11 @@ async function prepareMixer(page: Page): Promise<Locator> {
     await setFader(page, masterGain, 'Master', 0);
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
-    const masterTrim = page.getByTestId('inspector-track-gain').getByRole('slider');
-    await masterTrim.dblclick();
-    await masterTrim.getByRole('textbox').fill('100');
+    const masterTrim = page.getByTestId('inspector-track-gain');
+    await masterTrim.getByRole('spinbutton').dblclick();
+    await masterTrim.getByRole('textbox').fill('0');
     await masterTrim.getByRole('textbox').press('Enter');
-    await expect(masterTrim).toHaveAttribute('aria-valuenow', '100');
+    await expect(masterTrim.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
     return trackGain;
 }
 

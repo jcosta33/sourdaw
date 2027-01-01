@@ -19,7 +19,7 @@ pub(crate) static FACTORY: clap_plugin_factory = clap_plugin_factory {
 };
 
 unsafe extern "C" fn plugin_count(_factory: *const clap_plugin_factory) -> u32 {
-    2
+    2 + u32::from(cfg!(target_os = "linux"))
 }
 
 unsafe extern "C" fn plugin_descriptor(
@@ -29,6 +29,8 @@ unsafe extern "C" fn plugin_descriptor(
     match index {
         0 => &raw const DESCRIPTOR,
         1 => &raw const STATE_DESCRIPTOR,
+        #[cfg(target_os = "linux")]
+        2 => &raw const crate::descriptor::GESTURE_DESCRIPTOR,
         _ => ptr::null(),
     }
 }
@@ -40,7 +42,7 @@ unsafe extern "C" fn plugin_descriptor(
 /// argument.
 unsafe extern "C" fn create_plugin(
     _factory: *const clap_plugin_factory,
-    _host: *const clap_host,
+    host: *const clap_host,
     plugin_id: *const c_char,
 ) -> *const clap_plugin {
     if plugin_id.is_null() {
@@ -52,15 +54,35 @@ unsafe extern "C" fn create_plugin(
     let requested = unsafe { CStr::from_ptr(plugin_id) };
     let id = requested.to_bytes_with_nul();
     let state_witness = id == STATE_PLUGIN_ID;
+    #[cfg(target_os = "linux")]
+    let gesture = id == crate::descriptor::GESTURE_PLUGIN_ID;
     let descriptor = if state_witness {
         &raw const STATE_DESCRIPTOR
     } else if id == PLUGIN_ID {
         &raw const DESCRIPTOR
     } else {
+        #[cfg(target_os = "linux")]
+        if gesture {
+            return make_plugin(
+                &raw const crate::descriptor::GESTURE_DESCRIPTOR,
+                false,
+                host,
+                true,
+            );
+        }
         return ptr::null();
     };
 
-    let instance = Box::into_raw(Box::new(Instance::new(state_witness)));
+    make_plugin(descriptor, state_witness, host, false)
+}
+
+fn make_plugin(
+    descriptor: *const clap_plugin_descriptor,
+    state_witness: bool,
+    host: *const clap_host,
+    gesture: bool,
+) -> *const clap_plugin {
+    let instance = Box::into_raw(Box::new(Instance::new(state_witness, host, gesture)));
     Box::into_raw(Box::new(clap_plugin {
         desc: descriptor,
         plugin_data: instance as *mut c_void,

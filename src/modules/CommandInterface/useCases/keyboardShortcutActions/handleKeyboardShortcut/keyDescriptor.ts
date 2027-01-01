@@ -17,4 +17,5 @@ export type KeyDescriptor = {
     alt: boolean;
     repeat: boolean;
     keyTarget: KeyTarget;
+    blocksSelectionDeletion?: boolean;
 };

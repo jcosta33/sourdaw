@@ -1,4 +1,4 @@
-import { type CSSProperties } from 'react';
+import { type CSSProperties, type ReactNode } from 'react';
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,12 +18,16 @@ vi.mock('#/modules/TimelineEditor/presentations/views', async (importOriginal) =
 
 vi.mock('#/modules/AiRuntime/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AiRuntime/presentations/views')>()),
-    ChatPanel: ({ style }: { style?: CSSProperties }) => <div data-testid="chat" style={style} />,
+    ChatPanel: ({ style, modelSlot }: { style?: CSSProperties; modelSlot?: ReactNode }) => (
+        <div data-testid="chat" style={style}>
+            {modelSlot}
+        </div>
+    ),
     GenerativeAiPanel: () => <div data-testid="ai-panel" />,
 }));
 
 vi.mock('../deviceEditors', () => ({ SIDEBAR_PANEL_ACTIONS: {} }));
-vi.mock('../../Prompt/ConnectedLlmStatusBadge', () => ({ ConnectedLlmStatusBadge: () => null }));
+vi.mock('../../Prompt/ModelSlot', () => ({ ModelSlot: () => <span data-testid="model-slot" /> }));
 
 const PLACEMENTS: ShellPanelPlacements = {
     panelPlacementSidebar: 'left',
@@ -79,6 +83,12 @@ describe('ShellSidePanels', () => {
             expect(viewportWidth - 2 * 6 - handles.length * 6 - panels).toBeCloseTo(centre, 3);
         }
     );
+
+    it('hands the model slot to the chat panel', () => {
+        renderShellSides({ viewportWidth: 2400, aiPanelOpen: false });
+
+        expect(screen.getByTestId('chat')).toContainElement(screen.getByTestId('model-slot'));
+    });
 
     it('draws each handle as a 6px gap that shows its edges only under the pointer or focus', () => {
         renderShellSides({ viewportWidth: 2400, aiPanelOpen: true });

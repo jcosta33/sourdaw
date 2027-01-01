@@ -7,6 +7,7 @@ import { DawMeterBar } from '#/components/daw/DawMeterBar';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip';
+import { getTrackEligibility } from '#/modules/Arrangement/stores';
 import { cancelFreezeTrack } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
@@ -40,6 +41,8 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
 
     const isFreezing = track.freezeState.status === 'freezing';
     const isStale = track.freezeState.status === 'stale';
+    const acceptsFreeze = getTrackEligibility(track.kind).acceptsFreeze;
+    const canUpdateFreeze = isStale && acceptsFreeze;
 
     // The master's name and colour are fixed, so it has a title, a neutral strip and nothing to edit.
     if (track.kind === 'master') {
@@ -56,7 +59,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
         setEditingName(false);
     };
     const freezeButtonIcon = (): ReactElement => {
-        if (isStale) {
+        if (canUpdateFreeze) {
             return <RefreshCw className="size-3" />;
         }
         if (track.frozen) {
@@ -65,7 +68,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
         return <Snowflake className="size-3" />;
     };
     const freezeButtonLabel = (): string => {
-        if (isStale) {
+        if (canUpdateFreeze) {
             return 'Update Freeze';
         }
         if (track.frozen) {
@@ -127,7 +130,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                         isStale && 'border-state-warning/40 text-state-warning hover:bg-state-warning/10'
                     )}
                     onClick={() => {
-                        if (track.frozen && !isStale) {
+                        if (track.frozen && !canUpdateFreeze) {
                             void executeUserAppAction({
                                 type: 'unfreezeTrack',
                                 payload: { trackId: track.id },
@@ -150,6 +153,9 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
 
     const renderFreezeControls = (): ReactElement | null => {
         if (track.kind === 'folder' || track.kind === 'vca') {
+            return null;
+        }
+        if (!acceptsFreeze && !track.frozen && !isFreezing) {
             return null;
         }
         return (

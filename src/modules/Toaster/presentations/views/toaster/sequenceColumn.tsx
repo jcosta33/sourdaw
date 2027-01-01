@@ -10,6 +10,7 @@ import { cn } from '#/utils/Styles/cn';
 import { PadMixer } from '../../components/PadMixer';
 import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
 
+import { FillHoldButton } from './FillHoldButton';
 import { KitShelf } from './kitShelf';
 import { PatternPicker } from './patternPicker';
 import { PatternWell } from './patternWell';
@@ -100,6 +101,7 @@ function SequenceTools({ panel }: PanelSectionProps): ReactElement {
                 )}
                 {isPlaying ? 'Stop' : 'Play'}
             </Button>
+            <FillHoldButton key={panel.deviceId} deviceId={panel.deviceId} />
             <PatternPicker panel={panel} />
             <MessageLine message={message} />
             <StepReadout deviceId={panel.deviceId} stepCount={stepCount} hasMessage={message !== ''} />

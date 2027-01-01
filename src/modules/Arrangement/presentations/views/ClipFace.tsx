@@ -32,7 +32,7 @@ function bodyColours({ bodyTop, bodyBottom, edge }: ClipInk, muted: boolean): Bo
         if (!muted) {
             return css;
         }
-        return `color-mix(in srgb, ${css} ${share * 100}%, var(--color-bg-well))`;
+        return `color-mix(in srgb, ${css} ${share * 100}%, var(--color-timeline-lane))`;
     };
     return { '--clip-top': wash(bodyTop.css), '--clip-bottom': wash(bodyBottom.css), '--clip-edge': wash(edge.css) };
 }
