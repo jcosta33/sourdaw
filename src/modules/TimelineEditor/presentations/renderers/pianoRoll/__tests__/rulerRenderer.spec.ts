@@ -116,11 +116,11 @@ describe('drawBeatRuler', () => {
         const ctx = createCanvasStub();
         const fillText = vi.spyOn(ctx, 'fillText');
 
-        drawBeatRuler({ ctx, startPx: 0, widthPx: 240, beatWidth: 40, dpr: 1, originBeat: -3.5 });
+        drawBeatRuler({ ctx, startPx: 0, widthPx: 200, beatWidth: 40, dpr: 1, originBeat: -2.5 });
 
         expect(fillText.mock.calls).toEqual([
-            ['0', -16, 13],
-            ['1', 144, 13],
+            ['0', -56, 13],
+            ['1', 104, 13],
         ]);
     });
 });
