@@ -1,6 +1,6 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { loopStationStore, type LoopSlot } from '../../stores/loopStationStore';
+import { DEFAULT_OVERDUB_FEEDBACK, loopStationStore, type LoopSlot } from '../../stores/loopStationStore';
 
 import { beginLoopStationFirstPass } from './beginLoopStationFirstPass';
 import { beginLoopStationOverdub } from './beginLoopStationOverdub';
@@ -8,7 +8,7 @@ import { loopSlotAudio } from './loopSlotAudio';
 import { stopSlot } from './stopSlot';
 import { triggerSlot } from './triggerSlot';
 
-export function toggleRecord(slotId: string, feedback = 100): void {
+export function toggleRecord(slotId: string, feedback?: number): void {
     const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
     if (!slot) {
         return;
@@ -26,7 +26,7 @@ export function toggleRecord(slotId: string, feedback = 100): void {
         finishRecording(slotId);
         return;
     }
-    recordOverExistingLoop(slot, feedback);
+    recordOverExistingLoop(slot, feedback ?? slot.overdubFeedback ?? DEFAULT_OVERDUB_FEEDBACK);
 }
 
 function recordOverExistingLoop(slot: LoopSlot, feedback: number): void {

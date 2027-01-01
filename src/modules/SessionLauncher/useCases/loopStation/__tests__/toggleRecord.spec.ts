@@ -14,9 +14,11 @@ import { changeLoopHistory } from '../changeLoopHistory';
 import { clearSlot } from '../clearSlot';
 import { loopSlotAudio } from '../loopSlotAudio';
 import { resetLoopStationForProject } from '../resetLoopStationForProject';
+import { setSlotOverdubFeedback } from '../setSlotOverdubFeedback';
 import { stopAllSlots } from '../stopAllSlots';
 import { stopSlot } from '../stopSlot';
 import { toggleRecord } from '../toggleRecord';
+import { triggerPad } from '../triggerPad';
 import { triggerSlot } from '../triggerSlot';
 import { undoLastLayer } from '../undoLastLayer';
 
@@ -1282,5 +1284,130 @@ describe('Loop Station first-pass Record', () => {
         expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledExactlyOnceWith();
         expect(audio.openCachedAudioBufferHold.mock.results[2]?.value.release).toHaveBeenCalledExactlyOnceWith();
         expect(audio.openCachedAudioBufferHold.mock.results[3]?.value.release).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it.each(['triggerPad', 'toggleRecord'] as const)(
+        'uses stored slot overdubFeedback via %s without persisting it to committed project state and drops it on Clear',
+        async (entryPoint) => {
+            const { live } = playBase();
+            const input = capture();
+            injectDependencies(beginLoopStationOverdub, { startCapture: vi.fn(() => input.handle) });
+            const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+            const recorded = createBuffer(2, 40, SAMPLE_RATE);
+            recorded.getChannelData(0)[12] = 0.2;
+
+            setSlotOverdubFeedback('slot-a', 50);
+            expect(readSlot('slot-a')?.overdubFeedback).toBe(50);
+            expect('overdubFeedback' in committedLoopStationStore.value!.slots[0]!).toBe(false);
+
+            const pressRecord = () => {
+                if (entryPoint === 'triggerPad') {
+                    triggerPad({ row: 0, column: 0, record: true });
+                } else {
+                    toggleRecord('slot-a');
+                }
+            };
+
+            pressRecord();
+            expect(live.openOverdubPreview).toHaveBeenCalledWith(expect.objectContaining({ feedback: 0.5 }));
+            input.firstFrame.resolve(frame);
+            await input.handle.firstFrame;
+            pressRecord();
+            input.complete(recorded, frame);
+            await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+
+            const mixed = residentBuffer('slot-a');
+            expect(mixed.getChannelData(0)[12]).toBeCloseTo(0.4);
+            expect(mixed.getChannelData(1)[12]).toBeCloseTo(-0.1);
+            expect('overdubFeedback' in committedLoopStationStore.value!.slots[0]!).toBe(false);
+
+            await clearSlot('slot-a');
+
+            expect(readSlot('slot-a')?.overdubFeedback).toBeUndefined();
+            expect(readSlot('slot-a')).not.toHaveProperty('overdubFeedback');
+        }
+    );
+
+    it('prefers an explicit toggleRecord feedback argument over stored slot overdubFeedback', async () => {
+        const { live } = playBase();
+        const input = capture();
+        injectDependencies(beginLoopStationOverdub, { startCapture: vi.fn(() => input.handle) });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        const recorded = createBuffer(2, 40, SAMPLE_RATE);
+        recorded.getChannelData(0)[12] = 0.2;
+
+        setSlotOverdubFeedback('slot-a', 50);
+        toggleRecord('slot-a', 25);
+
+        expect(live.openOverdubPreview).toHaveBeenCalledWith(expect.objectContaining({ feedback: 0.25 }));
+        input.firstFrame.resolve(frame);
+        await input.handle.firstFrame;
+        toggleRecord('slot-a');
+        input.complete(recorded, frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+
+        const mixed = residentBuffer('slot-a');
+        expect(mixed.getChannelData(0)[12]).toBeCloseTo(0.3);
+        expect(mixed.getChannelData(1)[12]).toBeCloseTo(-0.05);
+    });
+
+    it('keeps an active overdub at its starting feedback when updated mid-pass and applies the new level next pass', async () => {
+        const { live } = playBase();
+        const first = capture();
+        const second = capture();
+        injectDependencies(beginLoopStationOverdub, {
+            startCapture: vi.fn().mockReturnValueOnce(first.handle).mockReturnValueOnce(second.handle),
+        });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        const recordedFirst = createBuffer(2, 40, SAMPLE_RATE);
+        recordedFirst.getChannelData(0)[12] = 0.2;
+        const recordedSecond = createBuffer(2, 40, SAMPLE_RATE);
+        recordedSecond.getChannelData(0)[12] = 0.2;
+
+        setSlotOverdubFeedback('slot-a', 50);
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')?.state).toBe('overdubbing');
+        expect(live.openOverdubPreview).toHaveBeenNthCalledWith(1, expect.objectContaining({ feedback: 0.5 }));
+
+        setSlotOverdubFeedback('slot-a', 20);
+        first.firstFrame.resolve(frame);
+        await first.handle.firstFrame;
+        toggleRecord('slot-a');
+        first.complete(recordedFirst, frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+
+        const firstMix = residentBuffer('slot-a');
+        expect(firstMix.getChannelData(0)[12]).toBeCloseTo(0.4);
+        expect(firstMix.getChannelData(1)[12]).toBeCloseTo(-0.1);
+
+        toggleRecord('slot-a');
+        expect(live.openOverdubPreview).toHaveBeenNthCalledWith(2, expect.objectContaining({ feedback: 0.2 }));
+        second.firstFrame.resolve(frame);
+        await second.handle.firstFrame;
+        toggleRecord('slot-a');
+        second.complete(recordedSecond, frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(3));
+
+        const secondMix = residentBuffer('slot-a');
+        expect(secondMix.getChannelData(0)[12]).toBeCloseTo(0.28);
+        expect(secondMix.getChannelData(1)[12]).toBeCloseTo(-0.02);
+    });
+
+    it('refuses a corrupted stored overdubFeedback outside range and keeps the loop playing', () => {
+        playBase();
+        const startCapture = vi.fn(() => capture().handle);
+        injectDependencies(beginLoopStationOverdub, { startCapture });
+        loopStationStore.set({
+            ...loopStationStore.value!,
+            slots: loopStationStore.value!.slots.map((pad) =>
+                pad.id === 'slot-a' ? { ...pad, overdubFeedback: 101 } : pad
+            ),
+        });
+
+        toggleRecord('slot-a');
+
+        expect(startCapture).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith('Overdub feedback must be between 0 and 100%.', 'warning');
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
     });
 });
