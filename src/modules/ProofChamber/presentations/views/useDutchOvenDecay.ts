@@ -49,7 +49,9 @@ export function useDutchOvenDecay(parameterValues: Readonly<Record<string, numbe
                 }
             }
         }
-        const timer = setTimeout(() => void measure(), DEBOUNCE_MS);
+        const timer = setTimeout(() => {
+            void measure();
+        }, DEBOUNCE_MS);
         return () => {
             clearTimeout(timer);
             controller.abort();
