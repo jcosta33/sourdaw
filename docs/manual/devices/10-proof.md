@@ -95,14 +95,14 @@ Bottom section (in signal order):
 - Five reorderable module stages (**EQ**, **Dynamics**, **Imager**, **Exciter**, **Limiter**). Each stage has an on/off toggle button, earlier/later move arrows, a mini screen, stage knobs, and a peak tap meter after the stage. **Exciter** starts off and the other four modules start on.
 - **Output** gain knob (`−24.0` to `+24.0 dB`, step `0.5`, default `0.0 dB`), with momentary output LUFS and `dBTP peak` readouts (turns danger colour above `−1.0 dBTP`).
 
-| Stage        | Chain knobs                 | Range             | Default   | What it does                                                                                             |
-| ------------ | --------------------------- | ----------------- | --------- | -------------------------------------------------------------------------------------------------------- |
-| **EQ**       | **Low shelf**, **High shelf** | −18.0 to +18.0 dB | 0.0 dB    | Controls band 2 (**Low shelf**) and band 7 (**High shelf**) gain directly (step 0.5 dB).                |
-| **Dynamics** | **Threshold**               | −60.0 to 0.0 dB   | −20.0 dB  | Shows band 1 (**Sub**) and shifts all four dynamics band thresholds together, preserving offsets.        |
-| **Imager**   | **Width**                   | 0 to 200% (0–2)   | 100%      | Shows **Hi-Mid** and moves **Hi-Mid** and **High** widths together, preserving offsets (step 0.01 / 1%). |
-| **Imager**   | **Mono below**              | 40 to 200 Hz      | 80 Hz     | Lowest split while **Auto mono bass** is on; dimmed with tooltip when **Auto mono bass** is off.        |
-| **Exciter**  | **Drive**                   | 0.00 to 1.00      | 0.20      | Shows **Low-Mid** and moves all four band drives together; enables bands above 0.01 if all are off.      |
-| **Limiter**  | **Ceiling**, **Release**    | −12.0–0.0 dBTP / 10–500 ms | −1.0 dBTP / 100 ms | Sets limiter ceiling (step 0.1 dBTP) and release (step 1 ms).                                  |
+| Stage        | Chain knobs                   | Range                      | Default            | What it does                                                                                             |
+| ------------ | ----------------------------- | -------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------- |
+| **EQ**       | **Low shelf**, **High shelf** | −18.0 to +18.0 dB          | 0.0 dB             | Controls band 2 (**Low shelf**) and band 7 (**High shelf**) gain directly (step 0.5 dB).                |
+| **Dynamics** | **Threshold**                 | −60.0 to 0.0 dB            | −20.0 dB           | Shows band 1 (**Sub**) and shifts all four dynamics band thresholds together, preserving offsets.        |
+| **Imager**   | **Width**                     | 0 to 200% (0–2)            | 100%               | Shows **Hi-Mid** and moves **Hi-Mid** and **High** widths together, preserving offsets (step 0.01 / 1%). |
+| **Imager**   | **Mono below**                | 40 to 200 Hz               | 80 Hz              | Lowest split while **Auto mono bass** is on; dimmed with tooltip when **Auto mono bass** is off.        |
+| **Exciter**  | **Drive**                     | 0.00 to 1.00               | 0.20               | Shows **Low-Mid** and moves all four band drives together; enables bands above 0.01 if all are off.      |
+| **Limiter**  | **Ceiling**, **Release**      | −12.0–0.0 dBTP / 10–500 ms | −1.0 dBTP / 100 ms | Sets limiter ceiling (step 0.1 dBTP) and release (step 1 ms).                                            |
 
 ## EQ
 
@@ -116,8 +116,8 @@ it, or drag handles directly on the curve (or nudge them with the arrow keys whe
 On **High-pass** and **Low-pass**, **Gain** is stored and does not change the sound — its knob is
 dimmed with a tooltip and keeps its value while vertical curve drags are ignored.
 
-| Band           | Type           | Frequency | Gain   | Q   | Enabled |
-| -------------- | -------------- | --------- | ------ | --- | ------- |
+| Band             | Type           | Frequency | Gain   | Q   | Enabled |
+| ---------------- | -------------- | --------- | ------ | --- | ------- |
 | **1 Low cut**    | **High-pass**  | 30 Hz     | 0.0 dB | 0.7 | off     |
 | **2 Low shelf**  | **Low shelf**  | 80 Hz     | 0.0 dB | 0.7 | on      |
 | **3 Low-Mid**    | **Peak**       | 250 Hz    | 0.0 dB | 1.0 | on      |
@@ -127,13 +127,13 @@ dimmed with a tooltip and keeps its value while vertical curve drags are ignored
 | **7 High shelf** | **High shelf** | 12.0k     | 0.0 dB | 0.7 | on      |
 | **8 High cut**   | **Low-pass**   | 18.0k     | 0.0 dB | 0.7 | off     |
 
-| Control   | Range                                              | Default  | What it does                                                                 |
-| --------- | -------------------------------------------------- | -------- | ---------------------------------------------------------------------------- |
-| Frequency | 20 Hz to 20.0k (step 1 Hz, log)                    | per band | Centre or cutoff. Band-row chips print `k` at 1 kHz and above.               |
-| Gain      | −18.0 to +18.0 dB (step 0.5 dB)                    | 0.0 dB   | Boost or cut. Unused on **High-pass** and **Low-pass**.                      |
-| Q         | 0.1 to 10.0 (step 0.1, log)                        | per band | Filter width.                                                                |
-| Type      | **Peak · Low shelf · High shelf · High-pass · Low-pass** | per band | Filter shape.                                                          |
-| Channel   | **L/R · Mid · Side**                               | **L/R**  | Stereo, mid only, or side only.                                              |
+| Control   | Range                                                    | Default  | What it does                                                   |
+| --------- | -------------------------------------------------------- | -------- | -------------------------------------------------------------- |
+| Frequency | 20 Hz to 20.0k (step 1 Hz, log)                          | per band | Centre or cutoff. Band-row chips print `k` at 1 kHz and above. |
+| Gain      | −18.0 to +18.0 dB (step 0.5 dB)                          | 0.0 dB   | Boost or cut. Unused on **High-pass** and **Low-pass**.        |
+| Q         | 0.1 to 10.0 (step 0.1, log)                              | per band | Filter width.                                                  |
+| Type      | **Peak · Low shelf · High shelf · High-pass · Low-pass** | per band | Filter shape.                                                  |
+| Channel   | **L/R · Mid · Side**                                     | **L/R**  | Stereo, mid only, or side only.                                |
 
 ## Multiband Dynamics
 
@@ -155,12 +155,12 @@ format for saved projects, and auto makeup / saved makeup is displayed only as a
 | **Hi-Mid**  |  −16.0 dB | 1.5:1 |   5 ms |   80 ms |
 | **High**    |  −14.0 dB | 1.5:1 |   3 ms |   60 ms |
 
-| Control     | Range                   | What it does                   |
-| ----------- | ----------------------- | ------------------------------ |
-| **Threshold** | −60.0 to 0.0 dB (step 0.5) | Level where reduction begins. |
-| **Ratio**   | 1.0 to 20.0 (step 0.5)  | How hard the band compresses.  |
-| **Attack**  | 1 to 200 ms (step 1)    | How quickly reduction engages. |
-| **Release** | 10 to 2000 ms (step 1)  | How quickly reduction lets go. |
+| Control       | Range                      | What it does                   |
+| ------------- | -------------------------- | ------------------------------ |
+| **Threshold** | −60.0 to 0.0 dB (step 0.5) | Level where reduction begins.  |
+| **Ratio**     | 1.0 to 20.0 (step 0.5)     | How hard the band compresses.  |
+| **Attack**    | 1 to 200 ms (step 1)       | How quickly reduction engages. |
+| **Release**   | 10 to 2000 ms (step 1)     | How quickly reduction lets go. |
 
 ## Stereo Imager
 
@@ -181,11 +181,11 @@ if it was never on). The mid and high crossovers are fixed at `1 kHz` and `8 kHz
 | **Hi-Mid**  | 100%          |
 | **High**    | 130%          |
 
-| Control            | Range                    | Default  | What it does                                               |
-| ------------------ | ------------------------ | -------- | ---------------------------------------------------------- |
-| **Width** knobs    | 0 to 2 (0–200%, step 0.01) | per band | Stereo width of that band.                               |
-| **Auto mono bass** | On / Off                 | On       | Forces bass below **Mono below** to mono.                  |
-| **Mono below**     | 40 to 200 Hz (step 1 Hz) | 80 Hz    | First crossover frequency while **Auto mono bass** is on.  |
+| Control            | Range                      | Default  | What it does                                              |
+| ------------------ | -------------------------- | -------- | --------------------------------------------------------- |
+| **Width** knobs    | 0 to 2 (0–200%, step 0.01) | per band | Stereo width of that band.                                |
+| **Auto mono bass** | On / Off                   | On       | Forces bass below **Mono below** to mono.                 |
+| **Mono below**     | 40 to 200 Hz (step 1 Hz)   | 80 Hz    | First crossover frequency while **Auto mono bass** is on. |
 
 **Correlation** shows the live stereo correlation (−1 to +1) and bar meter measured after the
 Imager stage, even when the Imager is bypassed, and holds its reading in **A dry**.
@@ -205,12 +205,12 @@ its harmonics lie above 20 kHz).
 | **Hi-Mid**  | **Tape** | 0.20  | 0.30  | off     |
 | **High**    | **Tape** | 0.30  | 0.40  | off     |
 
-| Control     | Range                               | What it does                           |
-| ----------- | ----------------------------------- | -------------------------------------- |
-| Band switch | On / Off                            | Enables that band's saturator.         |
-| Saturation type | **Tape · Tube · Transistor · Warm** | Saturation curve.                  |
-| **Drive**   | 0.00 to 1.00 (step 0.01)            | How hard the saturator is hit.         |
-| **Blend**   | 0.00 to 1.00 (step 0.01)            | Mix of excited and clean in that band. |
+| Control         | Range                               | What it does                           |
+| --------------- | ----------------------------------- | -------------------------------------- |
+| Band switch     | On / Off                            | Enables that band's saturator.         |
+| Saturation type | **Tape · Tube · Transistor · Warm** | Saturation curve.                      |
+| **Drive**       | 0.00 to 1.00 (step 0.01)            | How hard the saturator is hit.         |
+| **Blend**       | 0.00 to 1.00 (step 0.01)            | Mix of excited and clean in that band. |
 
 Turn the module toggle on in the tab row to hear the exciter. On **Chain**, the **Drive** knob
 can enable bands when all are off.
