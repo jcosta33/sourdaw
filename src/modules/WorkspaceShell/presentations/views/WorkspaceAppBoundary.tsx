@@ -9,5 +9,9 @@ type WorkspaceAppBoundaryProps = {
 };
 
 export const WorkspaceAppBoundary = ({ children }: WorkspaceAppBoundaryProps): ReactElement => {
-    return <ErrorBoundary titleStrip={<UnlitTitleStrip />}>{children}</ErrorBoundary>;
+    return (
+        <ErrorBoundary variant="page" titleStrip={<UnlitTitleStrip />}>
+            {children}
+        </ErrorBoundary>
+    );
 };

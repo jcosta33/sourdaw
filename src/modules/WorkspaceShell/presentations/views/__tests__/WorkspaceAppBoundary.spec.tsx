@@ -6,8 +6,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceAppBoundary } from '../WorkspaceAppBoundary';
 
 vi.mock('../../components/ErrorBoundary', () => ({
-    ErrorBoundary: ({ children, titleStrip }: { children: ReactNode; titleStrip?: ReactNode }) => (
-        <div data-testid="workspace-error-boundary">
+    ErrorBoundary: ({
+        children,
+        titleStrip,
+        variant,
+    }: {
+        children: ReactNode;
+        titleStrip?: ReactNode;
+        variant: string;
+    }) => (
+        <div data-testid="workspace-error-boundary" data-variant={variant}>
             {titleStrip}
             {children}
         </div>
@@ -27,6 +35,7 @@ describe('WorkspaceAppBoundary', () => {
         );
 
         expect(screen.getByTestId('workspace-error-boundary')).toBeInTheDocument();
+        expect(screen.getByTestId('workspace-error-boundary')).toHaveAttribute('data-variant', 'page');
         expect(screen.getByText('Workspace child')).toBeInTheDocument();
     });
 
