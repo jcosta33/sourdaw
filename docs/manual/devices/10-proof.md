@@ -41,8 +41,8 @@ not saved with the project.
 ## Target
 
 **Target** is a delivery goal for the loudness warning, not a loudness processor. It does not write
-**Ceiling**. Selecting a target immediately writes its LUFS into the goal the alert uses, and
-choosing the current target reapplies it.
+**Ceiling**. Selecting a target immediately writes any missing or changed target settings into the
+project.
 
 You can choose a target from the **Target** list on the **Chain** loudness screen or from the
 **Integrated** popover menu in the footer strip on any of the six other tabs.

@@ -5,8 +5,6 @@ import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DEFAULT_PATCH, type ProofPatch, type ProofPatchEdit } from '../../../models/ProofPatch';
 import {
-    EQ_HIGH_PASS,
-    EQ_PEAK,
     clampEqFreq,
     clampEqGain,
     computeEqScaleRange,
@@ -16,6 +14,7 @@ import {
     eqXToFreq,
     eqYToGain,
 } from '../../helpers/proofEqResponseMath';
+import { EQ_HIGH_PASS, EQ_PEAK } from '../proofEqCurveMath';
 import { ProofEqTabPicture } from '../ProofEqTabPicture';
 
 const WIDTH = 880;

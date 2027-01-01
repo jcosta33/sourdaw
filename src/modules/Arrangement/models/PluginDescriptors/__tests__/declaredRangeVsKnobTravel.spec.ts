@@ -1039,7 +1039,7 @@ it('rejects a handler connected only to an unrelated element', () => {
     const panel = proofPanelText();
     const changed = panel
         .replace('<ProofSectionContent', '<div onPatchChange={handlePatchChange} /><ProofSectionContent')
-        .replace('onPatchChange={handlePatchChange}\n', 'onPatchChange={disconnectedPatchChange}\n');
+        .replaceAll('onPatchChange={handlePatchChange}\n', 'onPatchChange={disconnectedPatchChange}\n');
     expect(changed).not.toBe(panel);
     expect(readProofCeilingDispatch(changed)).toBeNull();
 });
@@ -2809,18 +2809,14 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             levain: [
                 'amount',
                 'dynamicCrossfadeTime',
-                'dynamicMax',
                 'fastThresholdMs',
                 'pan',
                 'portamentoVelocityThreshold',
                 'slowThresholdMs',
-                'timingMaxMs',
-                'tuningMaxCents',
                 'vibratoDepthMax',
                 'vibratoOnsetDelay',
                 'vibratoRateMax',
                 'vibratoRateMin',
-                'vibratoVarMax',
                 'volume',
             ],
             bacteria: [
@@ -2834,7 +2830,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'stepSeqSteps',
                 'tubeBias',
             ],
-            grinder: ['distance', 'positionX', 'positionY'],
+            grinder: [],
             proof: ['dynBands', 'excBands', 'field', 'imgBandWidth', 'img_mono_bass_freq', 'lim_release'],
         });
     });
@@ -3174,14 +3170,14 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // The two Euclidean fill-tool fields are UI-only pattern drafts, not
             // DSP descriptor parameters, and carry numeric bounds without ids.
             toaster: 2,
-            levain: 1,
+            levain: 0,
             gluten: 1,
             // The one pre-existing blind knob, plus the two XY morph crosshair
             // knobs (#2076): the morph position is deliberately not a
             // descriptor parameter — morphing resolves in the UI — so their
             // controls carry no id this census could read.
             bacteria: 3,
-            grinder: 0,
+            grinder: 1,
             proof: 8,
             // Yeast has two blind shapes (#4650): six inline knobs — five
             // arpeggiator knobs in YeastPanel plus the groove amount — and 42
