@@ -1,5 +1,7 @@
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
+import { registerActiveKeyboardGesture } from '#/utils/UI/activeKeyboardGesture';
+
 export type SliderGestureAuthority = {
     acquire: (finalize: () => void) => string | number;
     isCurrent: (token: string | number) => boolean;
@@ -256,6 +258,7 @@ export function useSliderKeyboardGesture(options: UseSliderKeyboardGestureOption
     });
 
     useEffect(() => {
+        const unregister = registerActiveKeyboardGesture(() => finalizeRef.current());
         const handleWindowBlur = (): void => finalizeRef.current();
         const handleVisibilityChange = (): void => {
             if (document.visibilityState === 'hidden') {
@@ -267,6 +270,7 @@ export function useSliderKeyboardGesture(options: UseSliderKeyboardGestureOption
         document.addEventListener('visibilitychange', handleVisibilityChange);
         return () => {
             finalizeRef.current();
+            unregister();
             window.removeEventListener('blur', handleWindowBlur);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };

@@ -1,4 +1,5 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
 
 import { AppActionBlockedError, type AppActionCommittedError } from '../errors/AppActionExecutionError';
 import { isActionEntry, type UndoEntry } from '../models/UndoEntry';
@@ -585,6 +586,7 @@ export type UndoOptions = {
 };
 
 export function undo(options: UndoOptions = {}): Promise<UndoResult> {
+    flushActiveKeyboardGestures();
     return runUndoRedoExclusive(() =>
         runAfterPendingRecordingSettlement(async () => {
             for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {

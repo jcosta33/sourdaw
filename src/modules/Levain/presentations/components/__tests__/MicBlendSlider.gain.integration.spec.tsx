@@ -77,11 +77,15 @@ describe('microphone fader gain', () => {
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
         fireEvent.keyUp(slider, { key: 'ArrowUp' });
         expect(onSend.mock.lastCall?.[2]).toBeCloseTo(0.5 + 0.5 / 76, 9);
-        rerender(<MicBlendSlider micPositions={[mic]} showFull onSendMicParam={onSend} onUpdateMicPosition={onUpdate} />);
+        rerender(
+            <MicBlendSlider micPositions={[mic]} showFull onSendMicParam={onSend} onUpdateMicPosition={onUpdate} />
+        );
         fireEvent.keyDown(slider, { key: 'ArrowUp', shiftKey: true });
         fireEvent.keyUp(slider, { key: 'ArrowUp', shiftKey: true });
         expect(onSend.mock.lastCall?.[2]).toBeCloseTo(0.5 + 0.1 / 76, 9);
-        rerender(<MicBlendSlider micPositions={[mic]} showFull onSendMicParam={onSend} onUpdateMicPosition={onUpdate} />);
+        rerender(
+            <MicBlendSlider micPositions={[mic]} showFull onSendMicParam={onSend} onUpdateMicPosition={onUpdate} />
+        );
         fireEvent.keyDown(slider, { key: 'PageUp' });
         fireEvent.keyUp(slider, { key: 'PageUp' });
         expect(onSend.mock.lastCall?.[2]).toBeCloseTo(45 / 76, 9);

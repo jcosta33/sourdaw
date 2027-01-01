@@ -1,4 +1,5 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
 
 import {
     AppActionBlockedError,
@@ -573,6 +574,7 @@ export type RedoOptions = {
 };
 
 export async function redo(options: RedoOptions = {}): Promise<void> {
+    flushActiveKeyboardGestures();
     await runUndoRedoExclusive(() =>
         runAfterPendingRecordingSettlement(async () => {
             for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {

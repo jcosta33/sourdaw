@@ -319,6 +319,7 @@ describe('CrumbsControls — knobs with no effect', () => {
         const control = knob(name);
         fireEvent.keyDown(control, { key: 'ArrowUp' });
         fireEvent.keyUp(control, { key: 'ArrowUp' });
+        expect(onStackChange).toHaveBeenCalledTimes(2);
         expect(onStackChange).toHaveBeenLastCalledWith(expect.any(Object), false);
     });
 

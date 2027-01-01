@@ -644,7 +644,9 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         removeCrdtDoc('root');
     });
 
-    it('records 1 undo step for a held fader key (initial press + 10 repeats + release) and restores pre-hold gain on undo', async () => {
+    it(
+        'records 1 undo step for a held fader key (initial press + 10 repeats + release) and restores pre-hold gain on undo',
+        async () => {
         render(<MixerStripRow />);
         const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
 
@@ -696,7 +698,9 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
     });
 
-    it('records 1 undo step for a held pan knob key (initial press + 8 repeats + release) and restores pre-hold pan on undo', async () => {
+    it(
+        'records 1 undo step for a held pan knob key (initial press + 8 repeats + release) and restores pre-hold pan on undo',
+        async () => {
         render(<MixerStripRow />);
         const knob = screen.getByRole('slider', { name: 'Lead Vocal pan' });
 
@@ -747,7 +751,9 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
     });
 
-    it('settles a held fader gesture before Cmd+Z undo runs, undoing the held gesture instead of an earlier edit', async () => {
+    it(
+        'settles a held fader gesture before Cmd+Z undo runs, undoing the held gesture instead of an earlier edit',
+        async () => {
         await executeAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Edited Name' } });
         expect(undoLabels()).toEqual(['Rename track']);
 
@@ -842,7 +848,9 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         }
     );
 
-    it('keeps touch automation armed across Shift release and overlapping direction switches until the final key releases', async () => {
+    it(
+        'keeps touch automation armed across Shift release and overlapping direction switches until the final key releases',
+        async () => {
         armGainAutomation('touch');
         render(<MixerStripRow />);
         const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
@@ -872,5 +880,27 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         });
         expect(isRecordingAutomation(TRACK_ID, 'gain')).toBe(false);
         expect(storedTrack()?.gain).toBeCloseTo(0.79, 5);
+    });
+
+    it('settles an active held fader gesture when programmatic undo() runs directly without Cmd+Z', async () => {
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Edited Name' } });
+        expect(undoLabels()).toEqual(['Rename track']);
+
+        render(<MixerStripRow />);
+        const fader = screen.getByRole('slider', { name: 'Edited Name gain' });
+
+        fireEvent.keyDown(fader, { key: 'ArrowDown' });
+        fireEvent.keyDown(fader, { key: 'ArrowDown', repeat: true });
+        expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+
+        await undo();
+
+        expect(storedTrack()?.name).toBe('Edited Name');
+        expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(undoLabels()).toEqual(['Rename track']);
+        expect(undoStore.value?.future[0]?.label).toBe('Set track gain');
+
+        await redo();
+        expect(storedTrack()?.gain).toBeCloseTo(0.78, 5);
     });
 });

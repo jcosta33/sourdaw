@@ -78,6 +78,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppAction: mocks.executeAppAction,
     executeUserAppAction: mocks.executeUserAppAction,
     executeUserAppActionBatch: mocks.executeUserAppActionBatch,
+    trackPendingForwardCommit: vi.fn((promise: Promise<unknown>) => promise),
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({

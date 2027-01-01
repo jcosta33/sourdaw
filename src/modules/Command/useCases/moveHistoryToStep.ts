@@ -1,3 +1,5 @@
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
+
 import { type UndoEntry } from '../models/UndoEntry';
 import { isInertUndoEntry } from '../models/UndoUnit';
 import { waitForPendingForwardActions } from '../stores/pendingForwardActions';
@@ -83,6 +85,7 @@ async function redoUntilApplied(entryId: string, startEpoch: number): Promise<vo
  * entries undo or redo drop on the way cannot shift where the move stops.
  */
 export async function moveHistoryToStep(targetEntryId: string): Promise<void> {
+    flushActiveKeyboardGestures();
     await runAfterPendingRecordingSettlement(async () => {
         for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {
             await pending;

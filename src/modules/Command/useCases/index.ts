@@ -75,6 +75,7 @@ export { createUndoEntry } from './createUndoEntry';
 export { generateGroupId } from './generateGroupId';
 
 export { executeAppAction } from './executeAppAction';
+export { trackPendingForwardCommit } from './trackPendingForwardCommit';
 export { executeUserAppAction } from './executeUserAppAction';
 export { executeUserAppActionBatch } from './executeUserAppActionBatch';
 export { createUserAppActionRefusalEpisodes } from './createUserAppActionRefusalEpisodes';

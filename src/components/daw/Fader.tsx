@@ -90,7 +90,13 @@ type FaderKeyComputation = SliderKeyStepInput & {
     bipolar: boolean;
 };
 
-function clampAndSnapFaderValue(value: number, min: number, max: number, defaultValue: number, bipolar: boolean): number {
+function clampAndSnapFaderValue(
+    value: number,
+    min: number,
+    max: number,
+    defaultValue: number,
+    bipolar: boolean
+): number {
     let clamped = Number.isNaN(value) ? min : Math.max(min, Math.min(max, value));
     if (bipolar && Math.abs(clamped - defaultValue) < (max - min) * 0.05) {
         clamped = defaultValue;

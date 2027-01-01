@@ -1,4 +1,6 @@
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { type KeyboardEvent as ReactKeyboardEvent } from 'react';
+
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -12,6 +14,7 @@ import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
+import { useKeyStepping } from '../expandedChannelStrip/useKeyStepping';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
@@ -1318,5 +1321,46 @@ describe('ExpandedChannelStrip', () => {
             })
         );
         expect(mocks.removeTrack).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['window blur', () => fireEvent(window, new Event('blur'))],
+        [
+            'visibilitychange hidden',
+            () => {
+                const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+                fireEvent(document, new Event('visibilitychange'));
+                visibility.mockRestore();
+            },
+        ],
+        [
+            'non-Shift non-slider keydown',
+            (onKeyDown: (event: ReactKeyboardEvent) => void) =>
+                onKeyDown({ key: 'Escape', defaultPrevented: false } as ReactKeyboardEvent),
+        ],
+    ])('resets useKeyStepping and held keys on %s', (_label, resetTrigger) => {
+        const { result } = renderHook(() => useKeyStepping());
+
+        act(() => {
+            result.current.onKeyDown({ key: 'ArrowUp', defaultPrevented: true } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(true);
+
+        // Shift keydown does not clear an active stepping hold.
+        act(() => {
+            result.current.onKeyDown({ key: 'Shift', defaultPrevented: false } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(true);
+
+        act(() => {
+            resetTrigger(result.current.onKeyDown);
+        });
+        expect(result.current.isStepping).toBe(false);
+
+        let shouldRelease = true;
+        act(() => {
+            shouldRelease = result.current.onKeyUp({ key: 'ArrowUp' } as ReactKeyboardEvent);
+        });
+        expect(shouldRelease).toBe(false);
     });
 });

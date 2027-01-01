@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 type KeyStepping = {
     isStepping: boolean;
@@ -15,6 +15,26 @@ export function useKeyStepping(): KeyStepping {
     const [isStepping, setIsStepping] = useState(false);
     const heldKeysRef = useRef<Set<string>>(new Set());
 
+    useEffect(() => {
+        const handleWindowBlur = (): void => {
+            heldKeysRef.current.clear();
+            setIsStepping(false);
+        };
+        const handleVisibilityChange = (): void => {
+            if (document.visibilityState === 'hidden') {
+                heldKeysRef.current.clear();
+                setIsStepping(false);
+            }
+        };
+
+        window.addEventListener('blur', handleWindowBlur);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        return () => {
+            window.removeEventListener('blur', handleWindowBlur);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+        };
+    }, []);
+
     return {
         isStepping,
         onKeyDown: (event) => {
@@ -22,6 +42,11 @@ export function useKeyStepping(): KeyStepping {
             if (event.defaultPrevented) {
                 heldKeysRef.current.add(event.key);
                 setIsStepping(true);
+                return;
+            }
+            if (event.key !== 'Shift' && heldKeysRef.current.size > 0) {
+                heldKeysRef.current.clear();
+                setIsStepping(false);
             }
         },
         onKeyUp: (event) => {

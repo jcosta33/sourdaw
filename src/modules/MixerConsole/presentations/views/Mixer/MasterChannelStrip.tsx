@@ -4,7 +4,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { selectTrack } from '#/modules/Arrangement/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { executeUserAppAction, trackPendingForwardCommit } from '#/modules/Command/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { setMasterGain, defaultTransportState } from '#/modules/Transport/useCases';
@@ -113,9 +113,11 @@ function useMasterGainCommitQueue() {
         const idle = pending.current.length === 0;
         pending.current.push(record);
         const run = idle ? commit(record) : queue.current.then(() => commit(record));
-        queue.current = run.finally(() => {
-            pending.current = pending.current.filter((candidate) => candidate !== record);
-        });
+        queue.current = trackPendingForwardCommit(
+            run.finally(() => {
+                pending.current = pending.current.filter((candidate) => candidate !== record);
+            })
+        );
     };
     const invalidateIntent = (): void => {
         latestIntent.current += 1;

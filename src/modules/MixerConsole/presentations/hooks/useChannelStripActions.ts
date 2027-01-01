@@ -12,7 +12,12 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
+import {
+    executeAppAction,
+    executeUserAppAction,
+    executeUserAppActionBatch,
+    trackPendingForwardCommit,
+} from '#/modules/Command/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { confirmUser } from '#/utils/Notification/confirmUser';
@@ -41,11 +46,13 @@ function enqueueStripCommit(
         tail = run();
     }
 
-    const settled = tail.then(() => {
-        if (pendingRef.current === settled) {
-            inFlightRef.current = false;
-        }
-    });
+    const settled = trackPendingForwardCommit(
+        tail.then(() => {
+            if (pendingRef.current === settled) {
+                inFlightRef.current = false;
+            }
+        })
+    );
     pendingRef.current = settled;
 }
 

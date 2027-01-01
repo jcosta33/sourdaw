@@ -687,7 +687,8 @@ describe('Fader', () => {
             ],
             [
                 'alt-click',
-                (slider: HTMLElement) => fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientY: 50, altKey: true }),
+                (slider: HTMLElement) =>
+                    fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientY: 50, altKey: true }),
             ],
         ])('resets currentValueRef on %s immediately after a keyboard step before re-render', (_label, reset) => {
             const onChange = vi.fn();
