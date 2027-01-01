@@ -213,6 +213,12 @@ export function isStampedCell(
     return note.pitch === stamped.pitch && Math.abs(note.startBeat - stamped.beat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
 }
 
+type DragInit = Omit<DragState, '_prevDeltaBeat' | '_prevDeltaPitch'>;
+
+export function createDragState(init: DragInit): DragState {
+    return { ...init, _prevDeltaBeat: 0, _prevDeltaPitch: 0 };
+}
+
 export function resolveTrackIdForClip(clipId: string, defaultTrackId: string): string {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
