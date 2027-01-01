@@ -129,7 +129,7 @@ const SongName = ({ itemId, name, isEditing, onEdit, onClose, className }: SongN
         return (
             <DawCompactInput
                 size="inherit"
-                className="-mx-1 h-6 w-auto min-w-0 flex-1 px-1"
+                className="-ml-1 h-6 w-auto min-w-0 flex-1 px-1"
                 autoFocus
                 defaultValue={name}
                 onClick={(event) => event.stopPropagation()}

@@ -1304,11 +1304,11 @@ describe('SetlistPanel', () => {
                 'text-[length:inherit]',
                 'leading-[inherit]',
                 '[font-weight:inherit]',
-                '-mx-1',
+                '-ml-1',
                 'h-6',
                 'px-1'
             );
-            expect(input).not.toHaveClass('text-xs', 'px-2');
+            expect(input).not.toHaveClass('text-xs', 'px-2', '-mx-1');
         });
     });
 
