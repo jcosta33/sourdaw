@@ -216,6 +216,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
         read: () => ({ carrier: 'browser' as const }),
     })),
     ensureCachedAudioBuffersDurable: vi.fn(),
+    openCachedAudioBufferHold: () => ({ retain: vi.fn(), release: vi.fn() }),
     analyzePitchForClip: vi.fn(),
     ensureBusStrip: vi.fn(),
     getEngineState: vi.fn(),
