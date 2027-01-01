@@ -393,6 +393,20 @@ describe('moveHistoryToStep', () => {
         expect(mocks.undo).not.toHaveBeenCalled();
     });
 
+    it('reports undo to onError when an undo step rejects', async () => {
+        const failure = new Error('undo failed');
+        mocks.undo.mockRejectedValueOnce(failure);
+        mocks.undoStoreValue.value = {
+            past: [actionEntry('one'), actionEntry('two')],
+            future: [],
+        };
+        const onError = vi.fn();
+
+        await expect(moveHistoryToStep('one', { onError })).resolves.toBeUndefined();
+        expect(onError).toHaveBeenCalledExactlyOnceWith('undo', failure);
+        expect(mocks.redo).not.toHaveBeenCalled();
+    });
+
     it('rethrows the raw error when options.onError is omitted', async () => {
         const failure = new Error('undo failed');
         mocks.undo.mockRejectedValueOnce(failure);
