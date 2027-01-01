@@ -188,6 +188,13 @@ function readPresetRowId(item: StandardSearchItem): string | undefined {
     return undefined;
 }
 
+function readGlyphCoverClass(presetControls?: PresetRowControlsProps): string | undefined {
+    if (!presetControls) {
+        return undefined;
+    }
+    return cn('transition-opacity', COVERED_GLYPH_CLASS_NAME, presetControls.isPlaying && 'opacity-0');
+}
+
 export function SearchResultRow({
     item,
     query,
@@ -207,9 +214,7 @@ export function SearchResultRow({
     const presetRowId = readPresetRowId(item);
     const rowMenu = readMenuOwnerAttributes(menuOwner, 'row');
     const rowHoverFill = cn(BROWSER_ROW_HOVER_CLASS_NAME, 'group-hover:bg-[var(--color-browser-row-hover)]');
-    const glyphCoverClass = presetControls
-        ? cn('transition-opacity', COVERED_GLYPH_CLASS_NAME, presetControls.isPlaying && 'opacity-0')
-        : undefined;
+    const glyphCoverClass = readGlyphCoverClass(presetControls);
 
     const rowButton = (
         <button

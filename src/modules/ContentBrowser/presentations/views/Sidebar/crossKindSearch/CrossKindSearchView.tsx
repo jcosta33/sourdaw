@@ -354,23 +354,54 @@ function SearchSectionGroup({
     );
 }
 
-export function CrossKindSearchView({
-    query,
-    sections,
-    activeIndex,
-    expandedKinds,
-    selectedTrackName,
-    selectedTrackKind = null,
-    favorites,
-    onToggleFavorite,
-    preview,
-    instrumentActions,
-    onExpandKind,
-    onActivateItem,
-    onToggleSamplePreview,
-    readSamplePeaks,
-    isSamplePlaying,
-}: CrossKindSearchViewProps): ReactElement {
+function buildSearchRowContext({
+    props,
+    menu,
+    menuId,
+    presetServices,
+    setMenu,
+    onAskDelete,
+}: {
+    props: CrossKindSearchViewProps;
+    menu: SavedPresetMenuState | null;
+    menuId: string;
+    presetServices: PresetControlServices | null;
+    setMenu: (next: SavedPresetMenuState | null) => void;
+    onAskDelete: (preset: SoundPreset, opener: PresetOpener) => void;
+}): SearchRowContext {
+    return {
+        query: props.query,
+        activeIndex: props.activeIndex,
+        selectedTrackName: props.selectedTrackName,
+        selectedTrackKind: props.selectedTrackKind ?? null,
+        menu,
+        menuId,
+        presetServices,
+        hasUserPresetMenu: presetServices !== null && props.instrumentActions !== undefined,
+        onActivateItem: props.onActivateItem,
+        onToggleSamplePreview: props.onToggleSamplePreview,
+        readSamplePeaks: props.readSamplePeaks,
+        isSamplePlaying: props.isSamplePlaying,
+        onOpenMenu: (preset, x, y, opener) => {
+            focusOpener(preset.id, opener);
+            setMenu({ preset, x, y, control: opener.control });
+        },
+        onAskDelete,
+    };
+}
+
+export function CrossKindSearchView(props: CrossKindSearchViewProps): ReactElement {
+    const {
+        query,
+        sections,
+        activeIndex,
+        expandedKinds,
+        favorites,
+        onToggleFavorite,
+        preview,
+        instrumentActions,
+        onExpandKind,
+    } = props;
     const containerRef = useRef<HTMLDivElement>(null);
     const [menu, setMenu] = useState<SavedPresetMenuState | null>(null);
     const menuId = useId();
@@ -395,26 +426,14 @@ export function CrossKindSearchView({
         focusOpener(preset.id, opener);
         instrumentActions.requestPresetDeletion(preset, findUserPresetNeighbour(sections, preset.id));
     };
-
-    const rowContext: SearchRowContext = {
-        query,
-        activeIndex,
-        selectedTrackName,
-        selectedTrackKind,
+    const rowContext = buildSearchRowContext({
+        props,
         menu,
         menuId,
         presetServices,
-        hasUserPresetMenu: presetServices !== null && instrumentActions !== undefined,
-        onActivateItem,
-        onToggleSamplePreview,
-        readSamplePeaks,
-        isSamplePlaying,
-        onOpenMenu: (preset, x, y, opener) => {
-            focusOpener(preset.id, opener);
-            setMenu({ preset, x, y, control: opener.control });
-        },
+        setMenu,
         onAskDelete: askToDelete,
-    };
+    });
 
     return (
         <div ref={containerRef}>
