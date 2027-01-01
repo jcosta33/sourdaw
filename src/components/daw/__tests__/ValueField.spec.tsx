@@ -1141,5 +1141,64 @@ describe('ValueField', () => {
 
             expect(ancestorKeyDown).not.toHaveBeenCalled();
         });
+
+        it('rewrites the input value after focus when opened by digit so the caret sits behind it, while Enter selects all', () => {
+            const valueDescriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+            if (!valueDescriptor?.get || !valueDescriptor.set) {
+                throw new TypeError('Expected HTMLInputElement.prototype.value descriptor');
+            }
+            const getValue = valueDescriptor.get;
+            const setValue = valueDescriptor.set;
+            const originalFocus = HTMLInputElement.prototype.focus;
+            const originalSelect = HTMLInputElement.prototype.select;
+            const events: string[] = [];
+
+            const focusSpy = vi
+                .spyOn(HTMLInputElement.prototype, 'focus')
+                .mockImplementation(function (this: HTMLInputElement, options?: FocusOptions) {
+                    events.push('focus');
+                    originalFocus.call(this, options);
+                });
+            const selectSpy = vi
+                .spyOn(HTMLInputElement.prototype, 'select')
+                .mockImplementation(function (this: HTMLInputElement) {
+                    events.push('select');
+                    originalSelect.call(this);
+                });
+            Object.defineProperty(HTMLInputElement.prototype, 'value', {
+                configurable: true,
+                get: getValue,
+                set(this: HTMLInputElement, next: string) {
+                    events.push(`value:${next}`);
+                    setValue.call(this, next);
+                },
+            });
+            onTestFinished(() => {
+                focusSpy.mockRestore();
+                selectSpy.mockRestore();
+                Object.defineProperty(HTMLInputElement.prototype, 'value', valueDescriptor);
+            });
+
+            render(<ValueField value={120} onChange={vi.fn()} ariaLabel="Tempo BPM" min={20} max={300} />);
+            const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            act(() => spinbutton.focus());
+
+            events.length = 0;
+            fireEvent.keyDown(spinbutton, { key: '1' });
+
+            const digitFocusIndex = events.indexOf('focus');
+            expect(digitFocusIndex).toBeGreaterThanOrEqual(0);
+            expect(events.slice(digitFocusIndex)).toEqual(['focus', 'value:', 'value:1']);
+            expect(selectSpy).not.toHaveBeenCalled();
+
+            fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Tempo BPM' }), { key: 'Escape' });
+
+            events.length = 0;
+            fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Tempo BPM' }), { key: 'Enter' });
+
+            const enterFocusIndex = events.indexOf('focus');
+            expect(enterFocusIndex).toBeGreaterThanOrEqual(0);
+            expect(events.slice(enterFocusIndex)).toEqual(['focus', 'select']);
+        });
     });
 });

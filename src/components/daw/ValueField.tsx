@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type ReactElement, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import {
+    type KeyboardEvent,
+    type MouseEvent,
+    type ReactElement,
+    type RefObject,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
@@ -149,6 +157,8 @@ type ValueFieldInputProps = {
     ariaDescribedBy: string | undefined;
     size: ValueFieldProps['size'];
     onDraftChange: (value: string) => void;
+    onInputFocus: () => void;
+    onInputBlur: (value: string) => void;
     onCommit: (value: string, shouldReturnFocus: boolean) => void;
     onCancel: () => void;
 };
@@ -162,6 +172,8 @@ const ValueFieldInput = ({
     ariaDescribedBy,
     size,
     onDraftChange,
+    onInputFocus,
+    onInputBlur,
     onCommit,
     onCancel,
 }: ValueFieldInputProps): ReactElement => {
@@ -194,12 +206,28 @@ const ValueFieldInput = ({
             aria-label={ariaLabel}
             aria-describedby={ariaDescribedBy}
             onChange={(event) => onDraftChange(event.target.value)}
-            onBlur={(event) => onCommit(event.currentTarget.value, false)}
+            onFocus={onInputFocus}
+            onBlur={(event) => onInputBlur(event.currentTarget.value)}
             onKeyDown={handleKeyDown}
             className={inputClassName(size)}
         />
     );
 };
+
+function focusOpenedInput(input: HTMLInputElement | null, selectAll: boolean): void {
+    if (!input) {
+        return;
+    }
+    input.focus();
+    if (selectAll) {
+        input.select();
+        return;
+    }
+    // A number field has no caret to move: a value written once it has focus leaves the caret behind it.
+    const typed = input.value;
+    input.value = '';
+    input.value = typed;
+}
 
 type ValueFieldEntryOptions = {
     rootRef: RefObject<HTMLDivElement | null>;
@@ -212,36 +240,33 @@ type ValueFieldEntryOptions = {
 
 function useValueFieldEntry({ rootRef, value, min, max, readOnly, onChange }: ValueFieldEntryOptions) {
     const [draft, setDraft] = useState<string | null>(null);
+    const [prevReadOnly, setPrevReadOnly] = useState(readOnly);
     const inputRef = useRef<HTMLInputElement>(null);
     const wasEditingRef = useRef(false);
     const selectOnOpenRef = useRef(false);
     const returnFocusRef = useRef(false);
+    const inputFocusedRef = useRef(false);
     // Prevents a blur fired during Enter/Escape unmount from committing a second time.
     const settledRef = useRef(false);
 
-    const discardDraft = (): void => {
-        setDraft(null);
-    };
+    if (readOnly !== prevReadOnly) {
+        setPrevReadOnly(readOnly);
+        if (readOnly && draft !== null) {
+            setDraft(null);
+        }
+    }
 
     useLayoutEffect(() => {
-        if (readOnly && draft !== null) {
-            settledRef.current = true;
-            returnFocusRef.current = document.activeElement === inputRef.current;
-            discardDraft();
-            return;
-        }
         if (draft !== null && !wasEditingRef.current) {
             wasEditingRef.current = true;
-            inputRef.current?.focus();
-            if (selectOnOpenRef.current) {
-                inputRef.current?.select();
-            }
+            focusOpenedInput(inputRef.current, selectOnOpenRef.current);
             return;
         }
         if (draft === null && wasEditingRef.current) {
             wasEditingRef.current = false;
-            if (returnFocusRef.current) {
+            if (returnFocusRef.current || inputFocusedRef.current) {
                 returnFocusRef.current = false;
+                inputFocusedRef.current = false;
                 rootRef.current?.focus();
             }
         }
@@ -279,17 +304,25 @@ function useValueFieldEntry({ rootRef, value, min, max, readOnly, onChange }: Va
         setDraft(null);
     };
 
-    return { draft, setDraft, inputRef, open, commit, cancel };
+    const onInputFocus = (): void => {
+        inputFocusedRef.current = true;
+    };
+
+    const onInputBlur = (text: string): void => {
+        inputFocusedRef.current = false;
+        commit(text, false);
+    };
+
+    return { draft, setDraft, inputRef, open, commit, cancel, onInputFocus, onInputBlur };
 }
 
 type SpinbuttonHandlers = {
-    onClick: () => void;
+    onClick: (event: MouseEvent<HTMLDivElement>) => void;
     onDoubleClick: () => void;
     onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 };
 
 type CreateSpinbuttonHandlersInput = {
-    rootRef: RefObject<HTMLDivElement | null>;
     readOnly: boolean;
     onReset: (() => void) | undefined;
     roundedValue: number;
@@ -299,7 +332,6 @@ type CreateSpinbuttonHandlersInput = {
 };
 
 function createSpinbuttonHandlers({
-    rootRef,
     readOnly,
     onReset,
     roundedValue,
@@ -308,8 +340,8 @@ function createSpinbuttonHandlers({
     openEntry,
 }: CreateSpinbuttonHandlersInput): SpinbuttonHandlers {
     return {
-        onClick: () => {
-            rootRef.current?.focus();
+        onClick: (event) => {
+            event.currentTarget.focus();
         },
         onDoubleClick: () => {
             if (readOnly) {
@@ -434,6 +466,8 @@ const ValueFieldControl = ({
                 ariaDescribedBy={ariaDescribedBy}
                 size={size}
                 onDraftChange={entry.setDraft}
+                onInputFocus={entry.onInputFocus}
+                onInputBlur={entry.onInputBlur}
                 onCommit={entry.commit}
                 onCancel={entry.cancel}
             />
@@ -505,7 +539,6 @@ export const ValueField = ({
     const roundedValue = Math.round(displayValue * 100) / 100;
     const resolvedAriaLabel = ariaLabel ?? label;
     const spinbuttonHandlers = createSpinbuttonHandlers({
-        rootRef,
         readOnly,
         onReset,
         roundedValue,
