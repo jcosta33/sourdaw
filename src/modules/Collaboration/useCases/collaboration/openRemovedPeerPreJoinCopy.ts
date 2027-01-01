@@ -17,12 +17,13 @@ export async function openRemovedPeerPreJoinCopy(peerId: string): Promise<OpenRe
         return { status: 'unavailable' };
     }
 
+    const openPromise = preJoinBackup.openPreJoinBackupAsCopy({
+        backupId: entry.backupId,
+        copyLabel: `Before ${entry.peerName} joined`,
+    });
     let result: PreJoinBackupOpenResult;
     try {
-        result = await preJoinBackup.openPreJoinBackupAsCopy({
-            backupId: entry.backupId,
-            copyLabel: `Before ${entry.peerName} joined`,
-        });
+        result = await openPromise;
     } catch (error) {
         logger.warn('[Collaboration] Failed to open pre-join recovery copy:', error);
         notifyUser(`Could not open the pre-join copy for ${entry.peerName}.`, 'error');
