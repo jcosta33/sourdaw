@@ -79,7 +79,7 @@ export const MacrosPanel = (): ReactElement => {
                             'flex h-5 items-center gap-1 rounded px-1.5 text-[9px] transition-colors',
                             state.recording
                                 ? 'bg-[var(--color-state-danger)]/10 text-[var(--color-state-danger)] hover:bg-[var(--color-state-danger)]/20'
-                                : 'text-muted-foreground/70 hover:bg-white/5 hover:text-muted-foreground'
+                                : 'text-muted-foreground/70 hover:bg-[var(--color-browser-row-hover)] hover:text-muted-foreground'
                         )}
                         onClick={handleToggleRecording}
                         aria-label={state.recording ? 'Stop macro recording' : 'Start macro recording'}
@@ -128,7 +128,7 @@ export const MacrosPanel = (): ReactElement => {
                         {state.macros.map((macro: MacroView) => (
                             <Row
                                 gap={1}
-                                className="px-2 py-1 rounded hover:bg-white/5 group transition-colors"
+                                className="px-2 py-1 rounded hover:bg-[var(--color-browser-row-hover)] group transition-colors"
                                 key={macro.id}
                             >
                                 {editingId === macro.id ? (
@@ -189,7 +189,7 @@ export const MacrosPanel = (): ReactElement => {
                                             variant="bare"
                                             size="bare"
                                             type="button"
-                                            className="size-4 rounded flex items-center justify-center text-muted-foreground/50 hover:text-foreground/70 hover:bg-white/5 transition-colors"
+                                            className="size-4 rounded flex items-center justify-center text-muted-foreground/50 hover:text-foreground/70 hover:bg-[var(--color-browser-row-hover)] transition-colors"
                                             onClick={() => {
                                                 setEditingId(macro.id);
                                                 setEditName(macro.name);
