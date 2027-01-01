@@ -188,7 +188,6 @@ function slot(id: string, overrides: Partial<LoopSlot> = {}): LoopSlot {
         loopCount: 0,
         volume: 1,
         quantize: true,
-        fadeBeats: 0.125,
         ...overrides,
     };
 }
@@ -224,9 +223,7 @@ function playBase() {
                 state: 'stopped',
                 audioBufferId: 'base',
                 lengthBeats: 0.08,
-                layers: [
-                    { id: 'base', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 },
-                ],
+                layers: [{ id: 'base', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' }],
             }),
         ],
         syncToTransport: true,
@@ -241,12 +238,9 @@ function playBase() {
                 column: 0,
                 audioBufferId: 'base',
                 lengthBeats: 0.08,
-                layers: [
-                    { id: 'base', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 },
-                ],
+                layers: [{ id: 'base', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' }],
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0.125,
             },
         ],
     });
@@ -902,7 +896,6 @@ describe('Loop Station first-pass Record', () => {
             loopCount: 0,
             volume: 1,
             quantize: true,
-            fadeBeats: 0.125,
         });
         expect(readSlot('slot-a')).not.toHaveProperty('audioBufferId');
         expect(readSlot('slot-a')).not.toHaveProperty('overdubHistory');
@@ -1145,7 +1138,7 @@ describe('Loop Station first-pass Record', () => {
         if (!current || !pad || !loopStationStore.value) {
             throw new Error('Missing committed pad fixture');
         }
-        const controls = { volume: 0.6, quantize: false, fadeBeats: 0.25 };
+        const controls = { volume: 0.6, quantize: false };
         committedLoopStationStore.set({ slots: [{ ...current, ...controls }] });
         loopStationStore.set({ ...loopStationStore.value, slots: [{ ...pad, ...controls }] });
         const clear = {

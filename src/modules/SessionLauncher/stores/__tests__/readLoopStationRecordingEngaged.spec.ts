@@ -15,7 +15,6 @@ const slot = (id: string, state: LoopSlotState): LoopSlot => ({
     loopCount: 0,
     volume: 1,
     quantize: true,
-    fadeBeats: 0,
 });
 
 const setSlots = (slots: LoopSlot[]) => {

@@ -40,11 +40,10 @@ describe('stopSlot', () => {
                     column: 0,
                     state: 'playing',
                     lengthBeats: 4,
-                    layers: [{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                    layers: [{ id: 'L1', layerIndex: 0, recordedAt: '' }],
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0.125,
                 },
             ],
         };
@@ -73,7 +72,6 @@ describe('stopSlot', () => {
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0.125,
                 },
             ],
         };
@@ -115,7 +113,6 @@ describe('stopSlot', () => {
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0.125,
                 },
             ],
         };
@@ -131,7 +128,7 @@ describe('stopSlot', () => {
     });
 
     it('keeps committed layers and stops normally when an overdub is interrupted', () => {
-        const layer = { id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
+        const layer = { id: 'L1', layerIndex: 0, recordedAt: '' };
         loopStationStoreMock.value = {
             ...emptyLoopState(),
             slots: [
@@ -147,7 +144,6 @@ describe('stopSlot', () => {
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0.125,
                 },
             ],
         };
@@ -169,11 +165,10 @@ describe('stopSlot', () => {
             column: 0,
             state: 'playing' as const,
             lengthBeats: 4,
-            layers: [{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+            layers: [{ id: 'L1', layerIndex: 0, recordedAt: '' }],
             loopCount: 0,
             volume: 1,
             quantize: true,
-            fadeBeats: 0.125,
         };
         loopStationStoreMock.value = {
             ...emptyLoopState(),

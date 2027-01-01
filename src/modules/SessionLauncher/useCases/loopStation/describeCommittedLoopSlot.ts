@@ -1,6 +1,19 @@
-import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+import { type CommittedLoopLayer, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
-import { type LoopSlot } from '../../stores/loopStationStore';
+import { type LoopLayer, type LoopSlot } from '../../stores/loopStationStore';
+
+function describeCommittedLoopLayer({
+    id,
+    layerIndex,
+    recordedAt,
+    mixedOverdub,
+}: LoopLayer): CommittedLoopLayer {
+    const layer: CommittedLoopLayer = { id, layerIndex, recordedAt };
+    if (mixedOverdub === true) {
+        layer.mixedOverdub = true;
+    }
+    return layer;
+}
 
 export function describeCommittedLoopSlot(slot: LoopSlot): CommittedLoopSlot | undefined {
     if (!slot.audioBufferId || slot.layers.length === 0) {
@@ -17,7 +30,6 @@ export function describeCommittedLoopSlot(slot: LoopSlot): CommittedLoopSlot | u
         layers,
         volume,
         quantize,
-        fadeBeats,
     } = slot;
     const committed: CommittedLoopSlot = {
         id,
@@ -26,10 +38,9 @@ export function describeCommittedLoopSlot(slot: LoopSlot): CommittedLoopSlot | u
         column,
         lengthBeats,
         audioBufferId,
-        layers,
+        layers: layers.map(describeCommittedLoopLayer),
         volume,
         quantize,
-        fadeBeats,
     };
     if (recordedBeatsPerBar !== undefined) {
         committed.recordedBeatsPerBar = recordedBeatsPerBar;

@@ -215,13 +215,10 @@ describe('buildProjectData', () => {
                             id: 'loop-layer',
                             layerIndex: 0,
                             recordedAt: '2026-12-10T12:00:00.000Z',
-                            muted: false,
-                            volume: 1,
                         },
                     ],
                     volume: 0.75,
                     quantize: false,
-                    fadeBeats: 0.25,
                 },
             ],
         };

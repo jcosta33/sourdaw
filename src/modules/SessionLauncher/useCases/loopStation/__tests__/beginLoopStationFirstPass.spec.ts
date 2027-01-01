@@ -100,7 +100,6 @@ const slot: LoopSlot = {
     loopCount: 0,
     volume: 1,
     quantize: true,
-    fadeBeats: 0.125,
 };
 const sampleRate = 1_000;
 const parked = {

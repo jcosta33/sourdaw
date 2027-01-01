@@ -141,7 +141,6 @@ const RESET_EXPECTATIONS: Record<string, readonly Expectation[]> = {
                             loopCount: 0,
                             volume: 1,
                             quantize: true,
-                            fadeBeats: 0.125,
                         },
                     ],
                 });
@@ -458,11 +457,10 @@ const LOOP_STATION_SNAPSHOT: NonNullable<HydratableProjectData['loopStation']> =
             lengthBeats: 4,
             audioBufferId: 'saved-layer',
             layers: [
-                { id: 'saved-layer', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 },
+                { id: 'saved-layer', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' },
             ],
             volume: 0.75,
             quantize: false,
-            fadeBeats: 0.25,
         },
     ],
 };

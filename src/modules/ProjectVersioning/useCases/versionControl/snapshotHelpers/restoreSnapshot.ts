@@ -9,7 +9,11 @@ import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { restoreTimelineMapSnapshot, restoreTransportSnapshot } from '#/modules/Transport/useCases';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
-import { isCommittedLoopStation, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+import {
+    isCommittedLoopStation,
+    readCommittedLoopStation,
+    type CommittedLoopSlot,
+} from '#/utils/loopStationProjectData';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type ProjectSnapshot } from '../../../models/ProjectVersion';
@@ -71,7 +75,8 @@ function committedLoopsSurviveRestore(
         if (!isCommittedLoopStation(targetLoopStation)) {
             return false;
         }
-        const targetIsPreserved = targetLoopStation.slots.every((targetSlot) =>
+        const normalizedTargetSlots = readCommittedLoopStation(targetLoopStation).slots;
+        const targetIsPreserved = normalizedTargetSlots.every((targetSlot) =>
             currentSlots.some((slot) => slot.id === targetSlot.id && jsonValuesEqual(slot, targetSlot))
         );
         if (!targetIsPreserved) {

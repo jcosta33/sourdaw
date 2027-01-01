@@ -18,11 +18,10 @@ const slot: LoopSlot = {
     column: 0,
     state: 'playing',
     lengthBeats: 4,
-    layers: [{ id: 'layer', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+    layers: [{ id: 'layer', layerIndex: 0, recordedAt: '' }],
     loopCount: 0,
     volume: 1,
     quantize: true,
-    fadeBeats: 0,
 };
 
 describe('LoopSlotMoreMenu', () => {

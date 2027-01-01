@@ -16,14 +16,11 @@ function makeSlot(id: string, overrides: Partial<LoopSlot> = {}): LoopSlot {
                 id: `${id}-layer-0`,
                 layerIndex: 0,
                 recordedAt: '2026-12-10T12:00:00.000Z',
-                muted: false,
-                volume: 1,
             },
         ],
         loopCount: 0,
         volume: 1,
         quantize: true,
-        fadeBeats: 0.125,
         ...overrides,
     };
 }

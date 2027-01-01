@@ -545,7 +545,7 @@ async function installCapturedLoop(
         audioBufferId: layerId,
         lengthBeats,
         recordedBeatsPerBar,
-        layers: [{ id: layerId, layerIndex: 0, recordedAt: new Date().toISOString(), muted: false, volume: 1 }],
+        layers: [{ id: layerId, layerIndex: 0, recordedAt: new Date().toISOString() }],
     });
     if (!committed) {
         throw new Error('Loop Station did not prepare a committed slot.');

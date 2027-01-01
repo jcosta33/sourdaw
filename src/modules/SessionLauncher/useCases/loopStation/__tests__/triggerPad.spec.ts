@@ -44,7 +44,6 @@ function baseState(): LoopStationState {
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0,
             },
         ],
         sceneCount: 8,
@@ -117,7 +116,7 @@ describe('triggerPad', () => {
             id: 's-midi',
             trackId: 't-midi',
             state: 'stopped' as const,
-            layers: [{ id: 'layer', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+            layers: [{ id: 'layer', layerIndex: 0, recordedAt: '' }],
         };
 
         beforeEach(() => {

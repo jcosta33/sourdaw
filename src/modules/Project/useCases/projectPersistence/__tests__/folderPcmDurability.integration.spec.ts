@@ -383,10 +383,9 @@ function loopSlot(index: number): CommittedLoopSlot {
         column: index,
         lengthBeats: index + 1,
         audioBufferId: layerId,
-        layers: [{ id: layerId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+        layers: [{ id: layerId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' }],
         volume: 1,
         quantize: true,
-        fadeBeats: 0.125,
     };
 }
 

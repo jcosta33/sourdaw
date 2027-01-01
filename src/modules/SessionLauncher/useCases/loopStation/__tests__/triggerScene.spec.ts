@@ -27,9 +27,7 @@ function makeSlot(id: string, column: number, state: LoopSlot['state']): LoopSlo
         loopCount: 0,
         volume: 1,
         quantize: true,
-        fadeBeats: 0.125,
-        layers:
-            state === 'empty' ? [] : [{ id: `layer-${id}`, layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+        layers: state === 'empty' ? [] : [{ id: `layer-${id}`, layerIndex: 0, recordedAt: '' }],
     };
 }
 

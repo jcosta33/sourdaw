@@ -65,7 +65,6 @@ const createRecordingLoopSlot = (): LoopSlot => ({
     loopCount: 0,
     volume: 1,
     quantize: true,
-    fadeBeats: 0,
 });
 
 vi.mock('#/modules/Arrangement/useCases', () => ({

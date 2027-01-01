@@ -12,10 +12,9 @@ const committed: CommittedLoopSlot = {
     column: 0,
     lengthBeats: 4,
     audioBufferId: 'recorded-pcm',
-    layers: [{ id: 'recorded-pcm', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+    layers: [{ id: 'recorded-pcm', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' }],
     volume: 1,
     quantize: true,
-    fadeBeats: 0,
 };
 
 describe('Arrangement track loop ownership port', () => {

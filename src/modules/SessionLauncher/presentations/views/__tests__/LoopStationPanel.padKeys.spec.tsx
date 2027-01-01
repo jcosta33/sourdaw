@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({ triggerSlot: vi.fn() }));
 vi.mock('../../../useCases/loopStation/triggerSlot', () => ({ triggerSlot: mocks.triggerSlot }));
 vi.mock('../../hooks/useLoopSoundPath', () => ({ useLoopSoundPath: () => null }));
 
-const layer = { id: 'layer', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
+const layer = { id: 'layer', layerIndex: 0, recordedAt: '' };
 
 function slotAt(trackId: string, row: number): LoopSlot {
     return {
@@ -29,7 +29,6 @@ function slotAt(trackId: string, row: number): LoopSlot {
         loopCount: 0,
         volume: 1,
         quantize: true,
-        fadeBeats: 0,
     };
 }
 

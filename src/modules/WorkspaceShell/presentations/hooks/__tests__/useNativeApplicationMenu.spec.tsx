@@ -276,7 +276,6 @@ const createRecordingLoopSlot = (): LoopSlot => ({
     loopCount: 0,
     volume: 1,
     quantize: true,
-    fadeBeats: 0,
 });
 
 const emptyProductionBrief: Parameters<typeof useNativeApplicationMenu>[0]['productionBrief'] = {

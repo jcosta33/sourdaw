@@ -698,10 +698,9 @@ describe('isHydratableProjectData', () => {
             column: 1,
             lengthBeats: 4,
             audioBufferId: bufferId,
-            layers: [{ id: bufferId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+            layers: [{ id: bufferId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' }],
             volume: 1,
             quantize: false,
-            fadeBeats: 0,
         };
         const stereo = { sampleRate: 48_000, numberOfChannels: 2, channelData: ['left', 'right'] };
         const arrangement = { id: 'saved-arrangement', name: 'Saved arrangement' };

@@ -1211,13 +1211,10 @@ describe('handleRestoreTrack', () => {
                             id: 'carried-pcm',
                             layerIndex: 0,
                             recordedAt: '2026-12-10T12:00:00.000Z',
-                            muted: false,
-                            volume: 1,
                         },
                     ],
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0,
                 },
             ],
         });

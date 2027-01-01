@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AppAction } from '#/utils/handlerContract';
-import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+import { readCommittedLoopStation, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
 import { handleEditLoopStationSlot } from '../../../handlers/sessionLauncher/handleEditLoopStationSlot';
 import { committedLoopStationStore } from '../../../stores/committedLoopStationStore';
@@ -57,10 +57,9 @@ function take(id: string, trackId: string, row: number): CommittedLoopSlot {
         column: row + 1,
         lengthBeats: 4,
         audioBufferId,
-        layers: [{ id: audioBufferId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+        layers: [{ id: audioBufferId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' }],
         volume: 0.75,
         quantize: false,
-        fadeBeats: 0.25,
     };
 }
 
@@ -292,7 +291,6 @@ describe('committed Loop Station ownership lifecycle', () => {
             ...createEmptyLoopSlot(pad(cleared)),
             volume: cleared.volume,
             quantize: cleared.quantize,
-            fadeBeats: cleared.fadeBeats,
         };
         expect(loopStationStore.value?.slots).toEqual([stillPlaying, stopped(replacement), clearedShell, empty]);
         expect(loopSlotAudio.get(retained.id)).toBe(live.owner);
@@ -473,5 +471,52 @@ describe('committed Loop Station ownership lifecycle', () => {
         } finally {
             loopStationTakePublications.delete('take');
         }
+    });
+
+    it('hydrates an older saved loop with retired fields and plays its cached buffer using slot.volume', () => {
+        const legacySlot = {
+            id: 'legacy-slot',
+            trackId: 'track-a',
+            row: 0,
+            column: 0,
+            lengthBeats: 4,
+            audioBufferId: 'pcm-legacy',
+            layers: [
+                {
+                    id: 'pcm-legacy',
+                    layerIndex: 0,
+                    recordedAt: '2026-12-10T12:00:00.000Z',
+                    muted: true,
+                    volume: 0.25,
+                },
+            ],
+            volume: 0.75,
+            quantize: false,
+            fadeBeats: 0.125,
+        };
+        const buffer = audioBuffer();
+        audio.buffers.set('pcm-legacy', buffer);
+        audio.playLoopStationBuffer.mockClear();
+        audio.playLoopStationBuffer.mockReturnValueOnce({ ready: Promise.resolve(), stop: vi.fn() });
+
+        const hydrated = readCommittedLoopStation({ slots: [legacySlot] });
+        committedLoopStationStore.set(hydrated);
+        setPads();
+        projectCommittedLoopSlots();
+
+        const projectedSlot = loopStationStore.value?.slots.find((candidate) => candidate.id === 'legacy-slot');
+        expect(projectedSlot).toBeDefined();
+        expect('fadeBeats' in projectedSlot!).toBe(false);
+        expect(projectedSlot!.layers).toHaveLength(1);
+        expect('muted' in projectedSlot!.layers[0]!).toBe(false);
+        expect('volume' in projectedSlot!.layers[0]!).toBe(false);
+
+        triggerSlot('legacy-slot');
+
+        expect(audio.playLoopStationBuffer).toHaveBeenCalledExactlyOnceWith({
+            trackId: 'track-a',
+            buffer,
+            volume: 0.75,
+        });
     });
 });

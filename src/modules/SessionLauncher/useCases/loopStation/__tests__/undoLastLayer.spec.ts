@@ -47,14 +47,11 @@ describe('undoLastLayer', () => {
                             id: 'L1',
                             layerIndex: 0,
                             recordedAt: '',
-                            muted: false,
-                            volume: 1,
                         },
                     ],
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0.125,
                 },
             ],
         };
@@ -91,7 +88,6 @@ describe('undoLastLayer', () => {
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0.125,
                 },
             ],
         };
@@ -115,13 +111,12 @@ describe('undoLastLayer', () => {
                     lengthBeats: 4,
                     recordedBeatsPerBar: 3,
                     layers: [
-                        { id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 },
-                        { id: 'L2', layerIndex: 1, recordedAt: '', muted: false, volume: 1 },
+                        { id: 'L1', layerIndex: 0, recordedAt: '' },
+                        { id: 'L2', layerIndex: 1, recordedAt: '' },
                     ],
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0.125,
                 },
             ],
         };
@@ -129,7 +124,7 @@ describe('undoLastLayer', () => {
         await undoLastLayer('s1');
 
         const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.layers).toEqual([{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }]);
+        expect(next.slots[0]!.layers).toEqual([{ id: 'L1', layerIndex: 0, recordedAt: '' }]);
         expect(next.slots[0]!.state).toBe('playing');
         expect(next.slots[0]!.recordedBeatsPerBar).toBe(3);
     });

@@ -64,7 +64,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 const PAD = { id: 'slot-a', trackId: 'track-a', row: 0, column: 0 };
 
 function layerOf(id: string, layerIndex: number): CommittedLoopSlot['layers'][number] {
-    const layer = { id, layerIndex, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 };
+    const layer = { id, layerIndex, recordedAt: '2026-12-10T12:00:00.000Z' };
     if (layerIndex === 0) {
         return layer;
     }
@@ -80,7 +80,6 @@ function loopOf(...bufferIds: string[]): CommittedLoopSlot {
         layers: bufferIds.map(layerOf),
         volume: 1,
         quantize: true,
-        fadeBeats: 0,
     };
 }
 
