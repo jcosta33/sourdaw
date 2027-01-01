@@ -26,10 +26,13 @@ export function formatLoopLength(lengthBeats: number, beatsPerBar: number | null
         return '';
     }
     const beats = toOneDecimal(lengthBeats);
+    if (beats === 0) {
+        return '< 0.1 beats';
+    }
     if (beatsPerBar !== null && Number.isFinite(beatsPerBar) && beatsPerBar > 0) {
         // Rounded alike, since a bar of five sixteenths is itself 1.25 beats.
         const bars = Math.round(beats / beatsPerBar);
-        if (toOneDecimal(bars * beatsPerBar) === beats) {
+        if (bars > 0 && toOneDecimal(bars * beatsPerBar) === beats) {
             return bars === 1 ? '1 bar' : `${bars} bars`;
         }
     }

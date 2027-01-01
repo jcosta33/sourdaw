@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { type CaptureAvailability } from '../../helpers/describeLoopSlotCell';
 import { LoopSlotCell } from '../LoopSlotCell';
 
 import type { LoopSlot } from '../../../stores/loopStationStore';
@@ -54,7 +55,7 @@ function slotWith(overrides: Partial<LoopSlot> = {}): LoopSlot {
 
 function cell(
     slot: LoopSlot | undefined,
-    canStartCapture = true,
+    captureAvailability: CaptureAvailability = 'ready',
     padKey: { label: string; ariaKeyShortcuts: string } | null = null
 ) {
     return (
@@ -64,7 +65,7 @@ function cell(
                 trackId="t1"
                 trackName="Drums"
                 takesNewSlot
-                canStartCapture={canStartCapture}
+                captureAvailability={captureAvailability}
                 row={0}
                 slot={slot}
                 padKey={padKey}
@@ -237,14 +238,71 @@ describe('LoopSlotCell', () => {
 
     it('says why a first capture cannot start, and stops saying it once the track is armed', () => {
         const slot = slotWith({ state: 'empty', layers: [], lengthBeats: 0 });
-        const view = render(cell(slot, false));
+        const view = render(cell(slot, 'unarmed'));
         expect(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' })).toBeDisabled();
         expect(screen.getByText('Arm the track to record')).toBeInTheDocument();
 
-        view.rerender(cell(slot, true));
+        view.rerender(cell(slot, 'ready'));
 
         expect(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' })).toBeEnabled();
         expect(screen.queryByText('Arm the track to record')).not.toBeInTheDocument();
+    });
+
+    it('moves focus to the cell when disarming disables a focused Record key, keeping the same button node', () => {
+        const slot = slotWith({ state: 'empty', layers: [], lengthBeats: 0 });
+        const view = render(cell(slot, 'ready'));
+        const recordKey = screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' });
+        focus(recordKey);
+        expect(recordKey).toHaveFocus();
+
+        view.rerender(cell(slot, 'unarmed'));
+
+        expect(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' })).toBe(recordKey);
+        expect(recordKey).toBeDisabled();
+        expect(group()).toHaveFocus();
+    });
+
+    it('says why a first capture cannot start on a non-audio track', () => {
+        const slot = slotWith({ state: 'empty', layers: [], lengthBeats: 0 });
+        render(cell(slot, 'notAudio'));
+
+        expect(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' })).toBeDisabled();
+        expect(screen.getByText('Loops record from audio tracks')).toBeInTheDocument();
+        expect(screen.queryByText('Arm the track to record')).not.toBeInTheDocument();
+    });
+
+    it('ignores the second click of a double click on New slot and Record', () => {
+        const view = render(cell(undefined));
+        const create = screen.getByRole('button', { name: 'New slot, row 1 on Drums' });
+        fireEvent.click(create, { detail: 1 });
+        expect(mocks.createSlot).toHaveBeenCalledExactlyOnceWith('t1', 0, 0);
+
+        view.rerender(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
+        const recordKey = screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' });
+        fireEvent.click(recordKey, { detail: 2 });
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+
+        fireEvent.click(recordKey, { detail: 1 });
+        fireEvent.click(recordKey, { detail: 2 });
+        fireEvent.click(recordKey, { detail: 0 });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+        expect(mocks.executeUserAppAction).toHaveBeenNthCalledWith(1, {
+            type: 'toggleLoopRecord',
+            payload: { slotId: 'slot-1' },
+        });
+        expect(mocks.executeUserAppAction).toHaveBeenNthCalledWith(2, {
+            type: 'toggleLoopRecord',
+            payload: { slotId: 'slot-1' },
+        });
+    });
+
+    it.each(['Enter', ' '])('refuses the repeats of a held %j on the Record key, and no other key’s', (key) => {
+        render(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
+        const recordKey = screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' });
+
+        expect(fireEvent.keyDown(recordKey, { key })).toBe(true);
+        expect(fireEvent.keyDown(recordKey, { key, repeat: true })).toBe(false);
+        expect(fireEvent.keyDown(recordKey, { key: 'Tab', repeat: true })).toBe(true);
     });
 
     it('moves focus to More when an Undo pressed from the keyboard goes', () => {
@@ -482,7 +540,7 @@ describe('LoopSlotCell', () => {
     });
 
     it('draws the pad key for the eye only, and names it on the disc', () => {
-        render(cell(slotWith(), true, { label: '⇧ P', ariaKeyShortcuts: 'Shift+P' }));
+        render(cell(slotWith(), 'ready', { label: '⇧ P', ariaKeyShortcuts: 'Shift+P' }));
 
         expect(screen.getByText('⇧ P')).toHaveAttribute('aria-hidden', 'true');
         expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toHaveAttribute(
@@ -496,7 +554,7 @@ describe('LoopSlotCell', () => {
         { state: 'recording', verb: 'Stop', slot: slotWith({ state: 'recording', layers: [], lengthBeats: 0 }) },
         { state: 'empty', verb: 'Play', slot: slotWith({ state: 'empty', layers: [], lengthBeats: 0 }) },
     ])('keeps the pad letter but names no key on the disc of a $state slot', ({ verb, slot }) => {
-        render(cell(slot, true, { label: 'P', ariaKeyShortcuts: 'P' }));
+        render(cell(slot, 'ready', { label: 'P', ariaKeyShortcuts: 'P' }));
 
         expect(screen.getByRole('button', { name: `${verb} slot 1 on Drums` })).not.toHaveAttribute(
             'aria-keyshortcuts'
@@ -509,7 +567,7 @@ describe('LoopSlotCell', () => {
         { label: 'ArrowUp', ariaKeyShortcuts: 'ArrowUp' },
         { label: '⌘ ⇧ A', ariaKeyShortcuts: 'Meta+Shift+A Control+Shift+A' },
     ])('draws no corner text for $label, too long for the corner, and still names it', (padKey) => {
-        const view = render(cell(slotWith(), true, padKey));
+        const view = render(cell(slotWith(), 'ready', padKey));
 
         expect(view.container.querySelector('[data-pad-key]')).toBeNull();
         expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toHaveAttribute(
@@ -519,7 +577,7 @@ describe('LoopSlotCell', () => {
     });
 
     it('draws no pad key on a cell that has no slot', () => {
-        render(cell(undefined, true, { label: 'P', ariaKeyShortcuts: 'P' }));
+        render(cell(undefined, 'ready', { label: 'P', ariaKeyShortcuts: 'P' }));
 
         expect(screen.queryByText('P')).not.toBeInTheDocument();
     });

@@ -2,17 +2,17 @@
  * DisabledFeatureWrapper — wraps children with a disabled state and tooltip
  * when a platform feature is unavailable.
  *
- * `children` receives the disabled flag so the wrapped control renders itself
- * disabled. When `disabled` is true, pointer events are disabled and the
- * control is wrapped in a tooltip that explains why the feature is unavailable.
- * The control keeps its own unavailable styling; the wrapper does not fade it.
- *
- * When `disabled` is false, children render normally with no wrapper overhead.
+ * Keeps the wrapper element tree identical whether `disabled` is true or
+ * false so toggling `disabled` never unmounts or remounts the wrapped
+ * control, preserving DOM identity and focus. When `disabled` is true,
+ * pointer events are disabled and hovering or focusing reveals a tooltip
+ * explaining why the feature is unavailable.
  */
 
-import { type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
 
 type DisabledFeatureWrapperProps = {
     /** Whether the feature is unavailable */
@@ -31,19 +31,18 @@ export function DisabledFeatureWrapper({
     children,
     className,
 }: DisabledFeatureWrapperProps): ReactNode {
-    if (!disabled) {
-        return children(false);
-    }
+    const [isOpen, setIsOpen] = useState(false);
+    const outerClassName = cn(disabled ? 'inline-flex cursor-not-allowed' : 'contents', disabled && className);
 
     return (
         <TooltipProvider delayDuration={400}>
-            <Tooltip>
+            <Tooltip open={disabled && isOpen} onOpenChange={(nextOpen) => setIsOpen(disabled && nextOpen)}>
                 <TooltipTrigger asChild>
-                    <span className={`inline-flex cursor-not-allowed ${className ?? ''}`}>
-                        <span className="pointer-events-none">{children(true)}</span>
+                    <span className={outerClassName}>
+                        <span className={disabled ? 'pointer-events-none' : 'contents'}>{children(disabled)}</span>
                     </span>
                 </TooltipTrigger>
-                <TooltipContent side="top">{reason}</TooltipContent>
+                {disabled ? <TooltipContent side="top">{reason}</TooltipContent> : null}
             </Tooltip>
         </TooltipProvider>
     );

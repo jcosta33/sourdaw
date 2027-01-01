@@ -262,7 +262,7 @@ export function buildPublicPluginsArgv(
     env: NodeJS.ProcessEnv = process.env,
     format: 'agent' | 'default' = 'agent'
 ): string[] {
-    return [
+    const argv = [
         'exec',
         'oxlint',
         '--config=.oxlint-plugins.json',
@@ -270,11 +270,14 @@ export function buildPublicPluginsArgv(
         // files, which have their own burn-down ratchet; without --quiet every run
         // would print the known baseline warnings.
         '--quiet',
-        '--no-error-on-unmatched-pattern',
-        `--threads=${lintThreads(env)}`,
-        `--format=${format}`,
-        ...targets,
     ];
+    if (env[PR_LINT_SCOPE_ENV] === '1') {
+        // PR-focused lint passes tracked files every Oxlint config ignores;
+        // direct focused runs must still fail on missing, unmatched, or unsupported targets.
+        argv.push('--no-error-on-unmatched-pattern');
+    }
+    argv.push(`--threads=${lintThreads(env)}`, `--format=${format}`, ...targets);
+    return argv;
 }
 
 export const OXLINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|svelte|astro)$/u;
@@ -388,10 +391,14 @@ function checkPublicPlugins(options: Pick<Options, 'files' | 'full'>): void {
     }
     console.log('lint: oxlint-plugins started');
     const started = performance.now();
-    const result = spawnSync('pnpm', buildPublicPluginsArgv(targets, process.env, 'default'), {
-        encoding: 'utf8',
-        maxBuffer: 256 * 1024 * 1024,
-    });
+    const result = spawnSync(
+        'pnpm',
+        buildPublicPluginsArgv(targets, { ...process.env, [PR_LINT_SCOPE_ENV]: '' }, 'default'),
+        {
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+        }
+    );
     if (result.stdout) {
         process.stdout.write(result.stdout);
     }
