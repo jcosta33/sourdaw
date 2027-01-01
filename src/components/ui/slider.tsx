@@ -1,6 +1,14 @@
 'use client';
 
-import { type ComponentProps, type PointerEvent, type RefObject, useRef, useState } from 'react';
+import {
+    type ComponentProps,
+    type PointerEvent,
+    type RefObject,
+    useEffectEvent,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { Slider as SliderPrimitive } from 'radix-ui';
 
@@ -107,12 +115,27 @@ function answersAcrossRow(look: SliderLook): boolean {
     return LOOKS[look].rowThumbWidth !== undefined;
 }
 
-/**
- * A disabled slider that answers across its row takes no typed value and no reset. The thumb and the root both
- * carry the state.
- */
-function refusesEdits(look: SliderLook, element: Element | null): boolean {
-    return answersAcrossRow(look) && element?.hasAttribute('data-disabled') === true;
+/** Whether an element lies inside a disabled fieldset, outside that fieldset's first legend. */
+function isInsideDisabledFieldset(element: Element): boolean {
+    let fieldset = element.closest('fieldset');
+    while (fieldset !== null) {
+        if (fieldset.disabled) {
+            const firstLegend = Array.from(fieldset.children).find((child) => child.tagName === 'LEGEND');
+            if (!firstLegend?.contains(element)) {
+                return true;
+            }
+        }
+        fieldset = fieldset.parentElement?.closest('fieldset') ?? null;
+    }
+    return false;
+}
+
+/** Whether a slider or thumb is disabled, whether by its prop or by an enclosing disabled fieldset. */
+function isDisabled(element: Element | null): boolean {
+    if (element === null) {
+        return false;
+    }
+    return element.hasAttribute('data-disabled') || isInsideDisabledFieldset(element);
 }
 
 /** A secondary button, and Ctrl on a Mac, ask for a menu: the level stays where it is. */
@@ -134,7 +157,7 @@ function takesRowResetPress(look: SliderLook, event: PointerEvent<HTMLElement>):
     if (asksForMenu(event)) {
         return false;
     }
-    return !refusesEdits(look, event.currentTarget);
+    return !isDisabled(event.currentTarget);
 }
 
 /** Whether a Cmd or Ctrl press that asks for no menu landed on a thumb, which resets every look. */
@@ -157,7 +180,7 @@ function resetOnThumbPress(event: PointerEvent<HTMLElement>, reset: () => void):
     }
     event.preventDefault();
     event.stopPropagation();
-    if (!asksForMenu(event)) {
+    if (!asksForMenu(event) && !isDisabled(event.currentTarget)) {
         reset();
     }
 }
@@ -217,7 +240,8 @@ function useSliderPress({
             handlers.onPointerDownCapture?.(event);
             const takesRowReset = takesRowResetPress(look, event);
             // Where the whole row answers, a press on its thumb is the row's to judge: a menu press resets nothing.
-            const resetsThumb = !answersAcrossRow(look) && pressesThumbToReset(event);
+            const resetsThumb =
+                !answersAcrossRow(look) && !isDisabled(event.currentTarget) && pressesThumbToReset(event);
             const resets = canReset && (takesRowReset || resetsThumb);
             const spent = spendsPressOnTyping(openEntryRef.current, event, { resets });
             spentPointerRef.current = spent ? event.pointerId : null;
@@ -302,6 +326,16 @@ const PLAIN_NUMBER_TEXT: SliderTypedText = {
     },
 };
 
+type SliderProps = ComponentProps<typeof SliderPrimitive.Root> & {
+    trackClassName?: string;
+    rangeClassName?: string;
+    thumbClassName?: string;
+    /** For a slider whose value is not the figure a person would type. */
+    typedText?: SliderTypedText;
+    /** For a caller that takes a press before the slider sees it, and so ends typing itself. */
+    entryRef?: RefObject<SliderEntryHandle | null>;
+} & SliderLookProps;
+
 function Slider({
     className,
     trackClassName,
@@ -328,15 +362,7 @@ function Slider({
     typedText = PLAIN_NUMBER_TEXT,
     entryRef,
     ...props
-}: ComponentProps<typeof SliderPrimitive.Root> & {
-    trackClassName?: string;
-    rangeClassName?: string;
-    thumbClassName?: string;
-    /** For a slider whose value is not the figure a person would type. */
-    typedText?: SliderTypedText;
-    /** For a caller that takes a press before the slider sees it, and so ends typing itself. */
-    entryRef?: RefObject<SliderEntryHandle | null>;
-} & SliderLookProps) {
+}: SliderProps) {
     const canEdit = onValueChange !== undefined;
     const _values = computeValues({ value, defaultValue, min, max });
     const gesture = useSliderGesture({
@@ -390,6 +416,7 @@ function Slider({
                     max={max}
                     canEdit={canEdit}
                     look={look}
+                    disabled={props.disabled === true}
                     onReset={resetToDefault}
                     controlledValue={value?.[thumbIndex]}
                     commitValue={gesture.commitValue}
@@ -445,6 +472,7 @@ type SliderThumbNodeProps = {
     /** Whether the slider reports changes at all; a typed value needs a listener. */
     canEdit: boolean;
     look: SliderLook;
+    disabled: boolean;
     onReset: () => void;
     /** This thumb's value where the caller holds it; absent on an uncontrolled slider. */
     controlledValue?: number;
@@ -459,6 +487,50 @@ type SliderThumbNodeProps = {
     entryRef: RefObject<SliderEntryHandle | null>;
 };
 
+function useSliderValueOpening({
+    thumbRef,
+    disabled,
+    typedText,
+}: {
+    thumbRef: RefObject<HTMLSpanElement | null>;
+    disabled: boolean;
+    typedText: SliderTypedText;
+}) {
+    const [opening, setOpening] = useState<{ value: number; text: string } | null>(null);
+    const isOpen = opening !== null;
+    const close = (): void => setOpening(null);
+    const closeFromObserver = useEffectEvent(close);
+
+    if (disabled && isOpen) {
+        setOpening(null);
+    }
+
+    useLayoutEffect(() => {
+        const thumb = thumbRef.current;
+        if (!isOpen || thumb === null) {
+            return undefined;
+        }
+        const observer = new MutationObserver(() => {
+            if (isDisabled(thumb)) {
+                closeFromObserver();
+            }
+        });
+        observer.observe(thumb, { attributes: true, attributeFilter: ['data-disabled'] });
+        return () => observer.disconnect();
+    }, [thumbRef, isOpen]);
+
+    const openFromThumb = (thumb: Element): void => {
+        if (disabled || isDisabled(thumb)) {
+            return;
+        }
+        // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
+        const live = Number(thumb.getAttribute('aria-valuenow'));
+        setOpening({ value: live, text: typedText.print(live) });
+    };
+
+    return { opening, openFromThumb, close };
+}
+
 function SliderThumbNode({
     index,
     values,
@@ -466,6 +538,7 @@ function SliderThumbNode({
     max,
     canEdit,
     look,
+    disabled,
     onReset,
     controlledValue,
     commitValue,
@@ -479,11 +552,10 @@ function SliderThumbNode({
     entryRef,
 }: SliderThumbNodeProps) {
     const thumbRef = useRef<HTMLSpanElement>(null);
-    // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
-    const [opening, setOpening] = useState<{ value: number; text: string } | null>(null);
+    const typing = useSliderValueOpening({ thumbRef, disabled, typedText });
 
     // The box can outlive the state it was opened in, so the thumb is asked again.
-    const refusesTyped = (): boolean => !canEdit || thumbRef.current?.hasAttribute('data-disabled') === true;
+    const refusesTyped = (): boolean => !canEdit || disabled || isDisabled(thumbRef.current);
 
     const acceptTyped = (typed: number): void => {
         if (refusesTyped()) {
@@ -496,7 +568,7 @@ function SliderThumbNode({
 
     // Ending typing in place removes the box, so focus goes back to the value it was typing.
     const handBackFocus = (): void => {
-        setOpening(null);
+        typing.close();
         thumbRef.current?.focus();
     };
 
@@ -516,30 +588,29 @@ function SliderThumbNode({
             onPointerDown={(event) => resetOnThumbPress(event, onReset)}
             onDoubleClick={(event) => {
                 // A modified double click has already reset on its presses.
-                if (event.metaKey || event.ctrlKey || refusesEdits(look, event.currentTarget)) {
+                if (event.metaKey || event.ctrlKey) {
                     return;
                 }
-                const live = Number(event.currentTarget.getAttribute('aria-valuenow'));
-                setOpening({ value: live, text: typedText.print(live) });
+                typing.openFromThumb(event.currentTarget);
             }}
         >
             {look === 'cap' ? <SliderCap vertical={vertical} /> : null}
             {look === 'fader' ? <LyingFaderCap /> : null}
-            {opening === null ? null : (
+            {typing.opening === null ? null : (
                 <SliderValueEntry
                     handleRef={entryRef}
                     aria-label={ariaLabel}
                     aria-labelledby={ariaLabelledBy}
-                    opening={opening}
+                    opening={typing.opening}
                     place={{
                         rowThumbWidth: LOOKS[look].rowThumbWidth,
-                        value: controlledValue ?? opening.value,
+                        value: controlledValue ?? typing.opening.value,
                         min,
                         max,
                     }}
                     read={(text, openedText) => readTyped(typedText, refusesTyped(), text, openedText)}
                     onAccept={acceptTyped}
-                    onClose={() => setOpening(null)}
+                    onClose={typing.close}
                     onHandBack={handBackFocus}
                 />
             )}

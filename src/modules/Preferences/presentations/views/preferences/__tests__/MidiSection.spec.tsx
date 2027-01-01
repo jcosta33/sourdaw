@@ -15,6 +15,22 @@ describe('MidiSection', () => {
         expect(screen.getByText('100')).toBeInTheDocument();
     });
 
+    it('puts info tips on Input Channel and Default Velocity in the expected row order', () => {
+        render(<MidiSection prefs={defaultPreferences} update={vi.fn()} />);
+
+        const icons = screen.getAllByRole('button', { name: /^About / });
+        expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual([
+            'About Input Channel',
+            'About Default Velocity',
+            'About Hardware Mappings',
+        ]);
+
+        const channelRow = screen.getByRole('combobox', { name: 'MIDI input channel' });
+        const velocityRow = screen.getByRole('slider', { name: 'Default MIDI velocity' });
+        const position = channelRow.compareDocumentPosition(velocityRow);
+        expect(Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    });
+
     it('calls update with the new value when the velocity slider changes', () => {
         const update = vi.fn();
         render(<MidiSection prefs={{ ...defaultPreferences, defaultVelocity: 100 }} update={update} />);

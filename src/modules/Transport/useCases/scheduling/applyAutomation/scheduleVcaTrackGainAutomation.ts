@@ -10,10 +10,10 @@ export function scheduleVcaTrackGainAutomation(input: {
     now: number;
     compensationFor: (trackId: string) => number;
     gainAutomationTrackIds: Set<string>;
-}): void {
+}): number | null {
     const { vcaTrack, tracks, value, minValue, now, compensationFor, gainAutomationTrackIds } = input;
     if (vcaTrack.disabled) {
-        return;
+        return null;
     }
     const linearGain = minValue < 0 ? dbToGain(value) : value;
     for (const member of tracks) {
@@ -22,4 +22,5 @@ export function scheduleVcaTrackGainAutomation(input: {
         }
     }
     gainAutomationTrackIds.add(vcaTrack.id);
+    return linearGain;
 }

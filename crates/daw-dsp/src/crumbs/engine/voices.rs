@@ -1,7 +1,7 @@
 //! Crumbs voice triggering, stealing, and resampling budget.
 
 use super::super::allocator::StealPriority;
-use super::super::types::{CrumbsMode, LoopMode, MAX_STACK_VOICES};
+use super::super::types::{CrumbsMode, MAX_STACK_VOICES};
 use super::super::voice::{resampling_work_units_for_pitch, CrumbsVoice, VoiceTriggerParams};
 use super::{CrumbsEngine, MAX_RESAMPLING_WORK_UNITS};
 
@@ -105,10 +105,7 @@ impl CrumbsEngine {
                 params.root_note,
                 self.tune_cents + detune_cents,
                 rate_ratio,
-                params.loop_mode == LoopMode::Forward
-                    && params.loop_crossfade > 0
-                    && params.loop_start > params.start_frame
-                    && (params.loop_end == 0 || params.loop_end > params.loop_start),
+                params.seam_crossfade_possible(),
             ));
         }
         if self.resampling_work_units().saturating_add(requested_work) > MAX_RESAMPLING_WORK_UNITS {

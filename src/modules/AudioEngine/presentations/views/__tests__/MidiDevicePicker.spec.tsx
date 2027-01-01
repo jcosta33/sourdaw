@@ -142,7 +142,7 @@ describe('MidiDevicePicker', () => {
         expect(screen.getByRole('option', { name: 'MIDI access not allowed' })).toBeInTheDocument();
     });
 
-    it('should show connected badge when device is selected', async () => {
+    it('should show connected status when device is selected', async () => {
         (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
             isSupported: true,
             inputs: [{ id: 'midi1', name: 'MIDI Keyboard', manufacturer: 'Roland' }],
@@ -152,8 +152,7 @@ describe('MidiDevicePicker', () => {
         await act(async () => {
             render(<MidiDevicePicker />);
         });
-        // The component shows "Connected:" when selectedInputId is set
-        expect(screen.getByText(/Connected:/)).toBeInTheDocument();
+        expect(screen.getByText('Connected')).toBeInTheDocument();
     });
 
     it('should have correct aria labels', async () => {
@@ -369,7 +368,7 @@ describe('MidiDevicePicker', () => {
         expect(mockSelectMidiInput).not.toHaveBeenCalled();
     });
 
-    it('renders "Connected: Unknown" when the selected device is no longer in the input list', async () => {
+    it('does not show "Connected" when the selected device is no longer in the input list', async () => {
         (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
             isSupported: true,
             inputs: [{ id: 'midi1', name: 'MIDI Keyboard', manufacturer: 'Roland' }],
@@ -380,7 +379,6 @@ describe('MidiDevicePicker', () => {
         await act(async () => {
             render(<MidiDevicePicker />);
         });
-        // find() returns undefined ⇒ `?? 'Unknown'` fallback ⇒ "Connected: Unknown".
-        expect(screen.getByText('Connected: Unknown')).toBeInTheDocument();
+        expect(screen.queryByText('Connected')).not.toBeInTheDocument();
     });
 });
