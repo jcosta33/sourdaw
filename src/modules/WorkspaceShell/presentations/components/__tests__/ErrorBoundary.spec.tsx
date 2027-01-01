@@ -1,6 +1,6 @@
 import { type ReactElement, useState } from 'react';
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
@@ -42,6 +42,42 @@ const DialogBoundaryHarness = ({ onClose }: { onClose: () => void }): ReactEleme
     );
 };
 
+const RecoveringChild = (): ReactElement => {
+    if (shouldThrow) {
+        throw new Error('unit-test failure');
+    }
+    return (
+        <Dialog open onOpenChange={vi.fn()}>
+            <DialogContent showCloseButton={false} aria-describedby={undefined}>
+                <DialogTitle>Recovered</DialogTitle>
+                <button type="button">Recovered Action</button>
+            </DialogContent>
+        </Dialog>
+    );
+};
+
+const RecoveringHarness = (): ReactElement => {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <div>
+            <button type="button" onClick={() => setOpen(true)}>
+                Open Dialog
+            </button>
+            {open ? (
+                <ErrorBoundary
+                    variant="dialog"
+                    title="The branch window couldn't be shown."
+                    description="Your project is not affected."
+                    onClose={() => setOpen(false)}
+                >
+                    <RecoveringChild />
+                </ErrorBoundary>
+            ) : null}
+        </div>
+    );
+};
+
 describe('ErrorBoundary', () => {
     beforeEach(() => {
         shouldThrow = true;
@@ -51,6 +87,7 @@ describe('ErrorBoundary', () => {
     });
 
     afterEach(() => {
+        cleanup();
         vi.useRealTimers();
         vi.restoreAllMocks();
     });
@@ -228,42 +265,6 @@ describe('ErrorBoundary', () => {
 
     it('recovers on Try Again without stealing focus from a recovered child dialog', () => {
         vi.useFakeTimers();
-
-        const RecoveringChild = (): ReactElement => {
-            if (shouldThrow) {
-                throw new Error('unit-test failure');
-            }
-            return (
-                <Dialog open onOpenChange={vi.fn()}>
-                    <DialogContent showCloseButton={false} aria-describedby={undefined}>
-                        <DialogTitle>Recovered</DialogTitle>
-                        <button type="button">Recovered Action</button>
-                    </DialogContent>
-                </Dialog>
-            );
-        };
-
-        const RecoveringHarness = (): ReactElement => {
-            const [open, setOpen] = useState(false);
-
-            return (
-                <div>
-                    <button type="button" onClick={() => setOpen(true)}>
-                        Open Dialog
-                    </button>
-                    {open ? (
-                        <ErrorBoundary
-                            variant="dialog"
-                            title="The branch window couldn't be shown."
-                            description="Your project is not affected."
-                            onClose={() => setOpen(false)}
-                        >
-                            <RecoveringChild />
-                        </ErrorBoundary>
-                    ) : null}
-                </div>
-            );
-        };
 
         render(<RecoveringHarness />);
 

@@ -73,11 +73,15 @@ export class ErrorBoundary extends Component<Props, State> {
         exitingGuard.suppress = true;
         this.focusReturnGuard = { suppress: false };
         this.setState({ hasError: false, error: null }, () => {
-            if (this.state.hasError) {
-                exitingGuard.suppress = false;
-            }
+            this.clearSuppressIfStillErrored(exitingGuard);
         });
     };
+
+    private clearSuppressIfStillErrored(exitingGuard: { suppress: boolean }): void {
+        if (this.state.hasError) {
+            exitingGuard.suppress = false;
+        }
+    }
 
     private readonly close = (): void => {
         if (this.props.variant === 'dialog') {
