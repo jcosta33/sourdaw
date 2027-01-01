@@ -3,16 +3,15 @@ import { type ReactElement } from 'react';
 import { Check, GripVertical, X, Sparkles } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { acceptGhostClip, dismissGhostClip } from '#/modules/Arrangement/useCases';
 import { getBarNumberAtBeat } from '#/modules/Transport/useCases';
 import { MIDI_CLIP_DRAG_MIME_TYPE } from '#/utils/midiClipDrag';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 import { MetaText } from '../../components/Inspector/MetaText';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
@@ -24,6 +23,12 @@ type TrackClipsSectionProps = {
     onSelectClip: (id: string) => void;
 };
 
+const CLIP_ROW_CLASS = 'relative flex flex-col justify-center rounded px-1.5 py-1 hover:bg-choice-fill-hover';
+
+function clipRowClass(isGhost: boolean | undefined): string {
+    return cn(CLIP_ROW_CLASS, isGhost ? 'border border-dashed border-choice-edge' : '');
+}
+
 export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProps): ReactElement => {
     const meter = useMeterInput();
 
@@ -33,22 +38,23 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
             value={String(track.clips.length)}
             needsAttention={track.clips.some((clip) => clip.isGhost)}
         >
-            <DawHeaderBand compact placement="inPanel" title={`Clips (${track.clips.length})`} />
             {track.clips.length > 0 ? (
-                <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 @md:grid-cols-2 gap-1.5">
                     {track.clips.map((clip) => (
-                        <ChoiceCard
+                        <div
                             key={clip.id}
-                            className={`flex flex-col justify-center ${
-                                clip.isGhost ? 'border-choice-edge border-dashed' : 'border-border/50'
-                            }`}
-                            onClick={() => {
-                                onSelectClip(clip.id);
-                            }}
-                            // Also covers the groove grip and the ghost keys inside the card.
+                            role="presentation"
+                            className={clipRowClass(clip.isGhost)}
+                            // Also covers the groove grip and the ghost keys inside the row.
                             onKeyDown={claimRemoveKey}
                         >
-                            <Row gap={1.5}>
+                            <button
+                                type="button"
+                                className="absolute inset-0 z-0 cursor-pointer rounded outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+                                aria-label={`Select ${clip.name}`}
+                                onClick={() => onSelectClip(clip.id)}
+                            />
+                            <Row gap={1.5} className="pointer-events-none">
                                 {clip.isGhost ? (
                                     <Sparkles className="size-3 text-[var(--color-accent-lavender)] shrink-0" />
                                 ) : null}
@@ -61,7 +67,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                                         type="button"
                                         draggable
                                         aria-label={`Select or drag ${clip.name} as groove source`}
-                                        className="ml-auto shrink-0 cursor-grab rounded-sm p-0.5 text-muted-foreground hover:text-foreground active:cursor-grabbing"
+                                        className="relative z-10 pointer-events-auto ml-auto shrink-0 cursor-grab rounded-sm p-0.5 text-muted-foreground hover:text-foreground active:cursor-grabbing"
                                         onClick={(event) => {
                                             event.stopPropagation();
                                             onSelectClip(clip.id);
@@ -77,12 +83,15 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                                     </Button>
                                 ) : null}
                             </Row>
-                            <MetaText>
+                            <MetaText className="pointer-events-none">
                                 bar {getBarNumberAtBeat({ ...meter, beat: clip.startBeat })}–
                                 {getBarNumberAtBeat({ ...meter, beat: clip.endBeat })}
                             </MetaText>
                             {clip.isGhost ? (
-                                <Row gap={1} className="mt-1.5 pt-1.5 border-t border-border/30">
+                                <Row
+                                    gap={1}
+                                    className="relative z-10 pointer-events-auto mt-1.5 border-t border-border/30 pt-1.5"
+                                >
                                     <Button
                                         variant="default"
                                         size="xs"
@@ -107,17 +116,16 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                                     </Button>
                                 </Row>
                             ) : null}
-                        </ChoiceCard>
+                        </div>
                     ))}
                 </div>
             ) : (
-                <div>
-                    <DawEmptyState
-                        compact
-                        title="No clips on this track"
-                        description="Record, drag in, or generate a clip to start editing."
-                    />
-                </div>
+                <DawEmptyState
+                    compact
+                    plain
+                    title="No clips on this track"
+                    description="Record, drag in, or generate a clip to start editing."
+                />
             )}
         </InspectorFoldRow>
     );

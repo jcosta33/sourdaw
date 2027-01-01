@@ -12,10 +12,6 @@ vi.mock('../../../hooks/useTracks', () => ({
     useTracks: () => mockUseTracks(),
 }));
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title }: { title?: string }) => <div data-testid="header-band">{title}</div>,
-}));
-
 vi.mock('#/components/daw/DawReadoutRow', () => ({
     DawReadoutRow: ({ label, value }: { label: string; value: string }) => (
         <div data-testid="readout-row">
@@ -23,10 +19,6 @@ vi.mock('#/components/daw/DawReadoutRow', () => ({
             <span>{value}</span>
         </div>
     ),
-}));
-
-vi.mock('../../../components/Inspector/SurfaceCard', () => ({
-    SurfaceCard: ({ children }: { children: React.ReactNode }) => <div data-testid="surface-card">{children}</div>,
 }));
 
 const baseTrack: Track = {
@@ -75,9 +67,12 @@ describe('TrackRoutingSection', () => {
         mockUseTracks.mockReturnValue({ tracks: [] });
     });
 
-    it('keeps the Routing heading', () => {
-        render(<TrackRoutingSection track={baseTrack} />);
-        expect(screen.getByText('Routing')).toBeInTheDocument();
+    it('uses Output as the fold row name and output label for a bus track', () => {
+        mockUseTracks.mockReturnValue({ tracks: [baseTrack, bus, master] });
+        render(<TrackRoutingSection track={bus} />);
+        expect(screen.getByRole('button', { name: 'Output Master' })).toBeInTheDocument();
+        expect(screen.getAllByText('Output')).toHaveLength(2);
+        expect(screen.getAllByText('Master')).toHaveLength(2);
     });
 
     it('shows Master as the output of a track routed to master and no inputs', () => {

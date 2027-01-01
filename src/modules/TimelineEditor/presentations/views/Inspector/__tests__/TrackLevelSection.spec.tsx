@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { midiLearnStore, sanitizeMidiLearnState } from '#/modules/ControlSurface/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
@@ -181,6 +182,7 @@ describe('TrackLevelSection', () => {
         vi.clearAllMocks();
         mockExecuteAppAction.mockResolvedValue(undefined);
         midiLearnStore.set(sanitizeMidiLearnState(undefined));
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
     describe('what it shows', () => {
@@ -632,6 +634,23 @@ describe('TrackLevelSection', () => {
 
             expect(appKeyDown).not.toHaveBeenCalled();
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
+        it('shows the Tracks member count readout for a VCA and omits it for audio and bus tracks', () => {
+            const kick = { ...mockTrack, id: 'kick', name: 'Kick', vcaGroupId: vca.id };
+            const clap = { ...mockTrack, id: 'clap', name: 'Clap', vcaGroupId: vca.id };
+            const other = { ...mockTrack, id: 'other', name: 'Other', vcaGroupId: null };
+            trackStore.set({ tracks: [vca, kick, clap, other], selectedTrackId: vca.id, ghostClips: [] });
+
+            const view = render(<TrackLevelSection track={vca} />);
+            expect(screen.getByText('Tracks')).toBeInTheDocument();
+            expect(screen.getByText('2')).toBeInTheDocument();
+
+            view.rerender(<TrackLevelSection track={mockTrack} />);
+            expect(screen.queryByText('Tracks')).not.toBeInTheDocument();
+
+            view.rerender(<TrackLevelSection track={{ ...mockTrack, id: 'bus-1', kind: 'bus' }} />);
+            expect(screen.queryByText('Tracks')).not.toBeInTheDocument();
         });
 
         it('keeps the slider’s own typed entry, which would read raw travel, shut', () => {

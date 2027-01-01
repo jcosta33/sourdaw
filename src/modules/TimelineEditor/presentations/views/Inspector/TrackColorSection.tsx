@@ -21,11 +21,13 @@ export const TrackColorSwatches = ({ track }: TrackColorProps): ReactElement => 
                 size="bare"
                 type="button"
                 key={value}
-                className="size-4 rounded border border-border transition-transform hover:scale-125"
+                className="size-4.5 rounded-[3px] transition-transform hover:scale-125"
                 style={{
                     backgroundColor: value,
-                    outline: value === track.color ? '2px solid white' : 'none',
-                    outlineOffset: '1px',
+                    boxShadow:
+                        value === track.color
+                            ? 'inset 0 0 0 1.5px var(--color-text-primary), inset 0 0 0 4px var(--color-surface-panel)'
+                            : 'none',
                 }}
                 onClick={() => {
                     void executeUserAppAction({

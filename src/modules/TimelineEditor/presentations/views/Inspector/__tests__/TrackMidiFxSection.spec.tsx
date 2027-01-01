@@ -29,15 +29,6 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeUserAppAction: mocks.executeUserAppAction,
 }));
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, actions }: { title?: string; actions?: React.ReactNode }) => (
-        <div data-testid="header-band">
-            <span>{title}</span>
-            {actions ? <div data-testid="header-actions">{actions}</div> : null}
-        </div>
-    ),
-}));
-
 vi.mock('lucide-react', () => ({
     Power: (props: { className?: string }) => <span data-testid="icon-power" className={props.className} />,
     Trash2: () => <span data-testid="icon-trash" />,
@@ -110,9 +101,10 @@ describe('TrackMidiFxSection', () => {
         expect(container).toBeEmptyDOMElement();
     });
 
-    it('should render the MIDI FX header for a midi track', () => {
+    it('should render the MIDI Effects fold row and add buttons for a midi track', () => {
         render(<TrackMidiFxSection track={makeTrack([])} />);
-        expect(screen.getByText('MIDI FX')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'MIDI Effects 0' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '+ ARP' })).toBeInTheDocument();
     });
 
     it('should dispatch addMidiFx for an arpeggiator when + ARP is clicked', () => {
