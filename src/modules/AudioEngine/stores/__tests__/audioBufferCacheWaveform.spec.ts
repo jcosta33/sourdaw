@@ -373,7 +373,7 @@ describe('audioBufferCache waveform peaks', () => {
             })
         );
         const peaks = audioBufferCache.getWaveformPeaks('buf', 11, { startSample: 128, endSample: 2945 });
-        expect(Array.from(peaks)).toEqual([0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.875]);
+        expect(Array.from(peaks)).toEqual([...Array<number>(10).fill(0.125), 0.875]);
     });
 
     it('clamps the window to [0, totalSamples] and yields empty peaks when it collapses', () => {

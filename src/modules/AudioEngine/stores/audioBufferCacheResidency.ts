@@ -377,10 +377,10 @@ function readMipmapWaveformPeaks(
     const samplesPerBin = (bounds.end - bounds.start) / numBins;
     for (let bin = 0; bin < numBins; bin++) {
         const binStart = Math.floor(bounds.start + bin * samplesPerBin);
-        const binEnd =
-            bin === numBins - 1
-                ? bounds.end
-                : Math.floor(Math.min(bounds.start + (bin + 1) * samplesPerBin, bounds.end));
+        let binEnd = bounds.end;
+        if (bin < numBins - 1) {
+            binEnd = Math.floor(Math.min(bounds.start + (bin + 1) * samplesPerBin, bounds.end));
+        }
         const firstFullBlock = Math.ceil(binStart / MIPMAP_LEVEL1_BLOCK_SIZE);
         const endFullBlock = Math.floor(binEnd / MIPMAP_LEVEL1_BLOCK_SIZE);
         if (firstFullBlock >= endFullBlock) {
