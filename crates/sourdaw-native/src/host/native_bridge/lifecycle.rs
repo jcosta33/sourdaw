@@ -7,7 +7,7 @@ use super::recovery::{RecoveryInterleaving, TeardownWitness};
 use crate::host::hosted_reload::HostedReloadReceipt;
 use daw_plugin_host::{
     signal_pending_process_refusal, HostedPluginRuntime, HostedRuntime, PluginError,
-    ProcessingGate,
+    PluginParameter, ProcessingGate,
 };
 use std::cell::UnsafeCell;
 use std::sync::atomic::{fence, AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
