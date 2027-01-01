@@ -1,7 +1,15 @@
 import { inject } from '#/infra/di/inject';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type BacteriaModAssignment } from '../../models/BacteriaPatch';
-import { setBacteriaModAssignments } from '../../stores/bacteriaStore';
+import { isSupportedBacteriaDeviceState } from '../../models/SupportedBacteriaDeviceState';
+import { getBacteriaState, setBacteriaModAssignments } from '../../stores/bacteriaStore';
+import { ownsPendingBacteriaField } from '../bacteriaPendingFieldBaselines';
+import { captureBacteriaDeviceIncarnation } from '../captureBacteriaDeviceIncarnation';
+import { findProjectDeviceState } from '../findProjectDeviceState';
+import { isBacteriaModAssignmentsDocumented } from '../isBacteriaModAssignmentsDocumented';
+import { isBacteriaPatchHydratedFromCurrentProject } from '../isBacteriaPatchHydratedFromCurrentProject';
+import { isReliableBacteriaFieldBaseline } from '../isReliableBacteriaFieldBaseline';
 
 import { bacteriaParamBridgeDependencies } from './bacteriaParamBridgeDependencies';
 import { pushBacteriaModAssignmentsToEngine } from './pushBacteriaModAssignmentsToEngine';
@@ -23,6 +31,25 @@ export const setBacteriaModAssignmentsWithAudio = inject(bacteriaParamBridgeDepe
     return function setBacteriaModAssignmentsWithAudio(deviceId: string, assignments: BacteriaModAssignment[]): void {
         const target = resolveEligibleDeviceWriteTargetFn(deviceId);
         if (target.status !== 'eligible') {
+            return;
+        }
+
+        if (!isSupportedBacteriaDeviceState(findProjectDeviceState(deviceId))) {
+            notifyUser('This Bacteria device state version is unsupported. Routing was not saved.', 'warning');
+            return;
+        }
+        if (
+            !isBacteriaPatchHydratedFromCurrentProject(deviceId) ||
+            !isReliableBacteriaFieldBaseline(deviceId) ||
+            (!isBacteriaModAssignmentsDocumented(deviceId, getBacteriaState(deviceId).patch.modAssignments) &&
+                !ownsPendingBacteriaField(
+                    deviceId,
+                    'modAssignments',
+                    getBacteriaState(deviceId).patch.modAssignments
+                )) ||
+            !captureBacteriaDeviceIncarnation(deviceId)
+        ) {
+            notifyUser('Bacteria routing cannot be saved until the device state is loaded.', 'warning');
             return;
         }
 
