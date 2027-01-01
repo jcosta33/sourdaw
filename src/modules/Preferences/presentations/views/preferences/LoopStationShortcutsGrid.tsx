@@ -67,10 +67,7 @@ function padButtonLabel(options: PadButtonLabelOptions): string {
     return options.displayLabel;
 }
 
-function findEditingPad(
-    pads: readonly LoopStationPadEntry[],
-    editingId: string | null
-): LoopStationPadEntry | null {
+function findEditingPad(pads: readonly LoopStationPadEntry[], editingId: string | null): LoopStationPadEntry | null {
     if (editingId === null) {
         return null;
     }
@@ -113,6 +110,43 @@ const PadButton = ({
         >
             {padButtonLabel({ isEditing, pendingDisplay, isUnassigned, displayLabel })}
         </button>
+    );
+};
+
+type LoopStationGridFooterProps = {
+    editingPad: LoopStationPadEntry | null;
+    pendingDisplay: string | null;
+    onCancelEdit: () => void;
+};
+
+const LoopStationGridFooter = ({
+    editingPad,
+    pendingDisplay,
+    onCancelEdit,
+}: LoopStationGridFooterProps): ReactElement => {
+    if (!editingPad) {
+        return <p className="mt-2 text-[11px] leading-[15px] text-text-tertiary">Left key plays, right key records.</p>;
+    }
+
+    return (
+        <div className="mt-2 flex h-6 items-center justify-between gap-2 text-xs leading-4 text-text-primary">
+            <span className="min-w-0 truncate">{editingPad.definition.label}</span>
+            <span className="inline-flex shrink-0 items-center gap-2.5">
+                <button
+                    type="button"
+                    className="inline-flex h-6 cursor-pointer items-center rounded-sm text-xs text-text-secondary hover:text-text-primary focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    onClick={onCancelEdit}
+                >
+                    Cancel
+                </button>
+                <span
+                    role="status"
+                    className="daw-recess inline-flex h-6 items-center rounded-sm px-[9px] text-xs leading-4 whitespace-nowrap text-lit"
+                >
+                    {pendingDisplay ?? 'Press keys…'}
+                </span>
+            </span>
+        </div>
     );
 };
 
@@ -182,30 +216,11 @@ export const LoopStationShortcutsGrid = ({
                 </div>
             </div>
 
-            {editingPad ? (
-                <div className="mt-2 flex h-6 items-center justify-between gap-2 text-xs leading-4 text-text-primary">
-                    <span className="min-w-0 truncate">{editingPad.definition.label}</span>
-                    <span className="inline-flex shrink-0 items-center gap-2.5">
-                        <button
-                            type="button"
-                            className="inline-flex h-6 cursor-pointer items-center rounded-sm text-xs text-text-secondary hover:text-text-primary focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                            onClick={onCancelEdit}
-                        >
-                            Cancel
-                        </button>
-                        <span
-                            role="status"
-                            className="daw-recess inline-flex h-6 items-center rounded-sm px-[9px] text-xs leading-4 whitespace-nowrap text-lit"
-                        >
-                            {pendingDisplay ?? 'Press keys…'}
-                        </span>
-                    </span>
-                </div>
-            ) : (
-                <p className="mt-2 text-[11px] leading-[15px] text-text-tertiary">
-                    Left key plays, right key records.
-                </p>
-            )}
+            <LoopStationGridFooter
+                editingPad={editingPad}
+                pendingDisplay={pendingDisplay}
+                onCancelEdit={onCancelEdit}
+            />
         </section>
     );
 };

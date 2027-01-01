@@ -197,15 +197,14 @@ const ShortcutColumn = ({
     );
 };
 
-export const ShortcutsSection = (): ReactElement => {
-    const state = useStore<ShortcutStoreState>(shortcutStore, FALLBACK_STATE);
-    const [editingId, setEditingId] = useState<string | null>(null);
-    // A captured combo that another command holds waits on the reassignment
-    // prompt. The inline status field keeps showing that combo until answered,
-    // and the capture listener pauses so the prompt's own keys reach it.
-    const [pendingCombo, setPendingCombo] = useState<string | null>(null);
-    const assigning = pendingCombo !== null;
+type ShortcutKeyCaptureOptions = {
+    editingId: string | null;
+    assigning: boolean;
+    onCancel: () => void;
+    onCapture: (definitionId: string, combo: string) => void;
+};
 
+function useShortcutKeyCapture({ editingId, assigning, onCancel, onCapture }: ShortcutKeyCaptureOptions): void {
     useEffect(() => {
         if (!editingId || assigning) {
             return undefined;
@@ -219,24 +218,39 @@ export const ShortcutsSection = (): ReactElement => {
                 return;
             }
             if (isCaptureCancel(event)) {
-                setEditingId(null);
+                onCancel();
                 return;
             }
-            const combo = shortcutComboFromKeyPress(event, currentKeyboardLayoutMap());
-            setPendingCombo(combo);
-            void assignShortcut(editingId, combo).finally(() => {
-                setPendingCombo(null);
-                setEditingId(null);
-            });
+            onCapture(editingId, shortcutComboFromKeyPress(event, currentKeyboardLayoutMap()));
         };
         void loadKeyboardLayoutMap();
         window.addEventListener('keydown', handleKey, true);
         return () => window.removeEventListener('keydown', handleKey, true);
-    }, [editingId, assigning]);
+    }, [editingId, assigning, onCancel, onCapture]);
+}
+
+export const ShortcutsSection = (): ReactElement => {
+    const state = useStore<ShortcutStoreState>(shortcutStore, FALLBACK_STATE);
+    const [editingId, setEditingId] = useState<string | null>(null);
+    // A captured combo that another command holds waits on the reassignment
+    // prompt. The inline status field keeps showing that combo until answered,
+    // and the capture listener pauses so the prompt's own keys reach it.
+    const [pendingCombo, setPendingCombo] = useState<string | null>(null);
+    const assigning = pendingCombo !== null;
+    const cancelEdit = (): void => setEditingId(null);
+
+    const captureShortcut = (definitionId: string, combo: string): void => {
+        setPendingCombo(combo);
+        void assignShortcut(definitionId, combo).finally(() => {
+            setPendingCombo(null);
+            setEditingId(null);
+        });
+    };
+
+    useShortcutKeyCapture({ editingId, assigning, onCancel: cancelEdit, onCapture: captureShortcut });
 
     const { grouped, loopStationPads, loopStationRowCount } = partitionShortcuts(state.definitions);
     const pendingDisplay = formatPendingDisplay(pendingCombo);
-    const cancelEdit = (): void => setEditingId(null);
 
     return (
         <PreferencesPage
