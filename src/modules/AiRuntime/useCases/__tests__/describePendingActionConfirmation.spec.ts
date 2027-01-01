@@ -149,7 +149,7 @@ describe('describePendingActionConfirmation', () => {
 
         const result = describePendingActionConfirmation({
             actions: [
-                { type: 'setTrackGain', payload: { trackId: 'track-drums', gainDb: -3 } },
+                { type: 'setTrackGain', payload: { trackId: 'track-drums', gainDb: -3, expectedGain: 1 } },
                 {
                     type: 'addDevice',
                     payload: { trackId: 'track-drums', deviceId: 'dev-eq-1', deviceType: 'builtin-eq' },
@@ -245,7 +245,7 @@ describe('describePendingActionConfirmation', () => {
         };
 
         const result = describePendingActionConfirmation({
-            actions: [{ type: 'setTrackGain', payload: { trackId: 'track-vocals-a', gainDb: -2 } }],
+            actions: [{ type: 'setTrackGain', payload: { trackId: 'track-vocals-a', gainDb: -2, expectedGain: 1 } }],
             context: duplicateContext,
             prompt: 'turn down first vocals',
             inheritedProtectedUnchanged: [{ id: 'track-vocals-b', name: 'Vocals' }],

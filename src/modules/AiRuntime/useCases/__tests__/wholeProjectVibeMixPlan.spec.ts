@@ -652,7 +652,8 @@ describe('retired whole-project vibe-mix workflow (AC-002 of #4372)', () => {
             );
             expect(receipt?.content).toContain('Outcome: committed');
             expect(receipt?.content).not.toContain('Affected IDs:');
-            expect(confirmation.executedActions).toEqual(
+            const settledActions = getPendingActionConfirmation(confirmation.id)?.executedActions ?? [];
+            expect(settledActions).toEqual(
                 expect.arrayContaining(
                     IMPACT_BUS_IDS.map((busId) =>
                         expect.objectContaining({

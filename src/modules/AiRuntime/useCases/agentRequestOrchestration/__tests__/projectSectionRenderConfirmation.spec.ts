@@ -252,45 +252,58 @@ describe('projectSectionRenderConfirmation', () => {
         if (!renderAction) {
             throw new Error('Expected render action');
         }
+        const removeDeviceAction = {
+            type: 'removeDevice',
+            payload: { deviceId: 'device-old-reverb' },
+        } satisfies AppAction;
+        const removeTrackAction = {
+            type: 'removeTrack',
+            payload: { trackId: 'track-scratch' },
+        } satisfies AppAction;
+        const removeDeviceCommand = createRenderCommand(
+            removeDeviceAction,
+            'Remove device "Room Reverb" from "Vocals (track 2)"'
+        );
+        const removeTrackCommand = createRenderCommand(removeTrackAction, 'Remove track "Scratch"');
         const renderCommand = createRenderCommand(renderAction, 'Render Verse');
         confirmation.approvalSnapshot = {
-            actions: [
-                { type: 'removeDevice', payload: { deviceId: 'device-old-reverb' } },
-                { type: 'removeTrack', payload: { trackId: 'track-scratch' } },
-                renderAction,
-            ],
+            actions: [removeDeviceAction, removeTrackAction, renderAction],
             actionLabels: [
                 'Remove device "Room Reverb" from "Vocals (track 2)"',
                 'Remove track "Scratch"',
                 'Render "Verse" beats 0–16 at 44100 Hz with 0.5 s tail',
             ],
             protectedUnchanged: [{ id: 'track-parallel', name: 'Parallel Compression' }],
-            commandEnvelopes: [undefined, undefined, serializeVersionedCommandEnvelope(renderCommand)],
+            commandEnvelopes: [
+                serializeVersionedCommandEnvelope(removeDeviceCommand),
+                serializeVersionedCommandEnvelope(removeTrackCommand),
+                serializeVersionedCommandEnvelope(renderCommand),
+            ],
         };
         confirmation.executedActions = [
             {
                 actionType: 'removeDevice',
-                commandId: 'cmd-remove-device',
-                commandSchemaVersion: 1,
+                commandId: removeDeviceCommand.commandId,
+                commandSchemaVersion: removeDeviceCommand.schemaVersion,
                 label: 'Remove device "Room Reverb" from "Vocals (track 2)"',
                 executionKind: 'project',
                 affectedIds: ['device-old-reverb', 'track-vocals-2'],
                 outcome: 'committed',
                 applicationAssigned: {
-                    ids: [{ field: 'commandId', value: 'cmd-remove-device' }],
+                    ids: [{ field: 'commandId', value: removeDeviceCommand.commandId }],
                     timestamps: [{ field: 'issuedAt', value: 100 }],
                 },
             },
             {
                 actionType: 'removeTrack',
-                commandId: 'cmd-remove-track',
-                commandSchemaVersion: 1,
+                commandId: removeTrackCommand.commandId,
+                commandSchemaVersion: removeTrackCommand.schemaVersion,
                 label: 'Remove track "Scratch"',
                 executionKind: 'project',
                 affectedIds: ['track-scratch'],
                 outcome: 'committed',
                 applicationAssigned: {
-                    ids: [{ field: 'commandId', value: 'cmd-remove-track' }],
+                    ids: [{ field: 'commandId', value: removeTrackCommand.commandId }],
                     timestamps: [{ field: 'issuedAt', value: 101 }],
                 },
             },
@@ -331,11 +344,11 @@ describe('projectSectionRenderConfirmation', () => {
             /\b(?:track|clip|bus|dev|device|section|marker|layer|region|job|render|cmd)-[a-z0-9-]+/iu
         );
         expect(projected.executions[0]).toMatchObject({
-            commandId: 'cmd-remove-device',
+            commandId: removeDeviceCommand.commandId,
             affectedIds: ['device-old-reverb', 'track-vocals-2'],
         });
         expect(projected.executions[1]).toMatchObject({
-            commandId: 'cmd-remove-track',
+            commandId: removeTrackCommand.commandId,
             affectedIds: ['track-scratch'],
         });
         expect(projected.executions[2]).toMatchObject({

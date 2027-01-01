@@ -267,7 +267,11 @@ describe('verified replay settlement read by the planner thread', () => {
         expect(presentation.receipt).not.toContain('Affected IDs:');
         expect(presentation.receipt).not.toContain('Application-assigned IDs:');
         expect(presentation.receipt).not.toContain('Application-assigned timestamps:');
-        expect(presentation.receipt).toContain(`- **${device.type}**: ${restored.executedActions[1]?.label}`);
+        const secondLabel = restored.executedActions[1]?.label;
+        if (!secondLabel) {
+            throw new Error('Expected second executed action label.');
+        }
+        expect(presentation.receipt).toContain(`- **${device.type}**: ${secondLabel}`);
         expect(restored.executedActions).toHaveLength(2);
         expect(restored.executedActions[0]).toEqual(richExecution);
         expect(restored.executedActions[1]?.commandId).toBe(approved.commandId);

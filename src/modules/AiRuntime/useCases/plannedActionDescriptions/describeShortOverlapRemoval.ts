@@ -30,7 +30,7 @@ export function describeShortOverlapRemoval(
             const noteRef = sourceNote
                 ? `note (pitch ${String(sourceNote.pitch)} at beat ${String(sourceNote.startBeat)})`
                 : 'note';
-            return `${noteRef} duration ${String(round(note.previousDuration))} → ${String(round(note.nextDuration))} beats (remove ${String(note.overlapMs)} ms overlap)`;
+            return `${noteRef} duration ${String(round(note.previousDuration))} → ${String(round(note.nextDuration))} beats (remove ${String(round(note.overlapMs))} ms overlap)`;
         })
         .join('; ');
     return `Track "${trackName}", clip "${action.payload.clipName}": shorten ${String(projected.shortenedNotes.length)} same-pitch/channel overlap${projected.shortenedNotes.length === 1 ? '' : 's'} strictly below ${String(action.payload.maximumOverlapMs)} ms; ${noteChanges}; preserve note starts, pitches, velocities, channels, expression, articulations, and overlaps at or above ${String(action.payload.maximumOverlapMs)} ms`;
