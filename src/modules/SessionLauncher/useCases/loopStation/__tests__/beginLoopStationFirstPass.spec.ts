@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { captureGestureClock, defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import {
+    captureGestureClock,
+    defaultTransportState,
+    timeSignatureMapStore,
+    transportStore,
+} from '#/modules/Transport/stores';
+import { beatAtSecondsFromAnchor } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
@@ -57,8 +63,47 @@ vi.mock('#/modules/Transport/stores', async () => {
     };
 });
 vi.mock('#/modules/Transport/useCases', () => ({
-    beatAtSecondsFromAnchor: vi.fn(),
+    beatAtSecondsFromAnchor: vi.fn((_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds),
     createMusicalPositionProjector: () => projectPosition,
+    getConstantMeterInRange: ({
+        changes,
+        fromBeat,
+        toBeat,
+        defaultNumerator,
+        defaultDenominator,
+    }: {
+        changes: ReadonlyArray<{ beat: number; numerator: number; denominator: number }>;
+        fromBeat: number;
+        toBeat: number;
+        defaultNumerator: number;
+        defaultDenominator: number;
+    }) => {
+        if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || fromBeat >= toBeat) {
+            return null;
+        }
+        const sorted = [...changes].sort((a, b) => a.beat - b.beat);
+        const meterAt = (beat: number) => {
+            let active = { numerator: defaultNumerator, denominator: defaultDenominator };
+            for (const change of sorted) {
+                if (change.beat > beat) {
+                    break;
+                }
+                active = { numerator: change.numerator, denominator: change.denominator };
+            }
+            return active;
+        };
+        const first = meterAt(fromBeat + 1e-9 < toBeat ? fromBeat + 1e-9 : fromBeat);
+        for (const change of sorted) {
+            if (
+                change.beat > fromBeat + 1e-9 &&
+                change.beat < toBeat - 1e-9 &&
+                (change.numerator !== first.numerator || change.denominator !== first.denominator)
+            ) {
+                return null;
+            }
+        }
+        return first;
+    },
     secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser }));
@@ -156,6 +201,10 @@ describe('fixed Loop Station first-pass capture', () => {
             }
         );
         transportStore.set({ ...defaultTransportState, ...parked });
+        timeSignatureMapStore.set({ changes: [] });
+        vi.mocked(beatAtSecondsFromAnchor).mockImplementation(
+            (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds
+        );
         vi.mocked(captureGestureClock).mockReturnValue({
             beat: 6.4,
             audioTimeSeconds: null,
@@ -202,7 +251,7 @@ describe('fixed Loop Station first-pass capture', () => {
 
         input.complete(20_128, 2_500);
         await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id));
-        expect(readSlot()).toMatchObject({ lengthBeats: 5, layers: [{ layerIndex: 0 }] });
+        expect(readSlot()).toMatchObject({ lengthBeats: 5, recordedBeatsPerBar: 2.5, layers: [{ layerIndex: 0 }] });
         expect(transportStore.value?.isPlaying).toBe(false);
     });
 
@@ -270,7 +319,7 @@ describe('fixed Loop Station first-pass capture', () => {
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(24_000));
         input.complete(21_500, 2_500);
         await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
-        expect(readSlot()).toMatchObject({ lengthBeats: 2.5, state: 'ready' });
+        expect(readSlot()).toMatchObject({ lengthBeats: 2.5, recordedBeatsPerBar: 3, state: 'ready' });
     });
 
     it('starts a fixed pass at the next sounding bar when the off-grid loop end is a bar line', async () => {
@@ -299,6 +348,195 @@ describe('fixed Loop Station first-pass capture', () => {
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(25_000));
         input.complete(23_000, 2_000);
         await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
-        expect(readSlot()).toMatchObject({ lengthBeats: 2, state: 'ready' });
+        expect(readSlot()).toMatchObject({ lengthBeats: 2, recordedBeatsPerBar: 3, state: 'ready' });
+    });
+
+    it.each([
+        { timeSigNum: 3, timeSigDen: 4, expectedBeatsPerBar: 3, expectedLengthBeats: 6, expectedFrames: 3_000 },
+        { timeSigNum: 6, timeSigDen: 8, expectedBeatsPerBar: 3, expectedLengthBeats: 6, expectedFrames: 3_000 },
+    ])(
+        'stores quarter-note recordedBeatsPerBar=$expectedBeatsPerBar for a free fixed pass in $timeSigNum/$timeSigDen',
+        async ({ timeSigNum, timeSigDen, expectedBeatsPerBar, expectedLengthBeats, expectedFrames }) => {
+            const input = openCapture();
+            projectPosition.mockReturnValue({ timeSigNum, timeSigDen, bpm: 120 });
+
+            beginLoopStationFirstPass(slot);
+            input.publishStart(20_128);
+            await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(20_128 + expectedFrames));
+            input.complete(20_128, expectedFrames);
+
+            await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
+            expect(readSlot()).toMatchObject({
+                lengthBeats: expectedLengthBeats,
+                recordedBeatsPerBar: expectedBeatsPerBar,
+            });
+        }
+    );
+
+    it('stores recordedBeatsPerBar=3 for a quantized fixed pass in 3/4', async () => {
+        const input = openCapture();
+        transportStore.update((state) => (state ? { ...state, isPlaying: true, tempo: 60 } : state));
+        vi.mocked(captureGestureClock).mockReturnValue({
+            beat: -0.5,
+            audioTimeSeconds: 20,
+            pendingLoopSeam: null,
+            seamsCrossed: 0,
+        });
+        loopStationStore.update((state) => (state ? { ...state, fixedLoopLengthBars: 1 } : state));
+
+        beginLoopStationFirstPass(slot);
+        expect(input.startCapture).toHaveBeenCalledWith(expect.objectContaining({ startFrame: 20_500 }));
+        input.publishStart(20_500);
+        await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(23_500));
+        input.complete(20_500, 3_000);
+
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
+        expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' });
+    });
+
+    it('stores recordedBeatsPerBar=null for a quantized fixed pass crossing a meter change', async () => {
+        const input = openCapture();
+        transportStore.update((state) => (state ? { ...state, isPlaying: true, tempo: 60 } : state));
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-5-8', beat: 5, numerator: 5, denominator: 8 }],
+        });
+        vi.mocked(captureGestureClock).mockReturnValue({
+            beat: 0.5,
+            audioTimeSeconds: 20,
+            pendingLoopSeam: null,
+            seamsCrossed: 0,
+        });
+        loopStationStore.update((state) => (state ? { ...state, fixedLoopLengthBars: 2 } : state));
+
+        beginLoopStationFirstPass(slot);
+        expect(input.startCapture).toHaveBeenCalledWith(expect.objectContaining({ startFrame: 22_500 }));
+        input.publishStart(22_500);
+        await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(27_000));
+        input.complete(22_500, 4_500);
+
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
+        expect(readSlot()).toMatchObject({ lengthBeats: 4.5, recordedBeatsPerBar: null, state: 'ready' });
+    });
+
+    it('stores recordedBeatsPerBar=3 for a quantized manual pass in 3/4 and null when crossing a meter change', async () => {
+        const constantInput = openCapture();
+        transportStore.update((state) => (state ? { ...state, isPlaying: true, tempo: 60 } : state));
+        loopStationStore.update((state) => (state ? { ...state, fixedLoopLengthBars: 0 } : state));
+        vi.mocked(captureGestureClock).mockReturnValue({
+            beat: -0.5,
+            audioTimeSeconds: 20,
+            pendingLoopSeam: null,
+            seamsCrossed: 0,
+        });
+
+        beginLoopStationFirstPass(slot);
+        constantInput.publishStart(20_500);
+        await vi.waitFor(() => expect(readSlot()?.state).toBe('recording'));
+        vi.mocked(captureGestureClock).mockReturnValue({
+            beat: 1,
+            audioTimeSeconds: 21.5,
+            pendingLoopSeam: null,
+            seamsCrossed: 0,
+        });
+        const constantOwner = loopSlotAudio.get(slot.id);
+        if (constantOwner?.kind !== 'capture') {
+            throw new Error('Missing capture owner');
+        }
+        constantOwner.finish();
+        expect(constantInput.stop).toHaveBeenCalledExactlyOnceWith(23_500);
+        constantInput.complete(20_500, 3_000);
+        await vi.waitFor(() =>
+            expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' })
+        );
+
+        resetLoopStationForProject();
+        loopStationStore.set({
+            slots: [slot],
+            sceneCount: 8,
+            activeScene: 0,
+            armed: true,
+            syncToTransport: true,
+            fixedLoopLengthBars: 0,
+        });
+        const mixedInput = openCapture();
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-5-8', beat: 4, numerator: 5, denominator: 8 }],
+        });
+        vi.mocked(captureGestureClock).mockReturnValue({
+            beat: 0.5,
+            audioTimeSeconds: 20,
+            pendingLoopSeam: null,
+            seamsCrossed: 0,
+        });
+
+        beginLoopStationFirstPass(slot);
+        mixedInput.publishStart(22_500);
+        await vi.waitFor(() => expect(readSlot()?.state).toBe('recording'));
+        vi.mocked(captureGestureClock).mockReturnValue({
+            beat: 3.5,
+            audioTimeSeconds: 23,
+            pendingLoopSeam: null,
+            seamsCrossed: 0,
+        });
+        const mixedOwner = loopSlotAudio.get(slot.id);
+        if (mixedOwner?.kind !== 'capture') {
+            throw new Error('Missing capture owner');
+        }
+        mixedOwner.finish();
+        expect(mixedInput.stop).toHaveBeenCalledExactlyOnceWith(24_500);
+        mixedInput.complete(22_500, 2_000);
+        await vi.waitFor(() =>
+            expect(readSlot()).toMatchObject({ lengthBeats: 2, recordedBeatsPerBar: null, state: 'ready' })
+        );
+    });
+
+    it('snapshots the meter map at Record start for free manual passes (constant 3/4, mixed -> null)', async () => {
+        transportStore.update((state) => (state ? { ...state, isPlaying: false, playheadPosition: 0, tempo: 120 } : state));
+        loopStationStore.update((state) => (state ? { ...state, syncToTransport: false, fixedLoopLengthBars: 0 } : state));
+
+        // Constant 3/4 even if the meter map mutates before Finish.
+        const snapshotInput = openCapture();
+        beginLoopStationFirstPass(slot);
+        snapshotInput.publishStart(20_000);
+        await vi.waitFor(() => expect(readSlot()?.state).toBe('recording'));
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-late', beat: 1, numerator: 4, denominator: 4 }],
+        });
+        const snapshotOwner = loopSlotAudio.get(slot.id);
+        if (snapshotOwner?.kind !== 'capture') {
+            throw new Error('Missing capture owner');
+        }
+        snapshotOwner.finish();
+        snapshotInput.complete(20_000, 1_500);
+        await vi.waitFor(() =>
+            expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'stopped' })
+        );
+
+        // Mixed meter in force at Record start yields null.
+        resetLoopStationForProject();
+        loopStationStore.set({
+            slots: [slot],
+            sceneCount: 8,
+            activeScene: 0,
+            armed: true,
+            syncToTransport: false,
+            fixedLoopLengthBars: 0,
+        });
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-mid', beat: 1.5, numerator: 4, denominator: 4 }],
+        });
+        const mixedInput = openCapture();
+        beginLoopStationFirstPass(slot);
+        mixedInput.publishStart(20_000);
+        await vi.waitFor(() => expect(readSlot()?.state).toBe('recording'));
+        const mixedOwner = loopSlotAudio.get(slot.id);
+        if (mixedOwner?.kind !== 'capture') {
+            throw new Error('Missing capture owner');
+        }
+        mixedOwner.finish();
+        mixedInput.complete(20_000, 1_500);
+        await vi.waitFor(() =>
+            expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: null, state: 'stopped' })
+        );
     });
 });

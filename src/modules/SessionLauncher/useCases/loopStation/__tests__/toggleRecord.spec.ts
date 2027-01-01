@@ -94,6 +94,45 @@ vi.mock('#/modules/Transport/stores', async () => {
 vi.mock('#/modules/Transport/useCases', () => ({
     createMusicalPositionProjector: vi.fn(),
     beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
+    getConstantMeterInRange: ({
+        changes,
+        fromBeat,
+        toBeat,
+        defaultNumerator,
+        defaultDenominator,
+    }: {
+        changes: ReadonlyArray<{ beat: number; numerator: number; denominator: number }>;
+        fromBeat: number;
+        toBeat: number;
+        defaultNumerator: number;
+        defaultDenominator: number;
+    }) => {
+        if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || fromBeat >= toBeat) {
+            return null;
+        }
+        const sorted = [...changes].sort((a, b) => a.beat - b.beat);
+        const meterAt = (beat: number) => {
+            let active = { numerator: defaultNumerator, denominator: defaultDenominator };
+            for (const change of sorted) {
+                if (change.beat > beat) {
+                    break;
+                }
+                active = { numerator: change.numerator, denominator: change.denominator };
+            }
+            return active;
+        };
+        const first = meterAt(fromBeat + 1e-9 < toBeat ? fromBeat + 1e-9 : fromBeat);
+        for (const change of sorted) {
+            if (
+                change.beat > fromBeat + 1e-9 &&
+                change.beat < toBeat - 1e-9 &&
+                (change.numerator !== first.numerator || change.denominator !== first.denominator)
+            ) {
+                return null;
+            }
+        }
+        return first;
+    },
     secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser }));
@@ -365,7 +404,9 @@ describe('Loop Station first-pass Record', () => {
             expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25500);
             expect(readSlot('slot-a')).toMatchObject({ state: 'queuedFinish', layers: [] });
             input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
-            await vi.waitFor(() => expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3 }));
+            await vi.waitFor(() =>
+                expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3, recordedBeatsPerBar: 3 })
+            );
             expect(audio.cacheAudioBuffer).toHaveBeenCalledTimes(1);
             expect(audio.playLoopStationBuffer).not.toHaveBeenCalled();
             triggerSlot('slot-a');
@@ -459,7 +500,9 @@ describe('Loop Station first-pass Record', () => {
         toggleRecord('slot-a');
         expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25500);
         input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
-        await vi.waitFor(() => expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3 }));
+        await vi.waitFor(() =>
+            expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3, recordedBeatsPerBar: 3 })
+        );
         expect(gesture.read).not.toHaveBeenCalled();
     });
 
@@ -593,7 +636,12 @@ describe('Loop Station first-pass Record', () => {
 
         expect(loopStationProjectRevisionStore.value).toBe(1);
         const committed = readSlot('slot-a');
-        expect(committed).toMatchObject({ state: 'playing', lengthBeats: 0.08, layers: [{ layerIndex: 0 }] });
+        expect(committed).toMatchObject({
+            state: 'playing',
+            lengthBeats: 0.08,
+            recordedBeatsPerBar: 4,
+            layers: [{ layerIndex: 0 }],
+        });
         const bufferId = committed?.audioBufferId;
         const buffer = bufferId && audio.buffers.get(bufferId);
         if (!buffer) {

@@ -9,10 +9,17 @@ import {
     startLoopStationCapture,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-import { captureGestureClock, DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import {
+    captureGestureClock,
+    DEFAULT_TEMPO_BPM,
+    tempoMapStore,
+    timeSignatureMapStore,
+    transportStore,
+} from '#/modules/Transport/stores';
 import {
     beatAtSecondsFromAnchor,
     createMusicalPositionProjector,
+    getConstantMeterInRange,
     secondsBetweenBeats,
 } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -38,8 +45,10 @@ type CompletedCapture = Extract<CaptureTerminal, { kind: 'completed' }>;
 type RecordClock = ReturnType<typeof createLoopRecordClock>;
 type Boundary = ReturnType<RecordClock['nextBoundary']>;
 type QuantizedPass = { clock: RecordClock; start: Boundary };
-type CaptureEnd = { frame: number; lengthBeats: number };
-type FixedEnd = { kind: 'absolute'; end: CaptureEnd } | { kind: 'relative'; frames: number; lengthBeats: number };
+type CaptureEnd = { frame: number; lengthBeats: number; recordedBeatsPerBar: number | null };
+type FixedEnd =
+    | { kind: 'absolute'; end: CaptureEnd }
+    | { kind: 'relative'; frames: number; lengthBeats: number; recordedBeatsPerBar: number | null };
 type RecordPlan = { quantized: QuantizedPass | null; fixed: FixedEnd | null };
 type FirstPassTiming = {
     context: AudioContext;
@@ -47,6 +56,9 @@ type FirstPassTiming = {
     anchorBeat: number;
     tempo: number;
     tempoChanges: Parameters<typeof beatAtSecondsFromAnchor>[0];
+    defaultNumerator: number;
+    defaultDenominator: number;
+    timeSignatureChanges: Parameters<typeof getConstantMeterInRange>[0]['changes'];
 } & RecordPlan;
 
 export const beginLoopStationFirstPass = inject({ startCapture: startLoopStationCapture })(
@@ -85,11 +97,24 @@ function readFirstPassTiming(slot: LoopSlot, root: ReturnType<typeof captureProj
     const anchorBeat = transport?.playheadPosition ?? 0;
     const tempo = transport?.tempo ?? DEFAULT_TEMPO_BPM;
     const tempoChanges = tempoMapStore.value?.changes ?? [];
+    const defaultNumerator = transport?.timeSignatureNumerator ?? 4;
+    const defaultDenominator = transport?.timeSignatureDenominator ?? 4;
+    const timeSignatureChanges = timeSignatureMapStore.value?.changes ?? [];
     const context = getAudioContext();
     const playbackDelay =
         (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
     const plan = readRecordPlan(slot, context, root);
-    return { context, playbackDelay, anchorBeat, tempo, tempoChanges, ...plan };
+    return {
+        context,
+        playbackDelay,
+        anchorBeat,
+        tempo,
+        tempoChanges,
+        defaultNumerator,
+        defaultDenominator,
+        timeSignatureChanges,
+        ...plan,
+    };
 }
 
 function readRecordPlan(
@@ -117,7 +142,14 @@ function planQuantizedPass(clock: RecordClock, bars: number): RecordPlan {
     const { start, end } = clock.fixedBoundaries(bars);
     return {
         quantized: { clock, start },
-        fixed: { kind: 'absolute', end: { frame: end.frame, lengthBeats: clock.lengthBeats(start, end) } },
+        fixed: {
+            kind: 'absolute',
+            end: {
+                frame: end.frame,
+                lengthBeats: clock.lengthBeats(start, end),
+                recordedBeatsPerBar: clock.recordedBeatsPerBar(start, end),
+            },
+        },
     };
 }
 
@@ -125,12 +157,18 @@ function planImmediateFixedPass(sampleRate: number, bars: number): FixedEnd {
     const { beat } = captureGestureClock();
     const { bpm, timeSigNum, timeSigDen } = createMusicalPositionProjector()(beat);
     // A free pass measures full bars in the tempo and meter in force at Record.
-    const lengthBeats = bars * timeSigNum * (4 / timeSigDen);
+    const beatsPerBar = timeSigNum * (4 / timeSigDen);
+    const lengthBeats = bars * beatsPerBar;
     const frames = Math.round(secondsBetweenBeats([], 0, lengthBeats, bpm) * sampleRate);
     if (!Number.isSafeInteger(frames) || frames <= 0) {
         throw new Error('The selected loop length is outside the capture clock.');
     }
-    return { kind: 'relative', frames, lengthBeats };
+    return {
+        kind: 'relative',
+        frames,
+        lengthBeats,
+        recordedBeatsPerBar: Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : null,
+    };
 }
 
 function findArmedAudioTrack(trackId: string) {
@@ -220,7 +258,11 @@ function finishFirstPass(pass: FirstPass): void {
 
 function nextManualEnd({ clock, start }: QuantizedPass): CaptureEnd {
     const end = clock.nextBoundary(start);
-    return { frame: end.frame, lengthBeats: clock.lengthBeats(start, end) };
+    return {
+        frame: end.frame,
+        lengthBeats: clock.lengthBeats(start, end),
+        recordedBeatsPerBar: clock.recordedBeatsPerBar(start, end),
+    };
 }
 
 function requestFinish(pass: FirstPass, end: CaptureEnd | undefined): void {
@@ -238,7 +280,11 @@ function resolveFixedEnd(fixed: FixedEnd, sampleZeroContextFrame: number): Captu
     if (fixed.kind === 'absolute') {
         return fixed.end;
     }
-    return { frame: sampleZeroContextFrame + fixed.frames, lengthBeats: fixed.lengthBeats };
+    return {
+        frame: sampleZeroContextFrame + fixed.frames,
+        lengthBeats: fixed.lengthBeats,
+        recordedBeatsPerBar: fixed.recordedBeatsPerBar,
+    };
 }
 
 function finishAtFixedEnd(pass: FirstPass, fixed: FixedEnd, firstFrame: FirstFrame): void {
@@ -302,7 +348,7 @@ async function publishTerminal(pass: FirstPass): Promise<void> {
         throw new Error('Loop Station captured no audio after latency compensation.');
     }
     pass.unsubscribeClock?.();
-    await installCapturedLoop(pass, buffer, end?.lengthBeats ?? null);
+    await installCapturedLoop(pass, buffer, end ?? null);
 }
 
 function validateTerminalCapture(pass: FirstPass, result: CaptureTerminal): CompletedCapture {
@@ -340,10 +386,44 @@ function matchesAdmittedCapture(
     );
 }
 
-async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selectedBeats: number | null): Promise<void> {
+function resolveSpanBeatsPerBar(
+    changes: Parameters<typeof getConstantMeterInRange>[0]['changes'],
+    fromBeat: number,
+    toBeat: number,
+    defaultNumerator: number,
+    defaultDenominator: number
+): number | null {
+    const meter = getConstantMeterInRange({
+        changes,
+        fromBeat,
+        toBeat,
+        defaultNumerator,
+        defaultDenominator,
+    });
+    if (!meter) {
+        return null;
+    }
+    const beatsPerBar = meter.numerator * (4 / meter.denominator);
+    return Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : null;
+}
+
+async function installCapturedLoop(
+    pass: FirstPass,
+    buffer: AudioBuffer,
+    selectedEnd: Pick<CaptureEnd, 'lengthBeats' | 'recordedBeatsPerBar'> | null
+): Promise<void> {
     const {
         slotId,
-        timing: { tempoChanges, anchorBeat, tempo, quantized, fixed },
+        timing: {
+            tempoChanges,
+            timeSignatureChanges,
+            defaultNumerator,
+            defaultDenominator,
+            anchorBeat,
+            tempo,
+            quantized,
+            fixed,
+        },
     } = pass;
     const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
     if (!slot) {
@@ -351,11 +431,23 @@ async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selecte
     }
     const layerId = getNextLayerId();
     const lengthBeats =
-        selectedBeats ?? beatAtSecondsFromAnchor(tempoChanges, anchorBeat, buffer.duration, tempo) - anchorBeat;
+        selectedEnd?.lengthBeats ??
+        beatAtSecondsFromAnchor(tempoChanges, anchorBeat, buffer.duration, tempo) - anchorBeat;
+    const recordedBeatsPerBar =
+        selectedEnd !== null
+            ? selectedEnd.recordedBeatsPerBar
+            : resolveSpanBeatsPerBar(
+                  timeSignatureChanges,
+                  anchorBeat,
+                  anchorBeat + lengthBeats,
+                  defaultNumerator,
+                  defaultDenominator
+              );
     const committed = describeCommittedLoopSlot({
         ...slot,
         audioBufferId: layerId,
         lengthBeats,
+        recordedBeatsPerBar,
         layers: [{ id: layerId, layerIndex: 0, recordedAt: new Date().toISOString(), muted: false, volume: 1 }],
     });
     if (!committed) {
@@ -377,7 +469,7 @@ async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selecte
                 updateLoopSlot(slotId, (current) => ({
                     ...current,
                     ...committed,
-                    state: selectedBeats === null ? 'stopped' : 'ready',
+                    state: selectedEnd === null ? 'stopped' : 'ready',
                 }));
                 if (!quantized || fixed) {
                     triggerSlot(slotId);

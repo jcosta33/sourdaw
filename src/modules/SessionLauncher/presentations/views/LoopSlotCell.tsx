@@ -61,7 +61,8 @@ function LoopSlotSecondLine({
         return null;
     }
     if (description.secondLine === 'length') {
-        const length = formatLoopLength(slot.lengthBeats, beatsPerBar);
+        const loopBeatsPerBar = slot.recordedBeatsPerBar === undefined ? beatsPerBar : slot.recordedBeatsPerBar;
+        const length = formatLoopLength(slot.lengthBeats, loopBeatsPerBar);
         return length === '' ? null : <div className="whitespace-nowrap">{length}</div>;
     }
     return (

@@ -9,7 +9,7 @@ import {
     timeSignatureMapStore,
     transportStore,
 } from '#/modules/Transport/stores';
-import { secondsBetweenBeats } from '#/modules/Transport/useCases';
+import { getConstantMeterInRange, secondsBetweenBeats } from '#/modules/Transport/useCases';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 type BarPosition = { beat: number; pass: number };
@@ -38,7 +38,7 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
     const generation = playheadClockRef.generation;
     const readPosition = createPositionReader(context, root, roll, tempoChanges);
 
-    return { nextBoundary, fixedBoundaries, lengthBeats, isCurrent, subscribe };
+    return { nextBoundary, fixedBoundaries, lengthBeats, recordedBeatsPerBar, isCurrent, subscribe };
 
     function currentPosition(): ClockPosition | null {
         if (
@@ -101,6 +101,64 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
     function lengthBeats(start: Boundary, end: BarPosition): number {
         return end.beat - start.beat + (end.pass - start.pass) * (loopEnd - loopStart);
     }
+
+    function recordedBeatsPerBar(start: Boundary, end: BarPosition): number | null {
+        const spans = collectCoveredSpans(start, end, loopStart, loopEnd);
+        if (spans.length === 0) {
+            return null;
+        }
+        let constantMeter: { numerator: number; denominator: number } | null = null;
+        for (const [fromBeat, toBeat] of spans) {
+            const meter = getConstantMeterInRange({
+                changes: meterChanges,
+                fromBeat,
+                toBeat,
+                defaultNumerator: roll.timeSignatureNumerator,
+                defaultDenominator: roll.timeSignatureDenominator,
+            });
+            if (!meter) {
+                return null;
+            }
+            if (!constantMeter) {
+                constantMeter = meter;
+            } else if (
+                meter.numerator !== constantMeter.numerator ||
+                meter.denominator !== constantMeter.denominator
+            ) {
+                return null;
+            }
+        }
+        if (!constantMeter) {
+            return null;
+        }
+        const beatsPerBar = constantMeter.numerator * (4 / constantMeter.denominator);
+        return Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : null;
+    }
+}
+
+function collectCoveredSpans(
+    start: BarPosition,
+    end: BarPosition,
+    loopStart: number,
+    loopEnd: number
+): Array<[number, number]> {
+    if (end.pass === start.pass) {
+        return start.beat < end.beat ? [[start.beat, end.beat]] : [];
+    }
+    if (end.pass < start.pass) {
+        return [];
+    }
+    const spans: Array<[number, number]> = [];
+    if (start.beat < loopEnd) {
+        spans.push([start.beat, loopEnd]);
+    }
+    if (end.pass - start.pass > 1 && loopStart < loopEnd) {
+        spans.push([loopStart, loopEnd]);
+    }
+    if (end.beat > loopStart) {
+        spans.push([loopStart, end.beat]);
+    }
+    return spans;
 }
 
 function subscribe(listener: () => void): () => void {
