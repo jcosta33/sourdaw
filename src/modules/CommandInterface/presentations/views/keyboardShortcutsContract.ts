@@ -375,31 +375,46 @@ function windowFocusHandler(state: PointerFocusState, event: FocusEvent): void {
     state.restoredByWindowFocus = snapshot.target;
 }
 
-function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
+function consumeWindowRefocus(state: PointerFocusState, event: FocusEvent): boolean {
     const target = event.target;
-    if (event.relatedTarget === null && target instanceof Element) {
-        if (target === state.restoredByWindowFocus) {
-            state.restoredByWindowFocus = null;
-            if (target === state.pointerPressedButton) {
-                state.pointerPressedButton = null;
-            }
-            return;
+    if (event.relatedTarget !== null || !(target instanceof Element)) {
+        return false;
+    }
+    if (target === state.restoredByWindowFocus) {
+        state.restoredByWindowFocus = null;
+        if (target === state.pointerPressedButton) {
+            state.pointerPressedButton = null;
         }
-        if (state.suspendedWindowFocus !== null && target === state.suspendedWindowFocus.target) {
-            const snapshot = state.suspendedWindowFocus;
-            state.suspendedWindowFocus = null;
-            state.pendingWindowBlur = null;
-            restoreWindowFocusSnapshot(state, snapshot);
-            if (target === state.pointerPressedButton) {
-                state.pointerPressedButton = null;
-            }
-            return;
+        return true;
+    }
+    if (state.suspendedWindowFocus !== null && target === state.suspendedWindowFocus.target) {
+        const snapshot = state.suspendedWindowFocus;
+        state.suspendedWindowFocus = null;
+        state.pendingWindowBlur = null;
+        restoreWindowFocusSnapshot(state, snapshot);
+        if (target === state.pointerPressedButton) {
+            state.pointerPressedButton = null;
         }
+        return true;
+    }
+    return false;
+}
+
+function suspendBlurredTarget(state: PointerFocusState, target: Element): void {
+    if (state.windowBlurred && target.ownerDocument.activeElement === target) {
+        state.suspendedWindowFocus = captureWindowFocusSnapshot(state, target);
+    }
+}
+
+function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
+    if (consumeWindowRefocus(state, event)) {
+        return;
     }
     state.pendingWindowBlur = null;
     state.suspendedWindowFocus = null;
     state.restoredByWindowFocus = null;
 
+    const target = event.target;
     const pressedButton = state.pointerPressedButton;
     state.pointerFocusedButton = target instanceof Element && target === pressedButton ? target : null;
     state.pointerPressedButton = null;
@@ -420,9 +435,7 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         state.popup = null;
         // A press on another button may be what closed this popup, so that press still awaits its own focus.
         state.pointerPressedButton = pressedButton;
-        if (state.windowBlurred && target instanceof Element && target.ownerDocument.activeElement === target) {
-            state.suspendedWindowFocus = captureWindowFocusSnapshot(state, target);
-        }
+        suspendBlurredTarget(state, target);
         return;
     }
     // A popup entry can hand focus to the trigger before the trigger stops reading as open.
@@ -457,11 +470,7 @@ function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
     }
     // Window blur keeps document.activeElement on the target while focusout has
     // relatedTarget === null; wait for window blur to confirm it was not a script blur.
-    if (
-        target instanceof Element &&
-        event.relatedTarget === null &&
-        target.ownerDocument.activeElement === target
-    ) {
+    if (target instanceof Element && event.relatedTarget === null && target.ownerDocument.activeElement === target) {
         const snapshot = captureWindowFocusSnapshot(state, target);
         if (state.windowBlurred) {
             if (snapshot !== null) {
