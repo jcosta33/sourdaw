@@ -1,9 +1,10 @@
-import { type ReactElement, type ReactNode, useRef, useState, useEffect } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 
-import { DawAnalysisCard, type DawAnalysisCardSize } from '#/components/daw/DawAnalysisCard';
+import { DawAnalysisCard, DawAnalysisRecess } from '#/components/daw/DawAnalysisCard';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row } from '#/components/layout';
 import { ScrollArea } from '#/components/ui/scroll-area';
+import { cn } from '#/utils/Styles/cn';
 
 import { Goniometer } from './Goniometer';
 import { LUFSMeter } from './LUFSMeter';
@@ -14,7 +15,6 @@ import { SpectrumAnalyzer } from './SpectrumAnalyzer';
 
 type MeasuredBox = { width: number; height: number };
 
-/* ── Measured container ─────────────────────────────── */
 type MeasuredProps = {
     children: (size: MeasuredBox) => ReactNode;
 };
@@ -51,62 +51,63 @@ const Measured = ({ children }: MeasuredProps): ReactElement => {
     );
 };
 
-/* ── Tile: a card whose body is measured ─────────────── */
-type AnalysisTileProps = {
-    title: string;
-    detail?: string;
-    size: DawAnalysisCardSize;
-    fixedDisplay?: boolean;
-    children: (box: MeasuredBox) => ReactNode;
-};
+export const AnalysisPanel = (): ReactElement => (
+    <DawPanelSurface>
+        <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:h-full">
+            <div className="@container/analysis h-full w-full">
+                <div
+                    className={cn(
+                        'grid min-h-full w-full grid-cols-6 auto-rows-[minmax(168px,1fr)]',
+                        '@[900px]/analysis:h-full @[900px]/analysis:min-h-[160px]',
+                        '@[900px]/analysis:grid-cols-[minmax(0,1.25fr)_minmax(0,1.05fr)_minmax(0,1.05fr)_minmax(148px,0.85fr)_minmax(172px,0.95fr)]',
+                        '@[900px]/analysis:grid-rows-1'
+                    )}
+                >
+                    <DawAnalysisCard title="Spectrum" className="col-span-2 @[900px]/analysis:col-span-1">
+                        <Measured>{({ width, height }) => <SpectrumAnalyzer width={width} height={height} />}</Measured>
+                    </DawAnalysisCard>
 
-const AnalysisTile = ({ title, detail, size, fixedDisplay, children }: AnalysisTileProps): ReactElement => (
-    <DawAnalysisCard title={title} detail={detail} size={size} fixedDisplay={fixedDisplay}>
-        <Measured>{children}</Measured>
-    </DawAnalysisCard>
-);
-
-/* ── Panel ───────────────────────────────────────────── */
-export const AnalysisPanel = (): ReactElement => {
-    return (
-        <DawPanelSurface>
-            <ScrollArea className="flex-1">
-                <Row wrap align="start" gap={2} className="p-2">
-                    <AnalysisTile title="Spectrum Analyzer" detail="Level by frequency" size="wide">
-                        {({ width, height }) => <SpectrumAnalyzer width={width} height={height} />}
-                    </AnalysisTile>
-
-                    <AnalysisTile title="Oscilloscope" detail="Current waveform" size="wide">
-                        {({ width, height }) => <Oscilloscope width={width} height={height} />}
-                    </AnalysisTile>
-
-                    <AnalysisTile title="Spectrogram" detail="Frequency over time" size="wide">
-                        {({ width, height }) => <Spectrogram width={width} height={height} />}
-                    </AnalysisTile>
-
-                    <AnalysisTile title="Goniometer" detail="Stereo image" size="square">
-                        {({ width, height }) => {
-                            const state = Math.min(width, height);
-                            return <Goniometer size={state} />;
-                        }}
-                    </AnalysisTile>
-
-                    <AnalysisTile
-                        title="LUFS"
-                        detail="Momentary, short-term, and integrated loudness."
-                        size="wide"
-                        fixedDisplay
+                    <DawAnalysisCard
+                        title="Oscilloscope"
+                        className="col-span-2 border-l border-border-soft @[900px]/analysis:col-span-1"
                     >
-                        {({ width, height }) => (
-                            <LUFSMeter readout="beside" width={Math.min(width, 60)} height={height} />
-                        )}
-                    </AnalysisTile>
+                        <Measured>{({ width, height }) => <Oscilloscope width={width} height={height} />}</Measured>
+                    </DawAnalysisCard>
 
-                    <AnalysisTile title="Phase Correlation" detail="Mono compatibility" size="full">
-                        {({ width, height }) => <PhaseCorrelationDisplay width={width} height={height} />}
-                    </AnalysisTile>
-                </Row>
-            </ScrollArea>
-        </DawPanelSurface>
-    );
-};
+                    <DawAnalysisCard
+                        title="Spectrogram"
+                        className="col-span-2 border-l border-border-soft @[900px]/analysis:col-span-1"
+                    >
+                        <Measured>{({ width, height }) => <Spectrogram width={width} height={height} />}</Measured>
+                    </DawAnalysisCard>
+
+                    <DawAnalysisCard
+                        title="Stereo"
+                        recessed={false}
+                        className="col-span-3 border-t border-border-soft @[900px]/analysis:col-span-1 @[900px]/analysis:border-t-0 @[900px]/analysis:border-l"
+                    >
+                        <DawAnalysisRecess className="flex-1">
+                            <Measured>{({ width, height }) => <Goniometer size={Math.min(width, height)} />}</Measured>
+                        </DawAnalysisRecess>
+                        <DawAnalysisRecess className="h-7 shrink-0">
+                            <Measured>
+                                {({ width, height }) => <PhaseCorrelationDisplay width={width} height={height} />}
+                            </Measured>
+                        </DawAnalysisRecess>
+                    </DawAnalysisCard>
+
+                    <DawAnalysisCard
+                        title="LUFS"
+                        className="col-span-3 border-t border-l border-border-soft @[900px]/analysis:col-span-1 @[900px]/analysis:border-t-0"
+                    >
+                        <Measured>
+                            {({ width, height }) => (
+                                <LUFSMeter readout="beside" width={Math.min(width, 60)} height={height} />
+                            )}
+                        </Measured>
+                    </DawAnalysisCard>
+                </div>
+            </div>
+        </ScrollArea>
+    </DawPanelSurface>
+);
