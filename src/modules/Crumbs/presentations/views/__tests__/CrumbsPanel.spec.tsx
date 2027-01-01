@@ -25,6 +25,9 @@ import { CrumbsPanel } from '../CrumbsPanel';
 
 import type { SampleMeta } from '../../../models/CrumbsTypes';
 
+// The shared setup stubs the tooltip out; the slice marker note observes the real one.
+vi.unmock('#/components/ui/tooltip');
+
 // Whether a native runtime is in question at all is a desktop-bridge read; the
 // panel's readout is what is under test, so the answer is what is stubbed. The
 // double is hoisted rather than imported back: presentation code, tests
@@ -566,7 +569,14 @@ describe('CrumbsPanel', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
 
         expect(screen.getByRole('slider', { name: 'Slice marker S2' })).toHaveAttribute('aria-valuenow', '48000');
-        expect(screen.getByText('2 markers, keys play 16 equal slices')).toBeInTheDocument();
+        expect(screen.getByText('2 markers')).toBeInTheDocument();
+        // The marker layer lies over the slices, so it has to let the pointer through to them.
+        const markerLayer = screen.getByRole('slider', { name: 'Slice marker S2' }).parentElement?.parentElement;
+        expect(markerLayer).toHaveClass('pointer-events-none');
+        fireEvent.click(screen.getByRole('button', { name: 'About slice markers' }));
+        expect(screen.getByRole('tooltip')).toHaveTextContent(
+            'The keys play 16 equal slices, wherever the markers sit.'
+        );
 
         fireEvent.keyDown(screen.getByRole('slider', { name: 'Slice marker S2' }), { key: 'Enter' });
 

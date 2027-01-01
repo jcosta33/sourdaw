@@ -211,6 +211,16 @@
 
     /* A device's colour for fills and lines on its screen, where light keeps it brighter than its ink. */
     --color-screen-crumbs: #cfb568;
+    /* Every second slice of the sampler's picture, and the part of the sample that isn't heard. */
+    --color-screen-crumbs-alt: #ab9450;
+    --color-screen-crumbs-rest: #6d6038;
+
+    /* A keyboard drawn under a screen: its keys, the gaps between them, their names, and a lit key's name. */
+    --color-screen-key-white: #342f29;
+    --color-screen-key-black: #040303;
+    --color-screen-key-gap: #040303;
+    --color-screen-key-name: #b8b3ad;
+    --color-screen-key-name-lit: #0f0600;
 
     /* The colours the parts of a device panel are told apart by: a stage, a band, a source. */
     --color-part-yellow-green: #a9b073;
