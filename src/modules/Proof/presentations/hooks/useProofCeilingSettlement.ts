@@ -3,7 +3,6 @@ import { useLayoutEffect, useRef } from 'react';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { proofLimiterCeiling, proofLimiterLookahead } from '../../useCases/proofParamBridge/proofLimiterCeiling';
-import { proofParamCommit } from '../../useCases/proofParamBridge/proofParamCommit';
 
 export function useProofCeilingSettlement(deviceId: string): (apply: () => void) => void {
     const panelLifetimeRef = useRef<symbol | null>(null);
@@ -15,10 +14,7 @@ export function useProofCeilingSettlement(deviceId: string): (apply: () => void)
     }, [deviceId]);
 
     function afterCeilingSettlement(apply: () => void): void {
-        const settlement =
-            proofLimiterCeiling.settlement(deviceId) ??
-            proofLimiterLookahead.settlement(deviceId) ??
-            proofParamCommit.settlement(deviceId);
+        const settlement = proofLimiterCeiling.settlement(deviceId) ?? proofLimiterLookahead.settlement(deviceId);
         if (!settlement) {
             apply();
             return;
