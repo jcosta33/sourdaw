@@ -5,6 +5,8 @@ import { findNewestValidProjectBackup, openProjectBackupAsCopy } from '#/modules
 
 import { useProjectLoadFailureRecovery } from '../useProjectLoadFailureRecovery';
 
+import type { ProjectLoadFailureState } from '#/modules/Project/stores';
+
 vi.mock('#/modules/Project/useCases', () => ({
     findNewestValidProjectBackup: vi.fn(),
     openProjectBackupAsCopy: vi.fn(),
@@ -78,19 +80,18 @@ describe('useProjectLoadFailureRecovery', () => {
     });
 
     it('clears recoveryBackup when failure clears or projectId is absent', async () => {
-        const { result, rerender } = renderHook(
-            ({ failure }: { failure: { message: string; projectName: string; projectId?: string } | null }) =>
-                useProjectLoadFailureRecovery(failure),
-            {
-                initialProps: {
-                    failure: {
-                        message: 'Session failed',
-                        projectName: 'Night Shift',
-                        projectId: 'project-1',
-                    },
+        const { result, rerender } = renderHook<
+            ReturnType<typeof useProjectLoadFailureRecovery>,
+            { failure: ProjectLoadFailureState | null }
+        >(({ failure }) => useProjectLoadFailureRecovery(failure), {
+            initialProps: {
+                failure: {
+                    message: 'Session failed',
+                    projectName: 'Night Shift',
+                    projectId: 'project-1',
                 },
-            }
-        );
+            },
+        });
 
         await waitFor(() => expect(result.current.recoveryBackup).toEqual(BACKUP));
 

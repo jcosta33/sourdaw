@@ -89,12 +89,16 @@ type RunOpenStoredProjectInput = {
     onSettled: () => void;
 };
 
+function hasProjectLoadFailure(): boolean {
+    return projectLoadFailureStore.value !== null;
+}
+
 async function handleFailedStoredProjectOpen({
     entry,
     isCurrent,
     onClose,
 }: Pick<RunOpenStoredProjectInput, 'entry' | 'isCurrent' | 'onClose'>): Promise<void> {
-    if (projectLoadFailureStore.value !== null) {
+    if (hasProjectLoadFailure()) {
         onClose();
         return;
     }
@@ -116,7 +120,7 @@ async function handleFailedStoredProjectOpen({
             return;
         }
     }
-    if (projectLoadFailureStore.value !== null) {
+    if (hasProjectLoadFailure()) {
         onClose();
         return;
     }

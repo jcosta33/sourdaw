@@ -75,16 +75,14 @@ async function allocateUniqueCopyCreatedAt(
     backupCreatedAt: number,
     activeCreatedAt: number | undefined
 ): Promise<number> {
-    let candidate = baseCreatedAt;
-    while (true) {
+    for (let offset = 0; offset < 10_000; offset += 1) {
+        const candidate = baseCreatedAt + offset;
         if (candidate === backupCreatedAt || candidate === activeCreatedAt) {
-            candidate += 1;
             continue;
         }
         try {
             const existing = await readNamedProjectJsonOrThrow(getProjectSnapshotKey(candidate));
             if (existing !== null) {
-                candidate += 1;
                 continue;
             }
         } catch (error) {
@@ -92,6 +90,7 @@ async function allocateUniqueCopyCreatedAt(
         }
         return candidate;
     }
+    return baseCreatedAt + 10_000;
 }
 
 function buildCopyName(projectName: string, backupCreatedAt: number): string {
@@ -115,7 +114,7 @@ async function prepareBackupCopyDocument(
 }
 
 async function executeBackupCopyLoad(input: BackupCopyLoadInput): Promise<OpenProjectBackupAsCopyResult> {
-    let userDeclined = false;
+    const replacement = { declined: false };
     let loaded: boolean;
     try {
         loaded = await loadProject({
@@ -134,11 +133,11 @@ async function executeBackupCopyLoad(input: BackupCopyLoadInput): Promise<OpenPr
             outgoingProject: input.outgoingProject,
             shouldProceed: input.isStillChosen,
             onUserDeclined: () => {
-                userDeclined = true;
+                replacement.declined = true;
             },
         });
     } catch (error) {
-        if (userDeclined) {
+        if (replacement.declined) {
             return { status: 'cancelled' };
         }
         if (!input.isStillCurrent()) {
@@ -149,7 +148,7 @@ async function executeBackupCopyLoad(input: BackupCopyLoadInput): Promise<OpenPr
     }
 
     if (!loaded) {
-        if (userDeclined) {
+        if (replacement.declined) {
             return { status: 'cancelled' };
         }
         if (!input.isStillCurrent()) {

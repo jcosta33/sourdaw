@@ -85,22 +85,22 @@ export function useProjectLoadFailureRecovery(
             return undefined;
         }
 
-        let cancelled = false;
+        const controller = new AbortController();
         void (async () => {
             try {
                 const backup = await findNewestValidProjectBackup(projectId);
-                if (!cancelled) {
+                if (!controller.signal.aborted) {
                     setRecoveryBackup(backup);
                 }
             } catch {
-                if (!cancelled) {
+                if (!controller.signal.aborted) {
                     setRecoveryBackup(null);
                 }
             }
         })();
 
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [projectId]);
 

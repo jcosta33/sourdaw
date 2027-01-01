@@ -22,8 +22,8 @@ const mocks = vi.hoisted(() => ({
         finalize: vi.fn(async () => 'finalized' as const),
     })),
     transaction: {
-        isCurrent: () => true,
-        canActivate: () => true,
+        isCurrent: (): boolean => true,
+        canActivate: (): boolean => true,
         abandon: vi.fn(),
         signal: new AbortController().signal,
     },

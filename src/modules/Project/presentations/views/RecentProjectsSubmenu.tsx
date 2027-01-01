@@ -58,6 +58,10 @@ const focusNeighbour = (row: Element): void => {
     neighbour?.focus();
 };
 
+function hasProjectLoadFailure(): boolean {
+    return projectLoadFailureStore.value !== null;
+}
+
 async function openRecentProjectEntry(
     entry: RecentProjectEntry,
     isMounted: () => boolean,
@@ -73,7 +77,7 @@ async function openRecentProjectEntry(
         }
         return;
     }
-    if (outcome !== 'failed' || projectLoadFailureStore.value !== null) {
+    if (outcome !== 'failed' || hasProjectLoadFailure()) {
         return;
     }
     if (entry.projectId) {
@@ -90,7 +94,7 @@ async function openRecentProjectEntry(
             return;
         }
     }
-    if (isStillChosen() && projectLoadFailureStore.value === null) {
+    if (isStillChosen() && !hasProjectLoadFailure()) {
         notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
     }
 }
