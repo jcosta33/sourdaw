@@ -87,7 +87,20 @@ test.describe('Preset sound audition', () => {
             await browser.getByRole('searchbox', { name: 'Search browser' }).fill(name);
             // The preview key lies over the row's glyph and shows once the pointer is on the row.
             await browser.getByRole('button', { name, exact: true }).hover();
-            await browser.getByRole('button', { name: `Preview ${name}`, exact: true }).click();
+            const previewButton = browser.getByRole('button', { name: `Preview ${name}`, exact: true });
+            await expect
+                .poll(() =>
+                    previewButton.evaluate((button) => {
+                        const bounds = button.getBoundingClientRect();
+                        const target = document.elementFromPoint(
+                            bounds.x + bounds.width / 2,
+                            bounds.y + bounds.height / 2
+                        );
+                        return target !== null && button.contains(target);
+                    })
+                )
+                .toBe(true);
+            await previewButton.click();
             await expect
                 .poll(() => page.evaluate(() => window.presetPreviewStarts.length), {
                     message: 'Preset gesture must start a real buffer on the existing live AudioContext',
