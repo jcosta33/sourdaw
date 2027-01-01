@@ -1167,6 +1167,28 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(event.defaultPrevented).toBe(false);
         });
 
+        it('does not preserve pointerPressedButton from a menu that already unmounted before pointerdown', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const second = mount(document.createElement('button'));
+            const menu = mount(document.createElement('div'));
+            menu.setAttribute('role', 'menu');
+            const menuItem = menu.appendChild(document.createElement('button'));
+            menuItem.setAttribute('role', 'menuitem');
+            menuItem.focus();
+
+            menu.remove();
+            second.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            opener.focus();
+            second.focus();
+            const event = dispatchKey(second, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
         it('routes Space to shortcuts after a right-click closes an untracked menu and opens the second popup', () => {
             openSessionWithCommandHandlers();
             mocks.handleKeydown.mockReturnValue(true);

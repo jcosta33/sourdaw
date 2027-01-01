@@ -314,7 +314,15 @@ function forgetDialogOwnerOnceGone(state: PointerFocusState): void {
     }
 }
 
+function clearStaleTransientSurface(state: PointerFocusState): void {
+    const surface = state.activeTransientSurface;
+    if (surface !== null && (!surface.isConnected || !surface.contains(document.activeElement))) {
+        state.activeTransientSurface = null;
+    }
+}
+
 function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void {
+    clearStaleTransientSurface(state);
     forgetDialogOwnerOnceGone(state);
     state.pointerPressedButton = closestButton(event.target);
     state.pendingTrigger = state.pointerPressedButton;
@@ -575,6 +583,7 @@ function claimMenuKeyTrigger(state: PointerFocusState, event: KeyboardEvent): vo
 
 function keydownCaptureHandler(state: PointerFocusState, event: KeyboardEvent): void {
     state.pointerPressedButton = null;
+    clearStaleTransientSurface(state);
     forgetDialogOwnerOnceGone(state);
     state.tabbingInPopup =
         event.key === 'Tab' && state.popup !== null && isWithinControlledPopup(state.popup.id, event.target);
