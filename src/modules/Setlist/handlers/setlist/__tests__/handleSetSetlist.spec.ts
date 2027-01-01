@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { type AppAction, type HandlerExecutionResult } from '#/utils/handlerContract';
+
 import { type SetlistDocumentActionSnapshot } from '../../../events/setlistAppActions';
 import { setlistProjectRevisionStore } from '../../../stores/setlistProjectRevisionStore';
 import { defaultSetlistState, setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
@@ -31,13 +33,32 @@ function durableOf(state: SetlistState): SetlistDocumentActionSnapshot {
     };
 }
 
+function readSetlistState(): SetlistState {
+    const state = setlistStore.value;
+    if (!state) {
+        throw new Error('expected setlistStore to be initialized');
+    }
+    return state;
+}
+
+async function executeSetSetlist(action: AppAction | undefined): Promise<HandlerExecutionResult> {
+    if (action?.type !== 'setSetlist') {
+        throw new Error('expected setSetlist action');
+    }
+    const result = await handleSetSetlist.execute(action);
+    if (!result) {
+        throw new Error('expected HandlerExecutionResult');
+    }
+    return result;
+}
+
 describe('handleSetSetlist', () => {
     beforeEach(() => {
         setlistProjectRevisionStore.set(0);
         setlistStore.set({ ...defaultSetlistState, items: [] });
     });
 
-    it('writes the replacement, preserves cursor by song id, and bumps the revision only via commit callbacks', () => {
+    it('writes the replacement, preserves cursor by song id, and bumps the revision only via commit callbacks', async () => {
         const initial: SetlistState = {
             name: 'Set A',
             items: [makeItem('a', 'Song A'), makeItem('b', 'Song B'), makeItem('c', 'Song C')],
@@ -54,7 +75,7 @@ describe('handleSetSetlist', () => {
             autoAdvance: true,
             countInBars: 2,
         };
-        const result = handleSetSetlist.execute({
+        const result = await executeSetSetlist({
             type: 'setSetlist',
             payload: { label: 'Reorder setlist', expected, replacement },
         });
@@ -69,14 +90,14 @@ describe('handleSetSetlist', () => {
         if (result.status !== 'written') {
             throw new Error('expected written result');
         }
-        void result.afterCommit?.();
+        await result.afterCommit?.();
         expect(setlistProjectRevisionStore.value).toBe(1);
 
-        void result.afterAmbiguousCommit?.();
+        await result.afterAmbiguousCommit?.();
         expect(setlistProjectRevisionStore.value).toBe(2);
     });
 
-    it('returns conflict without writing when live durable state diverged from expected', () => {
+    it('returns conflict without writing when live durable state diverged from expected', async () => {
         const live: SetlistState = {
             name: 'Peer Set',
             items: [makeItem('peer-1')],
@@ -86,7 +107,7 @@ describe('handleSetSetlist', () => {
         };
         setlistStore.set(live);
 
-        const result = handleSetSetlist.execute({
+        const result = await executeSetSetlist({
             type: 'setSetlist',
             payload: {
                 label: 'Rename setlist: Stale',
@@ -100,7 +121,7 @@ describe('handleSetSetlist', () => {
         expect(setlistProjectRevisionStore.value).toBe(0);
     });
 
-    it('returns no-write when replacement matches current durable state, and reports isNoop accurately', () => {
+    it('returns no-write when replacement matches current durable state, and reports isNoop accurately', async () => {
         const state: SetlistState = {
             name: 'Set A',
             items: [makeItem('a')],
@@ -115,8 +136,8 @@ describe('handleSetSetlist', () => {
             type: 'setSetlist' as const,
             payload: { label: 'Noop', expected: same, replacement: same },
         };
-        expect(handleSetSetlist.isNoop(noopAction)).toBe(true);
-        expect(handleSetSetlist.execute(noopAction)).toEqual({ status: 'no-write' });
+        expect(handleSetSetlist.isNoop?.(noopAction)).toBe(true);
+        expect(await executeSetSetlist(noopAction)).toEqual({ status: 'no-write' });
 
         const divergedNoopPayload = {
             type: 'setSetlist' as const,
@@ -126,10 +147,10 @@ describe('handleSetSetlist', () => {
                 replacement: durableOf(defaultSetlistState),
             },
         };
-        expect(handleSetSetlist.isNoop(divergedNoopPayload)).toBe(false);
+        expect(handleSetSetlist.isNoop?.(divergedNoopPayload)).toBe(false);
     });
 
-    it('keeps the cursor on the active song or clamps cleanly across add, remove, undo, and redo', () => {
+    it('keeps the cursor on the active song or clamps cleanly across add, remove, undo, and redo', async () => {
         const base: SetlistState = {
             name: 'Set',
             items: [makeItem('a'), makeItem('b'), makeItem('c')],
@@ -149,48 +170,50 @@ describe('handleSetSetlist', () => {
             },
         };
         const removeEarlyDesc = handleSetSetlist.describe(removeEarly);
-        expect(handleSetSetlist.execute(removeEarly).status).toBe('written');
+        expect((await executeSetSetlist(removeEarly)).status).toBe('written');
         expect(setlistStore.value?.currentIndex).toBe(1);
         expect(setlistStore.value?.items[1]?.id).toBe('c');
 
         // Undoing keeps 'c' selected at index 2.
-        expect(handleSetSetlist.execute(removeEarlyDesc.inverseAction!).status).toBe('written');
+        expect((await executeSetSetlist(removeEarlyDesc.inverseAction)).status).toBe('written');
         expect(setlistStore.value?.currentIndex).toBe(2);
         expect(setlistStore.value?.items[2]?.id).toBe('c');
 
         // Redoing moves cursor back to index 1 ('c').
-        expect(handleSetSetlist.execute(removeEarlyDesc.redoAction!).status).toBe('written');
+        expect((await executeSetSetlist(removeEarlyDesc.redoAction)).status).toBe('written');
         expect(setlistStore.value?.currentIndex).toBe(1);
         expect(setlistStore.value?.items[1]?.id).toBe('c');
 
         // Removing the current last song clamps cursor to the previous item ('b').
+        const beforeRemoveCurrent = readSetlistState();
         const removeCurrentLast = {
             type: 'setSetlist' as const,
             payload: {
                 label: 'Remove setlist item: c',
-                expected: durableOf(setlistStore.value!),
-                replacement: { ...durableOf(setlistStore.value!), items: [makeItem('b')] },
+                expected: durableOf(beforeRemoveCurrent),
+                replacement: { ...durableOf(beforeRemoveCurrent), items: [makeItem('b')] },
             },
         };
-        expect(handleSetSetlist.execute(removeCurrentLast).status).toBe('written');
+        expect((await executeSetSetlist(removeCurrentLast)).status).toBe('written');
         expect(setlistStore.value?.currentIndex).toBe(0);
         expect(setlistStore.value?.items[0]?.id).toBe('b');
 
         // Removing the last remaining song resets cursor to 0.
+        const beforeRemoveFinal = readSetlistState();
         const removeFinal = {
             type: 'setSetlist' as const,
             payload: {
                 label: 'Remove setlist item: b',
-                expected: durableOf(setlistStore.value!),
-                replacement: { ...durableOf(setlistStore.value!), items: [] },
+                expected: durableOf(beforeRemoveFinal),
+                replacement: { ...durableOf(beforeRemoveFinal), items: [] },
             },
         };
-        expect(handleSetSetlist.execute(removeFinal).status).toBe('written');
+        expect((await executeSetSetlist(removeFinal)).status).toBe('written');
         expect(setlistStore.value?.currentIndex).toBe(0);
         expect(setlistStore.value?.items).toEqual([]);
     });
 
-    it('keeps the cursor on a song the performer stepped to during undo and redo of an add', () => {
+    it('keeps the cursor on a song the performer stepped to during undo and redo of an add', async () => {
         const initial: SetlistState = {
             name: 'Set',
             items: [makeItem('a'), makeItem('b')],
@@ -209,16 +232,16 @@ describe('handleSetSetlist', () => {
             },
         };
         const desc = handleSetSetlist.describe(addAction);
-        expect(handleSetSetlist.execute(addAction).status).toBe('written');
+        expect((await executeSetSetlist(addAction)).status).toBe('written');
 
         // Performer steps to 'b' (index 1).
-        setlistStore.set({ ...setlistStore.value!, currentIndex: 1 });
+        setlistStore.set({ ...readSetlistState(), currentIndex: 1 });
 
-        expect(handleSetSetlist.execute(desc.inverseAction!).status).toBe('written');
+        expect((await executeSetSetlist(desc.inverseAction)).status).toBe('written');
         expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b']);
         expect(setlistStore.value?.currentIndex).toBe(1);
 
-        expect(handleSetSetlist.execute(desc.redoAction!).status).toBe('written');
+        expect((await executeSetSetlist(desc.redoAction)).status).toBe('written');
         expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b', 'c']);
         expect(setlistStore.value?.currentIndex).toBe(1);
     });
