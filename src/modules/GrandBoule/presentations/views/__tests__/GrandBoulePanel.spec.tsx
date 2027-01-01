@@ -219,17 +219,17 @@ describe('GrandBoulePanel', () => {
             allNotesOff: vi.fn(),
         };
         const view = render(<GrandBoulePanel deviceId="dev-1" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Piano keyboard' }));
-        expect(screen.getByText('Click the piano keys to audition notes.')).toBeInTheDocument();
+        const svg = screen.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' });
+        expect(svg).toBeInTheDocument();
         expect(screen.getByText('Engine idle')).toBeInTheDocument();
         runtime.nodes = [{ deviceId: 'dev-1', grandBouleControls: controls }];
         await act(() => bus.emit('audioDevice.loaded', { deviceId: 'dev-1', deviceType: 'grand-boule' }));
         expect(screen.getByText('Engine ready')).toBeInTheDocument();
-        const canvas = screen.getByLabelText('Grand Boule interactive piano');
-        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
-        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
-        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 584));
+        fireEvent.pointerDown(svg, { pointerId: 1, clientX: 35, clientY: 51 });
+        fireEvent.pointerUp(svg, { pointerId: 1 });
         expect(controls.startPreviewNote).toHaveBeenCalledExactlyOnceWith(23, 0.8);
+        expect(screen.getByText('Last note, velocity 102')).toBeInTheDocument();
         expect(releaseOriginal).toHaveBeenCalledOnce();
         expect(controls.noteOn).not.toHaveBeenCalled();
         expect(controls.noteOff).not.toHaveBeenCalled();
@@ -254,8 +254,8 @@ describe('GrandBoulePanel', () => {
         runtime.nodes = [{ deviceId: 'dev-1', grandBouleControls: replacement }];
         await act(() => bus.emit('audioDevice.loaded', { deviceId: 'dev-1', deviceType: 'grand-boule' }));
         expect(replacement.setParam).toHaveBeenCalled();
-        fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 220, clientY: 400 });
-        fireEvent.pointerUp(canvas, { pointerId: 2 });
+        fireEvent.pointerDown(svg, { pointerId: 2, clientX: 35, clientY: 153 });
+        fireEvent.pointerUp(svg, { pointerId: 2 });
         expect(replacement.startPreviewNote).toHaveBeenCalledExactlyOnceWith(40, 0.8);
         expect(releaseReplacement).toHaveBeenCalledOnce();
         expect(releaseOriginal).toHaveBeenCalledOnce();
@@ -364,111 +364,157 @@ describe('GrandBoulePanel', () => {
         expect(screen.getByText('Engine idle')).toBeInTheDocument();
     });
 
-    it('opens controls-first and mounts each optional visualization only when revealed', () => {
+    it('renders the Strings screen by default and switches between Strings and Spectrum', () => {
         render(<GrandBoulePanel deviceId="dev-1" />);
 
         const controls = within(screen.getByRole('region', { name: 'Grand Boule controls' }));
-        const piano = controls.getByRole('button', { name: 'Piano keyboard' });
-        const strings = controls.getByRole('button', { name: 'String activity' });
-        const spectrum = controls.getByRole('button', { name: 'Spectrum history' });
-        for (const button of [piano, strings, spectrum]) {
-            expect(button).toHaveAttribute('aria-expanded', 'false');
-        }
-        expect(screen.queryByLabelText('Grand Boule interactive piano')).not.toBeInTheDocument();
-        expect(screen.queryByLabelText('Grand Boule string vibration visualisation')).not.toBeInTheDocument();
-        expect(screen.queryByLabelText('Grand Boule spectral waterfall')).not.toBeInTheDocument();
+        const stringsToggle = controls.getByRole('button', { name: 'Strings' });
+        const spectrumToggle = controls.getByRole('button', { name: 'Spectrum' });
+        expect(stringsToggle).toHaveAttribute('aria-pressed', 'true');
+        expect(spectrumToggle).toHaveAttribute('aria-pressed', 'false');
+        expect(controls.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' })).toBeVisible();
         expect(screen.queryByText('No track analyser is available.')).not.toBeInTheDocument();
 
-        fireEvent.click(piano);
-        expect(piano).toHaveAttribute('aria-expanded', 'true');
-        expect(screen.getByText('Click the piano keys to audition notes.')).toBeVisible();
-        expect(screen.getByLabelText('Grand Boule interactive piano')).toBeVisible();
-        fireEvent.click(strings);
-        expect(strings).toHaveAttribute('aria-expanded', 'true');
-        expect(screen.getByText(/No notes are sounding/)).toBeVisible();
-        expect(screen.getByLabelText('Grand Boule string vibration visualisation')).toBeVisible();
-        fireEvent.click(spectrum);
-        expect(spectrum).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(spectrumToggle);
+        expect(spectrumToggle).toHaveAttribute('aria-pressed', 'true');
+        expect(stringsToggle).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByText('No track analyser is available.')).toBeVisible();
+        expect(
+            screen.queryByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' })
+        ).not.toBeInTheDocument();
 
-        fireEvent.click(piano);
-        expect(piano).toHaveAttribute('aria-expanded', 'false');
-        expect(screen.queryByLabelText('Grand Boule interactive piano')).not.toBeInTheDocument();
-        expect(screen.getByLabelText('Grand Boule string vibration visualisation')).toBeVisible();
+        fireEvent.click(stringsToggle);
+        expect(stringsToggle).toHaveAttribute('aria-pressed', 'true');
+        expect(controls.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' })).toBeVisible();
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('keeps the focusable piano disclosure open until the last preview pointer releases', () => {
+    it('tracks multiple preview pointers on the Strings screen until the last pointer releases', () => {
+        const releaseA = vi.fn();
+        const releaseB = vi.fn();
+        const startPreviewNote = vi.fn().mockReturnValueOnce(releaseA).mockReturnValueOnce(releaseB);
+        projectTrackState.current = {
+            tracks: [{ id: 'track-1', devices: [{ id: 'dev-1', parameterValues: {} }] }],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        };
+        runtime.nodes = [
+            {
+                deviceId: 'dev-1',
+                grandBouleControls: {
+                    ready: true,
+                    retirement: new AbortController().signal,
+                    startPreviewNote,
+                    noteOn: vi.fn(),
+                    noteOff: vi.fn(),
+                    noteOnMidi2: vi.fn(),
+                    setParam: vi.fn(),
+                    setSustain: vi.fn(),
+                    setUnaCorda: vi.fn(),
+                    setSostenuto: vi.fn(),
+                    setTemperament: vi.fn(),
+                    allNotesOff: vi.fn(),
+                },
+            },
+        ];
         render(<GrandBoulePanel deviceId="dev-1" />);
-        const piano = screen.getByRole('button', { name: 'Piano keyboard' });
-        piano.focus();
-        expect(piano).toHaveFocus();
-        fireEvent.click(piano);
 
-        const canvas = screen.getByLabelText('Grand Boule interactive piano');
-        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
-        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
-        expect(piano).toHaveAttribute('aria-disabled', 'true');
-        expect(piano).toHaveFocus();
-        fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 220, clientY: 400 });
-        fireEvent.click(piano);
-        expect(piano).toHaveAttribute('aria-expanded', 'true');
-        expect(canvas).toBeVisible();
+        const svg = screen.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' });
+        vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 584));
+        fireEvent.pointerDown(svg, { pointerId: 1, clientX: 35, clientY: 51 });
+        fireEvent.pointerDown(svg, { pointerId: 2, clientX: 35, clientY: 153 });
+        expect(startPreviewNote).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('status')).toHaveTextContent('Playing B0, E2');
 
-        fireEvent.pointerUp(canvas, { pointerId: 1 });
-        expect(piano).toHaveAttribute('aria-disabled', 'true');
-        fireEvent.click(piano);
-        expect(canvas).toBeVisible();
+        fireEvent.pointerUp(svg, { pointerId: 1 });
+        expect(releaseA).toHaveBeenCalledOnce();
+        expect(releaseB).not.toHaveBeenCalled();
 
         fireEvent.pointerCancel(window, { pointerId: 2 });
-        expect(piano).not.toHaveAttribute('aria-disabled', 'true');
-        fireEvent.click(piano);
-        expect(piano).toHaveAttribute('aria-expanded', 'false');
-        expect(canvas).not.toBeInTheDocument();
+        expect(releaseB).toHaveBeenCalledOnce();
     });
 
     it.each(['blur', 'lostpointercapture'])(
-        'makes the piano disclosure usable after %s without a pointer release',
+        'releases a held Strings screen preview after %s without a pointer release',
         (interruption) => {
+            const release = vi.fn();
+            projectTrackState.current = {
+                tracks: [{ id: 'track-1', devices: [{ id: 'dev-1', parameterValues: {} }] }],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            };
+            runtime.nodes = [
+                {
+                    deviceId: 'dev-1',
+                    grandBouleControls: {
+                        ready: true,
+                        retirement: new AbortController().signal,
+                        startPreviewNote: vi.fn(() => release),
+                        noteOn: vi.fn(),
+                        noteOff: vi.fn(),
+                        noteOnMidi2: vi.fn(),
+                        setParam: vi.fn(),
+                        setSustain: vi.fn(),
+                        setUnaCorda: vi.fn(),
+                        setSostenuto: vi.fn(),
+                        setTemperament: vi.fn(),
+                        allNotesOff: vi.fn(),
+                    },
+                },
+            ];
             render(<GrandBoulePanel deviceId="dev-1" />);
-            const piano = screen.getByRole('button', { name: 'Piano keyboard' });
-            fireEvent.click(piano);
-            const canvas = screen.getByLabelText('Grand Boule interactive piano');
-            vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
-            fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
-            expect(piano).toHaveAttribute('aria-disabled', 'true');
+            const svg = screen.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' });
+            vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 584));
+            fireEvent.pointerDown(svg, { pointerId: 1, clientX: 35, clientY: 51 });
 
             if (interruption === 'blur') {
                 fireEvent.blur(window);
             } else {
-                fireEvent(canvas, new PointerEvent(interruption, { bubbles: true, pointerId: 1 }));
+                fireEvent(svg, new PointerEvent(interruption, { bubbles: true, pointerId: 1 }));
             }
 
-            expect(piano).not.toHaveAttribute('aria-disabled', 'true');
-            expect(canvas).toBeVisible();
-            fireEvent.click(piano);
-            expect(piano).toHaveAttribute('aria-expanded', 'false');
-            expect(canvas).not.toBeInTheDocument();
+            expect(release).toHaveBeenCalledOnce();
         }
     );
 
-    it('clears the disclosure lock when a different device takes over the panel', () => {
+    it('releases held preview and clears last note when a different device takes over the panel', () => {
+        const release = vi.fn();
+        projectTrackState.current = {
+            tracks: [{ id: 'track-1', devices: [{ id: 'dev-1', parameterValues: {} }] }],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        };
+        runtime.nodes = [
+            {
+                deviceId: 'dev-1',
+                grandBouleControls: {
+                    ready: true,
+                    retirement: new AbortController().signal,
+                    startPreviewNote: vi.fn(() => release),
+                    noteOn: vi.fn(),
+                    noteOff: vi.fn(),
+                    noteOnMidi2: vi.fn(),
+                    setParam: vi.fn(),
+                    setSustain: vi.fn(),
+                    setUnaCorda: vi.fn(),
+                    setSostenuto: vi.fn(),
+                    setTemperament: vi.fn(),
+                    allNotesOff: vi.fn(),
+                },
+            },
+        ];
         const { rerender } = render(<GrandBoulePanel deviceId="dev-1" />);
-        const piano = screen.getByRole('button', { name: 'Piano keyboard' });
-        fireEvent.click(piano);
-        const canvas = screen.getByLabelText('Grand Boule interactive piano');
-        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
-        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
-        expect(piano).toHaveAttribute('aria-disabled', 'true');
+        const svg = screen.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' });
+        vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 584));
+        fireEvent.pointerDown(svg, { pointerId: 1, clientX: 35, clientY: 51 });
+        expect(screen.getByText('Last note, velocity 102')).toBeInTheDocument();
 
         rerender(<GrandBoulePanel deviceId="dev-2" />);
-        expect(canvas).not.toBeInTheDocument();
-        expect(piano).not.toHaveAttribute('aria-disabled', 'true');
-        fireEvent.click(piano);
-        expect(piano).toHaveAttribute('aria-expanded', 'false');
+        expect(release).toHaveBeenCalledOnce();
+        expect(screen.queryByText(/Last note, velocity/)).not.toBeInTheDocument();
     });
 
-    it('switches named tabs while keeping header controls and a held piano mounted', () => {
+    it('switches named tabs while keeping header controls and the Strings screen mounted', () => {
         render(<GrandBoulePanel deviceId="dev-1" />);
 
         const controls = within(screen.getByRole('region', { name: 'Grand Boule controls' }));
@@ -485,11 +531,9 @@ describe('GrandBoulePanel', () => {
         expect(controls.getByRole('group', { name: 'Preset' })).toHaveTextContent(/^Classic Miche$/);
         expect(controls.queryByRole('slider', { name: 'Velocity Curve' })).not.toBeInTheDocument();
 
-        const piano = controls.getByRole('button', { name: 'Piano keyboard' });
-        fireEvent.click(piano);
-        const canvas = controls.getByLabelText('Grand Boule interactive piano');
-        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
-        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+        const svg = controls.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' });
+        vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 584));
+        fireEvent.pointerDown(svg, { pointerId: 1, clientX: 35, clientY: 51 });
 
         controllerTab.focus();
         fireEvent.click(controllerTab);
@@ -498,18 +542,16 @@ describe('GrandBoulePanel', () => {
         expect(pianoTab).toHaveAttribute('aria-selected', 'false');
         expect(controls.getByRole('slider', { name: 'Velocity Curve' })).toBeVisible();
         expect(controls.queryByRole('slider', { name: 'Sustain' })).not.toBeInTheDocument();
-        expect(piano).toHaveAttribute('aria-disabled', 'true');
-        expect(canvas).toBeInTheDocument();
-        expect(canvas).not.toBeVisible();
+        expect(svg).toBeInTheDocument();
+        expect(svg).not.toBeVisible();
         expect(controls.getByRole('group', { name: 'Preset' })).toHaveTextContent(/^Classic Miche$/);
         expect(controls.getByRole('button', { name: 'Panic' })).toBeVisible();
 
-        fireEvent.pointerUp(canvas, { pointerId: 1 });
-        expect(piano).not.toHaveAttribute('aria-disabled', 'true');
+        fireEvent.pointerUp(svg, { pointerId: 1 });
         fireEvent.click(pianoTab);
         expect(sustain).toBeVisible();
-        expect(controls.getByLabelText('Grand Boule interactive piano')).toBe(canvas);
-        expect(canvas).toBeVisible();
+        expect(controls.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' })).toBe(svg);
+        expect(svg).toBeVisible();
         expect(controls.queryByRole('slider', { name: 'Velocity Curve' })).not.toBeInTheDocument();
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });

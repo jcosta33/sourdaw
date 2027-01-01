@@ -138,23 +138,19 @@ describe('GrandBoulePanel MIDI pedal subscription', () => {
         pedalWrites.ready = true;
         pedalWrites.startPreviewNote.mockReturnValue(release);
         render(<GrandBoulePanel deviceId="panel-midi-A" />);
-        const disclosure = screen.getByRole('button', { name: 'Piano keyboard' });
-        fireEvent.click(disclosure);
-        const canvas = screen.getByLabelText('Grand Boule interactive piano');
-        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
-        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+        const svg = screen.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' });
+        vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 584));
+        fireEvent.pointerDown(svg, { pointerId: 1, clientX: 35, clientY: 51 });
         expect(screen.getByRole('status')).toHaveTextContent('Playing');
-        expect(disclosure).toHaveAttribute('aria-disabled', 'true');
         if (event === 'blur') {
             fireEvent.blur(window);
         } else {
-            fireEvent(canvas, new PointerEvent(event, { bubbles: true, pointerId: 1 }));
+            fireEvent(svg, new PointerEvent(event, { bubbles: true, pointerId: 1 }));
         }
         expect(release).toHaveBeenCalledOnce();
-        expect(disclosure).not.toHaveAttribute('aria-disabled', 'true');
-        fireEvent.click(disclosure);
-        expect(canvas).not.toBeInTheDocument();
-        fireEvent.click(disclosure);
+        fireEvent.click(screen.getByRole('button', { name: 'Spectrum' }));
+        expect(svg).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Strings' }));
         expect(screen.getByRole('status')).toHaveTextContent('No notes playing');
         fireEvent.pointerUp(window, { pointerId: 1 });
         expect(release).toHaveBeenCalledOnce();
@@ -167,11 +163,9 @@ describe('GrandBoulePanel MIDI pedal subscription', () => {
         pedalWrites.startPreviewNote.mockReturnValue(release);
         render(<GrandBoulePanel deviceId={deviceId} />);
 
-        const disclosure = screen.getByRole('button', { name: 'Piano keyboard' });
-        fireEvent.click(disclosure);
-        const canvas = screen.getByLabelText('Grand Boule interactive piano');
-        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
-        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+        const svg = screen.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' });
+        vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 584));
+        fireEvent.pointerDown(svg, { pointerId: 1, clientX: 35, clientY: 51 });
         expect(pedalWrites.startPreviewNote).toHaveBeenCalledExactlyOnceWith({ midiNote: 23, velocity: 0.8 });
         await act(() => testEventBus.emit('midi.noteOn', { deviceId, midiNote: 60, velocity: 0.5 }));
         const status = screen.getByRole('status');
@@ -180,12 +174,10 @@ describe('GrandBoulePanel MIDI pedal subscription', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Panic' }));
         expect(pedalWrites.allNotesOff).toHaveBeenCalledOnce();
         expect(status).toHaveTextContent('No notes playing');
-        expect(disclosure).toHaveAttribute('aria-disabled', 'true');
         expect(release).not.toHaveBeenCalled();
 
-        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        fireEvent.pointerUp(svg, { pointerId: 1 });
         expect(release).toHaveBeenCalledOnce();
-        expect(disclosure).not.toHaveAttribute('aria-disabled', 'true');
         expect(status).toHaveTextContent('No notes playing');
     });
 
@@ -194,10 +186,9 @@ describe('GrandBoulePanel MIDI pedal subscription', () => {
         pedalWrites.ready = true;
         pedalWrites.startPreviewNote.mockReturnValue(release);
         render(<GrandBoulePanel deviceId="panel-midi-A" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Piano keyboard' }));
-        const canvas = screen.getByLabelText('Grand Boule interactive piano');
-        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
-        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+        const svg = screen.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' });
+        vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 584));
+        fireEvent.pointerDown(svg, { pointerId: 1, clientX: 35, clientY: 51 });
         const note = pedalWrites.startPreviewNote.mock.calls[0]?.[0].midiNote;
         if (note === undefined) {
             throw new Error('preview did not start');
@@ -205,7 +196,7 @@ describe('GrandBoulePanel MIDI pedal subscription', () => {
         await act(async () => {
             await testEventBus.emit('midi.noteOn', { deviceId: 'panel-midi-A', midiNote: note, velocity: 0.5 });
         });
-        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        fireEvent.pointerUp(svg, { pointerId: 1 });
         expect(release).toHaveBeenCalledOnce();
         expect(screen.getByRole('status')).toHaveTextContent('Playing');
         await act(async () => {
