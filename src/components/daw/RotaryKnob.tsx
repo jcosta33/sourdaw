@@ -338,7 +338,10 @@ export const RotaryKnob = ({
         };
     });
 
-    useDragInterruption({ settleRef: settleGestureRef, syncVisualRef: syncDrivenVisualRef });
+    useDragInterruption({
+        onSettle: () => settleGestureRef.current(),
+        onSyncVisual: () => syncDrivenVisualRef.current(),
+    });
 
     // Every render, not only the ones where `value` changed: the divergence to
     // repair is a controlled owner refusing the requested value, which leaves the

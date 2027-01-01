@@ -1,11 +1,19 @@
-import { type RefObject, useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 export type UseDragInterruptionOptions = {
-    settleRef: RefObject<() => void>;
-    syncVisualRef: RefObject<() => void>;
+    onSettle: () => void;
+    onSyncVisual: () => void;
 };
 
-export function useDragInterruption({ settleRef, syncVisualRef }: UseDragInterruptionOptions): void {
+export function useDragInterruption({ onSettle, onSyncVisual }: UseDragInterruptionOptions): void {
+    const settleRef = useRef<() => void>(() => {});
+    const syncVisualRef = useRef<() => void>(() => {});
+
+    useLayoutEffect(() => {
+        settleRef.current = onSettle;
+        syncVisualRef.current = onSyncVisual;
+    });
+
     useEffect(() => {
         const handleWindowBlur = (): void => {
             settleRef.current();
@@ -25,5 +33,5 @@ export function useDragInterruption({ settleRef, syncVisualRef }: UseDragInterru
             window.removeEventListener('blur', handleWindowBlur);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
-    }, [settleRef, syncVisualRef]);
+    }, []);
 }

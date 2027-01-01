@@ -239,7 +239,10 @@ export const Fader = ({
     });
 
     // audit M-082: a drag interrupted by a window/tab switch never sees pointerup.
-    useDragInterruption({ settleRef: finalizeDragRef, syncVisualRef: syncDrivenVisualRef });
+    useDragInterruption({
+        onSettle: () => finalizeDragRef.current(),
+        onSyncVisual: () => syncDrivenVisualRef.current(),
+    });
 
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0 || !trackRef.current) {
