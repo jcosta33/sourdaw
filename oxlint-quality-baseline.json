@@ -12812,14 +12812,6 @@
             "count": 1
         }
     },
-    "src/modules/Setlist/useCases/setlist/advanceSetlistItemEnd.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Setlist/useCases/setlist/applySetlistItemTransport.ts": {
         "eslint/complexity": {
             "count": 1
@@ -14003,11 +13995,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 2
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/components/SourdawLogo.tsx": {

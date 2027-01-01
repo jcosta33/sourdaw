@@ -244,4 +244,116 @@ describe('projectSectionRenderConfirmation', () => {
         expect(projected.incompleteSectionRenders).toEqual({ jobs: [JOB], missingJobIds: [JOB.jobId] });
         expect(projected.performedSectionRenderJobIds).toEqual(new Set());
     });
+
+    it('formats the post-confirm receipt without raw identifiers or command metadata while preserving structured executions', () => {
+        mocks.getArtifacts.mockReturnValue([EXACT_ARTIFACT]);
+        const confirmation = createConfirmation();
+        const renderAction = confirmation.approvalSnapshot.actions[0];
+        if (!renderAction) {
+            throw new Error('Expected render action');
+        }
+        const removeDeviceAction = {
+            type: 'removeDevice',
+            payload: { deviceId: 'device-old-reverb' },
+        } satisfies AppAction;
+        const removeTrackAction = {
+            type: 'removeTrack',
+            payload: { trackId: 'track-scratch' },
+        } satisfies AppAction;
+        const removeDeviceCommand = createRenderCommand(
+            removeDeviceAction,
+            'Remove device "Room Reverb" from "Vocals (track 2)"'
+        );
+        const removeTrackCommand = createRenderCommand(removeTrackAction, 'Remove track "Scratch"');
+        const renderCommand = createRenderCommand(renderAction, 'Render Verse');
+        confirmation.approvalSnapshot = {
+            actions: [removeDeviceAction, removeTrackAction, renderAction],
+            actionLabels: [
+                'Remove device "Room Reverb" from "Vocals (track 2)"',
+                'Remove track "Scratch"',
+                'Render "Verse" beats 0–16 at 44100 Hz with 0.5 s tail',
+            ],
+            protectedUnchanged: [{ id: 'track-parallel', name: 'Parallel Compression' }],
+            commandEnvelopes: [
+                serializeVersionedCommandEnvelope(removeDeviceCommand),
+                serializeVersionedCommandEnvelope(removeTrackCommand),
+                serializeVersionedCommandEnvelope(renderCommand),
+            ],
+        };
+        confirmation.executedActions = [
+            {
+                actionType: 'removeDevice',
+                commandId: removeDeviceCommand.commandId,
+                commandSchemaVersion: removeDeviceCommand.schemaVersion,
+                label: 'Remove device "Room Reverb" from "Vocals (track 2)"',
+                executionKind: 'project',
+                affectedIds: ['device-old-reverb', 'track-vocals-2'],
+                outcome: 'committed',
+                applicationAssigned: {
+                    ids: [{ field: 'commandId', value: removeDeviceCommand.commandId }],
+                    timestamps: [{ field: 'issuedAt', value: 100 }],
+                },
+            },
+            {
+                actionType: 'removeTrack',
+                commandId: removeTrackCommand.commandId,
+                commandSchemaVersion: removeTrackCommand.schemaVersion,
+                label: 'Remove track "Scratch"',
+                executionKind: 'project',
+                affectedIds: ['track-scratch'],
+                outcome: 'committed',
+                applicationAssigned: {
+                    ids: [{ field: 'commandId', value: removeTrackCommand.commandId }],
+                    timestamps: [{ field: 'issuedAt', value: 101 }],
+                },
+            },
+            {
+                actionType: 'renderProjectSections',
+                commandId: renderCommand.commandId,
+                commandSchemaVersion: renderCommand.schemaVersion,
+                label: 'Render "Verse" beats 0–16 at 44100 Hz with 0.5 s tail',
+                executionKind: 'project',
+                affectedIds: [JOB.sectionId, JOB.jobId],
+                outcome: 'committed',
+                applicationAssigned: {
+                    ids: [{ field: 'commandId', value: renderCommand.commandId }],
+                    timestamps: [{ field: 'issuedAt', value: 102 }],
+                },
+            },
+        ];
+
+        const projected = projectSectionRenderConfirmation({ confirmation });
+
+        expect(projected.receipt).toBe(
+            [
+                '- **removeDevice**: Remove device "Room Reverb" from "Vocals (track 2)"',
+                '  - Outcome: committed',
+                '- **removeTrack**: Remove track "Scratch"',
+                '  - Outcome: committed',
+                '- **renderProjectSections**: Render "Verse" beats 0–16 at 44100 Hz with 0.5 s tail',
+                '  - Outcome: committed',
+                '',
+                'Protected unchanged: "Parallel Compression"',
+            ].join('\n')
+        );
+        expect(projected.receipt).not.toContain('Affected IDs:');
+        expect(projected.receipt).not.toContain('Command: v');
+        expect(projected.receipt).not.toContain('Application-assigned IDs:');
+        expect(projected.receipt).not.toContain('Application-assigned timestamps:');
+        expect(projected.receipt).not.toMatch(
+            /\b(?:track|clip|bus|dev|device|section|marker|layer|region|job|render|cmd)-[a-z0-9-]+/iu
+        );
+        expect(projected.executions[0]).toMatchObject({
+            commandId: removeDeviceCommand.commandId,
+            affectedIds: ['device-old-reverb', 'track-vocals-2'],
+        });
+        expect(projected.executions[1]).toMatchObject({
+            commandId: removeTrackCommand.commandId,
+            affectedIds: ['track-scratch'],
+        });
+        expect(projected.executions[2]).toMatchObject({
+            commandId: renderCommand.commandId,
+            affectedIds: [JOB.sectionId, JOB.jobId],
+        });
+    });
 });

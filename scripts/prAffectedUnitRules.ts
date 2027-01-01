@@ -155,6 +155,8 @@ type SummaryPathPair = {
     newPath: string;
 };
 
+type ChangeRole = 'modified' | 'added' | 'deleted' | 'renamed-new';
+
 type ChangeClassification =
     | { kind: 'full'; reason: AffectedUnitReason }
     | { kind: 'outside'; reason: AffectedUnitReason }
@@ -174,10 +176,12 @@ function bracePathSide(prefix: string, middle: string, suffix: string): string {
 
 function regularCreateModePath(line: string): string | undefined {
     const create = /^create mode (?:100644|100755) (.+)$/u.exec(line);
-    if (create === null) {
-        return undefined;
-    }
-    return create[1];
+    return create === null ? undefined : create[1];
+}
+
+function regularDeleteModePath(line: string): string | undefined {
+    const remove = /^delete mode (?:100644|100755) (.+)$/u.exec(line);
+    return remove === null ? undefined : remove[1];
 }
 
 function regularCreateModePathsFrom(summaryLines: readonly string[]): Set<string> {
@@ -191,6 +195,10 @@ function regularCreateModePathsFrom(summaryLines: readonly string[]): Set<string
     return paths;
 }
 
+function incrementCount(counts: Map<string, number>, key: string): void {
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+}
+
 function pathCounts(
     changes: readonly ChangedRecord[],
     matches: (change: ChangedRecord) => boolean
@@ -200,7 +208,7 @@ function pathCounts(
         if (!matches(change)) {
             continue;
         }
-        counts.set(change.path, (counts.get(change.path) ?? 0) + 1);
+        incrementCount(counts, change.path);
     }
     return counts;
 }
@@ -296,25 +304,11 @@ function consumeEndpoint(path: string, endpointCounts: Map<string, number>): boo
     return true;
 }
 
-function renameOrCopyEndpointCounts(
-    line: string,
-    representation: DiffSummaryRepresentation
-): Map<string, number> | undefined {
-    if (line.startsWith('rename ')) {
-        return representation.renameEndpointCounts;
-    }
-    if (line.startsWith('copy ')) {
-        return representation.copyEndpointCounts;
-    }
-    return undefined;
-}
-
-/** Accept a summary line against matching change records, consuming each matching record once. */
+/** Accept a non-rename/non-delete summary line against matching change records, consuming each matching record once. */
 function consumeDiffSummaryLine(line: string, representation: DiffSummaryRepresentation): boolean {
-    const renameOrCopyCounts = renameOrCopyEndpointCounts(line, representation);
-    if (renameOrCopyCounts !== undefined) {
+    if (line.startsWith('copy ')) {
         const pair = summaryPathPair(line);
-        return pair !== undefined && consumePathPair(pair, renameOrCopyCounts);
+        return pair !== undefined && consumePathPair(pair, representation.copyEndpointCounts);
     }
 
     const createPath = regularCreateModePath(line);
@@ -322,52 +316,65 @@ function consumeDiffSummaryLine(line: string, representation: DiffSummaryReprese
         return consumeEndpoint(createPath, representation.addedPathCounts);
     }
 
-    const remove = /^delete mode \S+ (.+)$/u.exec(line);
-    if (remove !== null) {
-        const path = remove[1];
-        return path !== undefined && consumeEndpoint(path, representation.deletedPathCounts);
-    }
-
     return false;
 }
 
-function classifyGuardedChange(change: ChangedRecord, configDependencySet: ReadonlySet<string>): ChangeClassification {
-    if (change.status !== 'M' && change.status !== 'A') {
-        return {
-            kind: 'full',
-            reason: { code: 'change-status-not-modified', path: change.path, detail: change.status },
-        };
+function resolveChangeRole(
+    change: ChangedRecord,
+    renameOldPathCounts: Map<string, number>,
+    renameNewPathCounts: Map<string, number>
+): ChangeRole | undefined {
+    if (change.status === 'M') {
+        return 'modified';
     }
-    if (isGlobalConfigInput(change.path)) {
-        return { kind: 'full', reason: { code: 'global-config-input', path: change.path } };
+    if (change.status === 'A') {
+        return 'added';
     }
-    if (configDependencySet.has(change.path)) {
+    if (change.status === 'D') {
+        return 'deleted';
+    }
+    if (change.status.startsWith('R')) {
+        if (consumeEndpoint(change.path, renameOldPathCounts)) {
+            return 'deleted';
+        }
+        if (consumeEndpoint(change.path, renameNewPathCounts)) {
+            return 'renamed-new';
+        }
+    }
+    return undefined;
+}
+
+function classifyGuardedPath(path: string, configDependencySet: ReadonlySet<string>): ChangeClassification {
+    if (isGlobalConfigInput(path)) {
+        return { kind: 'full', reason: { code: 'global-config-input', path } };
+    }
+    if (configDependencySet.has(path)) {
         return {
             kind: 'full',
             reason: {
                 code: 'global-config-input',
-                path: change.path,
+                path,
                 detail: 'resolved Vite config dependency',
             },
         };
     }
-    if (TEST_RUNNER_INPUT_PATHS.has(change.path)) {
-        return { kind: 'full', reason: { code: 'test-runner-input', path: change.path } };
+    if (TEST_RUNNER_INPUT_PATHS.has(path)) {
+        return { kind: 'full', reason: { code: 'test-runner-input', path } };
     }
-    if (isSelectorInputPath(change.path)) {
-        return { kind: 'full', reason: { code: 'selector-self-change', path: change.path } };
+    if (isSelectorInputPath(path)) {
+        return { kind: 'full', reason: { code: 'selector-self-change', path } };
     }
-    if (isWorkflowInput(change.path)) {
-        return { kind: 'full', reason: { code: 'workflow-self-change', path: change.path } };
+    if (isWorkflowInput(path)) {
+        return { kind: 'full', reason: { code: 'workflow-self-change', path } };
     }
-    if (isOutsideV1UnitInput(change.path)) {
-        return { kind: 'outside', reason: { code: 'outside-v1-scope', path: change.path } };
+    if (isOutsideV1UnitInput(path)) {
+        return { kind: 'outside', reason: { code: 'outside-v1-scope', path } };
     }
-    if (change.path.startsWith(V1_UNIT_SPEC_ROOT)) {
-        if (EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.includes(change.path)) {
-            return { kind: 'full', reason: { code: 'existing-runner-excluded', path: change.path } };
+    if (path.startsWith(V1_UNIT_SPEC_ROOT)) {
+        if (EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.includes(path)) {
+            return { kind: 'full', reason: { code: 'existing-runner-excluded', path } };
         }
-        if (isV1UnitSpecPath(change.path)) {
+        if (isV1UnitSpecPath(path)) {
             return { kind: 'v1-spec' };
         }
         return { kind: 'v1-source' };
@@ -377,7 +384,7 @@ function classifyGuardedChange(change: ChangedRecord, configDependencySet: Reado
 
 function inputAdmissionFailure(
     path: string,
-    representation: DiffSummaryRepresentation,
+    isAdded: boolean,
     regularCreateModePaths: ReadonlySet<string>
 ): AffectedUnitReason | undefined {
     if (path.includes('?') || path.includes('#')) {
@@ -387,7 +394,7 @@ function inputAdmissionFailure(
             detail: 'Vitest related query treats ? and # as query or fragment',
         };
     }
-    if (representation.addedPathCounts.has(path) && !regularCreateModePaths.has(path)) {
+    if (isAdded && !regularCreateModePaths.has(path)) {
         return {
             code: 'added-file-mode-unproven',
             path,
@@ -398,11 +405,12 @@ function inputAdmissionFailure(
 }
 
 /**
- * Classify changed paths for v1: modified inputs and added files pass the safety checks into
- * graph classification, and every input outside src that is not documentation or a proven
- * v1-independent tooling/test/legal path does too. Those proven classes are not-applicable;
- * unsupported statuses and diff-summary lines that the change records do not represent force a
- * full fallback.
+ * Classify changed paths for v1: modified inputs, added files, and the new paths of verified
+ * renames pass the safety checks into graph classification, and every input outside src that is
+ * not documentation or a proven v1-independent tooling/test/legal path does too. Those proven
+ * classes are not-applicable; deletions and rename source paths pass path guards and are then
+ * dropped from graph queries. Unsupported statuses (including unexplained rename records) and
+ * diff-summary lines that the change records do not represent force a full fallback.
  */
 export function classifyAffectedUnitChanges(
     changes: readonly ChangedRecord[],
@@ -418,9 +426,43 @@ export function classifyAffectedUnitChanges(
     const summaryLines = normalizeDiffSummary(diffSummary.join('\n'));
     const regularCreateModePaths = regularCreateModePathsFrom(summaryLines);
     const representedByChanges = diffSummaryRepresentation(canonicalChanges);
+    const renameOldPathCounts = new Map<string, number>();
+    const renameNewPathCounts = new Map<string, number>();
+    const regularDeleteModePathCounts = new Map<string, number>();
+
+    for (const line of summaryLines) {
+        if (line.startsWith('rename ')) {
+            const pair = summaryPathPair(line);
+            if (pair !== undefined && consumePathPair(pair, representedByChanges.renameEndpointCounts)) {
+                incrementCount(renameOldPathCounts, pair.oldPath);
+                incrementCount(renameNewPathCounts, pair.newPath);
+                continue;
+            }
+            fullReasons.push({ code: 'diff-summary-change', detail: line });
+            continue;
+        }
+        const deletePath = regularDeleteModePath(line);
+        if (deletePath !== undefined) {
+            if (consumeEndpoint(deletePath, representedByChanges.deletedPathCounts)) {
+                incrementCount(regularDeleteModePathCounts, deletePath);
+                continue;
+            }
+            fullReasons.push({ code: 'diff-summary-change', detail: line });
+            continue;
+        }
+        if (consumeDiffSummaryLine(line, representedByChanges)) {
+            continue;
+        }
+        fullReasons.push({ code: 'diff-summary-change', detail: line });
+    }
 
     for (const change of canonicalChanges) {
-        const classification = classifyGuardedChange(change, configDependencySet);
+        const role = resolveChangeRole(change, renameOldPathCounts, renameNewPathCounts);
+        if (role === undefined) {
+            fullReasons.push({ code: 'change-status-not-modified', path: change.path, detail: change.status });
+            continue;
+        }
+        const classification = classifyGuardedPath(change.path, configDependencySet);
         if (classification.kind === 'full') {
             fullReasons.push(classification.reason);
             continue;
@@ -429,7 +471,13 @@ export function classifyAffectedUnitChanges(
             outsideV1Reasons.push(classification.reason);
             continue;
         }
-        const admissionFailure = inputAdmissionFailure(change.path, representedByChanges, regularCreateModePaths);
+        if (role === 'deleted') {
+            if (change.status === 'D' && !consumeEndpoint(change.path, regularDeleteModePathCounts)) {
+                fullReasons.push({ code: 'change-status-not-modified', path: change.path, detail: change.status });
+            }
+            continue;
+        }
+        const admissionFailure = inputAdmissionFailure(change.path, role === 'added', regularCreateModePaths);
         if (admissionFailure !== undefined) {
             fullReasons.push(admissionFailure);
             continue;
@@ -439,13 +487,6 @@ export function classifyAffectedUnitChanges(
         } else {
             changedSources.add(change.path);
         }
-    }
-
-    for (const line of summaryLines) {
-        if (consumeDiffSummaryLine(line, representedByChanges)) {
-            continue;
-        }
-        fullReasons.push({ code: 'diff-summary-change', detail: line });
     }
 
     return {
