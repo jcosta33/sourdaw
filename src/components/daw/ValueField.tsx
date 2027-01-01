@@ -1,10 +1,10 @@
-import { type ReactElement, useRef } from 'react';
+import { type KeyboardEvent, type ReactElement, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { useValueScrub } from './useValueScrub';
+import { isAppShortcut, useValueScrub } from './useValueScrub';
 
 type ValueFieldProps = ClosedProps<{
     value: number;
@@ -105,6 +105,117 @@ function fieldClassName({
     );
 }
 
+/** The open number input's classes, matching the spinbutton recess and size. */
+function inputClassName(size: ValueFieldProps['size'] = 'sm'): string {
+    return cn(
+        FORCED_EDGE_CLASS_NAME,
+        'daw-recess w-full min-w-0 rounded-sm text-center font-mono tabular-nums text-text-primary outline-none ring-1 ring-ring',
+        '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
+        SIZE_CLASS_NAMES[size]
+    );
+}
+
+type ValueFieldEntryOptions = {
+    rootRef: RefObject<HTMLDivElement | null>;
+    value: number;
+    min: number;
+    max: number;
+    readOnly: boolean;
+    onChange: (value: number) => void;
+};
+
+function useValueFieldEntry({ rootRef, value, min, max, readOnly, onChange }: ValueFieldEntryOptions) {
+    const [draft, setDraft] = useState<string | null>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const wasEditingRef = useRef(false);
+    const selectOnOpenRef = useRef(false);
+    const returnFocusRef = useRef(false);
+    // Prevents a blur fired during Enter/Escape unmount from committing a second time.
+    const settledRef = useRef(false);
+
+    const discardDraft = (): void => {
+        setDraft(null);
+    };
+
+    useLayoutEffect(() => {
+        if (readOnly && draft !== null) {
+            settledRef.current = true;
+            returnFocusRef.current = document.activeElement === inputRef.current;
+            discardDraft();
+            return;
+        }
+        if (draft !== null && !wasEditingRef.current) {
+            wasEditingRef.current = true;
+            inputRef.current?.focus();
+            if (selectOnOpenRef.current) {
+                inputRef.current?.select();
+            }
+            return;
+        }
+        if (draft === null && wasEditingRef.current) {
+            wasEditingRef.current = false;
+            if (returnFocusRef.current) {
+                returnFocusRef.current = false;
+                rootRef.current?.focus();
+            }
+        }
+    });
+
+    const open = (initialDraft: string, selectAll: boolean): void => {
+        settledRef.current = false;
+        selectOnOpenRef.current = selectAll;
+        returnFocusRef.current = false;
+        setDraft(initialDraft);
+    };
+
+    const commit = (text: string, shouldReturnFocus: boolean): void => {
+        if (settledRef.current) {
+            return;
+        }
+        settledRef.current = true;
+        returnFocusRef.current = shouldReturnFocus;
+        setDraft(null);
+        if (readOnly) {
+            return;
+        }
+        const trimmed = text.trim();
+        if (trimmed === '') {
+            return;
+        }
+        const parsed = Number(trimmed);
+        if (!Number.isFinite(parsed)) {
+            return;
+        }
+        if (parsed < min || parsed > max) {
+            return;
+        }
+        const rounded = Math.round(parsed * 100) / 100;
+        const currentRounded = Math.round(value * 100) / 100;
+        if (rounded === value || rounded === currentRounded) {
+            return;
+        }
+        onChange(rounded);
+    };
+
+    const cancel = (): void => {
+        if (settledRef.current) {
+            return;
+        }
+        settledRef.current = true;
+        returnFocusRef.current = true;
+        setDraft(null);
+    };
+
+    return {
+        draft,
+        setDraft,
+        inputRef,
+        open,
+        commit,
+        cancel,
+    };
+}
+
 /**
  * ValueField / ScrubField
  * Drag to scrub vertically/horizontally, double-click to reset,
@@ -144,15 +255,14 @@ export const ValueField = ({
         onPreviewCancel,
         dragBasis,
     });
-
-    const handleDoubleClick = () => {
-        if (readOnly) {
-            return;
-        }
-        if (onReset) {
-            onReset();
-        }
-    };
+    const entry = useValueFieldEntry({
+        rootRef,
+        value,
+        min,
+        max,
+        readOnly,
+        onChange,
+    });
 
     let displayValue = value;
     if (scrub.pendingValue !== null) {
@@ -160,32 +270,102 @@ export const ValueField = ({
     }
     const roundedValue = Math.round(displayValue * 100) / 100;
 
+    const handleClick = (): void => {
+        if (!readOnly) {
+            rootRef.current?.focus();
+        }
+    };
+
+    const handleDoubleClick = (): void => {
+        if (readOnly) {
+            return;
+        }
+        if (onReset) {
+            onReset();
+            return;
+        }
+        entry.open(String(roundedValue), true);
+    };
+
+    const handleSpinbuttonKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (!isAppShortcut(event) && !readOnly && !scrub.isDragging) {
+            if (/^\d$/.test(event.key) || (event.key === '-' && min < 0)) {
+                event.preventDefault();
+                event.stopPropagation();
+                entry.open(event.key, false);
+                return;
+            }
+            if (event.key === 'Enter' || event.key === 'F2') {
+                event.preventDefault();
+                event.stopPropagation();
+                entry.open(String(roundedValue), true);
+                return;
+            }
+        }
+        scrub.onKeyDown(event);
+    };
+
+    const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+        // Space, digits and Escape belong to the open input rather than DAW shortcuts or popover dismiss.
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing) {
+            return;
+        }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            entry.commit(event.currentTarget.value, true);
+            return;
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            entry.cancel();
+        }
+    };
+
     return (
         <div className="flex flex-col items-center gap-0.5 group">
             {label ? <span className="mb-0.5 text-caption leading-tight text-text-tertiary">{label}</span> : null}
-            <div
-                role="spinbutton"
-                tabIndex={0}
-                aria-label={ariaLabel ?? label}
-                aria-describedby={ariaDescribedBy}
-                aria-valuenow={roundedValue}
-                aria-valuemin={min}
-                aria-valuemax={max}
-                aria-valuetext={`${roundedValue}${unit}`}
-                aria-readonly={readOnly}
-                ref={rootRef}
-                onPointerDown={scrub.onPointerDown}
-                onPointerMove={scrub.onPointerMove}
-                onPointerUp={scrub.onPointerUp}
-                onPointerCancel={scrub.onPointerInterrupt}
-                onLostPointerCapture={scrub.onPointerInterrupt}
-                onDoubleClick={handleDoubleClick}
-                onKeyDown={scrub.onKeyDown}
-                className={fieldClassName({ size, isDragging: scrub.isDragging, readOnly })}
-            >
-                {roundedValue}
-                {unit}
-            </div>
+            {entry.draft !== null ? (
+                <input
+                    ref={entry.inputRef}
+                    type="number"
+                    value={entry.draft}
+                    min={min}
+                    max={max}
+                    step="any"
+                    aria-label={ariaLabel ?? label}
+                    aria-describedby={ariaDescribedBy}
+                    onChange={(event) => entry.setDraft(event.target.value)}
+                    onBlur={(event) => entry.commit(event.currentTarget.value, false)}
+                    onKeyDown={handleInputKeyDown}
+                    className={inputClassName(size)}
+                />
+            ) : (
+                <div
+                    role="spinbutton"
+                    tabIndex={0}
+                    aria-label={ariaLabel ?? label}
+                    aria-describedby={ariaDescribedBy}
+                    aria-valuenow={roundedValue}
+                    aria-valuemin={min}
+                    aria-valuemax={max}
+                    aria-valuetext={`${roundedValue}${unit}`}
+                    aria-readonly={readOnly}
+                    ref={rootRef}
+                    onPointerDown={scrub.onPointerDown}
+                    onPointerMove={scrub.onPointerMove}
+                    onPointerUp={scrub.onPointerUp}
+                    onPointerCancel={scrub.onPointerInterrupt}
+                    onLostPointerCapture={scrub.onPointerInterrupt}
+                    onClick={handleClick}
+                    onDoubleClick={handleDoubleClick}
+                    onKeyDown={handleSpinbuttonKeyDown}
+                    className={fieldClassName({ size, isDragging: scrub.isDragging, readOnly })}
+                >
+                    {roundedValue}
+                    {unit}
+                </div>
+            )}
         </div>
     );
 };

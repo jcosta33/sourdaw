@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
@@ -903,5 +903,212 @@ describe('ValueField', () => {
 
         expect(spinbutton).toHaveTextContent('98.09 BPM');
         expect(spinbutton).toHaveClass('whitespace-nowrap', 'self-stretch');
+    });
+
+    describe('typed entry', () => {
+        it('opens number input on digit, preserves it, commits rounded on Enter, and returns focus', () => {
+            const onChange = vi.fn();
+            render(<ValueField value={100} onChange={onChange} ariaLabel="Tempo BPM" min={20} max={300} />);
+            const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            act(() => spinbutton.focus());
+
+            fireEvent.keyDown(spinbutton, { key: '1' });
+
+            const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            expect(input).toBeInstanceOf(HTMLInputElement);
+            expect(input).toHaveAttribute('type', 'number');
+            expect(input).toHaveFocus();
+            expect(input).toHaveValue(1);
+
+            fireEvent.change(input, { target: { value: '128.556' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+
+            expect(onChange).toHaveBeenCalledExactlyOnceWith(128.56);
+            const settled = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            expect(settled).not.toBeInstanceOf(HTMLInputElement);
+            expect(settled).toHaveFocus();
+        });
+
+        it('opens on minus only when min is negative', () => {
+            render(
+                <>
+                    <ValueField value={0} onChange={vi.fn()} ariaLabel="Pitch" min={-24} max={24} />
+                    <ValueField value={100} onChange={vi.fn()} ariaLabel="Tempo" min={20} max={300} />
+                </>
+            );
+
+            const pitch = screen.getByRole('spinbutton', { name: 'Pitch' });
+            act(() => pitch.focus());
+            fireEvent.keyDown(pitch, { key: '-' });
+            expect(screen.getByRole('spinbutton', { name: 'Pitch' })).toBeInstanceOf(HTMLInputElement);
+
+            const tempo = screen.getByRole('spinbutton', { name: 'Tempo' });
+            act(() => tempo.focus());
+            fireEvent.keyDown(tempo, { key: '-' });
+            expect(screen.getByRole('spinbutton', { name: 'Tempo' })).not.toBeInstanceOf(HTMLInputElement);
+        });
+
+        it.each(['Enter', 'F2'])('%s opens the input with the current value', (key) => {
+            render(<ValueField value={120.25} onChange={vi.fn()} ariaLabel="Tempo BPM" min={20} max={300} />);
+            const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            act(() => spinbutton.focus());
+
+            fireEvent.keyDown(spinbutton, { key });
+
+            const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            expect(input).toBeInstanceOf(HTMLInputElement);
+            expect(input).toHaveFocus();
+            expect(input).toHaveValue(120.25);
+        });
+
+        it('cancels on Escape without writing, stops propagation, and returns focus', () => {
+            const onChange = vi.fn();
+            const ancestorKeyDown = vi.fn();
+            render(
+                <div onKeyDown={ancestorKeyDown}>
+                    <ValueField value={120} onChange={onChange} ariaLabel="Tempo BPM" min={20} max={300} />
+                </div>
+            );
+            const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            act(() => spinbutton.focus());
+
+            fireEvent.keyDown(spinbutton, { key: 'Enter' });
+            ancestorKeyDown.mockClear();
+
+            const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            fireEvent.change(input, { target: { value: '150' } });
+            fireEvent.keyDown(input, { key: 'Escape' });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(ancestorKeyDown).not.toHaveBeenCalled();
+            const settled = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            expect(settled).not.toBeInstanceOf(HTMLInputElement);
+            expect(settled).toHaveFocus();
+        });
+
+        it('commits a valid changed value on blur and ignores unchanged, empty, out-of-range, or invalid input', () => {
+            const onChange = vi.fn();
+            render(<ValueField value={120} onChange={onChange} ariaLabel="Tempo BPM" min={20} max={300} />);
+
+            const openWithEnter = (): HTMLElement => {
+                const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+                act(() => spinbutton.focus());
+                fireEvent.keyDown(spinbutton, { key: 'Enter' });
+                return screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            };
+
+            const validInput = openWithEnter();
+            fireEvent.change(validInput, { target: { value: '145' } });
+            fireEvent.blur(validInput);
+            expect(onChange).toHaveBeenCalledExactlyOnceWith(145);
+            onChange.mockClear();
+
+            for (const ignored of ['120', '', '19', '301', 'not a number']) {
+                const input = openWithEnter();
+                fireEvent.change(input, { target: { value: ignored } });
+                fireEvent.blur(input);
+                expect(onChange).not.toHaveBeenCalled();
+                expect(screen.getByRole('spinbutton', { name: 'Tempo BPM' })).not.toBeInstanceOf(HTMLInputElement);
+            }
+        });
+
+        it('does not double-commit when blur fires after Enter', () => {
+            const onChange = vi.fn();
+            render(<ValueField value={120} onChange={onChange} ariaLabel="Tempo BPM" min={20} max={300} />);
+            const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            act(() => spinbutton.focus());
+
+            fireEvent.keyDown(spinbutton, { key: 'Enter' });
+            const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            fireEvent.change(input, { target: { value: '132' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            fireEvent.blur(input);
+
+            expect(onChange).toHaveBeenCalledExactlyOnceWith(132);
+        });
+
+        it('blocks typed entry when readOnly and discards active entry when turning readOnly', () => {
+            const onChange = vi.fn();
+            const { rerender } = render(
+                <ValueField value={120} onChange={onChange} ariaLabel="Tempo BPM" min={20} max={300} readOnly />
+            );
+            const locked = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            act(() => locked.focus());
+
+            fireEvent.keyDown(locked, { key: '1' });
+            fireEvent.keyDown(locked, { key: 'Enter' });
+            fireEvent.keyDown(locked, { key: 'F2' });
+            fireEvent.doubleClick(locked);
+            expect(screen.getByRole('spinbutton', { name: 'Tempo BPM' })).not.toBeInstanceOf(HTMLInputElement);
+            expect(onChange).not.toHaveBeenCalled();
+
+            rerender(<ValueField value={120} onChange={onChange} ariaLabel="Tempo BPM" min={20} max={300} />);
+            const unlocked = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            act(() => unlocked.focus());
+            fireEvent.keyDown(unlocked, { key: '1' });
+            const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            fireEvent.change(input, { target: { value: '140' } });
+            expect(input).toHaveFocus();
+
+            rerender(<ValueField value={120} onChange={onChange} ariaLabel="Tempo BPM" min={20} max={300} readOnly />);
+
+            const reverted = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            expect(reverted).not.toBeInstanceOf(HTMLInputElement);
+            expect(reverted).toHaveFocus();
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('calls onReset on double-click when provided, and opens typed entry when omitted', () => {
+            const onReset = vi.fn();
+            const { rerender } = render(
+                <ValueField value={140} onChange={vi.fn()} onReset={onReset} ariaLabel="Tempo BPM" min={20} max={300} />
+            );
+
+            fireEvent.doubleClick(screen.getByRole('spinbutton', { name: 'Tempo BPM' }));
+            expect(onReset).toHaveBeenCalledTimes(1);
+            expect(screen.getByRole('spinbutton', { name: 'Tempo BPM' })).not.toBeInstanceOf(HTMLInputElement);
+
+            rerender(<ValueField value={140} onChange={vi.fn()} ariaLabel="Tempo BPM" min={20} max={300} />);
+            fireEvent.doubleClick(screen.getByRole('spinbutton', { name: 'Tempo BPM' }));
+
+            const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            expect(input).toBeInstanceOf(HTMLInputElement);
+            expect(input).toHaveFocus();
+            expect(input).toHaveValue(140);
+        });
+
+        it('focuses the spinbutton on click so typing works immediately', () => {
+            render(<ValueField value={100} onChange={vi.fn()} ariaLabel="Tempo BPM" min={20} max={300} />);
+            const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+
+            fireEvent.click(spinbutton);
+            expect(spinbutton).toHaveFocus();
+
+            fireEvent.keyDown(spinbutton, { key: '9' });
+            const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            expect(input).toBeInstanceOf(HTMLInputElement);
+            expect(input).toHaveValue(9);
+        });
+
+        it('stops key propagation from the open input to ancestor listeners', () => {
+            const ancestorKeyDown = vi.fn();
+            render(
+                <div onKeyDown={ancestorKeyDown}>
+                    <ValueField value={120} onChange={vi.fn()} ariaLabel="Tempo BPM" min={20} max={300} />
+                </div>
+            );
+            const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            act(() => spinbutton.focus());
+
+            fireEvent.keyDown(spinbutton, { key: 'Enter' });
+            ancestorKeyDown.mockClear();
+
+            const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            fireEvent.keyDown(input, { key: ' ' });
+            fireEvent.keyDown(input, { key: '5' });
+            fireEvent.keyDown(input, { key: 'Enter' });
+
+            expect(ancestorKeyDown).not.toHaveBeenCalled();
+        });
     });
 });
