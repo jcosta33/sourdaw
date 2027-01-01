@@ -1,9 +1,24 @@
 import { type ProofPatch } from '../../models/ProofPatch';
 
 export const PROOF_EXCITER_BAND_NAMES = ['Sub', 'Low-Mid', 'Hi-Mid', 'High'] as const;
+export const PROOF_EXCITER_SAT_LABELS = ['Tape', 'Tube', 'Transistor', 'Warm'] as const;
+export const PROOF_EXCITER_BAND_TOKENS = [
+    'var(--proof-b0)',
+    'var(--proof-b1)',
+    'var(--proof-b2)',
+    'var(--proof-b3)',
+] as const;
 export const PROOF_EXCITER_HARMONICS = [2, 3, 4, 5, 6, 7, 8] as const;
+export const PROOF_EXCITER_TAB_HARMONICS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
+
+export const EXCITER_SCREEN_WIDTH = 692;
+export const EXCITER_SCREEN_HEIGHT = 506;
+export const EXCITER_SCREEN_ALERT_HEIGHT = 478;
+export const EXCITER_HIGH_BAND_TOOLTIP =
+    'In the High band most of these harmonics lie above 20 kHz. Band limits are fixed at 120 Hz, 1 kHz and 8 kHz.';
 
 const DFT_SAMPLES = 256;
+const TAB_DFT_SAMPLES = 512;
 const SINE_PEAK_MINUS_6DB = 0.5;
 
 type SaturateSampleInput = {
@@ -97,4 +112,96 @@ export function computeProofExciterHarmonics(bands: ProofPatch['excBands']): Act
         active.push({ bandIndex, bandName, harmonicsDb });
     }
     return active;
+}
+
+/** Linear dry/wet blend matching `BandExciter::process_sample` in `crates/daw-dsp/src/proof/exciter.rs`. */
+export function blendProofExciterSample(input: {
+    satType: number;
+    sample: number;
+    drive: number;
+    blend: number;
+}): number {
+    const saturated = saturateProofExciterSample({
+        satType: input.satType,
+        sample: input.sample,
+        drive: input.drive,
+    });
+    return (1 - input.blend) * input.sample + input.blend * saturated;
+}
+
+/** 512-sample DFT harmonic levels (dB relative to −6 dB fundamental) for one Exciter band. */
+export function computeProofExciterBandHarmonicsDb(input: {
+    satType: number;
+    drive: number;
+    blend: number;
+    harmonics?: readonly number[];
+    sampleCount?: number;
+}): number[] {
+    const sampleCount = input.sampleCount ?? TAB_DFT_SAMPLES;
+    const harmonics = input.harmonics ?? PROOF_EXCITER_TAB_HARMONICS;
+    const samples = Array.from({ length: sampleCount }, (_, k) => {
+        const phase = (2 * Math.PI * k) / sampleCount;
+        return blendProofExciterSample({
+            satType: input.satType,
+            sample: SINE_PEAK_MINUS_6DB * Math.sin(phase),
+            drive: input.drive,
+            blend: input.blend,
+        });
+    });
+
+    return harmonics.map((harmonic) => {
+        let re = 0;
+        let im = 0;
+        for (let k = 0; k < sampleCount; k += 1) {
+            const phase = (2 * Math.PI * k) / sampleCount;
+            const value = samples[k] ?? 0;
+            re += value * Math.cos(harmonic * phase);
+            im += value * Math.sin(harmonic * phase);
+        }
+        const magnitude = (Math.hypot(re, im) * 2) / sampleCount / SINE_PEAK_MINUS_6DB;
+        return 20 * Math.log10(Math.max(1e-9, magnitude));
+    });
+}
+
+/** Sampled `[input, output]` transfer curve across `[-1, +1]` for one Exciter band. */
+export function computeProofExciterTransferCurve(input: {
+    satType: number;
+    drive: number;
+    blend: number;
+    points?: number;
+}): Array<[number, number]> {
+    const count = input.points ?? 61;
+    const denom = Math.max(1, count - 1);
+    return Array.from({ length: count }, (_, index) => {
+        const sample = -1 + (2 * index) / denom;
+        const output = blendProofExciterSample({
+            satType: input.satType,
+            sample,
+            drive: input.drive,
+            blend: input.blend,
+        });
+        return [sample, output];
+    });
+}
+
+/** One cycle of a −6 dB sine wave before and after saturation/blend for one Exciter band. */
+export function computeProofExciterSineCycle(input: {
+    satType: number;
+    drive: number;
+    blend: number;
+    points?: number;
+}): Array<{ phaseRatio: number; before: number; after: number }> {
+    const count = input.points ?? 113;
+    const denom = Math.max(1, count - 1);
+    return Array.from({ length: count }, (_, index) => {
+        const phaseRatio = index / denom;
+        const before = SINE_PEAK_MINUS_6DB * Math.sin(2 * Math.PI * phaseRatio);
+        const after = blendProofExciterSample({
+            satType: input.satType,
+            sample: before,
+            drive: input.drive,
+            blend: input.blend,
+        });
+        return { phaseRatio, before, after };
+    });
 }

@@ -607,8 +607,17 @@ describe('ProofPanel', () => {
                 'Dynamics high crossover frequency',
             ],
         ],
-        ['Imager', ['Imager Sub width', 'Master limiter ceiling']],
-        ['Exciter', ['Exciter Sub drive', 'Master limiter ceiling']],
+        [
+            'Imager',
+            [
+                'Imager auto mono bass frequency',
+                'Imager Sub width',
+                'Imager Low-Mid width',
+                'Imager Hi-Mid width',
+                'Imager High width',
+            ],
+        ],
+        ['Exciter', ['Exciter Sub drive', 'Exciter Sub blend', 'Exciter High drive', 'Exciter High blend']],
         ['Limiter', ['Limiter ceiling', 'Master limiter ceiling']],
     ])('exposes named %s controls', (section, names) => {
         renderProofPanel();
@@ -1976,7 +1985,7 @@ describe('ProofPanel', () => {
 
     it('lets the readout grid shrink inside the scroll region', () => {
         renderProofPanel();
-        selectSection('Imager');
+        selectSection('Limiter');
         const comparison = screen.getByRole('region', { name: 'Listening comparison' });
         const grid = comparison.querySelector<HTMLElement>('.grid');
         expect(grid).toHaveClass('min-w-0');
@@ -2010,5 +2019,25 @@ describe('ProofPanel', () => {
         expect(within(chainControls).getByRole('group', { name: 'Exciter stage' })).toHaveClass('proof-stage-off');
         expect(within(chainControls).getByRole('group', { name: 'EQ stage' })).not.toHaveClass('proof-stage-off');
         expect(within(chainControls).getByText('−0.4').className).toContain('proof-chain-level-danger');
+    });
+
+    it('preserves the last active Imager mono-bass crossover across tab switches when Auto mono bass turns off', () => {
+        const patch = getProofState(DEVICE_ID).patch;
+        seedState({ patch: { ...patch, imgAutoMonoBass: true, imgMonoBassFreq: 110 } });
+        renderProofPanel();
+
+        selectSection('Imager');
+        const widthSvgBefore = within(screen.getByRole('region', { name: 'Stereo width' })).getByRole('img');
+        expect(within(widthSvgBefore).getByText('110 Hz')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Imager auto mono bass' }));
+        expect(getProofState(DEVICE_ID).patch.imgAutoMonoBass).toBe(false);
+
+        selectSection('EQ');
+        selectSection('Imager');
+
+        const widthSvgAfter = within(screen.getByRole('region', { name: 'Stereo width' })).getByRole('img');
+        expect(within(widthSvgAfter).getByText('110 Hz')).toBeInTheDocument();
+        expect(within(widthSvgAfter).queryByText('120 Hz')).not.toBeInTheDocument();
     });
 });

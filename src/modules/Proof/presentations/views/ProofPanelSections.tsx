@@ -6,8 +6,8 @@ import { type ProofPatch } from '../../models/ProofPatch';
 import { getProofLoudnessAlert } from '../../stores/proofLoudnessAlert';
 import { ProofDynTab } from '../components/ProofDynTab';
 import { ProofEqTab } from '../components/ProofEqTab';
-import { ProofExciterSection } from '../components/ProofExciterSection';
-import { ProofImagerSection } from '../components/ProofImagerSection';
+import { ProofExciterTab } from '../components/ProofExciterTab';
+import { ProofImagerTab } from '../components/ProofImagerTab';
 import { ProofLimiterSection } from '../components/ProofLimiterSection';
 import { useProofMeter } from '../hooks/useProofMeter';
 
@@ -20,6 +20,7 @@ type ProofSectionContentProps = {
     section: ProofSection;
     patch: ProofPatch;
     deviceId: string;
+    lastActiveMonoBassFreq: number;
     gestureOwner: number;
     gestureAuthority: GestureAuthority;
     onPatchChange: ProofPatchChange;
@@ -32,79 +33,32 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
         section,
         patch,
         deviceId,
+        lastActiveMonoBassFreq,
         gestureOwner,
         gestureAuthority,
         onPatchChange,
         onChainReorder,
         onLookaheadCancel,
     } = props;
+    const sharedProps = { patch, deviceId, gestureOwner, gestureAuthority, onPatchChange };
 
     if (section === 'Chain') {
-        return (
-            <ProofChainRow
-                deviceId={deviceId}
-                patch={patch}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-                onChainReorder={onChainReorder}
-            />
-        );
+        return <ProofChainRow {...sharedProps} onChainReorder={onChainReorder} />;
     }
     if (section === 'EQ') {
-        return (
-            <ProofEqTabWithAlert
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofEqTabWithAlert {...sharedProps} />;
     }
     if (section === 'Dynamics') {
-        return (
-            <ProofDynSectionWithMeters
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofDynSectionWithMeters {...sharedProps} />;
     }
     if (section === 'Imager') {
-        return (
-            <ProofImagerSectionWithMeters
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofImagerTabWithMeters {...sharedProps} lastActiveMonoBassFreq={lastActiveMonoBassFreq} />;
     }
     if (section === 'Exciter') {
-        return (
-            <ProofExciterSection
-                patch={patch}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofExciterTabWithAlert {...sharedProps} />;
     }
     if (section === 'Limiter') {
-        return (
-            <ProofLimiterSectionWithMeters
-                onLookaheadCancel={onLookaheadCancel}
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofLimiterSectionWithMeters {...sharedProps} onLookaheadCancel={onLookaheadCancel} />;
     }
     return <ProofMetering patch={patch} deviceId={deviceId} />;
 }
@@ -118,7 +72,12 @@ export const ProofSectionContent = (props: ProofSectionContentProps): ReactEleme
         );
     }
 
-    if (props.section === 'EQ' || props.section === 'Dynamics') {
+    if (
+        props.section === 'EQ' ||
+        props.section === 'Dynamics' ||
+        props.section === 'Imager' ||
+        props.section === 'Exciter'
+    ) {
         return (
             <section aria-label={`${props.section} controls`} className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {renderSectionBody(props)}
@@ -141,14 +100,8 @@ type SectionWithMetersProps = {
     onPatchChange: ProofPatchChange;
 };
 
-const ProofEqTabWithAlert = ({
-    patch,
-    deviceId,
-    gestureOwner,
-    gestureAuthority,
-    onPatchChange,
-}: SectionWithMetersProps): ReactElement => {
-    const hasAlert = useProofMeter(
+function useProofHasAlert(deviceId: string, patch: ProofPatch): boolean {
+    return useProofMeter(
         deviceId,
         (state) =>
             getProofLoudnessAlert({
@@ -157,6 +110,16 @@ const ProofEqTabWithAlert = ({
                 integratedLufs: state.integratedLufs,
             }) !== null
     );
+}
+
+const ProofEqTabWithAlert = ({
+    patch,
+    deviceId,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+}: SectionWithMetersProps): ReactElement => {
+    const hasAlert = useProofHasAlert(deviceId, patch);
 
     return (
         <ProofEqTab
@@ -180,15 +143,7 @@ const ProofDynSectionWithMeters = ({
     // per frame, so identity alone would re-render the whole dynamics section
     // ~62 times a second while the numbers sit still.
     const dynGr = useProofMeter(deviceId, (state) => state.dynGr, areDynGrEqual);
-    const hasAlert = useProofMeter(
-        deviceId,
-        (state) =>
-            getProofLoudnessAlert({
-                target: patch.target,
-                targetLufs: patch.targetLufs,
-                integratedLufs: state.integratedLufs,
-            }) !== null
-    );
+    const hasAlert = useProofHasAlert(deviceId, patch);
 
     return (
         <ProofDynTab
@@ -202,19 +157,44 @@ const ProofDynSectionWithMeters = ({
     );
 };
 
-const ProofImagerSectionWithMeters = ({
+const ProofImagerTabWithMeters = ({
+    lastActiveMonoBassFreq,
+    patch,
+    deviceId,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+}: SectionWithMetersProps & { lastActiveMonoBassFreq: number }): ReactElement => {
+    const correlation = useProofMeter(deviceId, (state) => state.correlation);
+    const hasAlert = useProofHasAlert(deviceId, patch);
+
+    return (
+        <ProofImagerTab
+            deviceId={deviceId}
+            patch={patch}
+            correlation={correlation}
+            hasAlert={hasAlert}
+            lastActiveMonoBassFreq={lastActiveMonoBassFreq}
+            gestureOwner={gestureOwner}
+            gestureAuthority={gestureAuthority}
+            onPatchChange={onPatchChange}
+        />
+    );
+};
+
+const ProofExciterTabWithAlert = ({
     patch,
     deviceId,
     gestureOwner,
     gestureAuthority,
     onPatchChange,
 }: SectionWithMetersProps): ReactElement => {
-    const correlation = useProofMeter(deviceId, (state) => state.correlation);
+    const hasAlert = useProofHasAlert(deviceId, patch);
 
     return (
-        <ProofImagerSection
+        <ProofExciterTab
             patch={patch}
-            correlation={correlation}
+            hasAlert={hasAlert}
             gestureOwner={gestureOwner}
             gestureAuthority={gestureAuthority}
             onPatchChange={onPatchChange}
