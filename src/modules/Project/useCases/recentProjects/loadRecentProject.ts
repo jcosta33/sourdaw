@@ -1,12 +1,18 @@
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { checkProjectDataVersion } from '../../models/ProjectData';
 import { projectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
 import { readNamedProjectJson } from '../../repositories/project/readNamedProjectJson';
 import { writeProjectJson } from '../../repositories/project/writeProjectJson';
 import { projectStore } from '../../stores/projectStore';
 import { forgetPreviousProjectFolder } from '../projectPersistence/helpers/forgetPreviousProjectFolder';
-import { isHydratableProjectData } from '../projectPersistence/helpers/isHydratableProjectData';
+import { getNewerProjectVersionMessage } from '../projectPersistence/helpers/getNewerProjectVersionMessage';
+import {
+    isHydratableProjectData,
+    type HydratableProjectData,
+} from '../projectPersistence/helpers/isHydratableProjectData';
+import { isNewerProjectVersionError } from '../projectPersistence/helpers/isNewerProjectVersionError';
 import { normalizeLegacyProjectData } from '../projectPersistence/helpers/normalizeLegacyProjectData';
 import { replaceProjectData } from '../projectPersistence/helpers/replaceProjectData';
 import {
@@ -23,11 +29,13 @@ const { bindProjectDirectoryRoot, loadProjectDirectoryBinding } = projectDirecto
 /**
  * Why a recent-project load ended the way it did. Callers must distinguish
  * these before reacting: 'not-found' is the only definitive-dead-entry
- * outcome (safe to prune), 'failed' is transient/corrupt-data (notify, keep
- * the entry), and 'aborted' means a newer transition superseded this load
- * (do nothing — the successor owns the project now).
+ * outcome (safe to prune), 'newer-version' means the project was made with a
+ * newer version of Sourdaw (already notified; do not recover or prune),
+ * 'failed' is transient/corrupt-data (notify, keep the entry), and 'aborted'
+ * means a newer transition superseded this load (do nothing — the successor owns
+ * the project now).
  */
-export type LoadRecentProjectOutcome = 'committed' | 'not-found' | 'failed' | 'aborted';
+export type LoadRecentProjectOutcome = 'committed' | 'not-found' | 'newer-version' | 'failed' | 'aborted';
 
 type LoadRecentProjectOptions = {
     /** A discard caller restores the saved state in place of the edits, so those edits must not be saved. */
@@ -82,6 +90,32 @@ function classifyDirectoryLoadError(
     return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
 }
 
+function handleDirectoryLoadError(
+    error: unknown,
+    enteredLoadProject: boolean,
+    transaction: ProjectLoadTransaction,
+    shouldProceed?: () => boolean
+): LoadRecentProjectOutcome {
+    if (isNewerProjectVersionError(error)) {
+        let superseded: boolean;
+        if (enteredLoadProject) {
+            superseded = isTransactionOnlySuperseded(transaction);
+        } else {
+            superseded = isTransitionSuperseded(transaction, shouldProceed);
+        }
+        if (superseded) {
+            transaction.abandon();
+            return 'aborted';
+        }
+        transaction.abandon();
+        logger.warn('Refused newer recent project directory version', error);
+        notifyUser(getNewerProjectVersionMessage(), 'error');
+        return 'newer-version';
+    }
+    logger.error(new Error('Failed to read or open recent project directory', { cause: error }));
+    return classifyDirectoryLoadError(enteredLoadProject, transaction, shouldProceed);
+}
+
 async function loadRecentProjectDirectory({
     key,
     transaction,
@@ -121,9 +155,53 @@ async function loadRecentProjectDirectory({
         await rememberRecentProjectDirectory(binding.projectId, binding.root, key);
         return 'committed';
     } catch (error) {
-        logger.error(new Error('Failed to read or open recent project directory', { cause: error }));
-        return classifyDirectoryLoadError(enteredLoadProject, transaction, shouldProceed);
+        return handleDirectoryLoadError(error, enteredLoadProject, transaction, shouldProceed);
     }
+}
+
+type ParseRecentProjectResult =
+    { status: 'ok'; data: HydratableProjectData } | { status: 'outcome'; outcome: LoadRecentProjectOutcome };
+
+function parseRecentProjectData(
+    raw: string,
+    key: string,
+    transaction: ProjectLoadTransaction,
+    shouldProceed?: () => boolean
+): ParseRecentProjectResult {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch (error) {
+        logger.error(new Error('Failed to parse recent project', { cause: error }));
+        return { status: 'outcome', outcome: 'failed' };
+    }
+
+    const versionCheck = checkProjectDataVersion(parsed);
+    if (versionCheck.status === 'too-new') {
+        if (isTransitionSuperseded(transaction, shouldProceed)) {
+            transaction.abandon();
+            return { status: 'outcome', outcome: 'aborted' };
+        }
+        transaction.abandon();
+        logger.warn(`Newer project version (${versionCheck.version}) for key: ${key}`);
+        notifyUser(getNewerProjectVersionMessage(), 'error');
+        return { status: 'outcome', outcome: 'newer-version' };
+    }
+
+    let data: unknown;
+    try {
+        data = normalizeLegacyProjectData(parsed);
+    } catch (error) {
+        logger.error(new Error('Failed to normalize recent project', { cause: error }));
+        return { status: 'outcome', outcome: 'failed' };
+    }
+
+    if (!isHydratableProjectData(data)) {
+        logger.warn(`Unsupported project version for key: ${key}`);
+        return { status: 'outcome', outcome: 'failed' };
+    }
+
+    return { status: 'ok', data };
 }
 
 export async function loadRecentProject(
@@ -160,18 +238,11 @@ export async function loadRecentProject(
         return 'not-found';
     }
 
-    let data: unknown;
-    try {
-        data = normalizeLegacyProjectData(JSON.parse(raw));
-    } catch (error) {
-        logger.error(new Error('Failed to parse or normalize recent project', { cause: error }));
-        return 'failed';
+    const parsed = parseRecentProjectData(raw, key, transaction, shouldProceed);
+    if (parsed.status === 'outcome') {
+        return parsed.outcome;
     }
-
-    if (!isHydratableProjectData(data)) {
-        logger.warn(`Unsupported project version for key: ${key}`);
-        return 'failed';
-    }
+    const { data } = parsed;
 
     if (shouldProceed !== undefined && !shouldProceed()) {
         return 'aborted';

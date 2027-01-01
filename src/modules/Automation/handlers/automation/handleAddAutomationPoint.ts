@@ -1,6 +1,6 @@
 import { FADER_MAX_GAIN, gainLaneLevelLaw, type LevelResolution, resolveLevelFields } from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerExecutionResult, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { is_exact_automation_point } from '../../stores/automationStore';
 import { addAutomationPoint } from '../../useCases/automation/addAutomationPoint';
@@ -11,6 +11,7 @@ import { getSendAutomationBusId } from '../../useCases/automation/getSendAutomat
 import { isLinearGainAutomationLane } from '../../useCases/automation/isLinearGainAutomationLane';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
+import { captureRecordingLaneEditValidation } from './captureRecordingLaneEditValidation';
 import { isAddAutomationPointSessionEntry } from './validateAutomationPointSessionEntries';
 
 type AddAutomationPointAction = Extract<AppAction, { type: 'addAutomationPoint' }>;
@@ -271,32 +272,49 @@ function findInsertedPointIndex(
     return earlierBatchPoints;
 }
 
+function findAddPointExecuteConflict(
+    action: AddAutomationPointAction,
+    state: ReturnType<typeof getAutomationStoreState>,
+    lane: StoredAutomationLane | undefined
+): HandlerExecutionResult | null {
+    const followerRefusal = lane ? findFollowerRefusal(lane) : null;
+    if (followerRefusal) {
+        return { status: 'conflict', reason: followerRefusal };
+    }
+    if (state !== null && !lane) {
+        return { status: 'conflict', reason: `Automation lane is unavailable: ${action.payload.laneId}` };
+    }
+    if (
+        lane &&
+        action.payload.pointId !== undefined &&
+        lane.points.some((point) => point.id === action.payload.pointId)
+    ) {
+        return { status: 'conflict' };
+    }
+    return null;
+}
+
 export const handleAddAutomationPoint = createHandler<'addAutomationPoint'>({
     canReportConflict: true,
     admitForwardDispatch: findFreshPointRefusal,
     validate: (action, context) => findAddAutomationPointRefusal(action, context) === null,
     validationRefusalReason: findAddAutomationPointRefusal,
-    execute: (action) => {
+    execute: (action, context) => {
         const state = getAutomationStoreState();
         const lane = state?.lanes.find((candidate) => candidate.id === action.payload.laneId);
-        const followerRefusal = lane ? findFollowerRefusal(lane) : null;
-        if (followerRefusal) {
-            return { status: 'conflict', reason: followerRefusal };
-        }
-        if (state !== null && !lane) {
-            return { status: 'conflict', reason: `Automation lane is unavailable: ${action.payload.laneId}` };
-        }
-        if (
-            lane &&
-            action.payload.pointId !== undefined &&
-            lane.points.some((point) => point.id === action.payload.pointId)
-        ) {
-            return { status: 'conflict' };
+        const conflict = findAddPointExecuteConflict(action, state, lane);
+        if (conflict) {
+            return conflict;
         }
         const requested = requestedValue(action);
         if (!requested.ok) {
             return { status: 'conflict', reason: requested.reason };
         }
+        const finishRecording = captureRecordingLaneEditValidation(
+            action.payload.laneId,
+            context,
+            'The automation lane changed before its point could be added.'
+        );
         addAutomationPoint(action.payload.laneId, {
             id: ensurePointId(action),
             beat: action.payload.beat,
@@ -307,7 +325,8 @@ export const handleAddAutomationPoint = createHandler<'addAutomationPoint'>({
             cp1: action.payload.cp1,
             cp2: action.payload.cp2,
         });
-        return { status: 'written' };
+        const points = findLane(action.payload.laneId)?.points ?? [];
+        return { status: 'written', commitValidation: finishRecording?.(points) };
     },
     describe: (action, context) => {
         const insertedIndex = findInsertedPointIndex(action, context);

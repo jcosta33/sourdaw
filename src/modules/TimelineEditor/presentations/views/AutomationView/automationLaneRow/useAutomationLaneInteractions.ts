@@ -13,8 +13,10 @@ import {
     addAutomationPoint,
     adjustYZoom,
     deleteSelectedPoints,
+    hasPendingGainRecordingHistory,
     insertAutomationLanePoints,
     removeAutomationPoint,
+    removeAutomationPointAtBeat,
 } from '#/modules/Automation/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
@@ -220,6 +222,50 @@ export type AutomationLanePointHandlers = {
     onTensionMouseDown: (ring: TensionHandle, event: MouseEvent<SVGCircleElement>) => void;
 };
 
+const createPointDoubleClickHandler =
+    (lane: AutomationLane, state: AutomationLaneRowState) =>
+    (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
+        event.stopPropagation();
+        if (refuseLinkedAutomationLaneEdit(lane.id)) {
+            return;
+        }
+        const removed = lane.points.filter((param) => param.beat === pointBeat);
+        if (removed.length === 0) {
+            return;
+        }
+        const commitRemovalHistory = (): void => {
+            pushUndoEntry(
+                'Delete automation point',
+                () => {
+                    if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                        return;
+                    }
+                    for (const point of removed) {
+                        addAutomationPoint(lane.id, point);
+                    }
+                },
+                () => {
+                    if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                        return;
+                    }
+                    removeAutomationPoint(lane.id, pointBeat);
+                }
+            );
+            state.setSelectedPoints((prev) =>
+                keepUnchangedSelection(
+                    prev,
+                    prev.filter((b) => b !== pointBeat)
+                )
+            );
+        };
+        if (hasPendingGainRecordingHistory(lane.id)) {
+            void removeAutomationPointAtBeat(lane.id, removed, commitRemovalHistory);
+            return;
+        }
+        removeAutomationPoint(lane.id, pointBeat);
+        commitRemovalHistory();
+    };
+
 const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOptions): AutomationLanePointHandlers => {
     const { lane, state, refs, coords } = options;
 
@@ -245,40 +291,7 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
         state.setContextMenu({ x: event.clientX, y: event.clientY, beat: pointBeat, section: null });
     };
 
-    const onPointDoubleClick = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
-        event.stopPropagation();
-        if (refuseLinkedAutomationLaneEdit(lane.id)) {
-            return;
-        }
-        const removed = lane.points.filter((param) => param.beat === pointBeat);
-        if (removed.length === 0) {
-            return;
-        }
-        removeAutomationPoint(lane.id, pointBeat);
-        pushUndoEntry(
-            'Delete automation point',
-            () => {
-                if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                    return;
-                }
-                for (const point of removed) {
-                    addAutomationPoint(lane.id, point);
-                }
-            },
-            () => {
-                if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                    return;
-                }
-                removeAutomationPoint(lane.id, pointBeat);
-            }
-        );
-        state.setSelectedPoints((prev) =>
-            keepUnchangedSelection(
-                prev,
-                prev.filter((b) => b !== pointBeat)
-            )
-        );
-    };
+    const onPointDoubleClick = createPointDoubleClickHandler(lane, state);
 
     const onTensionMouseDown = (ring: TensionHandle, event: MouseEvent<SVGCircleElement>): void => {
         state.setPressedRingKey(ring.key);

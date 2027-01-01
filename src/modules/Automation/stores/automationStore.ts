@@ -8,6 +8,11 @@ import {
     type AutomationPoint,
     type ClipAutomationMode,
 } from '../models/Automation';
+import { type GainRecordingLaneIdentity } from '../models/AutomationRecordingHistory';
+import { isAutomationWritePassComp } from '../services/isAutomationWritePassComp';
+
+import { createAutomationWritePassStorageHooks } from './createAutomationWritePassStorageHooks';
+import { validateAutomationWritePassCompConflicts } from './readAutomationWritePassComp';
 
 export type { AutomationCurveType, AutomationLane };
 
@@ -38,6 +43,7 @@ const AUTOMATION_LANE_OPTIONAL_KEYS = [
     'clipAutomationMode',
     'trimPoints',
     'ghostPoints',
+    'writePassComp',
     'linkedLaneId',
     'linkScale',
     'viewMinValue',
@@ -359,6 +365,7 @@ function has_valid_automation_lane_optionals(value: AutomationLane): boolean {
         (!('clipAutomationMode' in value) || is_clip_automation_mode(value.clipAutomationMode)) &&
         (!('trimPoints' in value) || is_unknown_array(value.trimPoints)) &&
         (!('ghostPoints' in value) || is_unknown_array(value.ghostPoints)) &&
+        (!('writePassComp' in value) || isAutomationWritePassComp(value.writePassComp, is_exact_automation_point)) &&
         (!('linkedLaneId' in value) || typeof value.linkedLaneId === 'string') &&
         (!('linkScale' in value) || is_finite_number(value.linkScale)) &&
         (!('viewMinValue' in value) || is_finite_number(value.viewMinValue)) &&
@@ -417,6 +424,9 @@ function normalize_automation_lane(lane: AutomationLane): AutomationLane {
     if (is_unknown_array(lane.ghostPoints)) {
         normalized_lane.ghostPoints = get_normalized_points(lane.ghostPoints);
     }
+    if (isAutomationWritePassComp(lane.writePassComp, is_exact_automation_point)) {
+        normalized_lane.writePassComp = structuredClone(lane.writePassComp);
+    }
     if (typeof lane.linkedLaneId === 'string') {
         normalized_lane.linkedLaneId = lane.linkedLaneId;
     }
@@ -449,11 +459,16 @@ function is_exact_automation_store_state(value: unknown): value is AutomationSto
 }
 
 export function sanitize_automation_store_state(value: unknown): AutomationStoreState {
+    const lanes = get_lane_values(value);
+    for (const lane of lanes ?? []) {
+        if (is_valid_automation_lane(lane)) {
+            validateAutomationWritePassCompConflicts(lane, is_exact_automation_point);
+        }
+    }
     if (is_exact_automation_store_state(value)) {
         return value;
     }
 
-    const lanes = get_lane_values(value);
     if (lanes === null) {
         return defaultAutomationStoreState;
     }
@@ -477,12 +492,34 @@ export function sanitize_automation_store_state(value: unknown): AutomationStore
  * `getAutomationLaneCeiling`, which the two consumers that need it —
  * `paintDrawPoint` and the lane's Y scale — both route through.
  */
+const writePassStorage = createAutomationWritePassStorageHooks(is_exact_automation_point);
+const automationStorage = createAutomergeStorage(DOC_PREFIX_ROOT, 'automation', {
+    ...writePassStorage.options,
+    // Projection default for a document without this slot, so hydrate
+    // never writes the previous project's cache back into truth.
+    hydrateMissing: () => defaultAutomationStoreState,
+});
+
+export function flushAutomationRecordingWrite(): void {
+    automationStorage.flushPendingUnscopedWrite();
+}
+
+export function stageAutomationRecordedLane(
+    before: AutomationLane,
+    after: AutomationLane,
+    pin: GainRecordingLaneIdentity
+): void {
+    writePassStorage.withRecordingWrite({ before, after, pin }, () => {
+        const state = automationStore.value;
+        if (!state) {
+            throw new Error('Automation recording has no current projection.');
+        }
+        automationStore.set({ lanes: state.lanes.map((lane) => (lane.id === before.id ? after : lane)) });
+    });
+}
+
 export const automationStore = createStore<AutomationStoreState>({
-    storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'automation', {
-        // Projection default for a document without this slot, so hydrate
-        // never writes the previous project's cache back into truth.
-        hydrateMissing: () => defaultAutomationStoreState,
-    }),
+    storage: automationStorage,
     initialData: defaultAutomationStoreState,
     sanitize: sanitize_automation_store_state,
 });

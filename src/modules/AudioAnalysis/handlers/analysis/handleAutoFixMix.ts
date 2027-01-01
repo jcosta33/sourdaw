@@ -166,5 +166,6 @@ export const handleAutoFixMix = createHandler<'autoFixMix'>({
         }
     },
     describe: () => ({ label: 'Auto-fix mix issues' }),
+    historyNavigationWait: 'none',
     undoable: false,
 });

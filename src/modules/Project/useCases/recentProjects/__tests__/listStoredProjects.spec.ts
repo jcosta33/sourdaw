@@ -103,7 +103,7 @@ describe('listStoredProjects', () => {
             },
             {
                 key: `${NAMED_PROJECT_KEY_PREFIX}custom-bad`,
-                value: JSON.stringify({ version: 999, meta: { name: 'Future' } }),
+                value: JSON.stringify({ version: 0, meta: { name: 'Corrupt' } }),
             },
             {
                 key: NAMED_PROJECT_KEY_PREFIX,
@@ -254,6 +254,48 @@ describe('listStoredProjects', () => {
             },
             { status: 'unreadable', key: `${NAMED_PROJECT_KEY_PREFIX}null`, label: 'null' },
             { status: 'unreadable', key: `${NAMED_PROJECT_KEY_PREFIX}array`, label: 'array' },
+        ]);
+    });
+
+    it('classifies higher-version records as newer-version between readable and unreadable entries', async () => {
+        vi.mocked(listRawNamedProjectRecords).mockResolvedValue([
+            {
+                key: `${NAMED_PROJECT_KEY_PREFIX}100`,
+                value: '{not-valid-json',
+            },
+            {
+                key: `${NAMED_PROJECT_KEY_PREFIX}200`,
+                value: JSON.stringify({ version: CURRENT_PROJECT_VERSION + 1, meta: { name: 'Future Song' } }),
+            },
+            {
+                key: `${NAMED_PROJECT_KEY_PREFIX}300`,
+                value: JSON.stringify({ version: CURRENT_PROJECT_VERSION + 2 }),
+            },
+            {
+                key: `${NAMED_PROJECT_KEY_PREFIX}400`,
+                value: makeProjectJson({
+                    name: 'Readable Song',
+                    createdAt: 400,
+                    updatedAt: 400,
+                    projectId: '22222222-2222-4222-8222-222222222222',
+                }),
+            },
+        ]);
+
+        const result = await listStoredProjects();
+
+        expect(result).toEqual([
+            {
+                status: 'readable',
+                key: `${NAMED_PROJECT_KEY_PREFIX}400`,
+                name: 'Readable Song',
+                createdAt: 400,
+                updatedAt: 400,
+                projectId: '22222222-2222-4222-8222-222222222222',
+            },
+            { status: 'newer-version', key: `${NAMED_PROJECT_KEY_PREFIX}300`, label: '300' },
+            { status: 'newer-version', key: `${NAMED_PROJECT_KEY_PREFIX}200`, label: 'Future Song' },
+            { status: 'unreadable', key: `${NAMED_PROJECT_KEY_PREFIX}100`, label: '100' },
         ]);
     });
 });

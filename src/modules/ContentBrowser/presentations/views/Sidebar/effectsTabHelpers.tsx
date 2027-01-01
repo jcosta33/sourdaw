@@ -271,7 +271,7 @@ export const EffectDeviceList = ({
 export const UnimplementedBadge = (): ReactElement => (
     <DawMicroBadge
         tone="peach"
-        className="ml-1 text-[var(--color-accent-peach)]/70"
+        className="ml-1 text-[var(--color-accent-peach)]/80"
         title="Not yet implemented — no audio effect"
     >
         <AlertCircle className="size-2.5" aria-hidden="true" />
@@ -284,7 +284,7 @@ export const UnimplementedBadge = (): ReactElement => (
 export const SoonBadge = (): ReactElement => (
     <DawMicroBadge
         tone="peach"
-        className="border-transparent bg-transparent px-0 text-[var(--color-accent-peach)]/60 shadow-none"
+        className="border-transparent bg-transparent px-0 text-[var(--color-accent-peach)]/80 shadow-none"
     >
         soon
     </DawMicroBadge>

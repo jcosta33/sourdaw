@@ -5,8 +5,6 @@ import {
     type Ref,
     useState,
     useRef,
-    useEffect,
-    useImperativeHandle,
     useLayoutEffect,
 } from 'react';
 
@@ -23,8 +21,22 @@ import { cn } from '#/utils/Styles/cn';
 import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
+import {
+    clampAndSnapFaderValue,
+    computeFaderKeyValue,
+    DB_MARKS,
+    readTravelPx,
+    rootSizing,
+    snapToStep,
+} from './faderMath';
 import { type Tone, TONE_CLASS_NAMES } from './faderTones';
-import { type SliderKeyStepInput, useSliderKeyboardGesture } from './useSliderKeyboardGesture';
+import { useDragInterruption } from './useDragInterruption';
+import {
+    isWithinDrivenTakeoverDeadzone,
+    resolveDrivenInitialValue,
+    useDrivenValueVisual,
+} from './useDrivenValueVisual';
+import { useSliderKeyboardGesture } from './useSliderKeyboardGesture';
 
 type FaderProps = ClosedProps<{
     value: number;
@@ -78,90 +90,6 @@ type FaderProps = ClosedProps<{
 
 const DRIVEN_CAP_TRANSFORM = '--fader-driven-transform';
 
-/** dB marks for the fader scale */
-const DB_MARKS = [6, 0, -6, -12, -24, -48] as const;
-
-/** Keyboard coarse step (PageUp/PageDown) as a multiple of the normal step. */
-const COARSE_STEP_MULTIPLIER = 10;
-
-type FaderKeyComputation = SliderKeyStepInput & {
-    min: number;
-    max: number;
-    step: number;
-    fineStep: number;
-    defaultValue: number;
-    bipolar: boolean;
-};
-
-type FaderClampInput = {
-    value: number;
-    min: number;
-    max: number;
-    defaultValue: number;
-    bipolar: boolean;
-};
-
-function clampAndSnapFaderValue({ value, min, max, defaultValue, bipolar }: FaderClampInput): number {
-    let clamped = Number.isNaN(value) ? min : Math.max(min, Math.min(max, value));
-    if (bipolar && Math.abs(clamped - defaultValue) < (max - min) * 0.05) {
-        clamped = defaultValue;
-    }
-    return clamped;
-}
-
-/**
- * Snap onto the step grid without the binary-float residue that bare
- * `Math.round(v / step) * step` leaves behind — at `step = 0.1` it turns 5.1
- * into 5.1000000000000005, which is invisible in the readout and permanent in
- * the project. Mirrors `ValueField`'s `snapToStep`.
- */
-function snapToStep(value: number, stepSize: number): number {
-    if (!(stepSize > 0)) {
-        return value;
-    }
-    return Number((Math.round(value / stepSize) * stepSize).toPrecision(12));
-}
-
-function computeFaderKeyValue({
-    key,
-    shiftKey,
-    liveValue,
-    min,
-    max,
-    step,
-    fineStep,
-    defaultValue,
-    bipolar,
-}: FaderKeyComputation): number {
-    if (key === 'Home') {
-        return clampAndSnapFaderValue({ value: min, min, max, defaultValue, bipolar });
-    }
-    if (key === 'End') {
-        return clampAndSnapFaderValue({ value: max, min, max, defaultValue, bipolar });
-    }
-    let currentStep = shiftKey ? fineStep : step;
-    if (key === 'PageUp' || key === 'PageDown') {
-        currentStep = step * COARSE_STEP_MULTIPLIER;
-    }
-    const direction = key === 'ArrowDown' || key === 'ArrowLeft' || key === 'PageDown' ? -1 : 1;
-    const snapped = snapToStep(liveValue + direction * currentStep, currentStep);
-    return clampAndSnapFaderValue({ value: snapped, min, max, defaultValue, bipolar });
-}
-
-/** The cap's travel in px, or `null` when there is none to divide by. A filled fader reads its track as it is now. */
-function readTravelPx(height: number | 'fill', track: HTMLDivElement | null): number | null {
-    const travel = height === 'fill' ? (track?.getBoundingClientRect().height ?? 0) : height;
-    return travel > 0 ? travel : null;
-}
-
-function rootSizing(height: number | 'fill'): { className?: string; style?: { height: number } } {
-    if (height === 'fill') {
-        // 70px with the two 14px margins.
-        return { className: 'min-h-[42px] flex-1 self-stretch' };
-    }
-    return { style: { height } };
-}
-
 /**
  * Fader
  * Vertical mixer fader with a copper cap, a recessed slot, marks at the dB positions and optional numbers.
@@ -193,8 +121,6 @@ export const Fader = ({
     const trackRef = useRef<HTMLDivElement>(null);
     const capRailRef = useRef<HTMLDivElement>(null);
     const baseMarkRef = useRef<HTMLDivElement>(null);
-    const drivenValueStateRef = useRef<number | null>(null);
-    const syncDrivenVisualRef = useRef<() => void>(() => {});
     const startYRef = useRef(0);
     const lastYRef = useRef(0);
     const startTravelRef = useRef<number | null>(null);
@@ -210,7 +136,6 @@ export const Fader = ({
      * to settle.
      */
     const hasEmittedTransientRef = useRef(false);
-    const hasKeyboardTakeoverRef = useRef(false);
     /** audit M-082: the id of the captured pointer, so a finalizer that has no event can still release it. */
     const activePointerIdRef = useRef<number | null>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
@@ -236,36 +161,27 @@ export const Fader = ({
             computeFaderKeyValue({ ...input, min, max, step, fineStep, defaultValue, bipolar }),
     });
 
-    const syncDrivenVisual = (): void => {
-        const isUserControlling =
-            (draggingRef.current && (hasEmittedTransientRef.current || hasKeyboardTakeoverRef.current)) ||
-            keyboardGesture.isActive();
-        const drivenValue = drivenValueStateRef.current;
-        if (drivenValue === null || isUserControlling) {
+    const drivenVisual = useDrivenValueVisual({
+        drivenValueRef,
+        draggingRef,
+        hasEmittedTransientRef,
+        isKeyboardActive: keyboardGesture.isActive,
+        applyDrivenValue: (drivenValue) => {
+            const drivenNormalized = faderValueToPosition(drivenValue, min, max, valueScale);
+            const deltaPct = Number(((normalized - drivenNormalized) * 100).toPrecision(12));
+            capRailRef.current?.style.setProperty(DRIVEN_CAP_TRANSFORM, `translate3d(0, ${deltaPct}%, 0)`);
+            if (baseMarkRef.current) {
+                baseMarkRef.current.hidden = false;
+            }
+        },
+        clearDrivenValue: () => {
             capRailRef.current?.style.removeProperty(DRIVEN_CAP_TRANSFORM);
             if (baseMarkRef.current) {
                 baseMarkRef.current.hidden = true;
             }
-            return;
-        }
-        const drivenNormalized = faderValueToPosition(drivenValue, min, max, valueScale);
-        const deltaPct = Number(((normalized - drivenNormalized) * 100).toPrecision(12));
-        capRailRef.current?.style.setProperty(DRIVEN_CAP_TRANSFORM, `translate3d(0, ${deltaPct}%, 0)`);
-        if (baseMarkRef.current) {
-            baseMarkRef.current.hidden = false;
-        }
-    };
-
-    useImperativeHandle(
-        drivenValueRef,
-        (): DrivenValueHandle => ({
-            show: (drivenValue) => {
-                drivenValueStateRef.current = drivenValue;
-                syncDrivenVisualRef.current();
-            },
-        }),
-        []
-    );
+        },
+    });
+    const { drivenValueStateRef, hasKeyboardTakeoverRef, syncDrivenVisual, syncDrivenVisualRef } = drivenVisual;
 
     /**
      * audit M-082: the single exit from a drag. Previously only `pointerup` on
@@ -311,8 +227,6 @@ export const Fader = ({
 
     useLayoutEffect(() => {
         finalizeDragRef.current = finalizeDrag;
-        syncDrivenVisualRef.current = syncDrivenVisual;
-        syncDrivenVisual();
     });
 
     // Outside a gesture the control follows the prop; inside one the refs are
@@ -325,32 +239,10 @@ export const Fader = ({
     });
 
     // audit M-082: a drag interrupted by a window/tab switch never sees pointerup.
-    useEffect(() => {
-        const handleWindowBlur = (): void => {
-            finalizeDragRef.current();
-            syncDrivenVisualRef.current();
-        };
-        const handleVisibilityChange = (): void => {
-            if (document.visibilityState === 'hidden') {
-                finalizeDragRef.current();
-                syncDrivenVisualRef.current();
-            }
-        };
-
-        window.addEventListener('blur', handleWindowBlur);
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-        return () => {
-            // A panel switch (e.g. a keyboard shortcut) can unmount the fader
-            // mid-drag without ever firing blur, visibilitychange, or
-            // pointerup. Finalizing here — before the listeners come off —
-            // settles the gesture the same way those paths do; it is a no-op
-            // when no drag is open, since `finalizeDrag` itself guards on
-            // `draggingRef.current`.
-            finalizeDragRef.current();
-            window.removeEventListener('blur', handleWindowBlur);
-            document.removeEventListener('visibilitychange', handleVisibilityChange);
-        };
-    }, []);
+    useDragInterruption({
+        onSettle: () => finalizeDragRef.current(),
+        onSyncVisual: () => syncDrivenVisualRef.current(),
+    });
 
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0 || !trackRef.current) {
@@ -393,12 +285,12 @@ export const Fader = ({
             syncDrivenVisual();
             onChange(newValue, true);
         } else {
-            let initialValue = value;
-            if (didCommitKeyboard) {
-                initialValue = currentValueRef.current;
-            } else if (drivenValueStateRef.current !== null) {
-                initialValue = drivenValueStateRef.current;
-            }
+            const initialValue = resolveDrivenInitialValue({
+                value,
+                currentValue: currentValueRef.current,
+                drivenValue: drivenValueStateRef.current,
+                didCommitKeyboard,
+            });
             currentValueRef.current = initialValue;
             startValueRef.current = initialValue;
             startYRef.current = event.clientY;
@@ -443,9 +335,13 @@ export const Fader = ({
             newValue = faderPositionToValue(startPosition + travelDelta, min, max, valueScale);
         }
         if (
-            drivenValueStateRef.current !== null &&
-            !hasEmittedTransientRef.current &&
-            Math.abs(newValue - startValueRef.current) < currentStep / 2
+            isWithinDrivenTakeoverDeadzone({
+                drivenValue: drivenValueStateRef.current,
+                hasEmittedTransient: hasEmittedTransientRef.current,
+                rawValue: newValue,
+                startValue: startValueRef.current,
+                step: currentStep,
+            })
         ) {
             return;
         }

@@ -87,5 +87,6 @@ export const handleFreezeTrack = createHandler<'freezeTrack'>({
     isNoop: (action) =>
         getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.freezeState.status ===
         'frozen',
+    historyNavigationWait: 'none',
     undoable: true,
 });

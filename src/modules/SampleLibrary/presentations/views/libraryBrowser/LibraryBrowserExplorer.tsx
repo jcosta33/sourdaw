@@ -284,7 +284,7 @@ function ActiveLibraryPanel({
                     onAddSample={onAddSample}
                 />
                 {visible.files.length > 500 ? (
-                    <div className="text-center py-2 text-[9px] text-muted-foreground/40">
+                    <div className="text-center py-2 text-[9px] text-muted-foreground/50">
                         Showing first 500 of {visible.files.length} files
                     </div>
                 ) : null}

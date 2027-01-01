@@ -9,6 +9,9 @@ import { automationStore } from '#/modules/Automation/stores';
 import {
     updateAutomationPoint,
     setAutomationPointTension,
+    startAutomationPointDrag,
+    capturePendingGainRecordingFlush,
+    flushPendingGainRecordingHistory,
     beginDrawSession,
     paintDrawPoint,
     endDrawSession,
@@ -193,6 +196,7 @@ export const onTensionMouseDown = (
         return noopCancel;
     }
     const initialTension = point.tension ?? 0;
+    const flushPendingRecording = capturePendingGainRecordingFlush(lane.id);
     if (!setAutomationPointTension(lane.id, point, { expectedTension: initialTension, tension: initialTension })) {
         return noopCancel;
     }
@@ -225,6 +229,7 @@ export const onTensionMouseDown = (
                 return;
             }
             const finalTension = currentTension;
+            flushPendingRecording();
             pushUndoEntry(
                 'Change automation tension',
                 () => restore(finalTension, initialTension),
@@ -248,6 +253,7 @@ type PointMoveUndoInput = {
     capturedId: string | undefined;
     selectedPoints: number[];
     setSelectedPoints: SetStateFn<number[]>;
+    dragSession: ReturnType<typeof startAutomationPointDrag>;
 };
 
 const isBeatOccupied = (laneId: string, beat: number): boolean => {
@@ -302,6 +308,7 @@ function pushPointMoveUndo({
     capturedId,
     selectedPoints,
     setSelectedPoints,
+    dragSession,
 }: PointMoveUndoInput): void {
     const finalLane = automationStore.value?.lanes.find((length) => length.id === laneId);
     // Identified gestures keep their original target across crossings and
@@ -315,6 +322,7 @@ function pushPointMoveUndo({
     const finalPoint = finalCandidates?.length === 1 ? finalCandidates[0] : undefined;
     const hasMoved = finalPoint !== undefined && (finalPoint.beat !== origBeat || finalPoint.value !== origValue);
     if (!hasMoved || refuseLinkedAutomationLaneEdit(laneId)) {
+        dragSession.cancel();
         return;
     }
 
@@ -326,25 +334,44 @@ function pushPointMoveUndo({
     const backward: SelectionMove = { from: after, to: before, leavingBeat: finalBeat, arrivingBeat: origBeat };
 
     moveSelection(setSelectedPoints, laneId, forward);
-    pushUndoEntry(
-        'Move automation point',
-        () => {
-            if (refuseLinkedAutomationLaneEdit(laneId)) {
-                return;
+    dragSession.commit({ beat: finalBeat, value: finalValue }, () => {
+        pushUndoEntry(
+            'Move automation point',
+            () => {
+                if (refuseLinkedAutomationLaneEdit(laneId)) {
+                    return;
+                }
+                if (updateAutomationPoint(laneId, finalBeat, origValue, origBeat, capturedId)) {
+                    moveSelection(setSelectedPoints, laneId, backward);
+                }
+            },
+            () => {
+                if (refuseLinkedAutomationLaneEdit(laneId)) {
+                    return;
+                }
+                if (updateAutomationPoint(laneId, origBeat, finalValue, finalBeat, capturedId)) {
+                    moveSelection(setSelectedPoints, laneId, forward);
+                }
             }
-            if (updateAutomationPoint(laneId, finalBeat, origValue, origBeat, capturedId)) {
-                moveSelection(setSelectedPoints, laneId, backward);
-            }
-        },
-        () => {
-            if (refuseLinkedAutomationLaneEdit(laneId)) {
-                return;
-            }
-            if (updateAutomationPoint(laneId, origBeat, finalValue, finalBeat, capturedId)) {
-                moveSelection(setSelectedPoints, laneId, forward);
-            }
+        );
+    });
+}
+
+function findUniqueDraggedPoint(
+    lane: AutomationLane,
+    pointBeat: number,
+    pointId: string | undefined
+): AutomationPoint | undefined {
+    const candidates = lane.points.filter((point) => {
+        if (pointId !== undefined) {
+            return pointId.length > 0 && point.id === pointId;
         }
-    );
+        return Math.abs(point.beat - pointBeat) < 0.05;
+    });
+    if (candidates.length !== 1) {
+        return undefined;
+    }
+    return candidates[0];
 }
 
 export const onPointMouseDown = (
@@ -373,16 +400,7 @@ export const onPointMouseDown = (
         return noopCancel;
     }
 
-    const candidates = lane.points.filter((point) => {
-        if (pointId !== undefined) {
-            return pointId.length > 0 && point.id === pointId;
-        }
-        return Math.abs(point.beat - pointBeat) < 0.05;
-    });
-    if (candidates.length !== 1) {
-        return noopCancel;
-    }
-    const origPoint = candidates[0];
+    const origPoint = findUniqueDraggedPoint(lane, pointBeat, pointId);
     if (!origPoint) {
         return noopCancel;
     }
@@ -390,6 +408,7 @@ export const onPointMouseDown = (
     const origBeat = origPoint.beat;
     const origValue = origPoint.value;
     let currentBeat = origBeat;
+    const dragSession = startAutomationPointDrag(lane.id, origPoint);
     setDragPointBeat(origBeat);
 
     return startMouseDrag(
@@ -409,6 +428,7 @@ export const onPointMouseDown = (
                 return;
             }
             currentBeat = newBeat;
+            dragSession.update(newBeat, newValue);
             setDragPointBeat(newBeat);
         },
         () => {
@@ -421,6 +441,7 @@ export const onPointMouseDown = (
                 capturedId,
                 selectedPoints,
                 setSelectedPoints,
+                dragSession,
             });
         },
         () => {
@@ -429,6 +450,7 @@ export const onPointMouseDown = (
             // through the same use case a commit would use — rather than just
             // clearing local UI state. No undo entry: reverting makes this a net
             // no-op, so there is nothing for the user to undo.
+            dragSession.cancel();
             updateAutomationPoint(lane.id, currentBeat, origValue, origBeat, capturedId);
             setDragPointBeat(null);
         }
@@ -450,6 +472,7 @@ export const applyCurveSelect = (laneId: string, beat: number, curve: Automation
         }
         return { ...point, curve, tension: point.tension || 0.5 };
     });
+    flushPendingGainRecordingHistory(laneId);
     writePointShapes(laneId, shapes);
     pushPointShapeUndo('Change automation curve', laneId, pointsBefore);
 };

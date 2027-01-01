@@ -10,6 +10,7 @@ import { getAutomationStoreState } from '../../useCases/getAutomationStoreState'
 
 import { automationPointSnapshotsMatch } from './automationPointSnapshotsMatch';
 import { clonePoint, projectLaneForTransform } from './automationTransformUndo';
+import { captureRecordingLaneEditValidation } from './captureRecordingLaneEditValidation';
 import {
     isRemoveAutomationPointPayload,
     isRemoveAutomationPointSessionEntry,
@@ -136,7 +137,7 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
         hasValidOptionalExpectedPoint(action.payload) &&
         isNonEmptyPointId(action.payload.pointId) &&
         getTargetPoint(action.payload) === undefined,
-    execute: (action) => {
+    execute: (action, context) => {
         if (!hasValidOptionalPointId(action.payload) || !hasValidOptionalExpectedPoint(action.payload)) {
             return { status: 'conflict' };
         }
@@ -150,12 +151,18 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
         ) {
             return { status: 'conflict' };
         }
+        const finishRecording = captureRecordingLaneEditValidation(
+            action.payload.laneId,
+            context,
+            'The automation lane changed before its point removal could be applied.'
+        );
         if (isNonEmptyPointId(action.payload.pointId)) {
             removeAutomationPointById(action.payload.laneId, action.payload.pointId);
-            return { status: 'written' };
+        } else {
+            removeAutomationPoint(action.payload.laneId, point.beat);
         }
-        removeAutomationPoint(action.payload.laneId, point.beat);
-        return { status: 'written' };
+        const points = getAutomationStoreState()?.lanes.find((lane) => lane.id === action.payload.laneId)?.points ?? [];
+        return { status: 'written', commitValidation: finishRecording?.(points) };
     },
     // Runs PRE-execute (see executeAppAction). The inverse of removing a point is
     // re-adding it. `removeAutomationPoint` deletes every point at the target beat,

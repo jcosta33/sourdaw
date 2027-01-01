@@ -2,10 +2,11 @@ import { type AutomationPoint } from '../../models/Automation';
 
 import { captureLaneBaseline } from './captureLaneBaseline';
 import { clearPointsInRange } from './clearPointsInRange';
+import { commitGainWritePass } from './commitGainWritePass';
 import { findRecordingLaneId } from './findRecordingLaneId';
 import { flushPendingPoints } from './flushPendingPoints';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
-import { activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
+import { activeRecording, pendingOwners, pendingPoints, type RecordingSession } from './recordingSessionState';
 import { retireRecordingSession } from './retireRecordingSession';
 import { withdrawWithheldTouchAutomation } from './withdrawWithheldTouchAutomation';
 
@@ -62,6 +63,75 @@ function prepareRecordedPass(key: string) {
     return { session, laneId };
 }
 
+function heldStartBeat(session: RecordingSession, points: AutomationPoint[], mode: PassMode): number {
+    const latchStartBeat = session.passWriteStartBeat ?? (points.length > 0 ? points[0]!.beat : session.startBeat);
+    return mode === 'latch' ? latchStartBeat : session.startBeat;
+}
+
+function extendHeldBoundary(input: {
+    key: string;
+    session: RecordingSession;
+    points: AutomationPoint[];
+    overwrites: boolean;
+    boundaryRawBeat: number | null;
+}): number {
+    const { key, session, points, overwrites, boundaryRawBeat } = input;
+    let endBeat = points.length > 0 ? points[points.length - 1]!.beat : session.startBeat;
+    if (overwrites && boundaryRawBeat !== null && session.lastValue !== null) {
+        const tempo = session.tempoAtStart;
+        if (tempo !== null && tempo !== undefined) {
+            const boundaryBeat = latencyCompensatedBeat(boundaryRawBeat, session.trackId, tempo);
+            // A wrap can end on the last sample; do not synthesize a tied boundary.
+            if (boundaryBeat > endBeat) {
+                endBeat = boundaryBeat;
+                appendHeldPoint(key, points, boundaryBeat, session.lastValue, session.recordingOwner);
+            }
+        }
+    }
+    return endBeat;
+}
+
+function commitBuiltInGainPass(input: {
+    key: string;
+    session: RecordingSession;
+    laneId: string | null;
+    mode: PassMode;
+    hasRecordedSamples: boolean;
+    points: AutomationPoint[];
+    startBeat: number;
+    endBeat: number;
+}): boolean {
+    const { key, session, laneId, mode, hasRecordedSamples, points, startBeat, endBeat } = input;
+    const gainLaneId = session.gainWriteIdentity?.laneId ?? laneId;
+    if (
+        mode !== 'write' ||
+        session.passMode !== 'write' ||
+        !hasRecordedSamples ||
+        !gainLaneId ||
+        session.lanePin ||
+        session.touchGesture
+    ) {
+        return false;
+    }
+    const result = commitGainWritePass({
+        laneId: gainLaneId,
+        trackId: session.trackId,
+        points,
+        startBeat,
+        endBeat,
+        identity: session.gainWriteIdentity,
+    });
+    if (result === 'unhandled') {
+        return false;
+    }
+    pendingPoints.set(key, []);
+    pendingOwners.set(key, []);
+    if (result === 'retained') {
+        retireRecordingSession(key);
+    }
+    return true;
+}
+
 /**
  * Land one recorded pass into its lane and empty the buffer behind it.
  *
@@ -104,7 +174,7 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
         pendingPoints.set(key, points);
         pendingOwners.set(key, []);
     }
-    const lastGestureBeat = points.length > 0 ? points[points.length - 1]!.beat : null;
+    const hasRecordedSamples = points.length > 0;
 
     // Where the overwrite begins. Latch honors the existing curve until its
     // *first touch* of this pass — the lane is suppressed only once a gesture
@@ -115,25 +185,20 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
     // pass began. With no gesture this pass `lastValue` is null (write never
     // touched, latch never latched) and the guards below leave the lane alone —
     // explicitly: a pass with no new gesture records nothing and clears nothing.
-    const latchStartBeat = session.passWriteStartBeat ?? (points.length > 0 ? points[0]!.beat : session.startBeat);
-    const heldFromBeat = mode === 'latch' ? latchStartBeat : session.startBeat;
-
-    let endBeat = lastGestureBeat ?? session.startBeat;
-    if (overwrites && boundaryRawBeat !== null && session.lastValue !== null) {
-        // `lastValue` is set in the same call that seeds `tempoAtStart`, so a
-        // held session always carries the tempo its beats were recorded under.
-        const tempo = session.tempoAtStart;
-        if (tempo !== null && tempo !== undefined) {
-            const boundaryBeat = latencyCompensatedBeat(boundaryRawBeat, session.trackId, tempo);
-            if (boundaryBeat > endBeat) {
-                // Hold the last gesture value through the boundary. Strictly
-                // greater: at a loop wrap the boundary is the pass's own last
-                // raw beat, and duplicating that beat would break the lane's
-                // strictly-ordered-points invariant for zero replay gain.
-                endBeat = boundaryBeat;
-                appendHeldPoint(key, points, boundaryBeat, session.lastValue, session.recordingOwner);
-            }
-        }
+    const heldFromBeat = heldStartBeat(session, points, mode);
+    const endBeat = extendHeldBoundary({ key, session, points, overwrites, boundaryRawBeat });
+    const gainPass = {
+        key,
+        session,
+        laneId,
+        mode,
+        hasRecordedSamples,
+        points,
+        startBeat: heldFromBeat,
+        endBeat,
+    };
+    if (commitBuiltInGainPass(gainPass)) {
+        return;
     }
 
     if (overwrites && laneId && session.lastValue !== null && endBeat > heldFromBeat) {

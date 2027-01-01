@@ -1,6 +1,7 @@
 import { automationStore } from '../stores/automationStore';
 
 import { automationDrawModeState } from './automationDrawMode';
+import { captureOrdinaryGainHistoryPrefix } from './automationRecording/captureOrdinaryGainHistoryPrefix';
 
 /**
  * Begin a draw-mode painting session. Returns false when the lane is missing
@@ -17,6 +18,11 @@ export function beginDrawSession(laneId: string, gridResolution: number, constra
         return false;
     }
 
+    const completeOrdinaryPrefix = captureOrdinaryGainHistoryPrefix(laneId, {
+        points: lane.points,
+        comp: lane.writePassComp ?? null,
+    });
+
     automationDrawModeState.activeSession = {
         laneId,
         gridResolution,
@@ -24,6 +30,7 @@ export function beginDrawSession(laneId: string, gridResolution: number, constra
         initialValue: null,
         drawnBeats: new Set(),
         previousPoints: [...lane.points],
+        completeOrdinaryPrefix: completeOrdinaryPrefix ?? null,
         pendingState: null,
         rafId: null,
     };

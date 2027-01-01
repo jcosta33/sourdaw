@@ -9,6 +9,7 @@ import { bytesToBase64 } from '#/utils/base64';
 
 import { branchListFixture } from '../../../../__tests__/branchListFixture';
 import { concatBundleChunks, readPortableBundleBlob } from '../../../../__tests__/portableBundleTestHelper';
+import { CURRENT_PROJECT_VERSION } from '../../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { buildPortableSourdawFile } from '../../helpers/__tests__/buildPortableSourdawFile';
@@ -200,7 +201,7 @@ function openSong(dirty: boolean) {
 
 async function rewriteManifest(
     file: File,
-    transform: (manifest: PortableProjectManifest) => PortableProjectManifest
+    transform: (manifest: PortableProjectManifest) => Record<string, unknown>
 ): Promise<File> {
     const bundle = await readPortableBundleBlob(file);
     const manifest = transform(bundle.manifest);
@@ -1336,6 +1337,205 @@ describe('pickAndImportProjectFile', () => {
 
             expect(mocks.applyImportedProjectData).toHaveBeenCalledOnce();
             expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('newer project version refusal', () => {
+        async function buildPortableFileWithRawSnapshot(snapshotObject: Record<string, unknown>): Promise<File> {
+            const snapshotBytes = new TextEncoder().encode(JSON.stringify(snapshotObject));
+            const snapshotHash = hashBytesSha256(snapshotBytes);
+            const snapshotPath = `snapshot.${snapshotHash.slice('sha256:'.length)}.json`;
+            const manifest = {
+                format: 'sourdaw-portable-v1',
+                version: 1,
+                projectId: PROJECT_ID,
+                snapshot: { path: snapshotPath, contentHash: snapshotHash, byteLength: snapshotBytes.byteLength },
+                assets: [],
+                missingBufferIds: [],
+                originalMedia: [],
+                unavailableOriginals: [],
+            };
+            const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+            const chunks: Uint8Array<ArrayBuffer>[] = [];
+            const writer = createStreamingStoreZipWriter({
+                sink: (chunk) => {
+                    chunks.push(chunk);
+                },
+            });
+
+            for (const entry of [
+                { path: snapshotPath, bytes: snapshotBytes },
+                { path: 'manifest.json', bytes: manifestBytes },
+            ]) {
+                const crc = createCrc32();
+                crc.update(entry.bytes);
+                await writer.beginEntry({
+                    path: entry.path,
+                    byteLength: entry.bytes.byteLength,
+                    crc32: crc.digest(),
+                });
+                await writer.write(entry.bytes);
+                await writer.endEntry();
+            }
+            await writer.finish();
+            return new File([concatBundleChunks(chunks)], 'future.sourdaw', { type: 'application/octet-stream' });
+        }
+
+        it('refuses a higher-version flat JSON .sourdaw file with changed body fields and shows the web reload notice', async () => {
+            const hadSourdaw = 'sourdaw' in window;
+            const previousSourdaw = Reflect.get(window, 'sourdaw');
+            Reflect.deleteProperty(window, 'sourdaw');
+            try {
+                mocks.projectStoreValue.value = openSong(false);
+                mocks.pickFiles.mockResolvedValue([
+                    new File(
+                        [JSON.stringify({ version: CURRENT_PROJECT_VERSION + 1, unknownFutureBody: true })],
+                        'future.sourdaw'
+                    ),
+                ]);
+
+                await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+                expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+                expect(mocks.notifyUser).toHaveBeenCalledWith(
+                    'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                    'error'
+                );
+                expect(mocks.notifyUser).not.toHaveBeenCalledWith('Invalid project file format', 'error');
+            } finally {
+                if (hadSourdaw) {
+                    Object.defineProperty(window, 'sourdaw', { configurable: true, value: previousSourdaw });
+                }
+            }
+        });
+
+        it('shows the desktop update notice for a higher-version flat JSON .sourdaw file when running on desktop', async () => {
+            const hadSourdaw = 'sourdaw' in window;
+            const previousSourdaw = Reflect.get(window, 'sourdaw');
+            Object.defineProperty(window, 'sourdaw', { configurable: true, value: {} });
+            try {
+                mocks.pickFiles.mockResolvedValue([
+                    new File([JSON.stringify({ version: CURRENT_PROJECT_VERSION + 1 })], 'future-desktop.sourdaw'),
+                ]);
+
+                await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+                expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+                expect(mocks.notifyUser).toHaveBeenCalledWith(
+                    'This project was made with a newer version of Sourdaw. Update the app to open it.',
+                    'error'
+                );
+            } finally {
+                if (hadSourdaw) {
+                    Object.defineProperty(window, 'sourdaw', { configurable: true, value: previousSourdaw });
+                } else {
+                    Reflect.deleteProperty(window, 'sourdaw');
+                }
+            }
+        });
+
+        async function buildPortableFileWithRawManifest(manifestObject: Record<string, unknown>): Promise<File> {
+            const manifestBytes = new TextEncoder().encode(JSON.stringify(manifestObject));
+            const chunks: Uint8Array<ArrayBuffer>[] = [];
+            const writer = createStreamingStoreZipWriter({
+                sink: (chunk) => {
+                    chunks.push(chunk);
+                },
+            });
+            const crc = createCrc32();
+            crc.update(manifestBytes);
+            await writer.beginEntry({
+                path: 'manifest.json',
+                byteLength: manifestBytes.byteLength,
+                crc32: crc.digest(),
+            });
+            await writer.write(manifestBytes);
+            await writer.endEntry();
+            await writer.finish();
+            return new File([concatBundleChunks(chunks)], 'manifest-only.sourdaw', {
+                type: 'application/octet-stream',
+            });
+        }
+
+        it('refuses a portable ZIP .sourdaw with a newer manifest format or version without mutating', async () => {
+            const baseFile = await buildPortableSourdawFile(makeProjectData('Base'));
+            const newerFormatFile = await rewriteManifest(baseFile, (manifest) => ({
+                ...manifest,
+                format: 'sourdaw-portable-v2',
+            }));
+            mocks.pickFiles.mockResolvedValueOnce([newerFormatFile]);
+
+            await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(originalMedia.restore).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                'error'
+            );
+        });
+
+        it.each<[string, Record<string, unknown>]>([
+            ['v1 manifest with version 2', { format: 'sourdaw-portable-v1', version: 2, futureBody: true }],
+            ['v2 manifest missing v1 fields', { format: 'sourdaw-portable-v2', futureBody: true }],
+        ])(
+            'refuses a portable ZIP .sourdaw carrying %s even when v1 fields are absent',
+            async (_label, manifestObject) => {
+                const futureManifestFile = await buildPortableFileWithRawManifest(manifestObject);
+                mocks.pickFiles.mockResolvedValueOnce([futureManifestFile]);
+
+                await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+                expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+                expect(originalMedia.restore).not.toHaveBeenCalled();
+                expect(mocks.notifyUser).toHaveBeenCalledWith(
+                    'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                    'error'
+                );
+            }
+        );
+
+        it('refuses a damaged portable manifest (version 0) with the generic read-error toast', async () => {
+            const damagedManifestFile = await buildPortableFileWithRawManifest({
+                format: 'sourdaw-portable-v1',
+                version: 0,
+            });
+            mocks.pickFiles.mockResolvedValueOnce([damagedManifestFile]);
+
+            await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
+            expect(mocks.notifyUser).not.toHaveBeenCalledWith(
+                'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                'error'
+            );
+        });
+
+        it('refuses a v1 portable ZIP .sourdaw carrying a newer snapshot version without mutating', async () => {
+            const futureSnapshotFile = await buildPortableFileWithRawSnapshot({
+                version: CURRENT_PROJECT_VERSION + 1,
+                meta: { projectId: PROJECT_ID, name: 'Future Song' },
+            });
+            mocks.pickFiles.mockResolvedValueOnce([futureSnapshotFile]);
+
+            await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(originalMedia.restore).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                'error'
+            );
+        });
+
+        it('still notifies "Failed to read project file" for truncated JSON files', async () => {
+            mocks.pickFiles.mockResolvedValueOnce([new File(['{"version": 3, "meta":'], 'truncated.sourdaw')]);
+
+            await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
         });
     });
 });

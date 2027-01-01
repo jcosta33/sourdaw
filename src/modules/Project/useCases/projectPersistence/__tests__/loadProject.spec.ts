@@ -13,6 +13,7 @@ import {
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { branchListFixture } from '../../../__tests__/branchListFixture';
+import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
 import { projectLoadEpoch, runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
@@ -496,6 +497,9 @@ describe('loadProject', () => {
     it('publishes an explicit CRDT-load transition before tearing down module stores', async () => {
         await expect(loadProject({ explicit: true })).resolves.toBe(true);
 
+        expect(loadCrdtProject).toHaveBeenCalledWith(
+            expect.objectContaining({ maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION })
+        );
         const loadingCall = mocks.projectStoreSet.mock.calls.findIndex(([state]) => state.loading === true);
         expect(loadingCall).toBeGreaterThanOrEqual(0);
         expect(mocks.projectStoreSet.mock.invocationCallOrder[loadingCall]!).toBeLessThan(

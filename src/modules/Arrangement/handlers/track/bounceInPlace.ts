@@ -43,5 +43,6 @@ export const handleBounceInPlace = createHandler<'bounceInPlace'>({
     describe: () => ({ label: 'Bounce in place' }),
     previewExecution: 'unsupported-external',
     requiresAbortCompensation: false,
+    historyNavigationWait: 'none',
     undoable: false,
 });

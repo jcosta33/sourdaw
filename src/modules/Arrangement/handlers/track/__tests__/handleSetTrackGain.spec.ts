@@ -5,7 +5,13 @@ import { handleSetTrackGain } from '../handleSetTrackGain';
 const mocks = vi.hoisted(() => ({
     captureAutomationRecordingRollback: vi.fn<() => () => void>(() => vi.fn()),
     setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
     getTrackStoreState: vi.fn(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    setTrackVcaMultiplier: mocks.setTrackVcaMultiplier,
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
@@ -184,6 +190,8 @@ describe('handleSetTrackGain', () => {
         });
 
         it('leaves the automation-recording maps alone for a suppressed gain write', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', gain: 1 }] });
+
             const rollback = handleSetTrackGain.prepareAbort?.({
                 type: 'setTrackGain',
                 payload: { trackId: 't1', gain: 0.5, expectedGain: 1, automationRecordingPolicy: 'suppressed' },
@@ -192,6 +200,56 @@ describe('handleSetTrackGain', () => {
             expect(rollback).toBeTypeOf('function');
             expect(rollback?.()).toBeUndefined();
             expect(mocks.captureAutomationRecordingRollback).not.toHaveBeenCalled();
+            expect(mocks.setTrackGain).toHaveBeenCalledWith('t1', 1, true, {
+                automationRecordingPolicy: 'suppressed',
+            });
+        });
+
+        it('restores the prior track gain transiently and rolls back recording when a prior track gain exists', () => {
+            const rollbackRecording = vi.fn();
+            mocks.captureAutomationRecordingRollback.mockReturnValueOnce(rollbackRecording);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', gain: 0.7 }] });
+
+            const rollback = handleSetTrackGain.prepareAbort?.({
+                type: 'setTrackGain',
+                payload: { trackId: 't1', gain: 0.5, expectedGain: 1 },
+            });
+            void rollback?.();
+
+            expect(mocks.setTrackGain).toHaveBeenCalledWith('t1', 0.7, true, {
+                automationRecordingPolicy: 'suppressed',
+            });
+            expect(rollbackRecording).toHaveBeenCalledOnce();
+        });
+
+        it('declares requiresAbortCompensation as false', () => {
+            expect(handleSetTrackGain.requiresAbortCompensation).toBe(false);
+        });
+
+        it('restores captured VCA member multipliers even if the track store is later empty', () => {
+            const rollbackRecording = vi.fn();
+            mocks.captureAutomationRecordingRollback.mockReturnValueOnce(rollbackRecording);
+            mocks.getTrackStoreState.mockReturnValueOnce({
+                tracks: [
+                    { id: 'vca-1', kind: 'vca', gain: 0.6, disabled: false },
+                    { id: 'm1', kind: 'audio', gain: 1, vcaGroupId: 'vca-1' },
+                    { id: 'm2', kind: 'midi', gain: 1, vcaGroupId: 'vca-1' },
+                    { id: 'other', kind: 'audio', gain: 1, vcaGroupId: 'vca-2' },
+                ],
+            });
+
+            const rollback = handleSetTrackGain.prepareAbort?.({
+                type: 'setTrackGain',
+                payload: { trackId: 'vca-1', gain: 0.2, expectedGain: 0.6 },
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+            void rollback?.();
+
+            expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledTimes(2);
+            expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledWith('m1', 0.6);
+            expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledWith('m2', 0.6);
+            expect(mocks.setTrackGain).not.toHaveBeenCalled();
+            expect(rollbackRecording).toHaveBeenCalledOnce();
         });
     });
 

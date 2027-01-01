@@ -1,12 +1,16 @@
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { transportStore } from '#/modules/Transport/stores';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
 
+import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { commitRecordedPass } from './commitRecordedPass';
 import { findRecordingLaneId } from './findRecordingLaneId';
+import { finishGainWriteSession } from './finishGainWriteSession';
+import { finishOrdinaryGainSession } from './finishOrdinaryGainSession';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { makeKey } from './makeKey';
 import {
@@ -18,6 +22,8 @@ import {
     pendingPoints,
     touchActive,
 } from './recordingSessionState';
+import { isGainWriteCaptureHeld } from './retainedGainWritePasses';
+import { retireRecordingSession } from './retireRecordingSession';
 
 type RecordingProducer = { key: string; lanePin: RecordingLanePin };
 type RecordingSample = {
@@ -46,14 +52,25 @@ function recordingSession(input: {
     parameterId: string;
     beat: number;
     tempo: number;
+    mode: NonNullable<RecordingSession['passMode']>;
     producer: RecordingProducer | undefined;
 }): RecordingSession {
-    const { key, trackId, parameterId, beat, tempo, producer } = input;
+    const { key, trackId, parameterId, beat, tempo, mode, producer } = input;
     const existing = activeRecording.get(key);
     if (existing) {
+        if (existing.passMode !== mode) {
+            existing.passMode = undefined;
+        }
         return existing;
     }
-    const session: RecordingSession = { parameterId, trackId, startBeat: beat, lastValue: null, tempoAtStart: tempo };
+    const session: RecordingSession = {
+        parameterId,
+        trackId,
+        startBeat: beat,
+        lastValue: null,
+        tempoAtStart: tempo,
+        passMode: mode,
+    };
     if (producer) {
         session.lanePin = producer.lanePin;
     }
@@ -110,11 +127,11 @@ function positionRecordingSample(input: {
     key: string;
     session: RecordingSession;
     trackId: string;
-    mode: string;
+    mode: NonNullable<RecordingSession['passMode']>;
     beat: number;
     tempoAtSample: number;
     nativeLoopWraps: number | undefined;
-}): number {
+}): number | null {
     const { key, session, trackId, mode, beat, tempoAtSample, nativeLoopWraps } = input;
     // Capture tempo once, at the session's first value. Reusing it for the rest
     // of the session keeps a mid-session tempo change from re-timing beats that
@@ -144,7 +161,11 @@ function positionRecordingSample(input: {
     const boundary = endedPassBoundary(session, beat, nativeLoopWraps);
     if (boundary !== undefined) {
         commitRecordedPass(key, mode === 'write' || mode === 'latch' ? mode : 'touch', boundary);
+        if (mode === 'write' && session.parameterId === 'gain' && isGainWriteCaptureHeld(trackId)) {
+            return null;
+        }
         session.startBeat = compensatedBeat;
+        session.passMode = mode;
         // The ended pass owned the writing span; the next gesture re-seeds it.
         session.passWriteStartBeat = null;
     }
@@ -167,40 +188,69 @@ function positionRecordingSample(input: {
     return compensatedBeat;
 }
 
-export function recordAutomationSample(input: RecordingSample): void {
-    const { trackId, parameterId, value, beat, recordingOwner, nativeLoopWraps, producer } = input;
+function recordingTrack(input: RecordingSample) {
+    const { trackId, parameterId } = input;
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
     if (!track || !RECORDING_MODES.has(track.automationMode)) {
-        return;
+        return undefined;
     }
-
-    const transport = transportStore.value;
-    if (!transport) {
-        // The transport store has not hydrated yet — its tempo is unknown.
-        // Recording now would convert beats with a guessed 120 BPM and land the
-        // points at the wrong time silently. Skip and surface why instead.
-        logger.warn(
-            `recordAutomationValue: transport not hydrated — dropping automation value for ${trackId}/${parameterId} (beat ${beat})`
-        );
-        return;
+    if (track.automationMode === 'write' && parameterId === 'gain' && isGainWriteCaptureHeld(trackId)) {
+        return undefined;
     }
+    return track;
+}
 
-    const key = recordingKey(trackId, parameterId, producer);
-    if (key === null) {
-        return;
+function hasChangedGainIdentity(
+    previous: RecordingSession | undefined,
+    identity: RecordingSession['gainWriteIdentity']
+): previous is RecordingSession {
+    return (
+        previous?.passMode === 'write' &&
+        previous.gainWriteIdentity !== undefined &&
+        !valuesEqual(previous.gainWriteIdentity, identity)
+    );
+}
+
+function prepareRecordingSession(
+    input: RecordingSample,
+    key: string,
+    mode: NonNullable<RecordingSession['passMode']>,
+    tempo: number
+) {
+    const { trackId, parameterId, beat, producer } = input;
+    let identity: RecordingSession['gainWriteIdentity'];
+    const gainWrite = mode === 'write' && parameterId === 'gain' && producer === undefined;
+    if (gainWrite) {
+        identity = captureGainWriteIdentity(trackId);
+        if (identity !== undefined) {
+            finishOrdinaryGainSession(key);
+        }
     }
-    const session = recordingSession({ key, trackId, parameterId, beat, tempo: transport.tempo, producer });
+    if (mode !== 'write') {
+        finishGainWriteSession(key);
+    }
+    const previous = activeRecording.get(key);
+    if (gainWrite && hasChangedGainIdentity(previous, identity)) {
+        commitRecordedPass(key, 'write', previous.lastRawBeat ?? null);
+        retireRecordingSession(key);
+        if (identity === undefined) {
+            return null;
+        }
+    }
+    const session = recordingSession({ key, trackId, parameterId, beat, tempo, mode, producer });
+    if (session.gainWriteIdentity === undefined && identity !== undefined) {
+        session.gainWriteIdentity = identity;
+    }
+    return session;
+}
 
-    const compensatedBeat = positionRecordingSample({
-        key,
-        session,
-        trackId,
-        mode: track.automationMode,
-        beat,
-        tempoAtSample: transport.tempo,
-        nativeLoopWraps,
-    });
-
+function appendRecordingSample(
+    input: RecordingSample,
+    key: string,
+    session: RecordingSession,
+    compensatedBeat: number
+): void {
+    const { value, recordingOwner } = input;
     const point: AutomationPoint = { beat: compensatedBeat, value, curve: 'linear', tension: 0 };
 
     // The session-creation branch above always calls `pendingPoints.set(key, [])`
@@ -218,7 +268,42 @@ export function recordAutomationSample(input: RecordingSample): void {
     // Every admitted producer supersedes the previous release authority, including
     // ownerless MIDI writes. A nonrecording runtime write never reaches this door.
     session.recordingOwner = recordingOwner;
+}
 
+export function recordAutomationSample(input: RecordingSample): void {
+    const { trackId, parameterId, beat, nativeLoopWraps, producer } = input;
+    const track = recordingTrack(input);
+    if (!track) {
+        return;
+    }
+    const transport = transportStore.value;
+    if (!transport) {
+        logger.warn(
+            `recordAutomationValue: transport not hydrated — dropping automation value for ${trackId}/${parameterId} (beat ${beat})`
+        );
+        return;
+    }
+    const key = recordingKey(trackId, parameterId, producer);
+    if (key === null) {
+        return;
+    }
+    const session = prepareRecordingSession(input, key, track.automationMode, transport.tempo);
+    if (session === null) {
+        return;
+    }
+    const compensatedBeat = positionRecordingSample({
+        key,
+        session,
+        trackId,
+        mode: track.automationMode,
+        beat,
+        tempoAtSample: transport.tempo,
+        nativeLoopWraps,
+    });
+    if (compensatedBeat === null) {
+        return;
+    }
+    appendRecordingSample(input, key, session, compensatedBeat);
     if (track.automationMode === 'touch' || track.automationMode === 'latch') {
         touchActive.add(key);
     }

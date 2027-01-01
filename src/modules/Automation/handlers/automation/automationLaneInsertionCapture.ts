@@ -2,8 +2,9 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 import { resolveAutomationCurveSplit } from '#/utils/resolveAutomationCurveSplit';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
-import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
+import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
 import { insertAutomationPointAtBeat } from '../../services/insertAutomationPointAtBeat';
+import { isAutomationWritePassComp } from '../../services/isAutomationWritePassComp';
 import { is_exact_automation_point } from '../../stores/automationStore';
 import { DEFAULT_BEAT_MERGE_EPSILON } from '../../useCases/automation/batchAddAutomationPoints';
 import { getAutomationLaneCeiling } from '../../useCases/automation/getAutomationLaneCeiling';
@@ -11,6 +12,7 @@ import { mergeAutomationPointBatch } from '../../useCases/automation/mergeAutoma
 import { planAutomationShapeInsertion } from '../../useCases/automationShapes';
 
 import { automationPointSnapshotsMatch as pointsMatch } from './automationPointSnapshotsMatch';
+import { planAutomationWritePassInsertion } from './planAutomationWritePassInsertion';
 import { isRestorableAutomationPointSet } from './validateRangeWriteSessionEntries';
 
 export type InsertAutomationLanePoints = Extract<AppAction, { type: 'insertAutomationLanePoints' }>;
@@ -23,6 +25,12 @@ type ValidatedInsertion =
 export type InsertionOwner = InsertAutomationLanePoints['payload']['owner'];
 export type InsertionCapture = NonNullable<InsertAutomationLanePoints['payload']['capture']>;
 type LaneRange = Pick<AutomationLane, 'parameterId' | 'clipId' | 'minValue' | 'maxValue'>;
+type CompSource = { before: AutomationWritePassComp; baseValue: number };
+type CapturedPoints = Record<string, unknown> &
+    Pick<InsertionCapture, 'laneObjectId' | 'editId' | 'minValue' | 'maxValue'> & {
+        before: AutomationPoint[];
+        after: AutomationPoint[];
+    };
 
 const SHAPES: ReadonlySet<unknown> = new Set(['sine', 'triangle', 'sawtooth-up', 'sawtooth-down', 'square', 'random']);
 // The menu asks for one cycle. Bound planning cost for action data read from a session.
@@ -61,6 +69,28 @@ function isStrokeInsertion(insertion: Record<string, unknown>): boolean {
     return Object.keys(insertion).length === 2;
 }
 
+function isRecordedRegion(insertion: Record<string, unknown>): boolean {
+    return (
+        Object.keys(insertion).length === 4 &&
+        isNonEmptyString(insertion.passId) &&
+        isNonNegativeBeat(insertion.startBeat) &&
+        isFiniteNumber(insertion.endBeat) &&
+        insertion.startBeat < insertion.endBeat
+    );
+}
+
+function isShapeInsertion(insertion: Record<string, unknown>): boolean {
+    const { startBeat, endBeat, cycles } = insertion;
+    return (
+        insertion.kind === 'shape' &&
+        SHAPES.has(insertion.shape) &&
+        isNonNegativeBeat(startBeat) &&
+        isFiniteNumber(endBeat) &&
+        startBeat < endBeat &&
+        isCycleCount(cycles)
+    );
+}
+
 export function isLaneInsertion(insertion: unknown): insertion is ValidatedInsertion {
     if (!isRecord(insertion)) {
         return false;
@@ -74,15 +104,10 @@ export function isLaneInsertion(insertion: unknown): insertion is ValidatedInser
     if (insertion.kind === 'split') {
         return Object.keys(insertion).length === 2 && isNonNegativeBeat(insertion.beat);
     }
-    const { startBeat, endBeat, cycles } = insertion;
-    return (
-        insertion.kind === 'shape' &&
-        SHAPES.has(insertion.shape) &&
-        isNonNegativeBeat(startBeat) &&
-        isFiniteNumber(endBeat) &&
-        startBeat < endBeat &&
-        isCycleCount(cycles)
-    );
+    if (insertion.kind === 'recorded-pass-region') {
+        return isRecordedRegion(insertion);
+    }
+    return isShapeInsertion(insertion);
 }
 
 export function isInsertionOwner(value: unknown): value is InsertionOwner {
@@ -95,6 +120,9 @@ export function isInsertionOwner(value: unknown): value is InsertionOwner {
 }
 
 function planInsertionPoints(range: LaneRange, before: AutomationPoint[], insertion: ValidatedInsertion) {
+    if (insertion.kind === 'recorded-pass-region') {
+        return null;
+    }
     if (insertion.kind === 'point') {
         return insertAutomationPointAtBeat(before, insertion.point);
     }
@@ -123,8 +151,14 @@ export function planLaneInsertion(
     range: LaneRange,
     before: AutomationPoint[],
     insertion: ValidatedInsertion,
-    editId: string
-): Pick<InsertionCapture, 'after' | 'changedBeats' | 'changedPointIds'> | null {
+    { editId, comp }: { editId: string; comp?: CompSource }
+): Pick<InsertionCapture, 'after' | 'changedBeats' | 'changedPointIds' | 'comp'> | null {
+    if (insertion.kind === 'recorded-pass-region') {
+        if (comp === undefined || range.parameterId !== 'gain' || range.clipId !== undefined) {
+            return null;
+        }
+        return planAutomationWritePassInsertion(before, insertion, editId, comp);
+    }
     const planned = planInsertionPoints(range, before, insertion);
     if (planned === null) {
         return null;
@@ -159,28 +193,52 @@ export function planLaneInsertion(
     };
 }
 
-function matchesInsertionPlan(capture: unknown, owner: InsertionOwner, insertion: ValidatedInsertion): boolean {
-    if (!isRecord(capture)) {
-        return false;
-    }
-    const { laneObjectId, editId, minValue, maxValue, before, after, changedBeats, changedPointIds } = capture;
-    if (
-        !isNonEmptyString(laneObjectId) ||
-        !isNonEmptyString(editId) ||
-        !isFiniteNumber(minValue) ||
-        !isFiniteNumber(maxValue) ||
-        !isRestorableAutomationPointSet(before) ||
-        !isRestorableAutomationPointSet(after)
-    ) {
-        return false;
-    }
+function hasCapturedPoints(capture: Record<string, unknown>): capture is CapturedPoints {
+    return (
+        isNonEmptyString(capture.laneObjectId) &&
+        isNonEmptyString(capture.editId) &&
+        isFiniteNumber(capture.minValue) &&
+        isFiniteNumber(capture.maxValue) &&
+        isRestorableAutomationPointSet(capture.before) &&
+        isRestorableAutomationPointSet(capture.after)
+    );
+}
 
-    const planned = planLaneInsertion({ ...owner, minValue, maxValue }, before, insertion, editId);
+function readCapturedComp(
+    capture: Record<string, unknown>,
+    insertion: ValidatedInsertion
+): CompSource | undefined | false {
+    if (insertion.kind === 'recorded-pass-region') {
+        if (
+            !isRecord(capture.comp) ||
+            !isAutomationWritePassComp(capture.comp.before, is_exact_automation_point) ||
+            !isFiniteNumber(capture.comp.baseValue)
+        ) {
+            return false;
+        }
+        return { before: capture.comp.before, baseValue: capture.comp.baseValue };
+    } else if (Object.hasOwn(capture, 'comp')) {
+        return false;
+    }
+    return undefined;
+}
+
+function matchesInsertionPlan(capture: unknown, owner: InsertionOwner, insertion: ValidatedInsertion): boolean {
+    if (!isRecord(capture) || !hasCapturedPoints(capture)) {
+        return false;
+    }
+    const { editId, minValue, maxValue, before, after, changedBeats, changedPointIds } = capture;
+    const comp = readCapturedComp(capture, insertion);
+    if (comp === false) {
+        return false;
+    }
+    const planned = planLaneInsertion({ ...owner, minValue, maxValue }, before, insertion, { editId, comp });
     return (
         planned !== null &&
         pointsMatch(after, planned.after) &&
         valuesEqual(changedBeats, planned.changedBeats) &&
-        valuesEqual(changedPointIds, planned.changedPointIds)
+        valuesEqual(changedPointIds, planned.changedPointIds) &&
+        valuesEqual(capture.comp, planned.comp)
     );
 }
 
