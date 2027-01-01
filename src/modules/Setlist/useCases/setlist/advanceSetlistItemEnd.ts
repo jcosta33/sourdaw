@@ -9,6 +9,7 @@ import {
 } from '../../stores/setlistItemEndStore';
 import { setlistStore, type SetlistItem, type SetlistState } from '../../stores/setlistStore';
 
+import { decideSetlistItemEnd } from './decideSetlistItemEnd';
 import { nextItem } from './nextItem';
 
 type PendingGap = {
@@ -283,30 +284,34 @@ function handlePlayingResume(
 function triggerItemEndAction({ transport, setlist, currentItem, currentBeat }: ItemEndActionInput): void {
     itemEndConsumed = true;
 
-    if (currentItem.autoStop) {
-        stopDispatched = true;
-        void stopPlayback();
-        syncItemEndState(transport, currentItem, currentBeat);
-        return;
+    const outcome = decideSetlistItemEnd({
+        estimatedDuration: currentItem.estimatedDuration,
+        autoStop: currentItem.autoStop,
+        gapSeconds: currentItem.gapSeconds,
+        autoAdvance: setlist.autoAdvance,
+        isLast: setlist.currentIndex + 1 >= setlist.items.length,
+        endPassed: false,
+        blockedByLoop: false,
+    });
+
+    switch (outcome.kind) {
+        case 'stop':
+            stopDispatched = true;
+            void stopPlayback();
+            break;
+        case 'advance':
+            scheduleAdvanceAfterGap({
+                endedItemId: currentItem.id,
+                autoAdvance: setlist.autoAdvance,
+                delayMs: outcome.gapSeconds * 1000,
+            });
+            break;
+        case 'play-on':
+        case 'past-end':
+        case 'loops':
+            break;
     }
 
-    if (!setlist.autoAdvance) {
-        syncItemEndState(transport, currentItem, currentBeat);
-        return;
-    }
-
-    if (setlist.currentIndex + 1 < setlist.items.length) {
-        scheduleAdvanceAfterGap({
-            endedItemId: currentItem.id,
-            autoAdvance: setlist.autoAdvance,
-            delayMs: Math.max(0, currentItem.gapSeconds) * 1000,
-        });
-        syncItemEndState(transport, currentItem, currentBeat);
-        return;
-    }
-
-    stopDispatched = true;
-    void stopPlayback();
     syncItemEndState(transport, currentItem, currentBeat);
 }
 
