@@ -67,70 +67,73 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
         onLookaheadCancel,
     } = props;
 
-    switch (section) {
-        case 'Chain':
-            return (
-                <ProofChainSection
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                    onChainReorder={onChainReorder}
-                />
-            );
-        case 'EQ':
-            return (
-                <ProofEqSection
-                    patch={patch}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            );
-        case 'Dynamics':
-            return (
-                <ProofDynSectionWithMeters
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            );
-        case 'Imager':
-            return (
-                <ProofImagerSectionWithMeters
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            );
-        case 'Exciter':
-            return (
-                <ProofExciterSection
-                    patch={patch}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            );
-        case 'Limiter':
-            return (
-                <ProofLimiterSectionWithMeters
-                    onLookaheadCancel={onLookaheadCancel}
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            );
-        case 'Metering':
-            return <ProofMetering patch={patch} deviceId={deviceId} />;
+    if (section === 'Chain') {
+        return (
+            <ProofChainSection
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+                onChainReorder={onChainReorder}
+            />
+        );
     }
+    if (section === 'EQ') {
+        return (
+            <ProofEqSection
+                patch={patch}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        );
+    }
+    if (section === 'Dynamics') {
+        return (
+            <ProofDynSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        );
+    }
+    if (section === 'Imager') {
+        return (
+            <ProofImagerSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        );
+    }
+    if (section === 'Exciter') {
+        return (
+            <ProofExciterSection
+                patch={patch}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        );
+    }
+    if (section === 'Limiter') {
+        return (
+            <ProofLimiterSectionWithMeters
+                onLookaheadCancel={onLookaheadCancel}
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        );
+    }
+    return <ProofMetering patch={patch} deviceId={deviceId} />;
 }
 
 export const ProofSectionContent = (props: ProofSectionContentProps): ReactElement => (

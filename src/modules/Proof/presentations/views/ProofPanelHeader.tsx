@@ -35,17 +35,10 @@ const TAB_ROW_CLASS_NAME = [
 ].join(' ');
 
 function getProofModuleBypassKey(section: ProofSection): ProofBypassKey | undefined {
-    switch (section) {
-        case 'EQ':
-        case 'Dynamics':
-        case 'Imager':
-        case 'Exciter':
-        case 'Limiter':
-            return PROOF_MODULE_BYPASS_KEYS[section];
-        case 'Chain':
-        case 'Metering':
-            return undefined;
+    if (section === 'Chain' || section === 'Metering') {
+        return undefined;
     }
+    return PROOF_MODULE_BYPASS_KEYS[section];
 }
 
 const ProofAbCompareSegment = ({ deviceId }: { deviceId: string }): ReactElement => {
