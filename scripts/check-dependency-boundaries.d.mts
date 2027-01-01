@@ -69,6 +69,13 @@ export function moduleTiersVerdict(input: { rows: ModuleTierRow[]; manifest: Man
     stale: ModuleTierRow[];
 };
 export function refusesBaselineWrite(name: string): boolean;
+export function boundariesEnvironment(
+    source?: NodeJS.ProcessEnv,
+    execArgv?: readonly string[]
+): { env: NodeJS.ProcessEnv; raised: boolean };
+export function retainWarningViolations(cruise: Cruise | null | undefined): {
+    summary: { violations: Row[] };
+};
 type CruiseSpawnResult = {
     error?: Error;
     status: number | null;

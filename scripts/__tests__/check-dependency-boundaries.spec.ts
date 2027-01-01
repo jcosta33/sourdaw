@@ -32,6 +32,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { warningCensusText, type WarningCensusRow, type WarningRow } from '../boundaries/dependency-warning-census.mjs';
 import {
+    boundariesEnvironment,
     collectCausalEdges,
     compareRows,
     computeModuleTierRows,
@@ -49,6 +50,7 @@ import {
     judgeModuleTierRows,
     moduleTiersVerdict,
     refusesBaselineWrite,
+    retainWarningViolations,
     runCruise,
     validateWarningCensus,
 } from '../check-dependency-boundaries.mjs';
@@ -2725,6 +2727,7 @@ describe('check-dependency-boundaries', () => {
                     { encoding: 'utf8' }
                 );
                 expect(result.status).toBe(1);
+                expect(result.stdout).toBe('');
                 expect(result.stderr).toContain('Only contractReexports has a writable baseline');
             }
         );
@@ -4019,5 +4022,76 @@ describe('repo-test boundary rules', () => {
         } finally {
             rmSync(root, { force: true, recursive: true });
         }
+    });
+});
+
+describe('boundariesEnvironment', () => {
+    it('raises NODE_OPTIONS to --max-old-space-size=8192 when unset and preserves unrelated flags', () => {
+        const unsetSource: NodeJS.ProcessEnv = { FOO: 'bar' };
+        const unsetResult = boundariesEnvironment(unsetSource, []);
+        expect(unsetResult).toEqual({
+            env: { FOO: 'bar', NODE_OPTIONS: '--max-old-space-size=8192' },
+            raised: true,
+        });
+        expect(unsetSource).toEqual({ FOO: 'bar' });
+
+        const flaggedSource: NodeJS.ProcessEnv = { NODE_OPTIONS: '--enable-source-maps' };
+        const flaggedResult = boundariesEnvironment(flaggedSource, []);
+        expect(flaggedResult).toEqual({
+            env: { NODE_OPTIONS: '--enable-source-maps --max-old-space-size=8192' },
+            raised: true,
+        });
+        expect(flaggedSource).toEqual({ NODE_OPTIONS: '--enable-source-maps' });
+    });
+
+    it('defers to an ancestor NODE_OPTIONS ceiling without mutating source env', () => {
+        for (const value of ['--max-old-space-size=2048', '--max_old_space_size 2048']) {
+            const source: NodeJS.ProcessEnv = { NODE_OPTIONS: value };
+            const result = boundariesEnvironment(source, []);
+            expect(result).toEqual({ env: { NODE_OPTIONS: value }, raised: false });
+            expect(result.env).not.toBe(source);
+            expect(source).toEqual({ NODE_OPTIONS: value });
+        }
+    });
+
+    it('defers to an explicit execArgv ceiling without altering NODE_OPTIONS', () => {
+        for (const execArgv of [['--max-old-space-size=2048'], ['--max-old-space-size', '2048']]) {
+            const source: NodeJS.ProcessEnv = { NODE_OPTIONS: '--enable-source-maps' };
+            const result = boundariesEnvironment(source, execArgv);
+            expect(result).toEqual({ env: { NODE_OPTIONS: '--enable-source-maps' }, raised: false });
+            expect(result.env).not.toBe(source);
+            expect(source).toEqual({ NODE_OPTIONS: '--enable-source-maps' });
+        }
+    });
+});
+
+describe('retainWarningViolations', () => {
+    it('keeps only warning-severity violations and drops modules and error-severity violations', () => {
+        const warning = {
+            type: 'local',
+            from: 'src/orphan.ts',
+            to: 'src/orphan.ts',
+            rule: { severity: 'warn', name: 'no-orphans' },
+        };
+        const error = {
+            type: 'local',
+            from: 'src/a.ts',
+            to: 'src/b.ts',
+            rule: { severity: 'error', name: 'not-to-unresolvable' },
+        };
+        const retained = retainWarningViolations({
+            modules: [{ source: 'src/orphan.ts', dependencies: [] }],
+            summary: { violations: [warning, error] },
+        });
+
+        expect(retained).toEqual({ summary: { violations: [warning] } });
+        expect('modules' in retained).toBe(false);
+    });
+
+    it('returns empty violations for null, undefined, and cruises without summary.violations', () => {
+        expect(retainWarningViolations(null)).toEqual({ summary: { violations: [] } });
+        expect(retainWarningViolations(undefined)).toEqual({ summary: { violations: [] } });
+        expect(retainWarningViolations({})).toEqual({ summary: { violations: [] } });
+        expect(retainWarningViolations({ summary: {} })).toEqual({ summary: { violations: [] } });
     });
 });
