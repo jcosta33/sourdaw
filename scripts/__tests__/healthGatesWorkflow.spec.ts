@@ -1765,14 +1765,10 @@ print('fixture passed')
             expect(job['timeout-minutes']).toBe(60);
             expect(job['continue-on-error']).toBeUndefined();
 
-            const steps = toArray(job.steps, 'native-linux steps').map((step) =>
-                toObject(step, 'native-linux step')
-            );
+            const steps = toArray(job.steps, 'native-linux steps').map((step) => toObject(step, 'native-linux step'));
             const checkout = steps.find((step) => step.name === 'Checkout');
             expect(checkout?.uses).toBe('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
-            expect(toObject(checkout?.with, 'native-linux checkout with')).toEqual({
-                'persist-credentials': false,
-            });
+            expect(toObject(checkout?.with, 'native-linux checkout with')).toEqual({ 'persist-credentials': false });
 
             const alsa = steps.find((step) => step.name === 'Install ALSA development headers');
             expect(alsa?.shell).toBe('bash');
