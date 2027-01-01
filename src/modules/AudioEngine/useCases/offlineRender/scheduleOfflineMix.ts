@@ -1,5 +1,3 @@
-import { type Track } from '#/modules/Arrangement/stores';
-
 import { resampleAudioBuffer } from '../../repositories/audioDecoding/resampleAudioBuffer';
 import { type ScheduleCall } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
 import { panLawState } from '../engineAccess/panLawState';
@@ -97,7 +95,7 @@ function buildScheduleProjections(renderContext: ReturnType<typeof resolveOfflin
     };
 }
 
-function resolveTrackPanLawGain(track: Track, strip: OfflineTrackStrip): GainNode | undefined {
+function resolveTrackPanLawGain(track: { kind: string }, strip: OfflineTrackStrip): GainNode | undefined {
     if (track.kind === 'master') {
         return undefined;
     }
