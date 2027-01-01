@@ -239,7 +239,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
         return { projectId, createdAt };
     }
 
-    async function simulateAppRestart(previousInstanceId?: string): Promise<void> {
+    async function simulateAppRestart(previousInstanceId: string): Promise<void> {
         stopActiveAutoSave();
         runningInstances.clear();
         await unloadPlugin();
@@ -269,9 +269,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
         expect(externalPluginActivationStore.value?.byInstanceId).toEqual({});
         expect(externalPluginParameterStore.value?.byInstanceId).toEqual({});
         expect(externalPluginTailStore.value?.tailSamplesByInstanceId).toEqual({});
-        if (previousInstanceId !== undefined) {
-            expect(hasUnresolvedExternalPluginRestoreFailure(previousInstanceId)).toBe(false);
-        }
+        expect(hasUnresolvedExternalPluginRestoreFailure(previousInstanceId)).toBe(false);
         expect(runningInstances.size).toBe(0);
     }
 
@@ -371,7 +369,9 @@ describe('interrupted external plugin load and reopen recovery', () => {
                     return Promise.reject(new Error(loadFailureReason));
                 }
                 if (runningInstances.has(instanceId)) {
-                    return Promise.reject(new Error(`Duplicate load_plugin for already-running instance ${instanceId}`));
+                    return Promise.reject(
+                        new Error(`Duplicate load_plugin for already-running instance ${instanceId}`)
+                    );
                 }
                 runningInstances.set(instanceId, { pluginId, state: new Uint8Array() });
                 const instance: LoadedPluginInstance = {
