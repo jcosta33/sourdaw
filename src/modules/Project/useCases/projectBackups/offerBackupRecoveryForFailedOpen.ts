@@ -8,6 +8,7 @@ import { openProjectBackupAsCopy } from './openProjectBackupAsCopy';
 type OfferBackupRecoveryInput = {
     projectId?: string;
     projectName: string;
+    mode?: 'normal' | 'recovery';
     shouldContinue?: () => boolean;
 };
 
@@ -49,7 +50,7 @@ export async function offerBackupRecoveryForFailedOpen(
         return 'cancelled';
     }
 
-    const outcome = await openProjectBackupAsCopy(backup.backupId);
+    const outcome = await openProjectBackupAsCopy(backup.backupId, input.mode ? { mode: input.mode } : undefined);
     if (outcome.status === 'committed') {
         return 'recovered';
     }
