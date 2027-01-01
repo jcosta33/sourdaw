@@ -30,11 +30,11 @@ function parseRustNumberArray(source: string, constName: string): number[] {
     if (!match?.[1]) {
         throw new TypeError(`Missing Rust array ${constName}`);
     }
-    return match[1]
+    const nonEmptyParts = match[1]
         .split(',')
         .map((part) => part.trim())
-        .filter((part) => part.length > 0)
-        .map(Number);
+        .filter((part) => part.length > 0);
+    return nonEmptyParts.map(Number);
 }
 
 function parseRustTapTuples(source: string, constName: string): [number, number, number][] {

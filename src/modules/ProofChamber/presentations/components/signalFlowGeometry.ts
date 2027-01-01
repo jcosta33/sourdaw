@@ -28,7 +28,6 @@ import {
     BAND_FILL,
     BAND_RIM,
     type SceneAccumulator,
-    SIGNAL_FLOW_FULL_WIDTH,
     SIGNAL_FLOW_HEIGHT,
     type SignalFlowMetrics,
     type SignalFlowScene,
@@ -498,39 +497,56 @@ function computeLateOnsetMs(
     return params.predelay + plateOffset;
 }
 
+type EarlyPaintState = {
+    readonly hasEarly: boolean;
+    readonly earlyTaps: readonly { readonly sample: number }[];
+    readonly firstLineMs: number;
+    readonly barCount: number;
+    readonly outColor: string;
+    readonly reflColor: string;
+    readonly quietColor: string;
+};
+
+function buildEarlyPaintState(params: ProofChamberEngineState, scene: SignalFlowScene): EarlyPaintState {
+    const { l, r } = scene.metrics;
+    const hasEarly = (scene.kind === 'plate' && !isPlateFrozen(params)) || scene.kind === 'fdn';
+    return {
+        hasEarly,
+        earlyTaps: hasEarly ? computeEarlyTapOffsets(params.size) : [],
+        firstLineMs: scene.kind === 'fdn' ? (computeFdnLineLengths(8, params.size)[0] ?? 0) / SAMPLES_PER_MS : 0,
+        barCount: Math.round((r - l) * 2),
+        outColor: resolveToken('--color-part-lavender', '#b3a3cb'),
+        reflColor: resolveToken('--color-part-steel', '#86a3bf'),
+        quietColor: resolveToken('--color-text-tertiary', '#a39e98'),
+    };
+}
+
 export function paintSignalFlowCanvas(
     ctx: CanvasRenderingContext2D,
     params: ProofChamberEngineState,
     scene: SignalFlowScene,
     response: readonly [Float32Array, Float32Array]
 ): void {
-    const { l, r, top, bot } = scene.metrics;
+    const { top, bot } = scene.metrics;
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     ctx.clearRect(0, 0, scene.width, scene.height);
 
-    const outColor = resolveToken('--color-part-lavender', '#b3a3cb');
-    const reflColor = resolveToken('--color-part-steel', '#86a3bf');
-    const quietColor = resolveToken('--color-text-tertiary', '#a39e98');
-    const barCount = Math.round((r - l) * 2);
-    const hasEarly = (scene.kind === 'plate' && !isPlateFrozen(params)) || scene.kind === 'fdn';
-    const earlyTaps = hasEarly ? computeEarlyTapOffsets(params.size) : [];
-    const firstLineMs = scene.kind === 'fdn' ? (computeFdnLineLengths(8, params.size)[0] ?? 0) / SAMPLES_PER_MS : 0;
-
+    const state = buildEarlyPaintState(params, scene);
     for (let ch = 0; ch < 2; ch += 1) {
         const samples = response[ch];
         if (!samples || samples.length === 0) {
             continue;
         }
-        const seen = buildEarlyReflectionBins(earlyTaps, params.predelay, samples.length, barCount);
-        const lateStartMs = hasEarly ? computeLateOnsetMs(params, scene.kind, ch, firstLineMs) : 0;
-        const mainColor = scene.kind === 'reverse' && ch === 0 ? quietColor : outColor;
+        const seen = buildEarlyReflectionBins(state.earlyTaps, params.predelay, samples.length, state.barCount);
+        const lateStartMs = state.hasEarly ? computeLateOnsetMs(params, scene.kind, ch, state.firstLineMs) : 0;
+        const mainColor = scene.kind === 'reverse' && ch === 0 ? state.quietColor : state.outColor;
         paintChannelBars(ctx, scene, {
             samples,
             baseY: ch === 1 ? bot : top,
             lateStartMs,
             seen,
             mainColor,
-            reflColor,
+            reflColor: state.reflColor,
         });
     }
     ctx.globalAlpha = 1;

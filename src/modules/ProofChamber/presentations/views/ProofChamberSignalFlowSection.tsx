@@ -45,8 +45,7 @@ export const ProofChamberSignalFlowReadout = ({ panel }: SectionProps): ReactEle
             {readout.items.map((item) => (
                 <span key={item.label} className="inline-flex items-baseline">
                     <Swatch kind={item.swatch} />
-                    {item.label}{' '}
-                    <span className="ml-[7px] text-xs text-text-primary tabular-nums">{item.value}</span>
+                    {item.label} <span className="ml-[7px] text-xs text-text-primary tabular-nums">{item.value}</span>
                 </span>
             ))}
         </div>
