@@ -87,8 +87,6 @@ export function deriveDeterministicProjectId(legacyProjectId: string, stableEntr
     ).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-
-
 type ProjectMixerSnapshot = {
     id: string;
     name: string;

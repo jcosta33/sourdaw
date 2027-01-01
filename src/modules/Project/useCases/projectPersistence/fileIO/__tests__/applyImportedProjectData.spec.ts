@@ -16,6 +16,7 @@ vi.mock('../../../../repositories/project/projectDirectoryBinding', () => ({
     projectDirectoryBinding: { clearLastProjectDirectoryBinding: mocks.clearLastProjectDirectoryBinding },
 }));
 
+import { CURRENT_PROJECT_VERSION } from '../../../../models/ProjectData';
 import { applyImportedProjectData } from '../applyImportedProjectData';
 
 const importedProject = { meta: { projectId: 'imported-project' } };
@@ -81,6 +82,15 @@ describe('applyImportedProjectData', () => {
         expect(mocks.replaceProjectData).toHaveBeenCalledWith(
             expect.objectContaining({ shouldProceed: expect.any(Function) })
         );
+        expect(mocks.clearLastProjectDirectoryBinding).not.toHaveBeenCalled();
+    });
+
+    it('refuses a project payload with a version above CURRENT_PROJECT_VERSION without calling replaceProjectData', async () => {
+        await expect(
+            applyImportedProjectData({ data: { version: CURRENT_PROJECT_VERSION + 1, futureField: true } })
+        ).resolves.toBe(false);
+
+        expect(mocks.replaceProjectData).not.toHaveBeenCalled();
         expect(mocks.clearLastProjectDirectoryBinding).not.toHaveBeenCalled();
     });
 });

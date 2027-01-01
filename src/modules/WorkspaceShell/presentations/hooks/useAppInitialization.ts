@@ -17,7 +17,10 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { projectLoadFailureStore, projectStore, type ProjectLoadFailureState } from '#/modules/Project/stores';
 import {
     createProjectBackup,
+    finishProjectLoading,
+    getNewerProjectVersionMessage,
     getRecentProjects,
+    isNewerProjectVersionError,
     loadProject,
     reportProjectLoadFailure,
     saveProject,
@@ -133,6 +136,12 @@ export const useAppInitialization = (): void => {
                 ensureTrackStrips();
             } catch (error) {
                 if (disposed) {
+                    return;
+                }
+                if (isNewerProjectVersionError(error)) {
+                    logger.warn('Refused newer project version during app initialization', error);
+                    finishProjectLoading();
+                    notifyUser(getNewerProjectVersionMessage(), 'error');
                     return;
                 }
                 logger.error(new Error('App initialization failed', { cause: error }));

@@ -18,7 +18,9 @@ import { initWebMidi } from '#/modules/MIDI/useCases';
 import {
     createProjectBackup,
     finishProjectLoading,
+    getNewerProjectVersionMessage,
     getRecentProjects,
+    isNewerProjectVersionError,
     loadProject,
     reportProjectLoadFailure,
     saveProject,
@@ -112,7 +114,11 @@ const identityTransitionReady = vi.hoisted(() => {
 
 vi.mock('#/modules/Project/useCases', () => ({
     createProjectBackup: vi.fn().mockResolvedValue({ status: 'skipped', reason: 'unchanged' }),
+    getNewerProjectVersionMessage: vi.fn(
+        () => 'This project was made with a newer version of Sourdaw. Reload the page to update and open it.'
+    ),
     getRecentProjects: vi.fn(() => []),
+    isNewerProjectVersionError: vi.fn(() => false),
     loadProject: vi.fn().mockResolvedValue(undefined),
     finishProjectLoading: vi.fn(),
     reportProjectLoadFailure: vi.fn(),
@@ -749,6 +755,20 @@ describe('useAppInitialization — Project loading boundary', () => {
         expect(projectStoreMock.set).not.toHaveBeenCalled();
     });
 
+    it('clears loading and notifies without backup recovery when boot load rejects with a newer-version error', async () => {
+        const newerError = new Error('Project document version 99 requires a newer version of Sourdaw');
+        vi.mocked(loadProject).mockRejectedValueOnce(newerError);
+        vi.mocked(isNewerProjectVersionError).mockImplementation((err: unknown) => err === newerError);
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(finishProjectLoading).toHaveBeenCalledOnce();
+        });
+        expect(notifyUser).toHaveBeenCalledWith(getNewerProjectVersionMessage(), 'error');
+        expect(reportProjectLoadFailure).not.toHaveBeenCalled();
+    });
+
     it('uses the same authoritative load path for valid persisted startup', async () => {
         renderHook(() => useAppInitialization());
 
@@ -757,6 +777,20 @@ describe('useAppInitialization — Project loading boundary', () => {
         });
         expect(finishProjectLoading).not.toHaveBeenCalled();
         expect(projectStoreMock.set).not.toHaveBeenCalled();
+    });
+
+    it('clears loading and notifies without backup recovery when boot load rejects with a newer-version error', async () => {
+        const newerError = new Error('Project document version 99 requires a newer version of Sourdaw');
+        vi.mocked(loadProject).mockRejectedValueOnce(newerError);
+        vi.mocked(isNewerProjectVersionError).mockImplementation((err: unknown) => err === newerError);
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(finishProjectLoading).toHaveBeenCalledOnce();
+        });
+        expect(notifyUser).toHaveBeenCalledWith(getNewerProjectVersionMessage(), 'error');
+        expect(reportProjectLoadFailure).not.toHaveBeenCalled();
     });
 
     it('revokes a disposed load attempt while allowing a remount to restore the saved session', async () => {

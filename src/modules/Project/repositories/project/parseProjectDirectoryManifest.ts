@@ -1,5 +1,6 @@
 import { createProjectVersionTooNewError } from '../../models/ProjectVersionError';
 
+import { fileNameForHash } from './fileNameForHash';
 import { type ProjectMediaFile } from './projectOriginalMedia';
 
 /**
@@ -31,15 +32,8 @@ export type ProjectDirectoryManifest = {
     pcm: ProjectPcmBuffer[];
 };
 
-export function isSha256(value: unknown): value is string {
+function isSha256(value: unknown): value is string {
     return typeof value === 'string' && /^sha256:[a-f0-9]{64}$/.test(value);
-}
-
-export function fileNameForHash(prefix: string, hash: string, extension: string): string {
-    if (!isSha256(hash)) {
-        throw new Error('Invalid project media hash');
-    }
-    return `${prefix}.${hash.slice(7)}.${extension}`;
 }
 
 function isStoredFile(value: unknown): value is StoredFile {
@@ -89,6 +83,10 @@ function parseUnavailableOriginals(values: unknown[], media: readonly ProjectMed
     return unavailable;
 }
 
+function isValidFreezeProjectId(value: unknown): boolean {
+    return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0);
+}
+
 function isPcmMetadata(value: unknown): value is Record<string, unknown> & {
     bufferId: string;
     sampleRate: number;
@@ -107,10 +105,7 @@ function isPcmMetadata(value: unknown): value is Record<string, unknown> & {
         Array.isArray(entry.channels) &&
         entry.channels.length > 0 &&
         entry.channels.length <= 32 &&
-        (entry.freezeProjectId === undefined ||
-            (typeof entry.freezeProjectId === 'number' &&
-                Number.isSafeInteger(entry.freezeProjectId) &&
-                entry.freezeProjectId > 0))
+        isValidFreezeProjectId(entry.freezeProjectId)
     );
 }
 
@@ -156,27 +151,40 @@ function assertSupportedDirectoryFormat(format: unknown): void {
     }
 }
 
+function hasValidManifestEnvelope(
+    manifest: Record<string, unknown>,
+    projectId: string
+): manifest is Record<string, unknown> & {
+    generation: string;
+    document: StoredFile;
+    snapshot: StoredFile;
+    media: unknown[];
+    unavailableOriginals: unknown[];
+    pcm: unknown[];
+} {
+    return (
+        manifest.format === PROJECT_DIRECTORY_FORMAT &&
+        manifest.projectId === projectId &&
+        typeof manifest.generation === 'string' &&
+        /^[a-f0-9-]{36}$/.test(manifest.generation) &&
+        isStoredFile(manifest.document) &&
+        isStoredFile(manifest.snapshot) &&
+        Array.isArray(manifest.media) &&
+        Array.isArray(manifest.unavailableOriginals) &&
+        Array.isArray(manifest.pcm)
+    );
+}
+
 export function parseProjectDirectoryManifest(value: unknown, projectId: string): ProjectDirectoryManifest {
     if (typeof value !== 'object' || value === null) {
         throw new Error('Project manifest is not an object');
     }
     const manifest = value as Record<string, unknown>;
     assertSupportedDirectoryFormat(manifest.format);
-    if (
-        manifest.format !== PROJECT_DIRECTORY_FORMAT ||
-        manifest.projectId !== projectId ||
-        typeof manifest.generation !== 'string' ||
-        !/^[a-f0-9-]{36}$/.test(manifest.generation) ||
-        !isStoredFile(manifest.document) ||
-        !isStoredFile(manifest.snapshot) ||
-        !Array.isArray(manifest.media) ||
-        !Array.isArray(manifest.unavailableOriginals) ||
-        !Array.isArray(manifest.pcm)
-    ) {
+    if (!hasValidManifestEnvelope(manifest, projectId)) {
         throw new Error('Project manifest has an unsupported shape');
     }
-    const document = manifest.document;
-    const snapshot = manifest.snapshot;
+    const { document, snapshot } = manifest;
     if (
         document.path !== fileNameForHash('document', document.sha256, 'sdaw') ||
         snapshot.path !== fileNameForHash('snapshot', snapshot.sha256, 'json')

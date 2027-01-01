@@ -225,7 +225,9 @@ describe('openProjectDirectoryFromPicker', () => {
     });
 
     it('still notifies "Could not open the project folder." for a damaged folder', async () => {
-        mocks.prepareProjectDirectoryRead.mockRejectedValueOnce(new Error('No valid project manifest generation is available'));
+        mocks.prepareProjectDirectoryRead.mockRejectedValueOnce(
+            new Error('No valid project manifest generation is available')
+        );
 
         await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
 

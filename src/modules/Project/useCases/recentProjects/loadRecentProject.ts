@@ -98,8 +98,10 @@ function handleDirectoryLoadError(
             ? isTransactionOnlySuperseded(transaction)
             : isTransitionSuperseded(transaction, shouldProceed);
         if (superseded) {
+            transaction.abandon?.();
             return 'aborted';
         }
+        transaction.abandon?.();
         logger.warn('Refused newer recent project directory version', error);
         notifyUser(getNewerProjectVersionMessage(), 'error');
         return 'newer-version';
@@ -195,6 +197,7 @@ export async function loadRecentProject(
 
     const versionCheck = checkProjectDataVersion(parsed);
     if (versionCheck.status === 'too-new') {
+        transaction.abandon?.();
         if (shouldProceed !== undefined && !shouldProceed()) {
             return 'aborted';
         }

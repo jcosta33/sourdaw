@@ -37,7 +37,9 @@ export function decodeSdawFile(bytes: Uint8Array): DocumentBundle {
     // and silently orphan it on this side while erroring on the other.
     const decoder = new TextDecoder('utf-8', { fatal: true });
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    let { docCount, offset } = verifySdawHeader(bytes, view);
+    const header = verifySdawHeader(bytes, view);
+    const { docCount } = header;
+    let { offset } = header;
 
     const bundle: DocumentBundle = new Map();
 

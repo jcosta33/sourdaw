@@ -7,6 +7,8 @@ import { createNewerDocumentVersionError } from '../errors/NewerDocumentVersionE
 import { DOC_PREFIX_ROOT } from '../models/CrdtDocumentTypes';
 import { automergeRepository } from '../repositories/automergeRepository';
 import { branchStateAuthority } from '../repositories/branchStateAuthority';
+import { compareIncrementalKeys } from '../repositories/crdtPersistence/compareIncrementalKeys';
+import { concatPersistenceBytes } from '../repositories/crdtPersistence/concatPersistenceBytes';
 import { loadPersistenceSnapshotFromIdb } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { saveAllToIdb, type SaveAllToIdbResult } from '../repositories/crdtPersistence/saveAllToIdb';
 import { sanitizePersistedActionHistoryBundle } from '../repositories/sanitizePersistedActionHistoryBundle';
@@ -81,6 +83,17 @@ async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boo
     return { bundle, authority, unreadableRecords, unreadableDocuments };
 }
 
+function readNewerRootVersion(root: unknown, maxSupportedDocumentVersion: number): number | null {
+    if (typeof root !== 'object' || root === null || Array.isArray(root) || !('version' in root)) {
+        return null;
+    }
+    const { version } = root;
+    if (typeof version === 'number' && Number.isInteger(version) && version > maxSupportedDocumentVersion) {
+        return version;
+    }
+    return null;
+}
+
 function assertStoredRootDocumentVersion(
     stored: StoredProject,
     maxSupportedDocumentVersion: number | undefined
@@ -92,23 +105,29 @@ function assertStoredRootDocumentVersion(
     if (!rootBytes) {
         return;
     }
+    const incrementalPrefix = `${DOC_PREFIX_ROOT}:incremental:`;
+    const incrementalKeys = [...stored.bundle.keys()]
+        .filter((key) => key.startsWith(incrementalPrefix))
+        .sort(compareIncrementalKeys);
+    const incrementalChunks: Uint8Array[] = [];
+    for (const key of incrementalKeys) {
+        const chunk = stored.bundle.get(key);
+        if (chunk) {
+            incrementalChunks.push(chunk);
+        }
+    }
+    const combinedBytes = concatPersistenceBytes(rootBytes, incrementalChunks);
     let root: unknown;
     try {
-        root = load(rootBytes);
-    } catch {
+        root = load(combinedBytes);
+    } catch (error) {
+        logger.warn('[loadCrdtProject] Could not inspect stored root document version:', error);
         return;
     }
-    if (
-        typeof root === 'object' &&
-        root !== null &&
-        !Array.isArray(root) &&
-        'version' in root &&
-        typeof root.version === 'number' &&
-        Number.isInteger(root.version) &&
-        root.version > maxSupportedDocumentVersion
-    ) {
+    const newerVersion = readNewerRootVersion(root, maxSupportedDocumentVersion);
+    if (newerVersion !== null) {
         throw createNewerDocumentVersionError(
-            `Project document version ${root.version} requires a newer version of Sourdaw`
+            `Project document version ${newerVersion} requires a newer version of Sourdaw`
         );
     }
 }

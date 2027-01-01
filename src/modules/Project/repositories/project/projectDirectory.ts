@@ -1,8 +1,7 @@
 import { isProjectVersionTooNewError } from '../../models/ProjectVersionError';
 
+import { fileNameForHash } from './fileNameForHash';
 import {
-    fileNameForHash,
-    isSha256,
     parseProjectDirectoryManifest,
     PROJECT_DIRECTORY_FORMAT,
     type ProjectDirectoryManifest,

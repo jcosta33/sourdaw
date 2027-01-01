@@ -1430,6 +1430,25 @@ describe('pickAndImportProjectFile', () => {
             }
         });
 
+        async function buildPortableFileWithRawManifest(manifestObject: Record<string, unknown>): Promise<File> {
+            const manifestBytes = new TextEncoder().encode(JSON.stringify(manifestObject));
+            const chunks: Uint8Array<ArrayBuffer>[] = [];
+            const writer = createStreamingStoreZipWriter({ sink: (chunk) => chunks.push(chunk) });
+            const crc = createCrc32();
+            crc.update(manifestBytes);
+            await writer.beginEntry({
+                path: 'manifest.json',
+                byteLength: manifestBytes.byteLength,
+                crc32: crc.digest(),
+            });
+            await writer.write(manifestBytes);
+            await writer.endEntry();
+            await writer.finish();
+            return new File([concatBundleChunks(chunks)], 'manifest-only.sourdaw', {
+                type: 'application/octet-stream',
+            });
+        }
+
         it('refuses a portable ZIP .sourdaw with a newer manifest format or version without mutating', async () => {
             const baseFile = await buildPortableSourdawFile(makeProjectData('Base'));
             const newerFormatFile = await rewriteManifest(baseFile, (manifest) => ({
@@ -1443,6 +1462,43 @@ describe('pickAndImportProjectFile', () => {
             expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
             expect(originalMedia.restore).not.toHaveBeenCalled();
             expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                'error'
+            );
+        });
+
+        it.each([
+            ['v1 manifest with version 2', { format: 'sourdaw-portable-v1', version: 2, futureBody: true }],
+            ['v2 manifest missing v1 fields', { format: 'sourdaw-portable-v2', futureBody: true }],
+        ])(
+            'refuses a portable ZIP .sourdaw carrying %s even when v1 fields are absent',
+            async (_label, manifestObject) => {
+                const futureManifestFile = await buildPortableFileWithRawManifest(manifestObject);
+                mocks.pickFiles.mockResolvedValueOnce([futureManifestFile]);
+
+                await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+                expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+                expect(originalMedia.restore).not.toHaveBeenCalled();
+                expect(mocks.notifyUser).toHaveBeenCalledWith(
+                    'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                    'error'
+                );
+            }
+        );
+
+        it('refuses a damaged portable manifest (version 0) with the generic read-error toast', async () => {
+            const damagedManifestFile = await buildPortableFileWithRawManifest({
+                format: 'sourdaw-portable-v1',
+                version: 0,
+            });
+            mocks.pickFiles.mockResolvedValueOnce([damagedManifestFile]);
+
+            await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
+            expect(mocks.notifyUser).not.toHaveBeenCalledWith(
                 'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
                 'error'
             );

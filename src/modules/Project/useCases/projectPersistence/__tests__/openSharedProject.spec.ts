@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
     loadProject: vi.fn<(input: { shouldProceed?: () => boolean }) => Promise<boolean>>(),
     packageRootDocument: vi.fn(),
     prepareExternalProjectDocument: vi.fn(),
-    isNewerDocumentVersionError: vi.fn(() => false),
+    isNewerDocumentVersionError: vi.fn<(error: unknown) => boolean>(() => false),
     keepOwnSavedVersion: vi.fn<() => Promise<KeptOwnVersion>>(),
     saveProjectBeforeReplacement:
         vi.fn<
@@ -182,14 +182,26 @@ describe('openSharedProject when the load does not happen', () => {
     });
 
     it('notifies with the newer-version notice when prepareExternalProjectDocument throws NewerDocumentVersionError', async () => {
-        const newerDocError = Object.assign(new Error('Project document version 99 requires a newer version of Sourdaw'), {
-            _tag: 'NewerDocumentVersion',
+        const hostProjectId = createProjectId();
+        mocks.packageRootDocument.mockReturnValueOnce({
+            projectMeta: { projectId: hostProjectId, name: 'Host', createdAt: 1 },
+            sdaw: new Uint8Array([1, 2, 3]),
+            version: CURRENT_PROJECT_VERSION,
         });
+        const newerDocError = Object.assign(
+            new Error('Project document version 99 requires a newer version of Sourdaw'),
+            { _tag: 'NewerDocumentVersion' }
+        );
         mocks.isNewerDocumentVersionError.mockImplementation((err: unknown) => err === newerDocError);
         mocks.prepareExternalProjectDocument.mockRejectedValueOnce(newerDocError);
 
         expect(await join()).toBe('failed');
 
+        expect(mocks.prepareExternalProjectDocument).toHaveBeenCalledWith(
+            new Uint8Array([1, 2, 3]),
+            hostProjectId,
+            { maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION }
+        );
         expect(mocks.confirmBranchLoss).not.toHaveBeenCalled();
         expect(mocks.loadProject).not.toHaveBeenCalled();
         expect(mocks.notifyUser).toHaveBeenCalledOnce();
