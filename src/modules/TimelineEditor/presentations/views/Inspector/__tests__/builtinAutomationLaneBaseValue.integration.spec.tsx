@@ -34,10 +34,11 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { addAutomationLaneWithBaseValue } from '../../../helpers/addBuiltinAutomationLane';
 import { getAutomationParameterOptions } from '../../../helpers/automationViewHelpers';
 import { TrackAutomationSection } from '../TrackAutomationSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

@@ -40,8 +40,9 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 import { reconcileVcaRuntimeGain } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackVcaSection } from '../TrackVcaSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 beforeEach(() => {
     fillAudioEngineToken();

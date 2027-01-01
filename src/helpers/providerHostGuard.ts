@@ -23,7 +23,7 @@ function requestUrl(input: RequestInfo | URL): string {
  */
 export function installProviderHostGuard(): ProviderHostGuard {
     const attempts: string[] = [];
-    const refusal = (url: string): Error | null => {
+    function refusal(url: string): Error | null {
         let parsed: URL;
         try {
             parsed = new URL(url, LOCAL_BASE);
@@ -35,7 +35,7 @@ export function installProviderHostGuard(): ProviderHostGuard {
         }
         attempts.push(url);
         return new TypeError(`A test reached the remote host ${parsed.host}.`);
-    };
+    }
 
     const originalFetch = typeof globalThis.fetch === 'function' ? globalThis.fetch : null;
     if (originalFetch !== null) {
