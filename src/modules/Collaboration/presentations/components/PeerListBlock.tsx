@@ -18,8 +18,12 @@ const RemovePeerPrompt = ({ name, isRemoving, onCancel, onConfirm }: RemovePeerP
             Remove {name} from this session? Their past edits and their local copy of the project will remain.
         </p>
         <div className="mt-2 flex justify-end gap-1.5">
-            <Button variant="ghost" size="xs" onClick={onCancel} disabled={isRemoving}>Cancel</Button>
-            <Button variant="destructive" size="xs" onClick={onConfirm} disabled={isRemoving}>Remove</Button>
+            <Button variant="ghost" size="xs" onClick={onCancel} disabled={isRemoving}>
+                Cancel
+            </Button>
+            <Button variant="destructive" size="xs" onClick={onConfirm} disabled={isRemoving}>
+                Remove
+            </Button>
         </div>
     </div>
 );
