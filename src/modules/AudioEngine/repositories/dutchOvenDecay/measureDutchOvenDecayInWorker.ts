@@ -9,6 +9,20 @@ function failure(reason: string): Error {
     return new Error(`Dutch Oven decay worker failed: ${reason}`);
 }
 
+function abortReason(signal: AbortSignal): Error {
+    if (signal.reason instanceof Error) {
+        return signal.reason;
+    }
+    return new DOMException('Dutch Oven decay measurement aborted', 'AbortError');
+}
+
+function caughtError(error: unknown): Error {
+    if (error instanceof Error) {
+        return error;
+    }
+    return failure(String(error));
+}
+
 /**
  * Measure a Dutch Oven's decay in a Worker of its own, terminated once it
  * answers, fails or its signal aborts, which rejects with the signal's reason.
@@ -33,12 +47,12 @@ export async function measureDutchOvenDecayInWorker(
             worker.onmessageerror = null;
             worker.terminate();
         }
-        function fail(error: unknown): void {
+        function fail(error: Error): void {
             finish();
             reject(error);
         }
         function onAbort(): void {
-            fail(signal.reason);
+            fail(abortReason(signal));
         }
 
         worker.onmessage = ({ data }: MessageEvent<DutchOvenDecayWorkerReply>): void => {
@@ -60,7 +74,7 @@ export async function measureDutchOvenDecayInWorker(
         try {
             worker.postMessage({ ...request, wasmModule });
         } catch (error) {
-            fail(error);
+            fail(caughtError(error));
         }
     });
 }
