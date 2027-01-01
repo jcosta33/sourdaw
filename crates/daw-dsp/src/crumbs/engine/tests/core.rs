@@ -351,8 +351,11 @@ mod tests {
         engine.handle_command(CrumbsCommand::NoteOff { note: 60 });
         assert_eq!(engine.resampling_work_units(), 8);
 
-        let peak = render_frames_peak(&mut engine, 1_024);
+        let peak = render_frames_peak(&mut engine, 400);
         assert!(peak > 0.0);
+        assert_eq!(engine.playable_voice_count(), 1);
+
+        render_frames_peak(&mut engine, 256);
         assert_eq!(engine.playable_voice_count(), 0);
         assert_eq!(engine.read_active_voice_count(), 0);
 
@@ -361,6 +364,72 @@ mod tests {
         engine.process_block(&mut silent_left, &mut silent_right);
         assert!(silent_left.iter().all(|&sample| sample == 0.0));
         assert!(silent_right.iter().all(|&sample| sample == 0.0));
+    }
+
+    #[test]
+    fn quick_mode_oneshot_admission_does_not_double_charge_suppressed_crossfade() {
+        let mut engine = CrumbsEngine::new(44_100.0);
+        let sample_id = add_constant_mono_sample(&mut engine, 1_024, 0.5);
+        engine.set_active_sample(sample_id);
+
+        for _ in 0..(MAX_VOICES - 1) {
+            engine.handle_command(CrumbsCommand::NoteOn {
+                note: 72,
+                velocity: 100,
+            });
+        }
+        assert_eq!(engine.playable_voice_count(), MAX_VOICES - 1);
+        assert_eq!(engine.resampling_work_units(), (MAX_VOICES - 1) * 49);
+
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::PlaybackMode,
+            value: 0.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopMode,
+            value: 1.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopStart,
+            value: 128.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopEnd,
+            value: 512.0,
+        });
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopCrossfade,
+            value: 64.0,
+        });
+        engine.handle_command(CrumbsCommand::NoteOn {
+            note: 72,
+            velocity: 100,
+        });
+
+        assert_eq!(engine.playable_voice_count(), MAX_VOICES);
+        assert_eq!(engine.resampling_work_units(), MAX_RESAMPLING_WORK_UNITS);
+    }
+
+    #[test]
+    fn quick_mode_loop_off_with_nonzero_loop_end_plays_full_sample() {
+        let mut engine = CrumbsEngine::new(44_100.0);
+        let sample_id = add_constant_mono_sample(&mut engine, 512, 0.5);
+        engine.set_active_sample(sample_id);
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::LoopEnd,
+            value: 256.0,
+        });
+        engine.handle_command(CrumbsCommand::NoteOn {
+            note: 60,
+            velocity: 100,
+        });
+
+        let peak = render_frames_peak(&mut engine, 320);
+        assert!(peak > 0.0);
+        assert_eq!(engine.playable_voice_count(), 1);
+
+        render_frames_peak(&mut engine, 256);
+        assert_eq!(engine.playable_voice_count(), 0);
     }
 
     #[test]
