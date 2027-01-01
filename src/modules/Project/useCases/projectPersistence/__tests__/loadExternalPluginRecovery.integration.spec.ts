@@ -1,6 +1,20 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
+import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
+import { configureDeviceRuntimeSink } from '#/app/configureDeviceRuntimeSink';
+import { configureProjectOriginalMediaPort } from '#/app/configureProjectOriginalMediaPort';
+import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
+import { registerCommandPorts } from '#/app/registerCommandPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerKernelPorts } from '#/app/registerKernelPorts';
+import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     installNativePreparationWorker,
     settleNativePreparationWorkers,
@@ -33,11 +47,9 @@ import {
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     clearActionHistory,
-    compactProject,
     DOC_PREFIX_ROOT,
     getCrdtDoc,
     markActionHistoryEntryReverted,
-    persistCrdtProject,
     recordActionHistoryEntries,
     recordActionHistoryEntry,
     registerCrdtStorageRuntime,
@@ -47,41 +59,33 @@ import {
 import {
     defaultPluginScanState,
     externalPluginActivationStore,
+    externalPluginParameterStore,
+    externalPluginTailStore,
     pluginScanStore,
     type PluginScanState,
 } from '#/modules/PluginHost/stores';
-import { clearLoadedExternalPlugins, type loadPlugin, unloadPlugin } from '#/modules/PluginHost/useCases';
-import { defaultProjectStoreState, getSettledProjectId, projectStore } from '#/modules/Project/stores';
 import {
-    collectDurableOwnedAudioBufferIds,
-    getDurableProjectOwnerId,
-    getRecentProjects,
-    initPluginStateDirtyTracking,
-    initProjectDirtyTracking,
-    loadRecentProject,
-    resetProjectStoresForProject,
-    saveProject,
-    setProjectIdentityTransitionDependencies,
-} from '#/modules/Project/useCases';
+    clearLoadedExternalPlugins,
+    hasUnresolvedExternalPluginRestoreFailure,
+    type loadPlugin,
+    unloadPlugin,
+} from '#/modules/PluginHost/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { ensureTrackStrips, repairRuntimeGraphFromProject } from '#/modules/Transport/useCases';
 import { bytesToBase64 } from '#/utils/base64';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { configureAudioEngineRuntime } from '../configureAudioEngineRuntime';
-import { configureDeviceRuntimeSink } from '../configureDeviceRuntimeSink';
-import { configureProjectOriginalMediaPort } from '../configureProjectOriginalMediaPort';
-import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
-import { initInputMonitoringProjectAccess } from '../initInputMonitoringProjectAccess';
-import { registerCommandPorts } from '../registerCommandPorts';
-import { registerDeviceEnginePorts } from '../registerDeviceEnginePorts';
-import { registerKernelPorts } from '../registerKernelPorts';
-import { registerProjectLifecycle } from '../registerProjectLifecycle';
-import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
-import { registerSupportingServicePorts } from '../registerSupportingServicePorts';
-
-import { fillCommandRegisteredPorts } from './fillCommandRegisteredPorts';
-import { fillCrdtDocumentRegisteredPorts } from './fillCrdtDocumentRegisteredPorts';
-import { fillTransportRegisteredPorts } from './fillTransportRegisteredPorts';
+import { defaultProjectStoreState, getSettledProjectId, projectStore } from '../../../stores/projectStore';
+import { getDurableProjectOwnerId } from '../../getDurableProjectOwnerId';
+import { getRecentProjects, recentProjectsStorage } from '../../recentProjects/helpers';
+import { loadRecentProject } from '../../recentProjects/loadRecentProject';
+import { collectDurableOwnedAudioBufferIds } from '../durableOwnership/collectDurableOwnedAudioBufferIds';
+import { stopActiveAutoSave } from '../helpers/stopActiveAutoSave';
+import { setProjectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
+import { resetProjectStoresForProject } from '../resetProjectStoresForProject';
+import { initPluginStateDirtyTracking } from '../saveProject/initPluginStateDirtyTracking';
+import { initProjectDirtyTracking } from '../saveProject/initProjectDirtyTracking';
+import { saveProject } from '../saveProject/saveProject';
 
 type ScannedPlugin = PluginScanState['scannedPlugins'][number];
 type LoadedPluginInstance = Awaited<ReturnType<typeof loadPlugin>>;
@@ -115,6 +119,8 @@ const PLUGIN: ScannedPlugin = {
     num_parameters: 0,
     has_custom_ui: false,
 };
+
+const idbFactory = new IDBFactory();
 
 let projectTimestampCounter = 1_700_003_000_000;
 
@@ -191,6 +197,12 @@ describe('interrupted external plugin load and reopen recovery', () => {
         return activeAudioEngine;
     }
 
+    function expectSingleAudioStripDevice(deviceId: string): void {
+        expect(requireAudioEngine().getTrackStrip(TRACK_ID)?.deviceNodes.map((node) => node.deviceId)).toEqual([
+            deviceId,
+        ]);
+    }
+
     function seedActiveProject(name: string): { projectId: string; createdAt: number } {
         clearLoadedExternalPlugins();
         resetCrdtProjectAuthority(name);
@@ -227,7 +239,8 @@ describe('interrupted external plugin load and reopen recovery', () => {
         return { projectId, createdAt };
     }
 
-    async function simulateAppRestart(): Promise<void> {
+    async function simulateAppRestart(previousInstanceId?: string): Promise<void> {
+        stopActiveAutoSave();
         runningInstances.clear();
         await unloadPlugin();
         clearLoadedExternalPlugins();
@@ -254,6 +267,11 @@ describe('interrupted external plugin load and reopen recovery', () => {
         expect(trackStore.value?.tracks).toEqual([]);
         expect(getCrdtDoc<RootDoc>(DOC_PREFIX_ROOT)?.tracks?.tracks ?? []).toEqual([]);
         expect(externalPluginActivationStore.value?.byInstanceId).toEqual({});
+        expect(externalPluginParameterStore.value?.byInstanceId).toEqual({});
+        expect(externalPluginTailStore.value?.tailSamplesByInstanceId).toEqual({});
+        if (previousInstanceId !== undefined) {
+            expect(hasUnresolvedExternalPluginRestoreFailure(previousInstanceId)).toBe(false);
+        }
         expect(runningInstances.size).toBe(0);
     }
 
@@ -270,11 +288,12 @@ describe('interrupted external plugin load and reopen recovery', () => {
             invokeBinaryResponse: bridge.invokeBinaryResponse,
             listen: () => () => {},
         } satisfies Pick<SourdawDesktopBridge, 'invoke' | 'invokeBinary' | 'invokeBinaryResponse' | 'listen'>);
-        vi.stubGlobal('indexedDB', new IDBFactory());
+        vi.stubGlobal('indexedDB', idbFactory);
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         localStorage.clear();
         sessionStorage.clear();
+        recentProjectsStorage.clear();
         installNativePreparationWorker();
 
         const WorkletNode = globalThis.AudioWorkletNode;
@@ -336,6 +355,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
         stopDirtyTracking = initProjectDirtyTracking();
         stopPluginDirtyTracking = initPluginStateDirtyTracking();
 
+        vi.mocked(notifyUser).mockClear();
         bridge.invoke.mockReset();
         bridge.invokeBinary.mockReset();
         bridge.invokeBinaryResponse.mockReset();
@@ -349,6 +369,9 @@ describe('interrupted external plugin load and reopen recovery', () => {
                 loadAttempts.push({ pluginId, instanceId });
                 if (loadFailureReason !== null) {
                     return Promise.reject(new Error(loadFailureReason));
+                }
+                if (runningInstances.has(instanceId)) {
+                    return Promise.reject(new Error(`Duplicate load_plugin for already-running instance ${instanceId}`));
                 }
                 runningInstances.set(instanceId, { pluginId, state: new Uint8Array() });
                 const instance: LoadedPluginInstance = {
@@ -421,9 +444,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
     });
 
     afterEach(async () => {
-        window.dispatchEvent(new Event('pagehide'));
-        await persistCrdtProject();
-        await compactProject();
+        stopActiveAutoSave();
         stopDirtyTracking?.();
         stopPluginDirtyTracking?.();
         stopHistoryMirror?.();
@@ -441,6 +462,9 @@ describe('interrupted external plugin load and reopen recovery', () => {
         }
         clearUndoHistory();
         clearHandlerRegistry();
+        recentProjectsStorage.clear();
+        localStorage.clear();
+        sessionStorage.clear();
         Container.clear();
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
@@ -465,10 +489,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
         expectSinglePersistedDeviceMatches(persistedDevice);
         expect([...runningInstances.keys()]).toEqual([instanceId]);
         expect(externalPluginActivationStore.value?.byInstanceId[instanceId]).toEqual({ status: 'active' });
-        const matchingNodes = requireAudioEngine()
-            .getTrackStrip(TRACK_ID)
-            ?.deviceNodes.filter((node) => node.deviceId === persistedDevice.id);
-        expect(matchingNodes).toHaveLength(1);
+        expectSingleAudioStripDevice(persistedDevice.id);
         expect(loadAttempts).toEqual([
             { pluginId: PLUGIN.id, instanceId },
             { pluginId: PLUGIN.id, instanceId },
@@ -492,6 +513,14 @@ describe('interrupted external plugin load and reopen recovery', () => {
             status: 'error',
             message: expect.stringContaining('native plugin still unavailable'),
         });
+        expectSingleAudioStripDevice(persistedDevice.id);
+        expect(loadAttempts).toEqual([
+            { pluginId: PLUGIN.id, instanceId },
+            { pluginId: PLUGIN.id, instanceId },
+        ]);
+        expect(pluginScanStore.value?.scannedPlugins).toEqual([PLUGIN]);
+        expect(hasUnresolvedExternalPluginRestoreFailure(instanceId)).toBe(false);
+        expect(notifyUser).not.toHaveBeenCalledWith(expect.anything(), 'success');
     });
 
     it('opens a project saved immediately after an interrupted load and starts the plugin with defaults', async () => {
@@ -509,7 +538,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
             throw new Error('Expected saved project to appear in recent projects');
         }
 
-        await simulateAppRestart();
+        await simulateAppRestart(instanceId);
         loadFailureReason = null;
         loadAttempts.length = 0;
         restoredStates.length = 0;
@@ -525,6 +554,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
         expectSinglePersistedDeviceMatches(persistedDevice);
         expect([...runningInstances.keys()]).toEqual([instanceId]);
         expect(externalPluginActivationStore.value?.byInstanceId[instanceId]).toEqual({ status: 'active' });
+        expectSingleAudioStripDevice(persistedDevice.id);
         expect(restoredStates).toEqual([]);
         expect(loadAttempts).toEqual([{ pluginId: PLUGIN.id, instanceId }]);
     });
@@ -554,7 +584,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
         const expectedPersistedDevice: Device = { ...loadedDevice, externalStateChunk: expectedChunk };
         expectSinglePersistedDeviceMatches(expectedPersistedDevice);
 
-        await simulateAppRestart();
+        await simulateAppRestart(instanceId);
         loadAttempts.length = 0;
         restoredStates.length = 0;
 
@@ -571,6 +601,8 @@ describe('interrupted external plugin load and reopen recovery', () => {
         expect(runningInstances.get(instanceId)?.state).toEqual(savedState);
         expect(restoredStates).toEqual([{ instanceId, bytes: Array.from(savedState) }]);
         expect(externalPluginActivationStore.value?.byInstanceId[instanceId]).toEqual({ status: 'active' });
+        expectSingleAudioStripDevice(loadedDevice.id);
+        expect(loadAttempts).toEqual([{ pluginId: PLUGIN.id, instanceId }]);
     });
 
     it('repairs a failed plugin start during reopen and restores the saved plugin state', async () => {
@@ -597,7 +629,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
         const expectedChunk = bytesToBase64(savedStateRepair);
         const expectedPersistedDevice: Device = { ...loadedDevice, externalStateChunk: expectedChunk };
 
-        await simulateAppRestart();
+        await simulateAppRestart(instanceId);
         loadAttempts.length = 0;
         restoredStates.length = 0;
         loadFailureReason = 'reopen start failed';
@@ -620,6 +652,9 @@ describe('interrupted external plugin load and reopen recovery', () => {
             status: 'error',
             message: expect.stringContaining('reopen start failed'),
         });
+        expectSinglePersistedDeviceMatches(expectedPersistedDevice);
+        expect(await saveProject()).toBe(true);
+        expectSinglePersistedDeviceMatches(expectedPersistedDevice);
 
         loadFailureReason = null;
         await commandRuntimeRepairPort.repair();
@@ -629,5 +664,10 @@ describe('interrupted external plugin load and reopen recovery', () => {
         expect(runningInstances.get(instanceId)?.state).toEqual(savedStateRepair);
         expect(restoredStates).toEqual([{ instanceId, bytes: Array.from(savedStateRepair) }]);
         expect(externalPluginActivationStore.value?.byInstanceId[instanceId]).toEqual({ status: 'active' });
+        expectSingleAudioStripDevice(loadedDevice.id);
+        expect(loadAttempts).toEqual([
+            { pluginId: PLUGIN.id, instanceId },
+            { pluginId: PLUGIN.id, instanceId },
+        ]);
     });
 });
