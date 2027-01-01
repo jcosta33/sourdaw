@@ -898,7 +898,7 @@ describe('ProofPanel', () => {
 
         const { container } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        expect(knobs).toHaveLength(3);
+        expect(knobs).toHaveLength(5);
         const exciterKnob = knobs[2]!;
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 7, clientY: 100 });
@@ -924,7 +924,7 @@ describe('ProofPanel', () => {
 
         const { container, unmount } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        expect(knobs).toHaveLength(3);
+        expect(knobs).toHaveLength(5);
         const exciterKnob = knobs[2]!;
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 8, clientY: 100 });
@@ -1823,8 +1823,8 @@ describe('ProofPanel', () => {
 
     it('lets the readout grid shrink inside the scroll region', () => {
         renderProofPanel();
-        const faceplate = screen.getByRole('region', { name: 'Proof mastering panel' });
-        const grid = faceplate.querySelector<HTMLElement>('.grid');
+        const comparison = screen.getByRole('region', { name: 'Listening comparison' });
+        const grid = comparison.querySelector<HTMLElement>('.grid');
         expect(grid).toHaveClass('min-w-0');
     });
 });
