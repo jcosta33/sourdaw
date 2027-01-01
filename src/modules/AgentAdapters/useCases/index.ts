@@ -1,8 +1,8 @@
-// AgentAdapters/useCases — public contract surface for external-client admission.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Public contract surface for external-client admission.
+// Re-exports only from files within this folder.
 //
 // Nothing here executes, commits or confirms: the surface is approval, refusal
-// and read-only routing, and the boundary spec pins that it stays that way.
+// and read-only routing.
 
 export { externalClientManifestPort } from './externalClientManifestPort';
 export { enableExternalClientTransport } from './enableExternalClientTransport';

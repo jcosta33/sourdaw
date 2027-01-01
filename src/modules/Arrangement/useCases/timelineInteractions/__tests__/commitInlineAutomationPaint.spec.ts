@@ -12,10 +12,10 @@ const mocks = vi.hoisted(() => ({
     removeAutomationLane: vi.fn(),
     removeAutomationPoint: vi.fn(),
     replaceAutomationLanePoints: vi.fn(),
-    // Identity passthrough: this spec proves the inline-paint commit ROUTES the
+    // Identity passthrough: this test proves the inline-paint commit ROUTES the
     // drawn stroke through the shared gesture-thinning use case; the real
-    // decimation behaviour is proven directly in simplifyGesturePoints.spec.ts.
-    // Keeping it a barrel-level mock avoids a cross-module deep import.
+    // decimation behaviour has its own direct coverage. Keeping it a
+    // barrel-level mock avoids a cross-module deep import.
     simplifyGesturePoints: vi.fn((points: unknown) => points),
 }));
 
@@ -236,8 +236,7 @@ describe('commitInlineAutomationPaint', () => {
         });
 
         // The commit thins the cloned stroke through the shared RDP use case, then
-        // persists exactly what that use case returned (its real decimation is
-        // proven in simplifyGesturePoints.spec.ts).
+        // persists exactly what that use case returned.
         expect(mocks.simplifyGesturePoints).toHaveBeenCalledTimes(1);
         expect(mocks.simplifyGesturePoints.mock.calls[0]![0]).toEqual(dense);
         const thinned = mocks.simplifyGesturePoints.mock.results[0]!.value;

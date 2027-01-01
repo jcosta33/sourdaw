@@ -1,4 +1,4 @@
-# ADR 0015: LLM device and send controls use introspected project bounds
+# Architecture ADR 0015: LLM device and send controls use introspected project bounds
 
 - Status: Accepted
 - Date: 2026-07-27

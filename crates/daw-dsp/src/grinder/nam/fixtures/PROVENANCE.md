@@ -1,0 +1,107 @@
+# NAM test fixture provenance
+
+## Purpose and packaging boundary
+
+The files in this directory are NAM parser, DSP parity, and admission test fixtures
+only. They are not factory presets and are not packaged into release bundles.
+
+In `electron-builder.yml`, `files` (lines 46–66) admits `package.json`,
+`electron/out/**/*`, and `dist` (excluding `samples/**/*` and `**/*.map`) into the
+asar. `extraResources` (lines 68–90) copies only `public/legal`, `public/samples`,
+and the native addon and plugin-scan helper artifacts from `crates/sourdaw-native`
+(`*.node`, `*.dylib`, `sourdaw-plugin-scan-helper`, `sourdaw-plugin-scan-helper.exe`).
+This directory (`crates/daw-dsp/src/grinder/nam/fixtures/`) is under none of those
+paths.
+
+## Upstream example models
+
+| Local filename | Upstream repository                                  | Pinned commit                              | Upstream path                | Git blob SHA-1                             | SHA-256                                                            | Byte size |
+| -------------- | ---------------------------------------------------- | ------------------------------------------ | ---------------------------- | ------------------------------------------ | ------------------------------------------------------------------ | --------- |
+| `wavenet.nam`  | `https://github.com/sdatkinson/NeuralAmpModelerCore` | `14348a972e2b57f5c54636752ea7ab971e697ee6` | `example_models/wavenet.nam` | `335f61351611b68cd412c5ed7f2ae5678abf174e` | `66bda2b379289eff079c0755588bc9a92760654d9cc9af1b97cf30d0e92b167d` | 3,941     |
+| `lstm.nam`     | `https://github.com/sdatkinson/NeuralAmpModelerCore` | `14348a972e2b57f5c54636752ea7ab971e697ee6` | `example_models/lstm.nam`    | `59fbcbd94bcb2e2e2fed7521d9ad81273b3cfeaa` | `df9f78c49f49c2bb32411df47e3f53746075adb206b92d017e06379d1e56234a` | 2,307     |
+
+Pinned commit `14348a972e2b57f5c54636752ea7ab971e697ee6` has subject `CI: Test loading and running models (#120)` and
+committer date `2024-10-10T02:17:00Z`. It is the single upstream commit that added
+both `example_models/wavenet.nam` and `example_models/lstm.nam` (its GitHub commit
+record lists both paths among the files it introduced or changed).
+
+Byte identity was verified by comparing local `git hash-object` (git blob SHA-1)
+and `shasum -a 256` (SHA-256) of both local files against the GitHub API blob SHAs
+returned for `contents/example_models/wavenet.nam?ref=14348a972e2b57f5c54636752ea7ab971e697ee6` and
+`contents/example_models/lstm.nam?ref=14348a972e2b57f5c54636752ea7ab971e697ee6` at that commit. Both git blob SHA-1
+values and both byte sizes match exactly.
+
+Both models' retained metadata records `modeled_by` `"Steve"`,
+`gear_make` `"Darkglass Electronics"`, and `gear_model` `"Microtubes 900 v2"`, with
+creation dates on 2024-10-09 (`18:32:27` for `wavenet.nam` named `"Test Model"`,
+`18:44:41` for `lstm.nam` named `"Test LSTM"`). They originate from upstream NAM CI
+example models. Darkglass Electronics is a trademark of its respective owner, and
+its appearance in retained test metadata implies no affiliation with or endorsement
+by Darkglass Electronics.
+
+## Synthetic fixtures
+
+Two further fixtures in this directory are local synthetic fixtures, not files taken
+from upstream `example_models`:
+
+| Local filename                | `metadata.name`       | Byte size | SHA-256                                                            |
+| ----------------------------- | --------------------- | --------- | ------------------------------------------------------------------ |
+| `convnet_synthetic.nam`       | `"ConvNet Synthetic"` | 2,036     | `9d3424a1f40c97434e147eb672c99e464090f05eb5aecf4021bfc71a98073caa` |
+| `gated_wavenet_synthetic.nam` | `"Gated Synthetic"`   | 19,045    | `637308f95b950c460dd6053d726e0ad28406ec51acc3d64304b32966ab10a1b4` |
+
+Verified facts about their origin:
+
+- They carry the synthetic `metadata.name` values above and differ in git blob hash,
+  SHA-256, and byte size from both upstream example blobs.
+- They were introduced to this repository in commit
+  `54ff77cd1f930903d6e5a6f9024a45c87b67b063`
+  (`fix(daw-dsp,midi,audio-engine,grinder): land four audio-fidelity repairs (#5209)`).
+- Repository references to these two filenames are test consumers only:
+  `crates/daw-dsp/src/grinder/nam/mod.rs`,
+  `crates/daw-dsp/src/grinder/nam/native_admission.rs`,
+  `crates/daw-dsp/src/grinder/neural.rs`,
+  `crates/daw-dsp/tests/grinder_wavenet_scratch_width_rejection.rs`, and
+  `src/modules/Grinder/services/__tests__/validateGrinderNamModel.spec.ts`.
+- What remains unrecorded: no generator script, generator command, or weight-generation
+  procedure for these two `.nam` files is present in the repository or in the commit
+  message that introduced them. Their companion golden output files
+  (`golden_convnet_synthetic_bs64.txt` and `golden_gated_wavenet_synthetic_bs64.txt`)
+  are recorded by `crates/daw-dsp/src/grinder/nam/mod.rs` as generated by compiling
+  NeuralAmpModelerCore itself and running the shared parity input through its C++
+  `process`.
+
+## License of the upstream example models
+
+Upstream `LICENSE` at commit `14348a972e2b57f5c54636752ea7ab971e697ee6`:
+
+- Repository URL: `https://github.com/sdatkinson/NeuralAmpModelerCore/blob/14348a972e2b57f5c54636752ea7ab971e697ee6/LICENSE`
+- Raw URL: `https://raw.githubusercontent.com/sdatkinson/NeuralAmpModelerCore/14348a972e2b57f5c54636752ea7ab971e697ee6/LICENSE`
+- Byte length (including final LF): 1,072 bytes
+- SHA-256: `ba9624e2138bc70749ccf6742b14ec9fac26b2197ca8de85c4d0bd4eeafa0a21`
+
+The MIT license text below is byte-identical to that upstream `LICENSE` with only its
+single trailing newline removed:
+
+```text
+MIT License
+
+Copyright (c) 2023 Steven Atkinson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

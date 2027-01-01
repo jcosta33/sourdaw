@@ -4,8 +4,7 @@
  * Transport's stores must stay leaf modules, but an event-time capture has to
  * read the live AudioContext clock at the event and prefer the native engine's
  * cursor while that engine is the audible transport. Those reads are injected
- * once at app init (`registerLiveMidiInputPorts()` in
- * `src/app/registerLiveMidiInputPorts.ts`) — the same seam shape `setAutomationRecordingDependencies`
+ * once at app init — the same seam shape `setAutomationRecordingDependencies`
  * uses to break the AudioEngine cycle.
  *
  * Reading it before that registrar has run throws: a capture that fell back to

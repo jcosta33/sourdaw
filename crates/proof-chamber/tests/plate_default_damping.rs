@@ -1,18 +1,15 @@
 //! Does a Dutch Oven nobody has written to actually damp?
 //!
-//! The plate shipped `damping: 0.0005` in its constructor while the Damp
-//! knob's reset target and `DEFAULT_PARAMS.damping` both said `0.3` (#1546).
-//! The knob's *readout* was not part of the disagreement — it displays the
-//! stored value, so an old device read "0%" and agreed with the engine, which
-//! is why nobody saw this by looking. Nothing else could see it either: every
-//! guard
-//! in `plate_parameter_surface.rs` compares two renders that both run through
-//! the same mapping, and the TypeScript census
-//! (`declaredDefaultConsensus.spec.ts`) compares declared *numbers* to each
-//! other. A number-to-number check cannot tell you whether the filter it seeds
-//! is doing anything, which is the whole question: `0.0005` in this repo's
-//! `OnePole` (`y = (1−c)x + c·y₁`) attenuates **0.0087 dB at Nyquist**. It is
-//! not light damping, it is bypass with a non-zero literal in front of it.
+//! The Damp knob's reset target and `DEFAULT_PARAMS.damping` both say `0.3`,
+//! but matching declared numbers does not show that the seeded filter does
+//! anything. The knob's *readout* displays the stored value, so an old device
+//! read "0%" and agreed with the engine — which is why nobody saw the mismatch
+//! by looking. Other render guards compare two renders that both run through the
+//! same mapping, and a census of declared defaults compares numbers to numbers.
+//! Neither can tell you whether the filter it seeds is doing anything, which is
+//! the whole question: `0.0005` in this repo's `OnePole`
+//! (`y = (1−c)x + c·y₁`) attenuates **0.0087 dB at Nyquist**. It is not light
+//! damping, it is bypass with a non-zero literal in front of it.
 //!
 //! So this file measures the rendered spectrum instead. The claim under test is
 //! the product claim — *a plate loses treble as it decays* — expressed as the
@@ -58,14 +55,13 @@ const LATE_TAIL: (usize, usize) = (72_000, 144_000);
 const HF_BAND: (f32, f32) = (6_000.0, 12_000.0);
 const MID_BAND: (f32, f32) = (400.0, 1_200.0);
 
-/// A parameter write applied before rendering.
 type Write = (&'static str, f32);
 
 /// The other algorithms `damping` reaches, by the wire value `set_param`
 /// takes. Reverse (6) is deliberately absent: `damping` is bit-dead on it
-/// across the whole declared range, which `nativeDspEngineGaps.ts` already
-/// records and the panel already gates, so a monotonicity claim there would be
-/// a claim about a control the user cannot reach.
+/// across the whole declared range, which is already recorded as a gap and
+/// gated by the panel, so a monotonicity claim there would be a claim about a
+/// control the user cannot reach.
 const FDN8: f32 = 1.0;
 const FDN16: f32 = 2.0;
 const SPRING: f32 = 3.0;
@@ -112,7 +108,7 @@ fn render_on(algorithm: f32, writes: &[Write]) -> Vec<f32> {
 }
 
 /// The plate, which is the algorithm every project runs until something writes
-/// the selector, and the one whose constructor default #1546 moved.
+/// the selector.
 fn render(writes: &[Write]) -> Vec<f32> {
     render_on(PLATE, writes)
 }
@@ -122,10 +118,6 @@ fn render(writes: &[Write]) -> Vec<f32> {
 fn untouched() -> Vec<f32> {
     render(&[])
 }
-
-// ---------------------------------------------------------------------------
-// Spectral measurement
-// ---------------------------------------------------------------------------
 
 /// In-place iterative radix-2 Cooley-Tukey FFT. Test-only, so allocation and
 /// `f64` are both fine here; nothing in this file runs on an audio thread.
@@ -235,16 +227,12 @@ fn late_tilt_db(output: &[f32]) -> f64 {
     hf_over_mid_db(output, LATE_TAIL)
 }
 
-// ---------------------------------------------------------------------------
-// The guards
-// ---------------------------------------------------------------------------
-
 /// Measured on this file's stimulus (unit impulse, `mix = 1`, everything else
-/// at its constructor value) by `damping_monotonically_darkens_the_tail`:
+/// at its constructor value):
 ///
 /// | damping | early 0.55–1.0 s | late 1.5–3.0 s | HF loss |
 /// | --- | --- | --- | --- |
-/// | 0.0005 (pre-#1546) | +5.10 dB | **+0.21 dB** | 4.88 dB |
+/// | 0.0005 (the old constructor) | +5.10 dB | **+0.21 dB** | 4.88 dB |
 /// | 0.15 | +3.47 dB | −3.46 dB | 6.94 dB |
 /// | **0.3 (shipped)** | +1.21 dB | **−8.45 dB** | 9.66 dB |
 /// | 0.5 | −3.14 dB | −18.28 dB | 15.15 dB |
@@ -254,7 +242,7 @@ fn late_tilt_db(output: &[f32]) -> f64 {
 /// just above 4.88 dB would have passed on `damping = 0.15` — half the shipped
 /// value — and a bound fitted to the defect is not a bound. 7.5 dB leaves
 /// 2.2 dB of headroom for ordinary DSP work upstream while refusing anything
-/// as bright as the pre-#1546 constructor or half of the current one.
+/// as bright as the old 0.0005 constructor or half of the current one.
 const MIN_HF_LOSS_DB: f64 = 7.5;
 
 #[test]
@@ -275,8 +263,8 @@ fn the_shipped_plate_sheds_treble_as_it_decays() {
 
 #[test]
 fn the_shipped_plate_is_darker_than_its_own_midrange_late_in_the_tail() {
-    // The failure mode #1546 describes in one number: two seconds into the
-    // tail the 6–12 kHz band was *louder* than 400–1200 Hz. This is the
+    // The failure mode in one number: two seconds into the tail the 6–12 kHz
+    // band was *louder* than 400–1200 Hz. This is the
     // absolute half of the claim — the relative guard above still passes on a
     // tank that starts implausibly bright and merely gets less so.
     let output = untouched();
@@ -297,9 +285,10 @@ fn damping_monotonically_darkens_the_tail() {
     // and requires the measurement to respond, at interior points.
     //
     // Kept on `hf_loss_db` for the plate specifically, because the plate is the
-    // algorithm whose default this change moves and loss is the quantity the
-    // 7.5 dB bar above is written in. The cross-algorithm walk below uses the
-    // late-window tilt instead, for the reason `late_tilt_db` documents.
+    // algorithm whose constructor default is being pinned and loss is the
+    // quantity the 7.5 dB bar above is written in. The cross-algorithm walk
+    // below uses the late-window tilt instead, for the reason `late_tilt_db`
+    // documents.
     let mut previous = f64::NEG_INFINITY;
     for step in [0.0005_f32, 0.15, 0.3, 0.5] {
         let loss = hf_loss_db(&render(&[("damping", step)]));
@@ -314,18 +303,16 @@ fn damping_monotonically_darkens_the_tail() {
 
 /// Every algorithm that can hear `damping` has to darken when it is turned up.
 ///
-/// The gap this closes: before it, nothing in the crate could see `damping`
-/// break on anything but the plate. Every other test that writes the parameter
-/// — `algorithm_switch_parameter_retention.rs:98`'s `("damping", 0.41)` — puts
-/// the same write on *both* sides of its comparison, so an arm dropped from
+/// The gap this closes: every other test that writes the parameter — for
+/// instance a retention round trip's `("damping", 0.41)` — puts the same write
+/// on *both* sides of its comparison, so an arm dropped from
 /// `FdnReverb::set_param` or `SpringReverb::set_param` drops on both sides and
 /// the row still passes. That is the same vacuity this file's header calls out
 /// for `render(&[])` versus `render(&[("damping", 0.3)])`, one level up.
 ///
-/// Verified by mutation rather than assumed: with this test absent, deleting
-/// the spring's `damping` arm left the whole crate at `23 passed; 0 failed`,
-/// and so did deleting the FDN's. A refactor could silently kill the Damp knob
-/// on three of the five algorithms and no guard would move.
+/// Without this test, deleting the spring's or the FDN's `damping` arm leaves no
+/// guard moving. A refactor could silently kill the Damp knob on three of the
+/// five algorithms.
 ///
 /// Interior points, not the extremes, and a per-step separation requirement, so
 /// a wire that reacts only at 0 and 1 still reds.
@@ -366,16 +353,14 @@ fn the_shipped_damping_no_longer_overdamps_the_fdns() {
 
 #[test]
 fn the_constructor_default_renders_as_the_value_the_panel_resets_to() {
-    // The panel's Damp knob resets to 0.3 (`ProofChamberPanel.tsx`) and
-    // `DEFAULT_PARAMS.damping` is 0.3. This is the render-side half of that: an
-    // instance nobody has written to must be bit-identical to one explicitly
-    // set to 0.3, so the reset target and the shipped instance are the same
-    // reverb rather than two.
+    // The panel's Damp knob resets to 0.3 and `DEFAULT_PARAMS.damping` is 0.3.
+    // This is the render-side half of that: an instance nobody has written to
+    // must be bit-identical to one explicitly set to 0.3, so the reset target
+    // and the shipped instance are the same reverb rather than two.
     //
     // 0.3 is on the knob's `step={0.001}` grid and survives the f32 round trip
     // through `set_param`, so "identical" is the right strength here — an
-    // off-grid constructor value could not be reached from the panel at all,
-    // which is the second defect #1546 records.
+    // off-grid constructor value could not be reached from the panel at all.
     let untouched = untouched();
     let explicit = render(&[("damping", 0.3)]);
     let delta = untouched
@@ -401,15 +386,11 @@ fn the_constructor_default_renders_as_the_value_the_panel_resets_to() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The input bandwidth filter
-// ---------------------------------------------------------------------------
-
 /// The coefficient the constructor seeds `bandwidth_filter` with, read out of
 /// the source rather than restated, so this file cannot go on describing a
 /// filter the engine has stopped building.
 fn declared_bandwidth_coefficient() -> f64 {
-    let source = include_str!("../src/proof_chamber.rs");
+    let source = include_str!("../src/proof_chamber/chamber.rs");
     let line = source
         .lines()
         .find(|line| {
@@ -467,22 +448,18 @@ fn one_pole_worst_case_attenuation_db(coefficient: f64) -> f64 {
     worst
 }
 
-/// **Secondary.** The load-bearing check on the input filter is
-/// `proof_chamber::tests::the_input_bandwidth_filter_has_no_audible_authority_on_the_running_engine`,
-/// which reads `self.bandwidth_filter.coeff` off the engine after a render and
-/// after every advertised parameter has been driven across its range.
+/// **Secondary.** The load-bearing check on the input filter reads
+/// `self.bandwidth_filter.coeff` off the engine after a render and after every
+/// advertised parameter has been driven across its range.
 ///
-/// This row was the first revision of that guard, and on its own it was wrong
-/// in exactly the way this file documents elsewhere: it parses the *constructor
-/// literal* out of the source, and a constructor literal is not the engine.
-/// `left_damp: OnePole::new(0.3)` twenty lines below the parsed line is dead —
-/// `process()` overwrites `.coeff` every block — so a source parse would have
-/// vouched for a filter whose coefficient it never saw. A live `set_param` arm
-/// reaching `bandwidth_filter`, with the literal untouched, left this test
-/// green.
+/// This row parses the *constructor literal* out of the source, and a
+/// constructor literal is not the engine. `process()` overwrites `.coeff` every
+/// block, so a constructor literal can be dead while a source parse vouches for
+/// a coefficient the engine never sees. A live `set_param` arm reaching
+/// `bandwidth_filter`, with the literal untouched, left this test green.
 ///
-/// It is kept, demoted, for the one thing it does see that the unit test does
-/// not: whether the literal the comment in `proof_chamber.rs` cites is still
+/// It is kept, demoted, for the one thing it does see that the running-engine
+/// check does not: whether the literal the constructor comment cites is still
 /// the literal in the file. A comment citing Dattorro's 0.9995 beside a
 /// constructor that has stopped writing 0.9995 is a documentation defect even
 /// when the engine is fine.
@@ -513,13 +490,12 @@ fn the_constructor_still_writes_the_bandwidth_literal_the_comment_cites() {
 
 /// On the spring, 0.3 is not a new voicing — it is the engine's own.
 ///
-/// `SpringReverb::new` seeds `damping: 0.3` (`spring.rs:102`), unchanged since
-/// the crate's first commit. The descriptor's old 0.0005 was *overwriting* that
-/// designed value on every instance, and the result was the same failure this
-/// file documents on the plate: measured on this stimulus, the spring's late
-/// window sat at **+7.36 dB** — treble above midrange — against **−17.72 dB**
-/// at its constructor value. Aligning the descriptor with 0.3 stops the
-/// overwrite, so the spring now renders what it was built to render.
+/// `SpringReverb::new` seeds `damping: 0.3`. The descriptor's old 0.0005 was
+/// *overwriting* that designed value on every instance, and the result was the
+/// same failure this file documents on the plate: measured on this stimulus,
+/// the spring's late window sat at **+7.36 dB** — treble above midrange —
+/// against **−17.72 dB** at its constructor value. Aligning the descriptor with
+/// 0.3 stops the overwrite, so the spring renders what it was built to render.
 ///
 /// This is asserted rather than narrated because the descriptor value and the
 /// engine's own default coincide; FDN-specific coefficient mapping must not

@@ -5,8 +5,8 @@ type VcaRuntimeProjectionDependencies = {
 let registeredDependencies: VcaRuntimeProjectionDependencies | null = null;
 
 /**
- * Arrangement may not import the audio runtime, so the composition root
- * (`#/app/bootstrap`) fills this once at boot, before any command can run.
+ * Arrangement may not import the audio runtime, so the composition root fills
+ * this once at boot, before any command can run.
  */
 export function setVcaRuntimeProjectionDependencies(dependencies: VcaRuntimeProjectionDependencies): void {
     registeredDependencies = dependencies;

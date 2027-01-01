@@ -379,6 +379,34 @@ impl ToasterEngine {
     }
 
     pub fn note_on(&mut self, pad: u8, velocity: f32, midi_note: u8) {
+        self.note_on_inner(pad, velocity, midi_note, 0, None);
+    }
+
+    /// Trigger a pad hit owned by one MIDI channel.
+    pub fn note_on_channel(&mut self, pad: u8, velocity: f32, midi_note: u8, channel: u8) {
+        self.note_on_inner(pad, velocity, midi_note, channel, None);
+    }
+
+    /// Trigger a pad hit owned by one MIDI channel and source voice identity.
+    pub fn note_on_voice(
+        &mut self,
+        pad: u8,
+        velocity: f32,
+        midi_note: u8,
+        channel: u8,
+        voice_id: u32,
+    ) {
+        self.note_on_inner(pad, velocity, midi_note, channel, Some(voice_id));
+    }
+
+    fn note_on_inner(
+        &mut self,
+        pad: u8,
+        velocity: f32,
+        midi_note: u8,
+        channel: u8,
+        voice_id: Option<u32>,
+    ) {
         let pad_idx = pad as usize;
         if pad_idx >= self.pads.len() {
             return;
@@ -468,6 +496,8 @@ impl ToasterEngine {
             self.sample_rate,
             self.voice_options,
         );
+        self.voices[voice_idx].channel = channel;
+        self.voices[voice_idx].voice_id = voice_id;
         // The trigger-time parameters are baked into the voice from `pad_cfg`;
         // the render-time ones (pan gains, routing, sends, transient gains)
         // ride as per-voice snapshots so the locked hit — and only that hit —
@@ -480,8 +510,26 @@ impl ToasterEngine {
     }
 
     pub fn note_off(&mut self, pad: u8) {
+        self.release_pad_voices(pad, None, None);
+    }
+
+    /// Release only the voices at `pad` belonging to `channel`.
+    pub fn note_off_channel(&mut self, pad: u8, channel: u8) {
+        self.release_pad_voices(pad, Some(channel), None);
+    }
+
+    /// Release only the voices at `pad` belonging to `voice_id`.
+    pub fn note_off_voice(&mut self, pad: u8, voice_id: u32) {
+        self.release_pad_voices(pad, None, Some(voice_id));
+    }
+
+    fn release_pad_voices(&mut self, pad: u8, channel: Option<u8>, voice_id: Option<u32>) {
         for voice in self.voices.iter_mut() {
-            if voice.active && voice.pad_index == pad {
+            if voice.active
+                && voice.pad_index == pad
+                && channel.is_none_or(|target| voice.channel == target)
+                && voice_id.is_none_or(|target| voice.voice_id == Some(target))
+            {
                 voice.release();
             }
         }
@@ -866,5 +914,46 @@ mod tests {
         engine.set_pad_param(0, "muted", 0.0);
         engine.note_on(0, 100.0, 60);
         assert_eq!(engine.pads[0].tune, 0.0);
+    }
+
+    #[test]
+    fn voice_scoped_note_off_leaves_another_sources_same_pad_and_channel_voice_sounding() {
+        let mut engine = ToasterEngine::new(48_000.0, 16);
+        engine.pads[3].engine_type = DrumEngineType::Cymbal;
+        engine.note_on_voice(3, 100.0, 60, 2, 101);
+        engine.note_on_voice(3, 100.0, 60, 2, 202);
+        assert_eq!(
+            engine
+                .voices
+                .iter()
+                .filter(|voice| voice.active && voice.pad_index == 3)
+                .count(),
+            2
+        );
+
+        engine.note_off_voice(3, 101);
+        let mut left = [0.0; 2_048];
+        let mut right = [0.0; 2_048];
+        engine.process_block(&mut left, &mut right);
+        assert_eq!(
+            engine
+                .voices
+                .iter()
+                .filter(|voice| voice.active && voice.pad_index == 3)
+                .map(|voice| (voice.voice_id, voice.channel))
+                .collect::<Vec<_>>(),
+            vec![(Some(202), 2)]
+        );
+
+        engine.note_off_voice(3, 202);
+        engine.process_block(&mut left, &mut right);
+        assert_eq!(
+            engine
+                .voices
+                .iter()
+                .filter(|voice| voice.active && voice.pad_index == 3)
+                .count(),
+            0
+        );
     }
 }

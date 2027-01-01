@@ -6,7 +6,7 @@ const FONT_LOAD_TIMEOUT_MS = 1000;
 const FIRST_SCREEN_WEIGHTS = [500, 400, 300] as const;
 
 // Weights that other alphabets are set in. The sample holds one character from each
-// face in appFonts.css that is not Latin, so every such face is fetched and cached before the browser goes offline.
+// non-Latin face, so every such face is fetched and cached before the browser goes offline.
 const WARM_UP_WEIGHTS = [300, 400, 500] as const;
 const WARM_UP_SAMPLE = 'Łệ Я Ҙ Ω ἀ';
 
@@ -52,7 +52,7 @@ const startFontWarmUp = (): void => {
             void settleFontLoad(`${weight} 13px ${family}`, WARM_UP_SAMPLE);
             void settleFontLoad(`italic ${weight} 13px ${family}`, WARM_UP_SAMPLE);
         }
-        // The launch screen's tagline is italic.
+        // The launch wait's kitchen line is italic.
         void settleFontLoad(`italic 400 13px ${family}`);
     }, 0);
 };

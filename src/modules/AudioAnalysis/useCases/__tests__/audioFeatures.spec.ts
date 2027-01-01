@@ -13,6 +13,11 @@ function toneBuffer(sampleRate: number): { sampleRate: number; getChannelData: (
     return { sampleRate, getChannelData: () => data };
 }
 
+const silent48k = {
+    sampleRate: 48000,
+    getChannelData: () => new Float32Array(48000),
+};
+
 const tone44k = toneBuffer(SAMPLE_RATE);
 const tone48k = toneBuffer(48000);
 
@@ -25,6 +30,9 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
         if (bufferId === 'tone48k') {
             return tone48k;
         }
+        if (bufferId === 'silent48k') {
+            return silent48k;
+        }
         return null;
     }),
 }));
@@ -32,6 +40,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 
 import { extractFeatures } from '../audioFeatures';
+import { summarizeFeatures } from '../summarizeFeatures';
 
 describe('audioFeatures', () => {
     beforeEach(() => {
@@ -75,5 +84,40 @@ describe('audioFeatures', () => {
         const frames = extractFeatures('tone44k', { bufferSize: 1500 });
         expect(frames.length).toBeGreaterThan(0);
         expect(frames[0]?.chroma.length).toBe(12);
+    });
+
+    it('expresses frame spectralCentroid in Hz independent of sample rate', () => {
+        // Meyda returns a bin index (440 / (sampleRate / bufferSize) bins). At
+        // 2048 samples a bin spans ~21.5 Hz at 44.1 kHz and ~23.4 Hz at 48 kHz;
+        // spectral leakage of a pure tone may shift the centroid within a bin.
+        const cases = [
+            { bufferId: 'tone44k', sampleRate: SAMPLE_RATE },
+            { bufferId: 'tone48k', sampleRate: 48000 },
+        ];
+        for (const { bufferId, sampleRate } of cases) {
+            const bufferSize = 2048;
+            const binWidthHz = sampleRate / bufferSize;
+            const frames = extractFeatures(bufferId, { bufferSize });
+            expect(frames.length).toBeGreaterThan(0);
+            for (const frame of frames) {
+                expect(Number.isFinite(frame.spectralCentroid)).toBe(true);
+                expect(Math.abs(frame.spectralCentroid - 440)).toBeLessThan(binWidthHz / 2);
+            }
+        }
+    });
+
+    it('keeps silent frames non-finite instead of fabricating a Hz centroid', () => {
+        const frames = extractFeatures('silent48k', { bufferSize: 2048 });
+        expect(frames.length).toBeGreaterThan(0);
+        for (const frame of frames) {
+            expect(Number.isNaN(frame.spectralCentroid)).toBe(true);
+        }
+    });
+
+    it('summarizes a 440 Hz tone with avgSpectralCentroid near 440 Hz', () => {
+        const summary = summarizeFeatures('tone48k', { bufferSize: 2048 });
+        expect(summary).not.toBeNull();
+        expect(Number.isFinite(summary!.avgSpectralCentroid)).toBe(true);
+        expect(Math.abs(summary!.avgSpectralCentroid - 440)).toBeLessThan(48000 / 2048 / 2);
     });
 });

@@ -14,20 +14,23 @@ vi.mock('../../../engineAccess/getAudioContext', () => ({
 }));
 
 import { trackStore } from '#/modules/Arrangement/stores';
+import { sidechainStore } from '#/modules/Routing/stores';
 
 import { clearAllReportedLatency } from '../externalLatencyRegistry';
 import { getCompensationDelay } from '../getCompensationDelay';
+import * as maximum from '../getMaxTrackLatency';
 import { reportLatency } from '../reportLatency';
 
 type MutableTrackStore = { value: { tracks: unknown[] } | null };
 const mockTrackStore = trackStore as unknown as MutableTrackStore;
+const mockSidechainStore = sidechainStore as unknown as { value: { routes: unknown[] } | null };
 
 /**
  * A WASM built-in's lookahead, reported by the device itself: 1500 samples
  * @48k. The withheld-type mechanism is exercised on a device Web Audio actually
  * hosts and actually delays for — an `external-plugin` costs this graph nothing
- * (`externalPluginCompensation.spec.ts`), so omitting one could never move a
- * figure and would prove nothing about the omission.
+ * so omitting one could never move a figure and would prove nothing about the
+ * omission.
  */
 const DEVICE_MS = (1500 / 48_000) * 1000;
 const WITHHELD_TYPE = 'knead';
@@ -61,6 +64,86 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
     beforeEach(() => {
         mockTrackStore.value = null;
         clearAllReportedLatency();
+    });
+
+    it('computes the session maximum once for multiple live reads in a pass', () => {
+        setUpProcessedTrackProject();
+        const spy = vi.spyOn(maximum, 'getMaxTrackLatency');
+        try {
+            const pass = { livePass: true } as const;
+            expect(getCompensationDelay('guitar', undefined, undefined, pass)).toBe(0);
+            expect(getCompensationDelay('drums', undefined, undefined, pass)).toBeCloseTo(DEVICE_MS / 1000, 10);
+            expect(spy).toHaveBeenCalledTimes(1);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('refreshes the maximum on a new pass and caches zero', () => {
+        mockTrackStore.value = { tracks: [makeTrack({ id: 'guitar' }), makeTrack({ id: 'drums' })] };
+        const spy = vi.spyOn(maximum, 'getMaxTrackLatency');
+        try {
+            const first = { livePass: true } as const;
+            expect(getCompensationDelay('guitar', undefined, undefined, first)).toBe(0);
+            expect(getCompensationDelay('drums', undefined, undefined, first)).toBe(0);
+            expect(spy).toHaveBeenCalledTimes(1);
+            setUpProcessedTrackProject();
+            const second = { livePass: true } as const;
+            expect(getCompensationDelay('drums', undefined, undefined, second)).toBeCloseTo(DEVICE_MS / 1000, 10);
+            expect(spy).toHaveBeenCalledTimes(2);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('does not reuse a live pass for omitted or hosted reads', () => {
+        setUpProcessedTrackProject();
+        const pass = { livePass: true } as const;
+        const spy = vi.spyOn(maximum, 'getMaxTrackLatency');
+        try {
+            getCompensationDelay('drums', undefined, undefined, pass);
+            expect(getCompensationDelay('guitar', [WITHHELD_TYPE], undefined, pass)).toBeCloseTo(DEVICE_MS / 1000, 10);
+            expect(getCompensationDelay('drums', undefined, new Set(), pass)).toBeCloseTo(DEVICE_MS / 1000, 10);
+            expect(spy).toHaveBeenCalledTimes(3);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('matches one-off reads through output, send and sidechain routes after latency changes', () => {
+        const sent = { ...makeTrack({ id: 'sent' }), sends: [{ busId: 'bus' }] };
+        mockTrackStore.value = {
+            tracks: [
+                makeTrack({ id: 'routed', outputId: 'bus' }),
+                sent,
+                makeTrack({ id: 'key' }),
+                makeTrack({ id: 'target', devices: [{ id: 'target-device' }] }),
+                makeTrack({ id: 'bus', devices: [{ id: 'bus-device' }] }),
+                makeTrack({ id: 'dry' }),
+            ],
+        };
+        mockSidechainStore.value = { routes: [{ sourceTrackId: 'key', targetTrackId: 'target' }] };
+        try {
+            reportLatency('bus-device', 10);
+            reportLatency('target-device', 20);
+            const ids = ['routed', 'sent', 'key', 'target', 'bus', 'dry'];
+            const expected = ids.map((id) => getCompensationDelay(id));
+            const first = { livePass: true } as const;
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, first))).toEqual(expected);
+            expect(expected).toEqual([0.01, 0.01, 0, 0, 0.01, 0.02]);
+            reportLatency('bus-device', 30);
+            const refreshed = ids.map((id) => getCompensationDelay(id));
+            const second = { livePass: true } as const;
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, second))).toEqual(refreshed);
+            expect(refreshed).toEqual([0, 0, 0.01, 0.01, 0, 0.03]);
+            mockSidechainStore.value = { routes: [{ sourceTrackId: 'bus', targetTrackId: 'target' }] };
+            const rerouted = ids.map((id) => getCompensationDelay(id));
+            const third = { livePass: true } as const;
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, third))).toEqual(rerouted);
+            expect(rerouted).toEqual([0, 0, 0.05, 0.03, 0, 0.05]);
+        } finally {
+            mockSidechainStore.value = null;
+        }
     });
 
     it('keeps live compensation at 0 when the queried track is the session max', () => {
@@ -108,10 +191,9 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
 /**
  * Bacteria's spectral window at 48k, the figure its own `BacteriaNode` reports
  * into the registry while the strip is web-carried, and the figure the native
- * engine declares for it while the strip is engine-carried
- * (`PluginCore::declared_latency_frames`, `crates/daw-engine/src/scheduler.rs`).
- * The exclusion is only observable on a device that really delays this graph,
- * so the reported figure is what the assertions below move.
+ * engine declares for it while the strip is engine-carried. The exclusion is
+ * only observable on a device that really delays this graph, so the reported
+ * figure is what the assertions move.
  */
 const BACTERIA_MS = (2048 / 48_000) * 1000;
 /** A second, deliberately different Bacteria figure: the lo-fi codec's frame. */
@@ -155,6 +237,10 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         mockTrackStore.value = { tracks: [makeTrack({ id: 'unrelated' })] };
         reportLatency('native', 900);
         reportLatency('effect', 800);
+        const pass = { livePass: true } as const;
+        getCompensationDelay('unrelated', undefined, undefined, pass);
+        const capturedWithExtras = { ...pass, ...input };
+        expect(getCompensationDelay('drums', undefined, undefined, capturedWithExtras)).toBe(0.05);
         expect(getCompensationDelay('drums', undefined, undefined, input)).toBe(0.05);
         expect(getCompensationDelay('drums', undefined, new Set(['guitar']), input)).toBe(0.01);
         expect(getCompensationDelay('guitar', undefined, new Set(['guitar']), input)).toBe(0);
@@ -176,10 +262,10 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         expect(getCompensationDelay('drums', undefined, new Set(['guitar']))).toBe(0);
     });
 
-    // #4153's whole point: the first programme of a session is built before any
-    // worklet has reported, so the registry is empty and this side can see no
-    // figure at all. The engine declares its own and aligns its own strips
-    // against it, which is right only if the programme asks for nothing.
+    // The first programme of a session is built before any worklet has reported,
+    // so the registry is empty and this side can see no figure at all. The
+    // engine declares its own and aligns its own strips against it, which is
+    // right only if the programme asks for nothing.
     it('aims every native strip at zero while the registry is still empty', () => {
         mockTrackStore.value = {
             tracks: [
@@ -272,10 +358,9 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         reportLatency('dev-bacteria', BACTERIA_MS);
 
         // A bypassed device delays nothing on either carrier: this side drops
-        // it from every reading, and the engine declares 0 for it too
-        // (`ActiveEffect::refresh_declared_latency`,
-        // `crates/daw-engine/src/scheduler.rs`). Declaring the figure there
-        // while reading 0 here would flam the web strip by the whole window.
+        // it from every reading, and the engine declares 0 for it too. Declaring
+        // the figure there while reading 0 here would flam the web strip by the
+        // whole window.
         expect(getCompensationDelay('guitar', undefined, new Set(['guitar']))).toBe(0);
         expect(getCompensationDelay('keys')).toBe(0);
     });
@@ -375,7 +460,7 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         };
         reportLatency('dev-plugin', BACTERIA_MS);
 
-        // The exclusion this file's other cases add is the one
+        // The exclusion the other cases here add is the one
         // `getDeviceLatencyMs` already makes for a hosted plugin, so a hosted
         // plugin's figure stays out of the sum on either footing.
         expect(getCompensationDelay('drums')).toBe(0);

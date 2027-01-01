@@ -75,26 +75,24 @@ describe('createCrumbsNode', () => {
     /**
      * The slot order this node reads its arguments in.
      *
-     * This is the assertion that holds the live path. `scheduleMidiNotes` calls
-     * `crumbsControls.noteOn(pitch, velocity, sampleFrame, channel)` straight
-     * through to this function — no adapter in between, unlike the offline
-     * chain, which goes through `bindMelodicNotes` and is covered by
-     * `nativeDspNoteBinding.spec.ts`.
+     * `scheduleMidiNotes` calls `crumbsControls.noteOn(pitch, velocity,
+     * sampleFrame, channel)` straight through to this function — no adapter in
+     * between, unlike the offline chain, which goes through `bindMelodicNotes`.
      *
-     * Crumbs was first written against Toaster's pad order
-     * (`pad, velocity, midiNote?, sampleFrame?`), which reads slot 4 as the
-     * frame. Nothing else catches that: all four parameters are `number`, so
-     * the two signatures are mutually assignable and `tsc` is silent, and the
-     * offline binding spec substitutes a stub for this whole function. The
-     * effect was that every scheduled note arrived carrying the MPE channel as
-     * its frame — 0 for a non-MPE note — and voiced at the top of the block.
+     * Toaster's pad order (`pad, velocity, midiNote?, sampleFrame?`) is not
+     * this order: it reads slot 4 as the frame. All four parameters are
+     * `number`, so the two signatures are mutually assignable and type checking
+     * is silent, and offline binding substitutes a stub for this whole
+     * function; nothing else catches the difference.
      */
     it('reads the sample frame from slot 3, not the pad-ordered slot 4', async () => {
         const node = await createCrumbsNode(makeCtx());
 
         node.noteOn(62, 96, 480, 3);
 
-        expect(messagesOfType('noteOn')).toEqual([{ type: 'noteOn', note: 62, velocity: 96, sampleFrame: 480 }]);
+        expect(messagesOfType('noteOn')).toEqual([
+            { type: 'noteOn', note: 62, velocity: 96, sampleFrame: 480, channel: 3 },
+        ]);
     });
 
     it('releases at the frame it is given', async () => {
@@ -103,6 +101,20 @@ describe('createCrumbsNode', () => {
         node.noteOff(62, 960);
 
         expect(messagesOfType('noteOff')).toEqual([{ type: 'noteOff', note: 62, sampleFrame: 960 }]);
+    });
+
+    it('sends the channel and source voice identity when a live voice owns the note', async () => {
+        const node = await createCrumbsNode(makeCtx());
+
+        node.noteOn(62, 96, 480, { channel: 3, voiceId: 41 });
+        node.noteOff(62, 960, 3, 41);
+
+        expect(messagesOfType('noteOn')).toEqual([
+            { type: 'noteOn', note: 62, velocity: 96, sampleFrame: 480, channel: 3, voiceId: 41 },
+        ]);
+        expect(messagesOfType('noteOff')).toEqual([
+            { type: 'noteOff', note: 62, sampleFrame: 960, channel: 3, voiceId: 41 },
+        ]);
     });
 
     // Bypass gates new notes but not releases, so a voice held when bypass

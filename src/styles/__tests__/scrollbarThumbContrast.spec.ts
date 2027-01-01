@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { contrastRatio, readThemeToken, THEMES } from '../testing/themeTokens';
 
-const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', 'dialog'].map(
-    (name) => `--surface-${name}`
-);
+const surfaces = [
+    ...['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', 'dialog'].map((name) => `--surface-${name}`),
+    '--color-bg-well',
+    '--color-bg-tray',
+    // The grounds of the timeline's lanes, which its vertical scrollbar lies over.
+    '--color-timeline-lane',
+    '--color-timeline-folder-row',
+    '--color-timeline-folder-lane',
+];
 
 describe('global scrollbar thumb', () => {
     it.each(THEMES)('keeps the thumb just over 3:1 on every surface in the %s theme', (theme) => {

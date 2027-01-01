@@ -452,8 +452,15 @@ export function readPullRequestMutationLockOwner(
     return parseMutationLockOwner(result.stdout, number);
 }
 
+const MUTATION_LOCK_REF_TIMEOUT_MS = 5_000;
+
 function updateMutationLockRef(primaryRoot: string, args: string[]): boolean {
-    const result = mutationLockGit(primaryRoot, ['update-ref', ...args]);
+    const result = mutationLockGit(primaryRoot, [
+        '-c',
+        `core.filesRefLockTimeout=${MUTATION_LOCK_REF_TIMEOUT_MS}`,
+        'update-ref',
+        ...args,
+    ]);
     if (result.error !== undefined) {
         throw result.error;
     }
@@ -654,7 +661,7 @@ function parsePosixProcessGroupRows(output: string): PosixProcessGroupRow[] {
     const rows: PosixProcessGroupRow[] = [];
     const seen = new Set<number>();
     for (const line of lines) {
-        const match = /^\s*([1-9][0-9]*)\s+([1-9][0-9]*)\s+(.+?)\s*$/u.exec(line);
+        const match = /^\s*([1-9][0-9]*)\s+(0|[1-9][0-9]*)\s+(.+?)\s*$/u.exec(line);
         if (match?.[1] === undefined || match[2] === undefined || match[3] === undefined) {
             fail('mutation lock process-group liveness is unreadable');
         }
@@ -665,7 +672,10 @@ function parsePosixProcessGroupRows(output: string): PosixProcessGroupRow[] {
             fail('mutation lock process-group liveness is unreadable');
         }
         seen.add(pid);
-        rows.push({ pid, pgid, startedAt });
+        // Linux kernel processes can have no process group.
+        if (pgid !== 0) {
+            rows.push({ pid, pgid, startedAt });
+        }
     }
     return rows;
 }

@@ -6,7 +6,7 @@ function hasAdmissibleRemoteDataCategories(categories: unknown): categories is A
     return (
         Array.isArray(categories) &&
         categories.length > 0 &&
-        categories.every((category) => AGENT_DATA_CATEGORIES.some((known) => known === category)) &&
+        categories.every((category: unknown) => (AGENT_DATA_CATEGORIES as readonly unknown[]).includes(category)) &&
         new Set(categories).size === categories.length
     );
 }

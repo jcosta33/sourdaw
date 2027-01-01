@@ -65,6 +65,7 @@ export const handleTransposeNotes = createHandler<'transposeNotes'>({
     },
     validate: (action, context) => findTransposeNotesRefusal(action, context) === null,
     validationRefusalReason: findTransposeNotesRefusal,
+    compensationRefusalReason: findTransposeNotesRefusal,
     describe: (action, context) => prepareTransposeNotes(action, context).description,
     isNoop: (action, context) => prepareTransposeNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {

@@ -91,7 +91,7 @@ function parseOwner(value: unknown, token: string): StorageOwner | undefined {
         owner === undefined ||
         (value.child !== undefined && child === undefined) ||
         (value.phase === 'running' && child === undefined) ||
-        tracked.some((identity) => identity === undefined)
+        tracked.includes(undefined)
     ) {
         return undefined;
     }
@@ -244,7 +244,10 @@ export function createGuardStorage(input: {
 }): {
     tempDirectory: string;
     markSpawning: () => void;
-    recordProcesses: (child: StorageProcessIdentity | undefined, tracked: Map<number, string>) => void;
+    recordProcesses: (
+        child: StorageProcessIdentity | undefined,
+        tracked: ReadonlyMap<number, string | undefined>
+    ) => void;
     release: (treeStopped: boolean) => Promise<boolean>;
     payloadPath: () => string;
     evidence: () => { owner: StorageOwner; removed: boolean };
@@ -281,7 +284,9 @@ export function createGuardStorage(input: {
         recordProcesses: (child, tracked) => {
             const nextOwner: StorageOwner = {
                 ...owner,
-                tracked: Array.from(tracked, ([pid, startedAt]) => ({ pid, startedAt })),
+                tracked: Array.from(tracked).flatMap(([pid, startedAt]) =>
+                    startedAt === undefined ? [] : [{ pid, startedAt }]
+                ),
             };
             if (child !== undefined) {
                 nextOwner.child = child;

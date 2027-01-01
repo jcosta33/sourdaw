@@ -24,7 +24,7 @@ export const DawUtilitySection = ({
     <section className={cn('rounded-md border border-transparent', className)} {...props}>
         <Row justify="between" gap={2} className="border-b border-border-soft px-2.5 py-2">
             <div className="min-w-0">
-                <DawEyebrowLabel size="sm" className="text-foreground">
+                <DawEyebrowLabel size="sm" className="text-text-name">
                     {title}
                 </DawEyebrowLabel>
                 {detail ? <div className="mt-0.5 text-caption text-text-tertiary">{detail}</div> : null}

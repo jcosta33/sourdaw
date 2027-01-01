@@ -31,8 +31,8 @@ import {
 
 import type { Session, WebContents } from 'electron';
 
-// `main.ts` imports Electron's whole main-process surface at load time; every
-// other module it pulls in resolves the same mocked module. `vi.mock` is
+// The main process imports Electron's whole main-process surface at load time;
+// every other module it pulls in resolves the same mocked module. `vi.mock` is
 // hoisted above the imports above, so the real `electron` package is never
 // reached. `vi.hoisted` is required to hand the factory a place to record
 // what it saw, since the factory itself runs before this file's own
@@ -81,21 +81,20 @@ vi.mock('electron', () => {
         utilityProcess: { fork: vi.fn() },
         protocol: { handle: vi.fn(), registerSchemesAsPrivileged: vi.fn() },
         net: { fetch: vi.fn() },
-        // `main.ts` builds the power-save controller (#2165) at import time from
+        // The main process builds the power-save controller at import time from
         // this surface; nothing here drives it, but the import needs the three
         // reads `PowerSaveBlockerLike` names.
         powerSaveBlocker: { start: vi.fn(() => 0), stop: vi.fn(), isStarted: vi.fn(() => false) },
     };
 });
 
-// `startNativeSurface` (inside `main.ts`'s `whenReady` callback) resolves
+// `startNativeSurface` (inside the main process's `whenReady` callback) resolves
 // `resolveNativeAddonPath` for real and hands it to `loadNativeAddon`, which
-// otherwise `require`s whatever that path names — a build artifact this unit
-// spec must not depend on, and a path an operator's `SOURDAW_NATIVE_ADDON`
-// env var could point anywhere. Only the loader is stubbed; every other
-// export — the path resolution, the env constants — stays real through
-// `importOriginal`, so this spec still exercises the seam main.ts actually
-// calls through.
+// otherwise `require`s whatever that path names — a build artifact these unit
+// tests must not depend on, and a path an operator's `SOURDAW_NATIVE_ADDON` env
+// var could point anywhere. Only the loader is stubbed; every other export — the
+// path resolution, the env constants — stays real through `importOriginal`, so
+// this test still exercises the seam the main process actually calls through.
 vi.mock('../native.js', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../native.js')>();
     return {
@@ -325,18 +324,18 @@ describe('main window webPreferences', () => {
     });
 
     it('pins sandbox, contextIsolation, nodeIntegration and backgroundThrottling for the real main window', async () => {
-        // `main.ts`'s catch logs through `console.error` whether the real
-        // `require` failed or our stub threw, so asserting only `did not
-        // load` cannot tell the two apart — it would stay green with this
-        // whole `vi.mock('../native.js', ...)` block deleted. Matching the
-        // stub's own sentinel string, which only our mocked `loadNativeAddon`
-        // throws, is what proves the addon seam was actually reached and
-        // stubbed rather than skipped for an unrelated reason.
+        // The main process's catch logs through `console.error` whether the real
+        // `require` failed or our stub threw, so asserting only `did not load`
+        // cannot tell the two apart — it would stay green with this whole
+        // native-module mock block deleted. Matching the stub's own sentinel
+        // string, which only our mocked `loadNativeAddon` throws, is what proves
+        // the addon seam was actually reached and stubbed rather than skipped
+        // for an unrelated reason.
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-        // `main.ts` creates its one window inside `app.whenReady().then(...)`,
-        // which our mocked `app.whenReady()` resolves immediately; importing
-        // it here drives the real `createWindow` and the real `BrowserWindow`
+        // The main process creates its one window inside `app.whenReady().then(...)`,
+        // which our mocked `app.whenReady()` resolves immediately; importing it
+        // here drives the real `createWindow` and the real `BrowserWindow`
         // constructor call, not a re-implementation of either.
         await import('../main.js');
         await new Promise((resolve) => setImmediate(resolve));
@@ -351,8 +350,7 @@ describe('main window webPreferences', () => {
         // Electron's own defaults, and a copied config or a future default
         // change must not quietly hand the renderer Node; the fourth is what
         // keeps the audio graph, the transport clock, the meters and the live
-        // automation writer running while the window is hidden or minimised —
-        // see `nativeEnginePlayheadFeedState.ts`.
+        // automation writer running while the window is hidden or minimised.
         expect(webPreferences).toMatchObject({
             sandbox: true,
             contextIsolation: true,

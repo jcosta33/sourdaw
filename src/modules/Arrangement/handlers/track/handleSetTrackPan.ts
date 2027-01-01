@@ -4,12 +4,13 @@ import { createHandler } from '#/utils/createHandler';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { clampTrackPan } from '../../useCases/setTrackGainPan/clampTrackPan';
 import { setTrackPan } from '../../useCases/setTrackGainPan/setTrackPan';
-import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { isSetTrackPanSessionEntry } from './isSetTrackPanSessionEntry';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
 export const handleSetTrackPan = createHandler<'setTrackPan'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: () => true,
     validate: (action, context) => {
         const track = getPlannedTrackState(context, action.payload.trackId);
@@ -42,7 +43,7 @@ export const handleSetTrackPan = createHandler<'setTrackPan'>({
         });
         return { status: 'written' };
     },
-    validateSessionEntry: sessionEntryAgreesOnAutomationRecordingPolicy,
+    validateSessionEntry: isSetTrackPanSessionEntry,
     isNoop: (action) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
         if (!track) {

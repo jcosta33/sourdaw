@@ -5,8 +5,7 @@ let registeredFold: OfflineRegisteredParameterChaseProjector | null = null;
 /**
  * The fold of stored RPN, NRPN and data-entry messages into the state a chase
  * restores. The AudioEngine may not import MIDI's machine, so the composition
- * root (`#/app/configureOfflineRenderProjections`) fills this once at boot
- * before anything can start playback.
+ * root fills this once at boot before anything can start playback.
  */
 export const registeredParameterChase = {
     fill(fold: OfflineRegisteredParameterChaseProjector): void {

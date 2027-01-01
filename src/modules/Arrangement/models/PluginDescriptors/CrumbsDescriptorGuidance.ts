@@ -4,7 +4,7 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION, instrumentGuidance } from './GuidanceProfiles';
 
 /**
- * Guidance for Crumbs, taken from `crates/daw-dsp/src/crumbs`.
+ * Guidance for Crumbs.
  *
  * `CrumbsEngine::set_param` writes the envelope and filter values into the
  * Quick and Slice mode settings only (Drum pads carry their own), and a voice

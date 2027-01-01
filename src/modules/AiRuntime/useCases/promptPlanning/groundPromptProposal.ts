@@ -233,6 +233,19 @@ function applyGroundedScheduleFields(
     result.protectionFacts = grounded.protectionFacts;
 }
 
+function requiresExplicitCreationConfirmation(
+    run: PromptPlanningRun,
+    proposal: PromptPlanningProposal,
+    grounded: GroundedProposal
+): boolean {
+    const singletonAction = grounded.actions.length === 1 ? grounded.actions[0] : undefined;
+    return (
+        run.input.chatHandOff !== true &&
+        proposal.proposedBatch?.arguments.requiresConfirmation === true &&
+        (singletonAction?.type === 'addMarker' || singletonAction?.type === 'addSection')
+    );
+}
+
 function createGroundedResult(input: {
     run: PromptPlanningRun;
     proposal: PromptPlanningProposal;
@@ -244,11 +257,13 @@ function createGroundedResult(input: {
     const { run, proposal, compilation, grounded, metricGoalState, scheduledProtections } = input;
     const { prompt } = run.input;
     const { refinementFields } = proposal;
+    const explicitConfirmation = requiresExplicitCreationConfirmation(run, proposal, grounded);
     const result: IntentResult = {
         metricGoalState,
         actions: grounded.actions,
         rawText: prompt,
-        requiresConfirmation: refinementFields.requiresConfirmation ?? grounded.requiresConfirmation,
+        requiresConfirmation:
+            (refinementFields.requiresConfirmation ?? grounded.requiresConfirmation) || explicitConfirmation,
     };
     if (grounded.actionCommandGraph !== undefined) {
         result.actionCommandGraph = grounded.actionCommandGraph;
@@ -256,12 +271,12 @@ function createGroundedResult(input: {
     if (refinementFields.refines !== undefined) {
         result.refines = refinementFields.refines;
     }
+    if (refinementFields.removePendingCreations !== undefined) {
+        result.removePendingCreations = refinementFields.removePendingCreations;
+    }
     const receipts = proposal.applicationToolReceiptFields;
     if (receipts.applicationToolReceipts !== undefined) {
         result.applicationToolReceipts = receipts.applicationToolReceipts;
-    }
-    if (receipts.terminalMeasurementSettlement !== undefined) {
-        result.terminalMeasurementSettlement = receipts.terminalMeasurementSettlement;
     }
     result.executionMode = 'atomic';
     result.workflowCapabilityId = compilation.workflowCapabilityId;

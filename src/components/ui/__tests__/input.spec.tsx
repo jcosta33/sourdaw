@@ -6,6 +6,7 @@ import { compile } from 'tailwindcss';
 import { describe, it, expect, vi } from 'vitest';
 
 import { parseStylesheet } from '#/styles/testing/mainStylesheetRules';
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 
 import { Input } from '../input';
 
@@ -17,6 +18,29 @@ describe('Input', () => {
         expect(input).toHaveAttribute('data-slot', 'input');
         fireEvent.change(input, { target: { value: 'hello' } });
         expect(onChange).toHaveBeenCalled();
+    });
+
+    it('keeps a disabled input value at secondary text colour, not opacity', () => {
+        render(<Input disabled aria-label="Locked" />);
+        const input = screen.getByRole('textbox', { name: 'Locked' });
+        expect(input).toHaveClass('disabled:text-text-secondary');
+        expect(input.className).not.toMatch(/opacity-/u);
+    });
+
+    it('takes the system grey when disabled under forced colours, in both input looks', () => {
+        render(
+            <>
+                <Input disabled aria-label="Default locked" />
+                <Input variant="inline" disabled aria-label="Inline locked" />
+            </>
+        );
+
+        expect(screen.getByRole('textbox', { name: 'Default locked' })).toHaveClass(
+            'forced-colors:disabled:text-[GrayText]'
+        );
+        expect(screen.getByRole('textbox', { name: 'Inline locked' })).toHaveClass(
+            'forced-colors:disabled:text-[GrayText]'
+        );
     });
 
     it('should pass type through to the native input', () => {
@@ -95,7 +119,7 @@ describe('Input', () => {
     it('draws a dashed box on a focused inline input under forced colours, after the rule that drops it', async () => {
         const stylesDirectory = resolve(process.cwd(), 'src/styles');
         const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
-        const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+        const compiler = await compile(readStylesheet('src/styles/main.css'), {
             base: stylesDirectory,
             loadStylesheet: (id, base) => {
                 const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);

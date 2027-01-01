@@ -63,7 +63,7 @@ import {
     scriptProviderTurns,
     searchCalls,
 } from './highLevelIntentWorkflowFixture';
-import { configuredLiteralMetricState, literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
+import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -119,7 +119,6 @@ function seedProject(): void {
 /** The hosted model's turns: search the index, discover the range command, propose the dip. */
 function scriptDipProposal(): void {
     scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-        literalMetricIntakeTurn,
         () => searchCalls(['dip a track level across a section']),
         discoverSearchedCalls(['automateParameterRange']),
         proposeDiscoveredCalls(

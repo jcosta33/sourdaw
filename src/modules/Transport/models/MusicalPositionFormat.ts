@@ -44,35 +44,41 @@ export function formatBarBeatSixteenth(
     return `${bar}.${beat}.${floorSixteenths(quartersIntoBeat) + 1}`;
 }
 
-export type BarBeatSixteenthLength = {
+type BarBeatSixteenthLength = {
     bars: number;
     beats: number;
     sixteenths: number;
 };
 
+export type MusicalLength = BarBeatSixteenthLength | { quarterNotes: number };
+
 /**
  * Length as 0-based bars, beats and sixteenths, counted by walking from `startBeat` to the end
  * through the meter map: each stretch inside one meter contributes its whole bars, then whole
- * beats of that meter, then whole sixteenths, so the length agrees with the Start and End shown
- * beside it. Every part is an integer for any denominator, because a beat of `4 / denominator`
- * quarters need not hold a whole number of sixteenths.
+ * beats of that meter, then whole sixteenths. A span with different beat units is instead
+ * measured in quarter notes at sixteenth resolution, so unlike beat units are never added.
  */
-export function measureBarBeatSixteenthLength(
+export function measureMusicalLengthParts(
     changes: readonly TimeSignatureChange[],
     startBeat: number,
     lengthBeats: number,
     { defaultNumerator, defaultDenominator }: MeterDefaults
-): BarBeatSixteenthLength {
+): MusicalLength {
     const start = snapToSixteenthBoundary(startBeat);
     const end = snapToSixteenthBoundary(startBeat + Math.max(0, lengthBeats));
     const length = { bars: 0, beats: 0, sixteenths: 0 };
     let cursor = start;
+    let denominator: number | undefined;
     while (cursor < end) {
         const segment = getTimeSignatureSegmentAtBeat(changes, cursor, defaultNumerator, defaultDenominator);
         const barLength = segment.numerator * segment.beatUnit;
         if (!(barLength > 0) || !(segment.endBeat > cursor)) {
             break;
         }
+        if (denominator !== undefined && denominator !== segment.denominator) {
+            return { quarterNotes: floorSixteenths(end - start) / SIXTEENTHS_PER_QUARTER };
+        }
+        denominator = segment.denominator;
         const stop = Math.min(end, segment.endBeat);
         let remaining = stop - cursor;
         const bars = Math.floor(remaining / barLength + BEAT_EPSILON);
@@ -87,7 +93,10 @@ export function measureBarBeatSixteenthLength(
     return length;
 }
 
-/** A measured length as `bars.beats.sixteenths` (`0.3.3`; a full 4/4 bar is `1.0.0`). */
-export function formatBarBeatSixteenthLength({ bars, beats, sixteenths }: BarBeatSixteenthLength): string {
-    return `${bars}.${beats}.${sixteenths}`;
+/** Format a measured length as bars.beats.sixteenths or quarter notes. */
+export function formatMeasuredMusicalLength(length: MusicalLength): string {
+    if ('quarterNotes' in length) {
+        return `${length.quarterNotes} quarter note${length.quarterNotes === 1 ? '' : 's'}`;
+    }
+    return `${length.bars}.${length.beats}.${length.sixteenths}`;
 }

@@ -3,7 +3,8 @@ import { undoHistoryStore } from '#/modules/Command/stores';
 import { type RestoreTrackPayloadSnapshot } from '../../events/arrangementTrackSnapshots';
 import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
 import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
-import { decodeTrackSnapshot, type Track } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
+import { type Track } from '../../stores/trackStore';
 
 /** Each hosted device's save-written fields, keyed by device id. */
 type DiscardedPluginStates = ReadonlyMap<string, object>;

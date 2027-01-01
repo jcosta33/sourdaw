@@ -1,5 +1,5 @@
-// Command/useCases — public contract surface for cross-module use-case access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Public contract surface for cross-module use-case access.
+// Re-exports only from files within this folder.
 
 export { describeAction } from './actionLabels';
 export { setActionHistoryMetadataPort } from './actionHistoryMetadataPort';
@@ -53,7 +53,9 @@ export { getExecutableAppActionProviderSchema } from './getExecutableAppActionPr
 export { getExecutableAppActionGroundingCatalog } from './getExecutableAppActionGroundingCatalog';
 export { getExecutableAppActionGroundingRules } from './getExecutableAppActionGroundingRules';
 export { getExecutableCommandRegistrations } from './getExecutableCommandRegistrations';
+export { getInternalUndoSessionReplayContracts } from './getInternalUndoSessionReplayContracts';
 export { getExecutableAppActionEffect } from './executableAppActionEffects';
+export { keepsPerformance } from './keepsPerformance';
 export { isExecutableAppActionType } from './executableAppActionRegistry';
 export { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
 export { registerProductionCommandHandlers } from './registerProductionCommandHandlers';
@@ -61,6 +63,7 @@ export { getVersionedCommandSemanticFingerprint } from './getVersionedCommandSem
 export { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
 export { parseVersionedCommandEnvelope } from './parseVersionedCommandEnvelope';
 export { parseVersionedCommandBatchEnvelope } from './parseVersionedCommandBatchEnvelope';
+export { parseProviderVersionedCommandBatchEnvelope } from './parseProviderVersionedCommandBatchEnvelope';
 export { resolveVersionedCommandBatchBindings } from './resolveVersionedCommandBatchBindings';
 export { migrateLegacyAppActionToVersionedCommandEnvelope } from './migrateLegacyAppActionToVersionedCommandEnvelope';
 export { requiresAppActionConfirmation } from './requiresAppActionConfirmation';
@@ -76,6 +79,7 @@ export { executeUserAppAction } from './executeUserAppAction';
 export { executeUserAppActionBatch } from './executeUserAppActionBatch';
 export { createUserAppActionRefusalEpisodes } from './createUserAppActionRefusalEpisodes';
 export { describeAppActionRefusal } from './describeAppActionRefusal';
+export { formatCommandConflictForUser } from './formatCommandConflictForUser';
 export { executeAppActionBatch } from './executeAppActionBatch';
 export { executeVersionedCommandEnvelope } from './executeVersionedCommandEnvelope';
 export { executeVersionedCommandBatch } from './executeVersionedCommandBatch';
@@ -130,12 +134,13 @@ export { commitActionUndoEntry } from './commitActionUndoEntry';
 export { commitUndoEntry } from './commitUndoEntry';
 export { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 export { legacyInverseReplayAdmission } from './legacyInverseReplayAdmission';
-// Pitch-edit dispatch (`getPitchHandlers`) now lives in Knead/useCases — Knead
-// owns the pitch aggregate. See ADR 0011 Wave 3.
+// Pitch-edit dispatch (`getPitchHandlers`) belongs to Knead, which owns the
+// pitch aggregate.
 // Command palette + keyboard-shortcut orchestration (`setShortcutMapping`,
 // `resetShortcutMappings`, the command registry, selection helpers and the
-// shortcut store) now live in CommandInterface/* — that module owns the
-// palette/shortcut interface and depends on this dispatch kernel. See ADR
-// 0011 Wave 3.
+// shortcut store) belongs to CommandInterface, which owns the palette/shortcut
+// interface and depends on this dispatch kernel.
 
 export { commitRedoInverseCapture } from './commitRedoInverseCapture';
+export { isYeastProcessorActionType } from './isYeastProcessorActionType';
+export { createYeastProcessorApplicationId } from './yeastProcessorApplicationId';

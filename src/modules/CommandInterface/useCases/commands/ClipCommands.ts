@@ -1,5 +1,4 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { renameClip, splitClip } from '#/modules/Arrangement/useCases';
 import { transportStore, playheadPositionRef } from '#/modules/Transport/stores';
 import { promptUser } from '#/utils/Notification/promptUser';
 
@@ -29,14 +28,13 @@ export const clipCommands: CallableCommandEntry[] = [
             const clip = track?.clips.find((candidate) => candidate.id === clipId);
             void (async () => {
                 const name = await promptUser({
-                    title: 'Rename Clip',
+                    title: 'Rename clip',
                     message: 'New clip name',
                     initialValue: clip?.name ?? '',
                     confirmLabel: 'Rename',
                 });
                 if (name) {
-                    renameClip(clipId, name);
-                    onCommitted?.();
+                    await executeCommandAction(onCommitted, { type: 'renameClip', payload: { clipId, name } });
                 }
             })();
         },
@@ -51,8 +49,7 @@ export const clipCommands: CallableCommandEntry[] = [
             const clipId = getSelectedClipId();
             const beat = transportStore.value ? playheadPositionRef.current : 0;
             if (clipId) {
-                splitClip(clipId, beat);
-                onCommitted?.();
+                void executeCommandAction(onCommitted, { type: 'splitClip', payload: { clipId, beat } });
             }
         },
     },

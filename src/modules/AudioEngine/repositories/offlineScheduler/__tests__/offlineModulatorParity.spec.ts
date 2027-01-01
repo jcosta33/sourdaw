@@ -62,6 +62,8 @@ function makeLfoPlan(): OfflineModulatorParamPlan {
         baseValue: 1000,
         paramMin: range.min,
         paramMax: range.max,
+        canModulate: true,
+        canIncrease: true,
         deltaAtBeat: (beat: number) => computeModulatorValue(modulator, beat) * 1 * (range.max - range.min),
     };
 }

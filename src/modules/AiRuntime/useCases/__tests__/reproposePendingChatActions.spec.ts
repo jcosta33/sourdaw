@@ -58,7 +58,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     refreshVersionedCommandBatchForApproval: mocks.refresh,
 }));
 
-vi.mock('../../stores/chatStore', () => ({
+vi.mock('../../stores/chatStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../stores/chatStore')>()),
     appendChatMessage: mocks.appendChatMessage,
     removeChatMessage: mocks.removeChatMessage,
     updateChatMessage: mocks.updateChatMessage,
@@ -290,27 +291,6 @@ describe('reproposePendingChatActions', () => {
         expect(mocks.persistConfirmation).toHaveBeenCalledWith(expect.objectContaining({ protectionFacts }));
     });
 
-    it.each(['missing', 'empty'] as const)(
-        'refuses an unadmitted legacy proposal with %s intent without opening a preview or creating another card',
-        async (kind) => {
-            let state: string | null = null;
-            if (kind === 'empty') {
-                state = JSON.stringify({ schemaVersion: 1, authorities: [], steps: [], proofs: [], binding: null });
-            }
-            const legacy = propose('confirmation-no-intent', undefined, undefined, undefined, state);
-            await expect(reproposePendingChatActions({ confirmationId: legacy.id })).resolves.toEqual({
-                status: 'rejected',
-                reason: 'Submit the request again to establish its whole-request intent.',
-            });
-            expect(mocks.refresh).not.toHaveBeenCalled();
-            expect(mocks.compileApproval).not.toHaveBeenCalled();
-            expect(mocks.preview).not.toHaveBeenCalled();
-            expect(mocks.persistConfirmation).not.toHaveBeenCalled();
-            expectOnlyRefusalLine('Submit the request again to establish its whole-request intent.');
-            expect(getPendingActionConfirmation(legacy.id)).toMatchObject({ status: 'proposed', supersededBy: null });
-        }
-    );
-
     // Red when an unknown confirmation id is re-proposed instead of reported missing.
     it('reports a confirmation the store does not hold', async () => {
         await expect(reproposePendingChatActions({ confirmationId: 'absent' })).resolves.toEqual({ status: 'missing' });
@@ -371,19 +351,16 @@ describe('reproposePendingChatActions', () => {
         expectOnlyRefusalLine('The run this proposal belongs to is no longer recorded.');
     });
 
-    // Red when a proposal holding prepared stems is replaced: retiring it discards the lease whose
-    // release frees the very audio buffers and staged asset leases the replacement still names.
-    it('refuses a proposal holding prepared stem resources before any write', async () => {
+    it('keeps the original when the prepared stem replacement is refused', async () => {
         propose('confirmation-stems', [stemImportAction()]);
+        mocks.persistConfirmation.mockReturnValueOnce(null);
 
         await expect(reproposePendingChatActions({ confirmationId: 'confirmation-stems' })).resolves.toEqual({
             status: 'rejected',
-            reason: 'This proposal holds prepared stem resources. Cancel it and ask again to re-prepare them.',
+            reason: 'This proposal or its prepared stem resources are no longer available for re-preview.',
         });
-        expectOnlyRefusalLine(
-            'This proposal holds prepared stem resources. Cancel it and ask again to re-prepare them.'
-        );
-        expect(mocks.persistConfirmation).not.toHaveBeenCalled();
+        expect(mocks.persistConfirmation).toHaveBeenCalledOnce();
+        expect(mocks.removeChatMessage).toHaveBeenCalledOnce();
         expect(mocks.settleBestEffort).not.toHaveBeenCalled();
         expect(getPendingActionConfirmation('confirmation-stems')).toMatchObject({
             status: 'proposed',
@@ -771,5 +748,30 @@ describe('reproposePendingChatActions', () => {
             status: 'missing',
         });
         expectOnlyRefusalLine('This proposal is no longer recorded.');
+    });
+
+    it('rejects re-proposal when persisted metricGoalState is corrupt while allowing absent or empty-authorities state', async () => {
+        propose('confirmation-corrupt-metric', undefined, undefined, undefined, '{corrupt');
+        await expect(reproposePendingChatActions({ confirmationId: 'confirmation-corrupt-metric' })).resolves.toEqual({
+            status: 'rejected',
+            reason: 'The persisted metric goal verification record is unreadable.',
+        });
+
+        propose('confirmation-null-metric', undefined, undefined, undefined, null);
+        await expect(
+            reproposePendingChatActions({ confirmationId: 'confirmation-null-metric' })
+        ).resolves.toMatchObject({ status: 'reproposed' });
+
+        const emptyAuthorities = JSON.stringify({
+            schemaVersion: 1,
+            authorities: [],
+            steps: [],
+            proofs: [],
+            binding: null,
+        });
+        propose('confirmation-empty-metric', undefined, undefined, undefined, emptyAuthorities);
+        await expect(
+            reproposePendingChatActions({ confirmationId: 'confirmation-empty-metric' })
+        ).resolves.toMatchObject({ status: 'reproposed' });
     });
 });

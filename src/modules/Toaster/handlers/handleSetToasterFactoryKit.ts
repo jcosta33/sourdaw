@@ -11,15 +11,20 @@ import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type ToasterFactoryKitAction } from '../events/toasterAppActions';
+import { captureToasterDeviceLifetime } from '../stores/toasterStore';
+import { clearToasterRepeatLock } from '../useCases/clearToasterRepeatLock';
+import { activeNoteRepeatSessions } from '../useCases/noteRepeatState';
 import { reconcileToasterKitFromProject } from '../useCases/reconcileToasterKitFromProject';
 
+import { captureFactoryPadTopology } from './captureFactoryPadTopology';
 import {
     invertToasterFactoryKitAction,
     isToasterFactoryKitSessionEntry,
     validToasterFactoryKitCapture,
 } from './toasterFactoryKitActionValidation';
 
-type Admission = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
+type DeviceAdmission = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
+type Admission = { device: DeviceAdmission; topology: Exclude<ReturnType<typeof captureFactoryPadTopology>, null> };
 const admissions = new WeakMap<ToasterFactoryKitAction, Admission>();
 
 function changesKitDevice(action: AppAction, deviceId: string): boolean {
@@ -80,31 +85,75 @@ function admit(action: ToasterFactoryKitAction, context?: HandlerValidationConte
     if (!admission) {
         return false;
     }
-    admissions.set(action, admission);
+    const topology = captureFactoryPadTopology(action, context);
+    if (topology === null) {
+        return false;
+    }
+    admissions.set(action, { device: admission, topology });
     return true;
 }
 
 function writeKitChunk(
     { deviceId, before, after }: ToasterFactoryKitAction['payload'],
-    proof: ReturnType<Admission['start']> | undefined
+    proof: ReturnType<DeviceAdmission['start']> | undefined,
+    topology: Admission['topology'],
+    preview: boolean
 ): HandlerExecutionResult {
     const expected = { deviceState: before, parameterValues: {} };
     const next = { deviceState: after, parameterValues: {} };
     let validationTransferred = false;
+    const lifetime = preview ? null : captureToasterDeviceLifetime(deviceId);
+    let heldSession: ReturnType<typeof activeNoteRepeatSessions.get>;
     try {
         if (!applyDevicePatchState({ deviceId, expected, next }) || (proof && !proof.captureWrittenState(next))) {
             return { status: 'conflict' };
         }
         const transition = projectTransitionEpoch.captureEditAuthority();
+        const deviceValidation = proof?.validation;
+        let topologyValidation = deviceValidation;
+        if (deviceValidation && topology) {
+            topologyValidation = {
+                ...deviceValidation,
+                beforeMutation: (document: Readonly<Record<string, unknown>>) =>
+                    deviceValidation.beforeMutation?.(document) ??
+                    (topology(document) ? null : 'Toaster pad topology changed'),
+                validateDocument: (document: Readonly<Record<string, unknown>>) =>
+                    deviceValidation.validateDocument(document) ??
+                    (topology(document) ? null : 'Toaster pad topology changed'),
+            };
+        }
+        const validation = topologyValidation && {
+            ...topologyValidation,
+            beforeMutation: (document: Readonly<Record<string, unknown>>): string | null => {
+                heldSession = undefined;
+                const refusal = topologyValidation.beforeMutation?.(document) ?? null;
+                if (refusal !== null) {
+                    return refusal;
+                }
+                if (lifetime && transition.isCurrent() && captureToasterDeviceLifetime(deviceId) === lifetime) {
+                    heldSession = activeNoteRepeatSessions.get(deviceId);
+                }
+                return null;
+            },
+        };
+
         const reconcile = (): void => {
             if (transition.isCurrent()) {
+                if (
+                    lifetime &&
+                    heldSession &&
+                    captureToasterDeviceLifetime(deviceId) === lifetime &&
+                    activeNoteRepeatSessions.get(deviceId) === heldSession
+                ) {
+                    clearToasterRepeatLock(deviceId);
+                }
                 reconcileToasterKitFromProject(deviceId, { committedReplacement: true });
             }
         };
         validationTransferred = true;
         return {
             status: 'written',
-            commitValidation: proof?.validation,
+            commitValidation: validation,
             afterCommit: reconcile,
             afterAmbiguousCommit: reconcile,
         };
@@ -132,11 +181,11 @@ export const handleSetToasterFactoryKit = createHandler<'setToasterFactoryKit'>(
             return { status: 'conflict' };
         }
         const preview = context?.executionMode === 'isolated-preview';
-        const proof = preview ? null : admission?.start();
+        const proof = preview ? null : admission?.device.start();
         if (!preview && !proof) {
             return { status: 'conflict' };
         }
-        return writeKitChunk(action.payload, proof);
+        return writeKitChunk(action.payload, proof, admission?.topology, preview);
     },
     describe: (action, context) => {
         // Single-action replay calls describe before execution without running validate.

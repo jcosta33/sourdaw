@@ -19,4 +19,11 @@ describe('DawPickerCard', () => {
         expect(screen.getByText('desc')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'go' })).toBeInTheDocument();
     });
+
+    it('draws its heading in the name tone at rest and in the primary tone under the pointer', () => {
+        const { container } = render(<DawPickerCard heading="Pack" />);
+
+        expect(container.firstElementChild).toHaveClass('group');
+        expect(screen.getByText('Pack')).toHaveClass('text-text-name', 'group-hover:text-text-primary');
+    });
 });

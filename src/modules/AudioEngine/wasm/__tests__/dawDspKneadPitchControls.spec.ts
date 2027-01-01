@@ -2,13 +2,10 @@
  * Knead's two per-clip pitch-correction controls, measured through the
  * checked-in wasm rather than argued about in TypeScript.
  *
- * `retuneSpeedMs` and `formantPreserve` live on `KneadClipState`, ride the
- * `syncKneadState` payload all the way to the worklet port, and — before this
- * file existed — were dropped there: `kneadProcessor.ts`'s `KneadClip` type
- * declared four blob fields and nothing else, and the only engine write in the
- * whole processor was `set_shift_semitones`. The Rust side had no other setter
- * to write to. Both sliders moved between their extremes and rendered the same
- * audio.
+ * `retuneSpeedMs` and `formantPreserve` live on `KneadClipState` and ride the
+ * `syncKneadState` payload to the worklet port; the only engine write was
+ * `set_shift_semitones`, so a port that dropped them left both sliders moving
+ * between their extremes and rendering the same audio.
  *
  * The claim each test makes is the one that matters for a dead control:
  * **moving it changes rendered output**, measured off the engine's own render,
@@ -415,9 +412,9 @@ describe('checked-in Knead WASM — retuneSpeedMs', () => {
     );
 
     /**
-     * The glide has to survive the target returning to zero — the analysis gate
-     * used to key on the target alone, which would cut a descent off at the
-     * blob boundary and reinstate exactly the step the control removes.
+     * The glide has to survive the target returning to zero — an analysis gate
+     * keyed on the target alone would cut a descent off at the blob boundary
+     * and reinstate the step the control removes.
      */
     it(
         'keeps rendering a shifted pitch after the target has already returned to zero',

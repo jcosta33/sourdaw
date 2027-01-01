@@ -9,8 +9,6 @@ blocked_by: SPEC-offline-live-collapse
 blocks: none recorded
 governs: ADR 0015 (every guard here), ADR 0016 ruling 3 (no legacy path)
 sources:
-  - .agents/specs/render-parity-instrumentation/spec.md (Phase 1, landed)
-  - .agents/specs/offline-live-collapse/spec.md (Phase 2, ready)
   - .agents/artifacts/sourdaw/SURVEY-ultracode-scope.md — offline-native-effect-automation-dropped,
     automation-param-id-dual-registry, offline-automation-census-blind, proofchamber-handrolled-block-rate-automation
   - .agents/decisions/0015-a-guard-must-be-able-to-fail.md
@@ -422,8 +420,8 @@ constants and survives a transposition — ADR 0015 rule 3.
 **Evidence:** whichever shape ships, plus the mutation. Mutation: **transposing two entries in
 `crates/daw-dsp/src/fermenter/mod.rs:43-59` reds it.** Under shape 1 that is a compile-or-runtime
 consequence; under shape 2 it is a named behavioural assertion. If the mutation is run against a
-checked-in `.wasm` rather than a rebuild, say so and run `pnpm wasm:verify` in the same PR — a
-conflict-free rebase ships stale wasm silently.
+checked-in `.wasm` rather than a rebuild, say so and rely on the required WASM artifact freshness check
+in the same PR — a conflict-free rebase ships stale wasm silently.
 
 **Sizing note for the PR, not a requirement:** shape 2 costs one behavioural assertion per id, and
 AC-4 will add up to ninety more ids. That asymmetry is the argument for shape 1 and the PR should
@@ -630,8 +628,8 @@ Report; do not design around.
 - Every `file:line` in a PR re-derived against the branch it ships from. The citations here were
   checked against `f6d398786`; they go stale.
 - Run each affected test once through guarded package scripts; quote its exit code.
-- If any Rust change lands, `pnpm wasm:verify` in the same PR — a conflict-free rebase ships stale
-  wasm silently.
+- If any Rust change lands, the required WASM artifact freshness check runs in the same PR — a
+  conflict-free rebase ships stale wasm silently.
 - No config, baseline or expected value edited to make a gate pass unless the value genuinely
   changed and the measurement is stated.
 

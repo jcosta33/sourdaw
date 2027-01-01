@@ -307,10 +307,13 @@ async function transport(
 ): Promise<void> {
     await minimumSize(dialog, row);
     await pointerDrag(exactButton(dialog, 'Move Fermenter panel'), 3000, 3000);
+    // The tempo value field lives in the popover the BPM readout opens and closes.
+    await page.getByTestId('transport-tempo').click();
     assert.equal(
         Number(await page.getByRole('spinbutton', { name: 'Tempo BPM', exact: true }).getAttribute('aria-valuenow')),
         120
     );
+    await page.getByTestId('transport-tempo').click();
     const tracks = page.getByRole('grid', { name: 'Track list', exact: true });
     const selected = tracks.locator('[data-track-id][aria-selected="true"]');
     const trackId = await selected.getAttribute('data-track-id');
@@ -387,37 +390,32 @@ async function nestedEscape(
     row: WorkspaceObservation
 ): Promise<void> {
     await addEffectTrack(page);
-    const keyboard = page.getByTestId('toggle-virtual-keyboard');
-    await keyboard.click();
-    assert.equal(await keyboard.getAttribute('aria-pressed'), 'true');
+    await page.getByTestId('view-menu').click();
+    await page.getByTestId('toggle-virtual-keyboard').click();
+    const keyboard = page.getByTestId('virtual-keyboard-dock');
+    await keyboard.waitFor({ state: 'visible' });
     const { id } = await addEffect(browser, inspector, 'Crust');
     row.instanceIds.push(id);
     const dialog = deviceEditor(page, 'Crust');
     const opener = browser.getByRole('button', { name: /^Crust\b/u });
-    const trigger = dialog
-        .getByRole('group', { name: 'Preset selector', exact: true })
-        .getByRole('button', { expanded: false });
+    const trigger = exactButton(dialog, 'Presets');
     await trigger.click();
-    const list = page.getByRole('listbox', { name: 'Crust presets', exact: true });
+    const list = page.getByRole('dialog', { name: 'Crust presets', exact: true });
     await list.waitFor({ state: 'visible' });
-    const option = list.getByRole('option').first();
+    const option = list.getByRole('group', { name: 'Factory presets', exact: true }).getByRole('button').first();
     await option.focus();
     await option.and(page.locator(':focus')).waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
     await list.waitFor({ state: 'detached' });
     await trigger.and(page.locator(':focus')).waitFor({ state: 'visible' });
     await dialog.waitFor({ state: 'visible' });
-    assert.equal(await keyboard.getAttribute('aria-pressed'), 'true');
+    await keyboard.waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
     await opener.and(page.locator(':focus')).waitFor({ state: 'visible' });
-    assert.equal(await keyboard.getAttribute('aria-pressed'), 'true');
+    await keyboard.waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
-    await until(
-        () => keyboard.getAttribute('aria-pressed'),
-        (value) => value === 'false'
-    );
-    await page.getByTestId('virtual-keyboard-dock').waitFor({ state: 'detached' });
+    await keyboard.waitFor({ state: 'detached' });
 }
 
 async function removeInstance(
@@ -476,11 +474,11 @@ async function observeFermenterWorkspace(
         const host = await box(dialog.locator('../..'));
         await waitRectangle(dialog, {
             width: Math.min(1200, host.width - 32),
-            height: Math.min(760, host.height - 32),
+            height: Math.min(656, host.height - 32),
         });
         const initial = await fitted(dialog, row);
         near(initial.width, Math.min(1200, host.width - 32));
-        near(initial.height, Math.min(760, host.height - 32));
+        near(initial.height, Math.min(656, host.height - 32));
         near(initial.x, host.x + (host.width - initial.width) / 2);
         near(initial.y, host.y + (host.height - initial.height) / 2);
     });

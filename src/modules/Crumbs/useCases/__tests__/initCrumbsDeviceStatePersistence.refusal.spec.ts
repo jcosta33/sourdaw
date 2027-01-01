@@ -12,7 +12,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { fromCrumbsDeviceState, toCrumbsDeviceState } from '../../models/CrumbsDeviceState';
 import { crumbsStore, ensureInstance, setActiveSample, setMode } from '../../stores/crumbsStore';
-import { beginCrumbsPairedReconcile, endCrumbsPairedReconcile } from '../../stores/sampleLoadGate';
+import { beginCrumbsPairedReconcile } from '../../stores/sampleLoadGate';
 import { replayCrumbsDeviceStateCommit } from '../crumbsDeviceStateMirror';
 import { initCrumbsDeviceStatePersistence } from '../initCrumbsDeviceStatePersistence';
 
@@ -155,14 +155,14 @@ describe('initCrumbsDeviceStatePersistence on a refused project', () => {
     it('holds the admitted write while a paired reconcile is unsettled and writes the settled state on release', async () => {
         setActiveSample(DEVICE_ID, SETTLED_SAMPLE);
         await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(1));
-        beginCrumbsPairedReconcile(DEVICE_ID);
+        const release = beginCrumbsPairedReconcile(DEVICE_ID);
 
         unlock();
         await new Promise<void>((resolve) => queueMicrotask(resolve));
         expect(documentSampleId()).toBeUndefined();
 
         // The pair settles on the state the refused edit already holds: only the replay can write it.
-        endCrumbsPairedReconcile(DEVICE_ID);
+        release();
         replayCrumbsDeviceStateCommit(DEVICE_ID);
 
         await vi.waitFor(() => expect(documentSampleId()).toBe(7));

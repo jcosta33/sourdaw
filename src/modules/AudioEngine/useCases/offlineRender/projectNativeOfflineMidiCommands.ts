@@ -9,8 +9,17 @@ import { type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 /** What the notes are projected from: the render's captured musical projections, not live stores. */
 export type NativeOfflineMidiSource = Omit<
     LiveMidiProgrammeInput,
-    'stripTracks' | 'attachedInstanceIds' | 'bakedStripIds' | 'carriedStripIds' | 'span'
+    'stripTracks' | 'attachedInstanceIds' | 'bakedStripIds' | 'carriedStripIds' | 'span' | 'honorMuted'
 >;
+
+type TargetNotesInput = Readonly<{
+    target: ReturnType<typeof projectLiveMidiProgramme>['targets'][number]['target'];
+    events: readonly AudioGraphScheduledMidiEvent[];
+    beyondEvents: readonly AudioGraphScheduledMidiEvent[];
+    regionEndSeconds: number | undefined;
+    compensationDelaySeconds: number;
+    probabilitySeed: number;
+}>;
 
 /** A controller move an event carries, or none for a note, a bend or any other message. */
 function readControllerMove(event: AudioGraphScheduledMidiEvent): PedalMove[] {
@@ -20,69 +29,107 @@ function readControllerMove(event: AudioGraphScheduledMidiEvent): PedalMove[] {
     return [{ time: event.time, channel: event.channel, ...event.message }];
 }
 
+function projectTargetCommand({
+    target,
+    events,
+    beyondEvents,
+    regionEndSeconds,
+    compensationDelaySeconds,
+    probabilitySeed,
+}: TargetNotesInput): AudioGraphScheduleMidiCommand {
+    let notes: AudioGraphScheduledMidiEvent[] = [...events];
+    if (regionEndSeconds !== undefined) {
+        const bounded = events.map((event) => ({ ...event, time: Math.min(event.time, regionEndSeconds) }));
+        const lifts = listHeldPedalLifts(
+            bounded.flatMap(readControllerMove),
+            regionEndSeconds,
+            beyondEvents.flatMap(readControllerMove)
+        ).map(({ controller, channel }): AudioGraphScheduledMidiEvent => ({
+            time: regionEndSeconds,
+            channel,
+            message: { kind: 'control-change', controller, value: 0 },
+        }));
+        notes = [...bounded, ...lifts];
+    }
+    return {
+        kind: 'schedule-midi',
+        target,
+        probabilitySeed,
+        notes: notes.map((event) => ({ ...event, time: event.time + compensationDelaySeconds })),
+    };
+}
+
 /**
  * The `schedule-midi` a hosted-instrument track owes the native export (#6777).
  *
  * One producer with live (`projectLiveMidiProgramme`), so comping, loop
  * expansion, groove, chord transposition, overlap trim and the chance roll are
  * the numbers the browser and the Web Audio export already use; this adds only
- * the export's own span (the whole render, from its frame 0) and the strip's
- * latency compensation, which the Web Audio note path and the native audio
- * clips both add and which moves every event of one strip by the same figure.
- *
- * The track must already be admitted by `nativeOfflineInstrumentSink`: it
- * names the one device the notes address, so the producer's sink law and the
- * selection's cannot disagree.
+ * the export's own span and the strip's latency compensation, which the Web
+ * Audio note path and the native audio clips both add. `regionEndSeconds`
+ * bounds Mixdown's programme and releases held notes/pedals there; when omitted
+ * (freeze/bounce subgraph), notes play through the tail (`durationSeconds`).
  */
 export function projectNativeOfflineMidiCommands(input: {
     track: Track;
+    stripTracks?: readonly Track[];
     hostedRuntime: NativeOfflineHostedRuntime;
     source: NativeOfflineMidiSource;
-    /**
-     * Render-time seconds after which no note or controller starts, before
-     * `compensationDelaySeconds`. A note held across it is released at it, so
-     * the instrument's release stage rings into the tail.
-     */
-    regionEndSeconds: number;
+    /** Whether a muted routed source withholds its notes; isolated freeze/bounce passes false. */
+    honorMuted?: boolean;
+    /** Musical region end before tail; omitted for freeze/bounce subgraph renders. */
+    regionEndSeconds?: number;
+    /** Render duration (tail included), bounding the unbounded programme span. */
+    durationSeconds?: number;
     compensationDelaySeconds: number;
 }): readonly AudioGraphScheduleMidiCommand[] {
-    const { track, hostedRuntime, source, regionEndSeconds, compensationDelaySeconds } = input;
+    const { track, stripTracks, hostedRuntime, source, compensationDelaySeconds } = input;
+    const resolvedStripTracks: Track[] = [];
+    if (stripTracks) {
+        resolvedStripTracks.push(...stripTracks);
+    }
+    if (!resolvedStripTracks.some((candidate) => candidate.id === track.id)) {
+        resolvedStripTracks.unshift(track);
+    }
+    const programmeEndSeconds = input.regionEndSeconds ?? input.durationSeconds ?? Number.POSITIVE_INFINITY;
     const programmeInput = {
         ...source,
-        stripTracks: [track],
+        stripTracks: resolvedStripTracks,
         attachedInstanceIds: hostedRuntime.loadedInstanceIds,
         bakedStripIds: new Set<string>(),
         carriedStripIds: new Set([track.id]),
+        honorMuted: input.honorMuted,
     };
     const programme = projectLiveMidiProgramme({
         ...programmeInput,
-        span: { startSeconds: 0, endSeconds: regionEndSeconds },
+        span: { startSeconds: 0, endSeconds: programmeEndSeconds },
     });
-    // The same projection past the region end, read only for the controller moves the region drops: they
-    // tell whether the arrangement releases a pedal later. Its notes are never sent.
-    const beyondRegion = projectLiveMidiProgramme({
-        ...programmeInput,
-        span: { startSeconds: regionEndSeconds, endSeconds: Number.POSITIVE_INFINITY },
-    });
-    return programme.targets.map(({ target, events }): AudioGraphScheduleMidiCommand => {
-        // A note held across the region end is released there; a pedal still down there, and released
-        // later by the arrangement, is lifted there.
-        const bounded = events.map((event) => ({ ...event, time: Math.min(event.time, regionEndSeconds) }));
-        const laterMoves = beyondRegion.targets
-            .filter((later) => later.target.trackId === target.trackId && later.target.deviceId === target.deviceId)
-            .flatMap((later) => later.events.flatMap(readControllerMove));
-        const lifts = listHeldPedalLifts(bounded.flatMap(readControllerMove), regionEndSeconds, laterMoves).map(
-            ({ controller, channel }): AudioGraphScheduledMidiEvent => ({
-                time: regionEndSeconds,
-                channel,
-                message: { kind: 'control-change', controller, value: 0 },
+    if (input.regionEndSeconds === undefined) {
+        return programme.targets.map(({ target, events }) =>
+            projectTargetCommand({
+                target,
+                events,
+                beyondEvents: [],
+                regionEndSeconds: undefined,
+                compensationDelaySeconds,
+                probabilitySeed: source.probabilitySeed,
             })
         );
-        return {
-            kind: 'schedule-midi',
-            target,
-            probabilitySeed: source.probabilitySeed,
-            notes: [...bounded, ...lifts].map((event) => ({ ...event, time: event.time + compensationDelaySeconds })),
-        };
+    }
+    const beyondRegion = projectLiveMidiProgramme({
+        ...programmeInput,
+        span: { startSeconds: input.regionEndSeconds, endSeconds: Number.POSITIVE_INFINITY },
     });
+    return programme.targets.map(({ target, events }) =>
+        projectTargetCommand({
+            target,
+            events,
+            beyondEvents: beyondRegion.targets
+                .filter((later) => later.target.trackId === target.trackId && later.target.deviceId === target.deviceId)
+                .flatMap((later) => later.events),
+            regionEndSeconds: input.regionEndSeconds,
+            compensationDelaySeconds,
+            probabilitySeed: source.probabilitySeed,
+        })
+    );
 }

@@ -41,11 +41,8 @@ function assertDefaultAdditionAuthority<TDoc>(
         undefined
     );
     const nextSequence = (previousOwnChange?.seq ?? 0) + 1;
+    // Canonical native transactions name exactly the previous frontier heads as dependencies.
     const expectedDependencies = new Set(previousHeads);
-    // Native transactions also name this actor's last change when it is no longer a head.
-    if (previousOwnChange) {
-        expectedDependencies.add(previousOwnChange.hash);
-    }
     const dependencies = new Set(addition.deps);
     if (
         addition.actor !== actor ||

@@ -126,6 +126,9 @@ const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], str
  * that reads as a correct file.
  */
 function describeUnsupported(command: AudioGraphCommand): string | null {
+    if (command.kind === 'hosted-parameter-touch') {
+        return 'hosted Touch recording requires the live native callback';
+    }
     const byKind = UNSUPPORTED_COMMAND_REASONS[command.kind];
     if (byKind) {
         return byKind;
@@ -339,7 +342,6 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                         outputDelayNodesByTrack.delete(command.trackId);
                     }
                 }
-                vcaState.setTrackOutput(command.trackId, command.target);
                 return null;
             }
             case 'add-send': {
@@ -420,6 +422,8 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 }
                 writeDeviceParameter(command.target, command.write);
                 return null;
+            case 'hosted-parameter-touch':
+                throw new Error('Hosted Touch recording requires the live native callback');
             case 'set-grinder-model':
                 throw new Error('native NAM operation escaped whole-batch refusal');
             case 'connect-clap-aux-return':

@@ -4,14 +4,14 @@ const mocks: {
     warn: Mock;
     detectSmartLoopPoints: Mock;
     setLoopParams: Mock;
-    setCrumbsParamThrottled: Mock;
-    activeSample: { sampleId: number } | null;
+    setCrumbsParamImmediate: Mock;
+    activeSample: { sampleId: number; frameCount: number } | null;
 } = vi.hoisted(() => ({
     warn: vi.fn(),
     detectSmartLoopPoints: vi.fn(),
     setLoopParams: vi.fn(),
-    setCrumbsParamThrottled: vi.fn(),
-    activeSample: { sampleId: 9 },
+    setCrumbsParamImmediate: vi.fn(),
+    activeSample: { sampleId: 9, frameCount: 10000 },
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -31,8 +31,12 @@ vi.mock('../../stores/crumbsStore', () => ({
     setLoopParams: mocks.setLoopParams,
 }));
 
-vi.mock('../crumbsParamBridge/setCrumbsParamThrottled', () => ({
-    setCrumbsParamThrottled: mocks.setCrumbsParamThrottled,
+vi.mock('../../stores/crumbsSampleProjectAccess', () => ({
+    crumbsSampleProjectAccess: { current: () => 1 },
+}));
+
+vi.mock('../crumbsParamBridge/setCrumbsParamImmediate', () => ({
+    setCrumbsParamImmediate: mocks.setCrumbsParamImmediate,
 }));
 
 import { detectAndApplyLoopPoints } from '../smartLoopPoints';
@@ -40,7 +44,7 @@ import { detectAndApplyLoopPoints } from '../smartLoopPoints';
 describe('detectAndApplyLoopPoints', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.activeSample = { sampleId: 9 };
+        mocks.activeSample = { sampleId: 9, frameCount: 10000 };
     });
 
     it('does nothing when there is no active sample', async () => {
@@ -50,7 +54,7 @@ describe('detectAndApplyLoopPoints', () => {
 
         expect(mocks.detectSmartLoopPoints).not.toHaveBeenCalled();
         expect(mocks.setLoopParams).not.toHaveBeenCalled();
-        expect(mocks.setCrumbsParamThrottled).not.toHaveBeenCalled();
+        expect(mocks.setCrumbsParamImmediate).not.toHaveBeenCalled();
     });
 
     it('applies detected loop points to the store and pushes them to the engine', async () => {
@@ -67,11 +71,11 @@ describe('detectAndApplyLoopPoints', () => {
         expect(mocks.setLoopParams).toHaveBeenCalledWith('inst1', 'forward', 100, 5000);
 
         // Forward loop mode is engine value 1.
-        expect(mocks.setCrumbsParamThrottled).toHaveBeenCalledWith('inst1', 'loopMode', 1);
-        expect(mocks.setCrumbsParamThrottled).toHaveBeenCalledWith('inst1', 'loopStart', 100);
-        expect(mocks.setCrumbsParamThrottled).toHaveBeenCalledWith('inst1', 'loopEnd', 5000);
-        expect(mocks.setCrumbsParamThrottled).toHaveBeenCalledWith('inst1', 'loopCrossfade', 64);
-        expect(mocks.setCrumbsParamThrottled).toHaveBeenCalledTimes(4);
+        expect(mocks.setCrumbsParamImmediate).toHaveBeenCalledWith('inst1', 'loopMode', 1);
+        expect(mocks.setCrumbsParamImmediate).toHaveBeenCalledWith('inst1', 'loopStart', 100);
+        expect(mocks.setCrumbsParamImmediate).toHaveBeenCalledWith('inst1', 'loopEnd', 5000);
+        expect(mocks.setCrumbsParamImmediate).toHaveBeenCalledWith('inst1', 'loopCrossfade', 64);
+        expect(mocks.setCrumbsParamImmediate).toHaveBeenCalledTimes(4);
     });
 
     it('leaves loop state untouched when detection resolves with no result', async () => {
@@ -80,7 +84,7 @@ describe('detectAndApplyLoopPoints', () => {
         await detectAndApplyLoopPoints('inst1');
 
         expect(mocks.setLoopParams).not.toHaveBeenCalled();
-        expect(mocks.setCrumbsParamThrottled).not.toHaveBeenCalled();
+        expect(mocks.setCrumbsParamImmediate).not.toHaveBeenCalled();
     });
 
     it('logs a warning and does not throw when detection rejects', async () => {
@@ -90,6 +94,6 @@ describe('detectAndApplyLoopPoints', () => {
 
         expect(mocks.warn).toHaveBeenCalledTimes(1);
         expect(mocks.setLoopParams).not.toHaveBeenCalled();
-        expect(mocks.setCrumbsParamThrottled).not.toHaveBeenCalled();
+        expect(mocks.setCrumbsParamImmediate).not.toHaveBeenCalled();
     });
 });

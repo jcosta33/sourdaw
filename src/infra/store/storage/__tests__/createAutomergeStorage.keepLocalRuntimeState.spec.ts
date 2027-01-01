@@ -232,6 +232,60 @@ describe('createAutomergeStorage hydrate with keepLocalRuntimeState', () => {
         expect(notify).toHaveBeenCalledTimes(2);
     });
 
+    it('projects explicit local updates across owners while retaining a newer reentrant commit', () => {
+        const doc: TestDoc = { state: { tempo: 90 } };
+        let afterPublication: (() => void) | undefined;
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                changeFn(doc);
+                const listener = afterPublication;
+                afterPublication = undefined;
+                listener?.();
+            },
+        });
+        const storage = createAutomergeStorage<Transport>('root', 'state', {
+            toCrdt: ({ tempo }) => ({ tempo }),
+            fromCrdt: (raw) => ({ ...DEFAULT_TRANSPORT, tempo: raw.tempo }),
+            isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) => currentValue.tempo === nextValue.tempo,
+            projectLocalRuntimeUpdatesAcrossOwners: true,
+            projectCommittedLocalState: ({ authorityValue, localValue, previousLocalValue }) => ({
+                ...authorityValue,
+                playing:
+                    !previousLocalValue || previousLocalValue.playing !== localValue.playing
+                        ? localValue.playing
+                        : authorityValue.playing,
+            }),
+        });
+        storage.hydrate?.();
+        const foreign = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: false });
+        });
+        const pending = countPendingAutomergeStorageWrites();
+        storage.set({ tempo: 120, playing: true });
+        expect(countPendingAutomergeStorageWrites()).toBe(pending);
+        foreign.abort();
+        expect(storage.get()).toEqual({ tempo: 90, playing: true });
+        expect(countPendingAutomergeStorageWrites()).toBe(pending - 1);
+        expect(doc.state).toEqual({ tempo: 90 });
+
+        const outer = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 130, playing: false });
+        });
+        afterPublication = () => {
+            const newer = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ tempo: 140, playing: true });
+            });
+            newer.commit();
+        };
+        outer.commit();
+        expect(storage.get()).toEqual({ tempo: 140, playing: true });
+        expect(doc.state).toEqual({ tempo: 140 });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
     it('keeps the existing pending-write behavior for an adapter without the new opt-in', () => {
         const doc: TestDoc = { state: { tempo: 90 } };
         configureTestPort(doc);

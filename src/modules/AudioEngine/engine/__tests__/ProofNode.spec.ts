@@ -86,10 +86,10 @@ describe('isProofDevice', () => {
     });
 });
 
-// ── Fix 9: engine-side ProofMeterData must stay structurally compatible with
-// the shape the Proof store consumes. The compile-time guard in ProofNode.ts
-// fails the build on drift; this runtime check proves the engine shape is
-// accepted end-to-end by the public store sink. ──
+// Engine-side ProofMeterData must stay structurally compatible with the shape
+// the Proof store consumes. The compile-time guard fails the build on drift;
+// this runtime check proves the engine shape is accepted end-to-end by the
+// public store sink.
 describe('ProofMeterData store compatibility', () => {
     beforeEach(() => {
         proofStore.set({});
@@ -129,16 +129,13 @@ describe('ProofMeterData store compatibility', () => {
     });
 });
 
-// ── The node-level forwarding boundary in ProofNode.ts.
+// ── The node-level forwarding boundary.
 //
 // A worklet fault raised *after* the ready handshake has settled is the only
 // signal the descriptor has that a live Proof device has died; it is what
 // drives the terminal demotion in wasmDeviceRegistry. The handshake reports
 // that event as `late`, and this branch is the sole place `onRuntimeFailure`
-// is ever invoked. Neither the processor spec (which only proves the worklet
-// emits an error message) nor the descriptor spec (which invokes the
-// descriptor's callback directly) exercises it, so breaking this branch left
-// both of them green. ──
+// is ever invoked. ──
 describe('ProofNode post-ready runtime failure forwarding', () => {
     beforeEach(() => {
         vi.clearAllMocks();

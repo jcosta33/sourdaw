@@ -23,8 +23,8 @@ function findChangedDeviceType(
 
 /**
  * Articulation id resolvers keyed by device type. MIDI may not import a device
- * module, so the composition root (`#/app/registerDeviceEnginePorts`) fills
- * this once at boot, before anything can play a note.
+ * module, so the composition root fills this once at boot, before anything can
+ * play a note.
  */
 export const articulationIdResolvers = {
     /**

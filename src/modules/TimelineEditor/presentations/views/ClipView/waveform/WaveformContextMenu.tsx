@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 
+import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { Button } from '#/components/ui/button';
 import { DisabledFeatureWrapper } from '#/components/ui/disabled-feature-wrapper';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
@@ -9,9 +10,14 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 import { menuBtnClass, menuSepClass } from '#/utils/UI/contextMenuStyles';
 
 import { type WaveformMenu, type WaveformMenuPosition } from './waveformModel';
+
+// An AI row keeps its own tone while it is acted on.
+const AI_ROW_CLASS_NAME =
+    'justify-between text-[var(--color-accent-lavender)] hover:bg-accent hover:text-[var(--color-accent-lavender)] focus-visible:text-[var(--color-accent-lavender)]';
 
 type WaveformMenuAction = () => void | Promise<void>;
 type RunWaveformMenuAction = (action: WaveformMenuAction) => () => void;
@@ -52,7 +58,7 @@ type WaveformContextMenuProps = {
 export const useWaveformContextMenu = (): {
     menu: WaveformMenu;
     menuRef: RefObject<HTMLDivElement | null>;
-    openContextMenu: (event: MouseEvent<HTMLCanvasElement>) => void;
+    openContextMenu: (event: MouseEvent<HTMLElement>) => void;
     closeContextMenu: () => void;
 } => {
     const [menu, setMenu] = useState<WaveformMenu>(null);
@@ -71,14 +77,15 @@ export const useWaveformContextMenu = (): {
                 setMenu(null);
             }
         };
-        document.addEventListener('mousedown', dismiss);
+        // Not mousedown: a press that keeps the focus where it is sends none.
+        document.addEventListener('pointerdown', dismiss);
         document.addEventListener('keydown', esc);
         return () => {
-            document.removeEventListener('mousedown', dismiss);
+            document.removeEventListener('pointerdown', dismiss);
             document.removeEventListener('keydown', esc);
         };
     }, [menu]);
-    const openContextMenu = (event: MouseEvent<HTMLCanvasElement>): void => {
+    const openContextMenu = (event: MouseEvent<HTMLElement>): void => {
         event.preventDefault();
         setMenu({ x: event.clientX, y: event.clientY });
     };
@@ -134,7 +141,7 @@ const WaveformAiMenuActions = ({
                     variant="bare"
                     size="bare"
                     type="button"
-                    className={cn(menuBtnClass, 'justify-between text-[var(--color-accent-lavender)] hover:bg-accent')}
+                    className={cn(menuBtnClass, AI_ROW_CLASS_NAME)}
                     role="menuitem"
                     disabled={disabled}
                     onClick={runMenuAction(() => {
@@ -142,11 +149,19 @@ const WaveformAiMenuActions = ({
                             notifyUser('Denoise unavailable — clip has no audio buffer', 'error');
                             return;
                         }
-                        void handleAiDenoiseClip(audioBufferId);
+                        void handleAiDenoiseClip(clipId).catch(() => {
+                            notifyUser('Audio denoise failed', 'error');
+                        });
                     })}
                 >
                     <span>AI Denoise</span>
-                    <span className="text-[9px] opacity-60 border border-current rounded px-1 ml-2">
+                    {/* While the entry can't be used, the badge is what says why. */}
+                    <span
+                        className={cn(
+                            'text-[9px] border border-current rounded px-1 ml-2',
+                            disabled ? READABLE_WHEN_UNAVAILABLE_CLASS_NAME : 'opacity-60'
+                        )}
+                    >
                         {isDesktopRuntime() ? 'Desktop' : 'Web'}
                     </span>
                 </Button>
@@ -156,7 +171,7 @@ const WaveformAiMenuActions = ({
             variant="bare"
             size="bare"
             type="button"
-            className={cn(menuBtnClass, 'justify-between text-[var(--color-accent-lavender)] hover:bg-accent')}
+            className={cn(menuBtnClass, AI_ROW_CLASS_NAME)}
             role="menuitem"
             onClick={runMenuAction(async () => {
                 const track = tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));
@@ -210,10 +225,12 @@ export const WaveformContextMenu = ({
         onClose();
     };
     return (
-        <div
+        <DawContextMenuSurface
             ref={menuRef}
-            className="daw-floating-surface fixed z-50 min-w-[160px] rounded-lg py-1"
-            style={{ left: menu.x, top: menu.y }}
+            x={menu.x}
+            y={menu.y}
+            onClose={onClose}
+            className="min-w-[160px]"
             role="menu"
         >
             <WaveformClipMenuActions clipId={clipId} runMenuAction={runMenuAction} />
@@ -224,6 +241,6 @@ export const WaveformContextMenu = ({
                 runMenuAction={runMenuAction}
             />
             <WaveformWarpMenuAction clipId={clipId} warpEnabled={warpEnabled} runMenuAction={runMenuAction} />
-        </div>
+        </DawContextMenuSurface>
     );
 };

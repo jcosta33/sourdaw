@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { timeSignatureMapStore } from '../../../stores/timeSignatureMapStore';
 import { handleSetTimeSignature } from '../handleSetTimeSignature';
 
 const transport = vi.hoisted(() => ({
@@ -37,6 +38,7 @@ describe('handleSetTimeSignature', () => {
         transport.numerator = 4;
         transport.denominator = 4;
         setTimeSignatureMock.mockClear();
+        timeSignatureMapStore.set({ changes: [] });
     });
 
     it('captures an inverse action that restores the previous time signature', () => {
@@ -177,6 +179,76 @@ describe('handleSetTimeSignature', () => {
             handleSetTimeSignature.isNoop?.({
                 type: 'setTimeSignature',
                 payload: { numerator: 7, denominator: 8 },
+            })
+        ).toBe(false);
+    });
+
+    it('reads the effective starting meter for guards and the described inverse', () => {
+        transport.numerator = 3;
+        transport.denominator = 4;
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-0', beat: 0, numerator: 4, denominator: 4 }],
+        });
+
+        const action = {
+            type: 'setTimeSignature' as const,
+            payload: { numerator: 2, denominator: 4, expectedNumerator: 4, expectedDenominator: 4 },
+        };
+        expect(handleSetTimeSignature.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+
+        const baseGuarded = {
+            type: 'setTimeSignature' as const,
+            payload: { numerator: 2, denominator: 4, expectedNumerator: 3, expectedDenominator: 4 },
+        };
+        expect(handleSetTimeSignature.validate?.(baseGuarded, { actions: [baseGuarded], actionIndex: 0 })).toBe(false);
+        expect(handleSetTimeSignature.execute(baseGuarded)).toEqual({ status: 'conflict' });
+
+        const description = handleSetTimeSignature.describe(action);
+        expect(description.inverseAction).toEqual({
+            type: 'setTimeSignature',
+            payload: { numerator: 4, denominator: 4, expectedNumerator: 2, expectedDenominator: 4 },
+        });
+        expect(description.redoAction).toEqual({
+            type: 'setTimeSignature',
+            payload: { numerator: 2, denominator: 4, expectedNumerator: 4, expectedDenominator: 4 },
+        });
+    });
+
+    it('treats a request as a noop when the effective starting meter matches', () => {
+        transport.numerator = 3;
+        transport.denominator = 4;
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-0', beat: 0, numerator: 4, denominator: 4 }],
+        });
+
+        expect(
+            handleSetTimeSignature.isNoop?.({
+                type: 'setTimeSignature',
+                payload: { numerator: 3, denominator: 4 },
+            })
+        ).toBe(false);
+        expect(
+            handleSetTimeSignature.isNoop?.({
+                type: 'setTimeSignature',
+                payload: { numerator: 4, denominator: 4 },
+            })
+        ).toBe(true);
+
+        transport.numerator = 4;
+        transport.denominator = 4;
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-0', beat: 0, numerator: 3, denominator: 4 }],
+        });
+        expect(
+            handleSetTimeSignature.isNoop?.({
+                type: 'setTimeSignature',
+                payload: { numerator: 3, denominator: 4 },
+            })
+        ).toBe(true);
+        expect(
+            handleSetTimeSignature.isNoop?.({
+                type: 'setTimeSignature',
+                payload: { numerator: 6, denominator: 8 },
             })
         ).toBe(false);
     });

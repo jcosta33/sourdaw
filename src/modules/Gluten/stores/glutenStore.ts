@@ -8,8 +8,7 @@
  * other device's slice referentially identical, so a `useGlutenMeters` subscriber
  * for an untouched device re-uses its previous snapshot and React skips its
  * re-render (no cross-instance meter fan-out). The `useGlutenMeters` React binding
- * lives in the presentation layer (`presentations/hooks/useGlutenMeters`) so this
- * store stays React-free.
+ * lives in the presentation layer so this store stays React-free.
  */
 import { createStore } from '#/infra/store/createStore';
 

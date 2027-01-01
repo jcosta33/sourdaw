@@ -20,6 +20,8 @@ export type OfflineRenderSubgraph = {
     renderTracks: Track[];
     /** The send-return buses among `renderTracks`, whose output mixes into the print. */
     printTrackIds: string[];
+    /** Routed MIDI sources present only to feed notes into a rendered instrument. */
+    midiOnlyTrackIds: string[];
 };
 
 /**
@@ -41,16 +43,28 @@ export function selectOfflineRenderSubgraph({
     includeSendReturns,
 }: SelectOfflineRenderSubgraphInput): OfflineRenderSubgraph {
     const upstreamIds = getUpstreamSubgraph(targetTrack.id, allTracks, sidechainRoutes);
+    const nonMidiUpstreamIds = getUpstreamSubgraph(targetTrack.id, allTracks, sidechainRoutes, {
+        includeMidiOutput: false,
+        reportCycle: false,
+    });
 
     let sendReturns: SendReturnSubgraph = { returnTrackIds: new Set<string>(), keyTrackIds: new Set<string>() };
     if (includeSendReturns) {
         sendReturns = getSendReturnSubgraph(targetTrack.id, allTracks, sidechainRoutes);
     }
     const returnSidechainIds = new Set<string>();
+    const audioRoleIds = new Set<string>(sendReturns.returnTrackIds);
     for (const keyTrackId of sendReturns.keyTrackIds) {
         returnSidechainIds.add(keyTrackId);
+        audioRoleIds.add(keyTrackId);
         for (const upstreamId of getUpstreamSubgraph(keyTrackId, allTracks, sidechainRoutes)) {
             returnSidechainIds.add(upstreamId);
+        }
+        for (const upstreamId of getUpstreamSubgraph(keyTrackId, allTracks, sidechainRoutes, {
+            includeMidiOutput: false,
+            reportCycle: false,
+        })) {
+            audioRoleIds.add(upstreamId);
         }
     }
 
@@ -77,6 +91,17 @@ export function selectOfflineRenderSubgraph({
         renderTracks,
         printTrackIds: renderTracks
             .filter((track) => sendReturns.returnTrackIds.has(track.id))
+            .map((track) => track.id),
+        midiOnlyTrackIds: renderTracks
+            .filter(
+                (track) =>
+                    track.id !== targetTrack.id &&
+                    track.kind === 'midi' &&
+                    track.midiOutputTrackId !== null &&
+                    (upstreamIds.has(track.id) || returnSidechainIds.has(track.id)) &&
+                    !nonMidiUpstreamIds.has(track.id) &&
+                    !audioRoleIds.has(track.id)
+            )
             .map((track) => track.id),
     };
 }

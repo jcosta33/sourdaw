@@ -11,6 +11,8 @@ import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toast
 
 import { type midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { resolveDeviceNode } from './resolveDeviceNode';
+import { startsToasterPad } from './startsToasterPad';
+import { velocityCalibration } from './velocityCalibration';
 
 /**
  * Length for a Yeast-generated note that reports no lifetime of its own, on a
@@ -23,7 +25,9 @@ type CapturedVoiceRelease = (sampleFrame?: number, releaseVelocity?: number) => 
 
 type YeastVoicingStrip = ReturnType<ReturnType<typeof readAudioEngine>['getTrackStrip']>;
 
-/** The note surface Fermenter, Levain and Crumbs share: velocity in MIDI units, release by pitch and channel. */
+type YeastDeviceNode = NonNullable<YeastVoicingStrip>['deviceNodes'][number];
+
+/** The note surface Fermenter and Levain share: velocity in MIDI units, release by pitch and channel. */
 type KeyboardVoice = Readonly<{
     noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
     noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
@@ -46,6 +50,8 @@ type VoiceYeastNoteOnInput = Readonly<{
     note: number;
     velocity: number;
     channel: number;
+    /** Source-owned voice identity, threaded to destinations that allocate voices by it. */
+    voiceId?: number;
     sampleFrame: number;
     /** The held lifetime a generated note carries, when it carries one. */
     durationSamples: number | undefined;
@@ -99,6 +105,52 @@ function generatedNoteSeconds(input: VoiceYeastNoteOnInput): number {
     return Math.max(0, input.durationSamples) / input.context.sampleRate;
 }
 
+function voiceGrandBoule(
+    input: VoiceYeastNoteOnInput,
+    device: Device,
+    deviceNode: YeastDeviceNode | undefined,
+    scaleVelocity: (velocity: number) => number
+): void {
+    const { note, velocity, channel, sampleFrame, capture } = input;
+    const control = deviceNode?.grandBouleControls;
+    let calibratedVelocity: number | null = null;
+    if (control?.ready && deviceNode) {
+        calibratedVelocity = velocityCalibration
+            .read('voiceYeastNoteOn')
+            .calibratedVelocity(deviceNode.deviceId, velocity);
+    }
+    const scaledVelocity = calibratedVelocity ?? scaleVelocity(velocity);
+    if (control) {
+        capture(
+            () => control.noteOn(note, scaledVelocity, sampleFrame, channel),
+            (releaseFrame, releaseVelocity) => {
+                control.noteOff(note, releaseFrame, releaseVelocity, channel);
+                void input.deps.eventBus.emit('midi.noteOff', {
+                    deviceId: device.id,
+                    midiNote: note,
+                    releaseVelocity,
+                });
+            }
+        );
+    }
+    void input.deps.eventBus.emit('midi.noteOn', { deviceId: device.id, midiNote: note, velocity: scaledVelocity });
+}
+
+function voiceCrumbs(
+    input: VoiceYeastNoteOnInput,
+    deviceNode: YeastDeviceNode | undefined,
+    scaledVelocity: number
+): void {
+    const { note, channel, voiceId, sampleFrame, capture } = input;
+    const control = deviceNode?.crumbsControls;
+    if (control) {
+        capture(
+            () => control.noteOn(note, scaledVelocity, sampleFrame, { channel, voiceId }),
+            (releaseFrame) => control.noteOff(note, releaseFrame, channel, voiceId)
+        );
+    }
+}
+
 function voiceWorkletSynth(input: VoiceYeastNoteOnInput, device: Device): void {
     const { note, velocity, channel, sampleFrame, capture } = input;
     const deviceNode = resolveDeviceNode(input.strip, { deviceId: device.id, type: device.type });
@@ -107,29 +159,18 @@ function voiceWorkletSynth(input: VoiceYeastNoteOnInput, device: Device): void {
         return;
     }
     if (liveNoteControls.controlsKey === 'grandBouleControls') {
-        const control = deviceNode?.grandBouleControls;
-        const scaledVelocity = liveNoteControls.scaleVelocity(velocity);
-        if (control) {
-            capture(
-                () => control.noteOn(note, scaledVelocity, sampleFrame, channel),
-                (releaseFrame, releaseVelocity) => {
-                    control.noteOff(note, releaseFrame, releaseVelocity, channel);
-                    void input.deps.eventBus.emit('midi.noteOff', {
-                        deviceId: device.id,
-                        midiNote: note,
-                        releaseVelocity,
-                    });
-                }
-            );
-        }
-        void input.deps.eventBus.emit('midi.noteOn', { deviceId: device.id, midiNote: note, velocity: scaledVelocity });
+        voiceGrandBoule(input, device, deviceNode, liveNoteControls.scaleVelocity);
+        return;
+    }
+    const scaledVelocity = liveNoteControls.scaleVelocity(velocity);
+    if (liveNoteControls.controlsKey === 'crumbsControls') {
+        voiceCrumbs(input, deviceNode, scaledVelocity);
         return;
     }
     const voice: KeyboardVoice | undefined = deviceNode?.[liveNoteControls.controlsKey];
     if (!voice) {
         return;
     }
-    const scaledVelocity = liveNoteControls.scaleVelocity(velocity);
     capture(
         () => voice.noteOn(note, scaledVelocity, sampleFrame, channel),
         (releaseFrame) => voice.noteOff(note, releaseFrame, channel)
@@ -139,12 +180,17 @@ function voiceWorkletSynth(input: VoiceYeastNoteOnInput, device: Device): void {
 function voiceToaster(input: VoiceYeastNoteOnInput, device: Device): void {
     const control = resolveDeviceNode(input.strip, { deviceId: device.id, type: 'toaster' })?.toasterControls;
     const target = toasterPad(input.note, input.toasterChildPad);
-    if (!control || !target) {
+    if (!control || !target || !startsToasterPad(device.id, target.pad)) {
         return;
     }
     input.capture(
-        () => control.noteOn(target.pad, input.velocity, target.midiNote, input.sampleFrame),
-        (releaseFrame) => control.noteOff(target.pad, releaseFrame)
+        () =>
+            control.noteOn(target.pad, input.velocity, target.midiNote, {
+                sampleFrame: input.sampleFrame,
+                channel: input.channel,
+                voiceId: input.voiceId,
+            }),
+        (releaseFrame) => control.noteOff(target.pad, releaseFrame, input.channel, input.voiceId)
     );
 }
 

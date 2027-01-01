@@ -11,16 +11,13 @@ import { type AutomationPoint } from '../models/AutomationViewTypes';
 /**
  * Interpolates an automation value at a given beat position between two points.
  *
- * Delegates to the shared curve kernel `evaluateAutomationCurve`
- * (`#/utils/automationCurve`) — the single implementation the live apply path
- * (`interpolateAutomationPointValue`) and offline compile path
- * (`compileAutomationEvents`) also route through (finding AU-1). This is the
- * editor playhead value readout (AutomationLaneRow); routing it through the
- * kernel keeps the number under the cursor equal to what plays and bounces.
- * Previously this was an independent copy that clamped no `stairs` bounds and
- * had no `bezier` branch (bezier lanes read as linear). Do not reintroduce
- * local curve math here; the automation curve-conformance specs guard against
- * re-divergence.
+ * Delegates to the shared curve kernel `evaluateAutomationCurve` — the single
+ * implementation the live apply path (`interpolateAutomationPointValue`) and
+ * offline compile path (`compileAutomationEvents`) also route through. This is
+ * the editor playhead value readout (AutomationLaneRow); routing it through
+ * the kernel keeps the number under the cursor equal to what plays and
+ * bounces. Do not reintroduce local curve math here; the curve-conformance
+ * gate guards against re-divergence.
  */
 export function interpolateAutomationValue(
     p1: AutomationPoint,
@@ -59,23 +56,18 @@ export function generateShapePoints(
 
     switch (shape) {
         case 'square':
-            // 4 points: high → step down at midpoint → step back at end
             return [pt(startBeat, 1, 'step'), pt(mid, 0, 'step'), pt(endBeat, 1, 'step')];
 
         case 'triangle':
-            // 3 points: low → peak at midpoint → low
             return [pt(startBeat, 0), pt(mid, 1), pt(endBeat, 0)];
 
         case 'sawtooth-up':
-            // 2 points: ramp from low to high
             return [pt(startBeat, 0), pt(endBeat, 1)];
 
         case 'sawtooth-down':
-            // 2 points: ramp from high to low
             return [pt(startBeat, 1), pt(endBeat, 0)];
 
         case 'sine':
-            // 5 key points with smooth curve interpolation
             return [
                 pt(startBeat, 0, 'smooth', 0.5),
                 pt(startBeat + duration * 0.25, 1, 'smooth', 0.5),

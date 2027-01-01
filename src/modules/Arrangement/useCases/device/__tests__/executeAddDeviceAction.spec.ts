@@ -25,10 +25,15 @@ vi.mock('../applyDeviceChainRuntimeDelta', () => ({
     applyDeviceChainRuntimeDelta: mocks.applyDeviceChainRuntimeDelta,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    hostsPadOutputs: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()).hostsPadOutputs,
-    updateDeviceParam: mocks.updateDeviceParam,
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        ...actual,
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        updateDeviceParam: mocks.updateDeviceParam,
+    };
+});
 
 vi.mock('../../getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,

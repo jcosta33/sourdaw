@@ -1,21 +1,20 @@
 /**
- * PianoRoll.spec.tsx replaces the whole `pianoRollConstants` barrel with a
- * fake `GRID_BEATS: 256`, so its width assertions describe a value the
- * product never produces and cannot observe a regression in the real
- * extent rule. These tests run against the real `pianoRollConstants` module
- * (only `#/modules/MIDI/stores` and `#/modules/Arrangement/stores` are
+ * Suites that replace the whole `pianoRollConstants` barrel with a fake
+ * `GRID_BEATS: 256` describe a value the product never produces and cannot
+ * observe a regression in the real extent rule. These tests run against the
+ * real `pianoRollConstants` module (only the MIDI and Arrangement stores are
  * mocked, to control the clip/notes fixture) so they exercise
  * `getPianoRollExtentBeats` exactly as the shipped component does.
  *
- * Isolated into their own file — not merged into PianoRoll.spec.tsx — because
- * that file's whole-module mock of `pianoRollConstants` is load-bearing for
- * its other tests (deterministic `getVisiblePitches`, distinct
- * `ROW_HEIGHT`/`RULER_HEIGHT` probe values); unmocking it there would need a
+ * Isolated into their own file because that whole-module mock is load-bearing
+ * for tests needing deterministic `getVisiblePitches` and distinct
+ * `ROW_HEIGHT`/`RULER_HEIGHT` probe values; unmocking it there would need a
  * second, parallel set of fixtures for no benefit.
  */
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
+import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { PianoRoll } from '../PianoRoll';
 
 type ProbeNote = { id: string; pitch: number; startBeat: number; duration: number; velocity: number };
@@ -26,7 +25,7 @@ type ProbeTrack = {
     color: string;
     clips: ProbeClip[];
     // The roll reads this to derive the expression-lane selector's MPE
-    // lanes; the real Track model always carries it (Track.ts `devices`).
+    // lanes; the real Track model always carries it.
     devices: Array<{ type: string }>;
 };
 
@@ -140,6 +139,7 @@ vi.mock('#/components/daw/DawSideRail', () => ({
 
 describe('PianoRoll grid extent (real pianoRollConstants)', () => {
     const defaultProps = {
+        editor: bareClipEditor,
         clipId: 'clip-1',
         trackId: 'track-1',
         selectedNoteIds: new Set<string>(),
@@ -159,10 +159,10 @@ describe('PianoRoll grid extent (real pianoRollConstants)', () => {
         expect(onContentWidthChange).toHaveBeenCalledWith(1440);
     });
 
-    // Evidence for issue #2299: a MIDI clip longer than eight bars at 4/4
-    // (32 beats) holding a note past beat 32 used to report a content width
-    // frozen at the GRID_BEATS constant, leaving the note's tail outside the
-    // scrollable canvas — unreachable to select, move, resize, or delete.
+    // A MIDI clip longer than eight bars at 4/4 (32 beats) holding a note past
+    // beat 32 used to report a content width frozen at the GRID_BEATS constant,
+    // leaving the note's tail outside the scrollable canvas — unreachable to
+    // select, move, resize, or delete.
     it('reports a content width that covers a note past beat 32 on a clip longer than eight bars', () => {
         const lateNote: ProbeNote = { id: 'n1', pitch: 60, startBeat: 36, duration: 2, velocity: 100 };
         midiState.notesByClipId = { 'clip-1': [lateNote] };
@@ -192,12 +192,12 @@ describe('PianoRoll grid extent (real pianoRollConstants)', () => {
         expect(reportedWidth).toBeGreaterThanOrEqual(noteEndPx);
     });
 
-    // A9 multi-clip editing (ClipView.tsx's `openedClipIds`) draws a second
-    // clip's notes in the piano roll's same absolute beat coordinate space,
-    // and those notes are editable — not read-only ghosts. An extent derived
-    // from only the primary clip reproduces the exact "tail outside the
-    // canvas, unreachable by mouse" bug this component exists to fix, just
-    // through the opened clip instead of a long primary one.
+    // Multi-clip editing (`openedClipIds`) draws a second clip's notes in the
+    // piano roll's same absolute beat coordinate space, and those notes are
+    // editable — not read-only ghosts. An extent derived from only the primary
+    // clip reproduces the exact "tail outside the canvas, unreachable by mouse"
+    // bug this component exists to fix, just through the opened clip instead of
+    // a long primary one.
     it('reports a content width that covers a note on an opened clip past the primary clip extent', () => {
         const openedNote: ProbeNote = { id: 'o1', pitch: 60, startBeat: 50, duration: 2, velocity: 100 };
         midiState.notesByClipId = { 'clip-1': [], 'clip-2': [openedNote] };
@@ -238,19 +238,17 @@ describe('PianoRoll grid extent (real pianoRollConstants)', () => {
         expect(reportedWidth).toBeGreaterThanOrEqual(openedNoteEndPx);
     });
 
-    // The decisive case for issue #2299. The layout extent is what the scroll
-    // container and the expression lane span, so a beat missing from it cannot
-    // be scrolled to, selected, dragged or resized at all.
+    // The layout extent is what the scroll container and the expression lane
+    // span, so a beat missing from it cannot be scrolled to, selected, dragged
+    // or resized at all.
     //
-    // Pinning one `pixelsPerBeat` (the old tests all used beatWidth 40 at
-    // devicePixelRatio 1) cannot observe a ceiling that is a *pixel* budget:
-    // such a ceiling only engages once zoom and display density push
-    // `beats * beatWidth * devicePixelRatio` past the budget, which 40 never
-    // does. That blind spot is why an extent ceiling shipped twice. This
-    // sweeps the zoom levels the toolbar actually offers across the display
-    // densities the app actually runs on, and asserts against the clip's own
-    // length rather than a computed expectation — so it stays decisive
-    // whatever rule replaces the one under test.
+    // Pinning one `pixelsPerBeat` cannot observe a ceiling that is a *pixel*
+    // budget: such a ceiling only engages once zoom and display density push
+    // `beats * beatWidth * devicePixelRatio` past the budget, which beatWidth 40
+    // never does. This sweeps the zoom levels the toolbar actually offers
+    // across the display densities the app actually runs on, and asserts
+    // against the clip's own length rather than a computed expectation — so it
+    // stays decisive whatever rule replaces the one under test.
     describe('reachability across zoom and device pixel ratio', () => {
         /** 64 bars at 4/4 — an unremarkable arrangement-length MIDI clip. */
         const LONG_CLIP_BEATS = 256;

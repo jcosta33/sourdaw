@@ -1,6 +1,15 @@
-import { render } from '@testing-library/react';
+import { type ReactElement, useRef, useState } from 'react';
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { currentKeyboardLayoutMap } from '#/infra/keyboardLayout/keyboardLayoutMap';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
@@ -26,6 +35,41 @@ const Host = (): null => {
     useGlobalKeyboardShortcuts();
     return null;
 };
+
+// A radio cannot say it is expanded, so its open list is told by the mark alone.
+function MarkedRadioWithList(): ReactElement {
+    const [open, setOpen] = useState(false);
+    const radioRef = useRef<HTMLButtonElement>(null);
+    return (
+        <>
+            <button
+                ref={radioRef}
+                type="button"
+                role="radio"
+                aria-checked="true"
+                aria-controls={open ? 'marked-radio-list' : undefined}
+                data-popup-open={open ? '' : undefined}
+                onClick={() => setOpen(true)}
+            >
+                Marked radio
+            </button>
+            <DropdownMenu open={open} onOpenChange={setOpen}>
+                <DropdownMenuTrigger asChild>
+                    <span aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                    id="marked-radio-list"
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        radioRef.current?.focus();
+                    }}
+                >
+                    <DropdownMenuItem>Choose item</DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        </>
+    );
+}
 
 // Reports whether the contract classified the most recent keydown as text entry.
 // jsdom returns `undefined` (not `false`) for `HTMLElement.isContentEditable`
@@ -423,6 +467,561 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
         });
     });
 
+    describe('focus restored after transient surfaces', () => {
+        it.each([
+            ['selection', ' '],
+            ['selection', 'Enter'],
+            ['Escape', ' '],
+            ['Escape', 'Enter'],
+        ])('routes %s menu dismissal followed by %s to transport', async (dismissal, key) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <DropdownMenu>
+                        <DropdownMenuTrigger>Menu trigger</DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                            <DropdownMenuItem>Choose item</DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </>
+            );
+            const trigger = screen.getByRole('button', { name: 'Menu trigger' });
+            fireEvent.pointerDown(trigger, { pointerId: 1 });
+            const item = await screen.findByRole('menuitem', { name: 'Choose item' });
+            expect(trigger).not.toContainElement(item);
+            const menu = screen.getByRole('menu');
+            await waitFor(() => {
+                expect(menu.contains(document.activeElement)).toBe(true);
+            });
+            const focusedMenuElement = document.activeElement!;
+
+            if (dismissal === 'selection') {
+                fireEvent.pointerDown(item, { pointerId: 1 });
+                fireEvent.click(item);
+            } else {
+                fireEvent.keyDown(focusedMenuElement, { key: 'Escape' });
+            }
+
+            await waitFor(() => {
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+
+            mocks.handleKeydown.mockReturnValue(key === ' ');
+            const accepted = fireEvent.keyDown(trigger, { key });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ key, keyTarget: 'workspace' })
+            );
+            expect(accepted).toBe(false);
+        });
+
+        it('routes Space after pointer-opened transport settings close with Escape', async () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <Popover>
+                        <PopoverTrigger>Transport settings</PopoverTrigger>
+                        <PopoverContent>
+                            <button>Setting</button>
+                        </PopoverContent>
+                    </Popover>
+                </>
+            );
+            const trigger = screen.getByRole('button', { name: 'Transport settings' });
+            fireEvent.pointerDown(trigger, { pointerId: 1 });
+            trigger.focus();
+            fireEvent.click(trigger);
+            const settings = await screen.findByRole('dialog');
+            expect(trigger).not.toContainElement(settings);
+            expect(settings).toContainElement(document.activeElement as HTMLElement);
+            fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+
+            const accepted = fireEvent.keyDown(trigger, { key: ' ' });
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ key: ' ', keyTarget: 'workspace' })
+            );
+            expect(accepted).toBe(false);
+        });
+
+        it('keeps Space activation after a keyboard-opened menu closes', async () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <DropdownMenu>
+                        <DropdownMenuTrigger>Menu trigger</DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                            <DropdownMenuItem>Choose item</DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </>
+            );
+            const trigger = screen.getByRole('button', { name: 'Menu trigger' });
+            trigger.focus();
+            fireEvent.keyDown(trigger, { key: ' ' });
+            const item = await screen.findByRole('menuitem', { name: 'Choose item' });
+            fireEvent.keyDown(item, { key: 'Escape' });
+
+            await waitFor(() => {
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+            fireEvent.keyDown(trigger, { key: ' ' });
+            expect(await screen.findByRole('menuitem', { name: 'Choose item' })).toBeInTheDocument();
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+        });
+
+        // Focus moves into the popup the trigger controls; closing it hands focus back to the trigger.
+        function openPopup(trigger: HTMLElement): () => void {
+            const popup = mount(document.createElement('div'));
+            popup.id = 'controlled-popup';
+            const entry = popup.appendChild(document.createElement('button'));
+            trigger.setAttribute('aria-expanded', 'true');
+            trigger.setAttribute('aria-controls', popup.id);
+            entry.focus();
+            return () => {
+                trigger.removeAttribute('aria-expanded');
+                popup.remove();
+                trigger.focus();
+            };
+        }
+
+        it('routes Space from a second trigger whose press closed the first trigger popup', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const first = mount(document.createElement('button'));
+            const second = mount(document.createElement('button'));
+
+            focusByPointer(first);
+            const closeFirst = openPopup(first);
+            second.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            closeFirst();
+            second.focus();
+            const closeSecond = openPopup(second);
+            closeSecond();
+            const event = dispatchKey(second, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('routes Space from a button whose press closed another trigger popup', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+            const other = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            other.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            close();
+            other.focus();
+            const event = dispatchKey(other, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('routes Space from a restored trigger the pointer presses again', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            close();
+            trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('routes Space to transport after a pointer choice from a list its marked trigger opened', async () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <MarkedRadioWithList />
+                </>
+            );
+            const trigger = screen.getByRole('radio', { name: 'Marked radio' });
+            fireEvent.pointerDown(trigger, { pointerId: 1 });
+            trigger.focus();
+            fireEvent.click(trigger);
+            const item = await screen.findByRole('menuitem', { name: 'Choose item' });
+            await waitFor(() => {
+                expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+            });
+            fireEvent.pointerDown(item, { pointerId: 1 });
+            fireEvent.click(item);
+            await waitFor(() => {
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+
+            const accepted = fireEvent.keyDown(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ key: ' ', keyTarget: 'workspace' })
+            );
+            expect(accepted).toBe(false);
+        });
+
+        it('leaves Space to a marked trigger whose list was opened by keyboard', async () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <MarkedRadioWithList />
+                </>
+            );
+            const trigger = screen.getByRole('radio', { name: 'Marked radio' });
+            trigger.focus();
+            // jsdom does not turn a key press into the click a browser gives a button.
+            fireEvent.keyDown(trigger, { key: 'Enter' });
+            fireEvent.click(trigger);
+            const item = await screen.findByRole('menuitem', { name: 'Choose item' });
+            fireEvent.keyDown(item, { key: 'Escape' });
+            await waitFor(() => {
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+
+            const accepted = fireEvent.keyDown(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(accepted).toBe(true);
+        });
+
+        const tabKeys: [label: string, shiftKey: boolean][] = [
+            ['Tab', false],
+            ['Shift+Tab', true],
+        ];
+
+        // Focus moves as the browser's default for the key, between the key going down and coming up.
+        function tabTo(destination: HTMLElement, shiftKey: boolean): void {
+            dispatchKey(document.activeElement!, { key: 'Tab', shiftKey });
+            destination.focus();
+            destination.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', shiftKey, bubbles: true }));
+        }
+
+        it.each(tabKeys)('keeps the popup owner through %s inside the popup', (_label, shiftKey) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            const next = document.getElementById('controlled-popup')!.appendChild(document.createElement('button'));
+            tabTo(next, shiftKey);
+            close();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it.each(tabKeys)('ends the popup owner when %s leaves it for another button', (_label, shiftKey) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+            const outside = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            tabTo(outside, shiftKey);
+            mocks.handleKeydown.mockClear();
+            const onOutside = dispatchKey(outside, { key: ' ' });
+            close();
+            const onTrigger = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(onOutside.defaultPrevented).toBe(false);
+            expect(onTrigger.defaultPrevented).toBe(false);
+        });
+
+        it.each(tabKeys)('claims no trigger reached by %s as its popup closes behind it', (_label, shiftKey) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            openPopup(trigger);
+            // A popup that closes as focus leaves it can stop reading as open before the focus arrives.
+            trigger.removeAttribute('aria-expanded');
+            tabTo(trigger, shiftKey);
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it.each(tabKeys)('ends the popup owner when %s lands on its still-open trigger', (_label, shiftKey) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            openPopup(trigger);
+            tabTo(trigger, shiftKey);
+            // Only a popup still owned would carry the pointer through this dialog.
+            openDialog().remove();
+            trigger.focus();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        // A dialog that takes focus on a button of its own, as a question does.
+        function openDialog(attribute = 'aria-modal', value = 'true'): HTMLElement {
+            const dialog = mount(document.createElement('div'));
+            dialog.setAttribute(attribute, value);
+            dialog.appendChild(document.createElement('button')).focus();
+            return dialog;
+        }
+
+        it.each([
+            ['role', 'alertdialog'],
+            ['aria-modal', 'true'],
+        ])('routes Space from a button focused after a [%s="%s"] the pointer owner opened', (attribute, value) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const neighbour = mount(document.createElement('button'));
+
+            focusByPointer(opener);
+            openDialog(attribute, value).remove();
+            neighbour.focus();
+            const event = dispatchKey(neighbour, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it.each([
+            ['role', 'dialog'],
+            ['aria-modal', 'false'],
+        ])('claims no button focused after a non-modal [%s="%s"]', (attribute, value) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const neighbour = mount(document.createElement('button'));
+
+            focusByPointer(opener);
+            openDialog(attribute, value).remove();
+            neighbour.focus();
+            const event = dispatchKey(neighbour, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it('keeps the pointer as owner through a press on the backdrop of its open dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const backdrop = mount(document.createElement('div'));
+
+            focusByPointer(opener);
+            const dialog = openDialog();
+            backdrop.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            dialog.remove();
+            opener.focus();
+            const event = dispatchKey(opener, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('keeps the pointer as owner through a key outside its open dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+
+            focusByPointer(opener);
+            const dialog = openDialog();
+            dispatchKey(document.body, { key: 'Escape' });
+            dialog.remove();
+            opener.focus();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(opener, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('keeps the pointer as owner through keys and presses inside its dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+
+            focusByPointer(opener);
+            const dialog = openDialog();
+            const second = dialog.appendChild(document.createElement('button'));
+            dispatchKey(document.activeElement!, { key: 'Tab' });
+            focusByPointer(second);
+            dispatchKey(second, { key: 'Escape' });
+            dialog.remove();
+            opener.focus();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(opener, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it.each([
+            ['pointer press', new MouseEvent('pointerdown', { bubbles: true })],
+            ['key', new KeyboardEvent('keydown', { key: 'a', bubbles: true })],
+        ])('forgets the dialog owner on a later %s once the dialog is gone', (_label, outsideEvent) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const neighbour = mount(document.createElement('button'));
+            const elsewhere = mount(document.createElement('div'));
+
+            focusByPointer(opener);
+            openDialog().remove();
+            elsewhere.dispatchEvent(outsideEvent);
+            neighbour.focus();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(neighbour, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it('leaves Space to a keyboard-reached button whose dialog the pointer then worked in', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+
+            opener.focus();
+            const dialog = openDialog();
+            const first = dialog.querySelector('button')!;
+            const second = dialog.appendChild(document.createElement('button'));
+            focusByPointer(second);
+            first.focus();
+            dialog.remove();
+            opener.focus();
+            const event = dispatchKey(opener, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it('keeps the pointer as owner when focus goes from its popup straight into a dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            const dialog = openDialog();
+            dialog.remove();
+            close();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('keeps the pointer as owner when its popup hands focus back while still open, then to a dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            trigger.focus();
+            const dialog = openDialog();
+            dialog.remove();
+            close();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it.each([{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }])(
+            'routes Space after $key opens and closes a popup of a pointer-focused button',
+            (menuKey) => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+
+                focusByPointer(button);
+                dispatchKey(button, menuKey);
+                openPopup(button)();
+                mocks.handleKeydown.mockClear();
+                const event = dispatchKey(button, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            }
+        );
+
+        it.each([{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }])(
+            'leaves Space to a keyboard-reached button after $key opens and closes its popup',
+            (menuKey) => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+
+                button.focus();
+                dispatchKey(button, menuKey);
+                openPopup(button)();
+                mocks.handleKeydown.mockClear();
+                const event = dispatchKey(button, { key: ' ' });
+
+                expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                expect(event.defaultPrevented).toBe(false);
+            }
+        );
+    });
+
     describe('native button activation', () => {
         it.each(['Enter', ' '])('leaves unmodified %s to a Tab-focused button', (key) => {
             openSessionWithCommandHandlers();
@@ -493,6 +1092,20 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             const event = dispatchKey(button, { key: 'Enter' });
 
             expect(mocks.handleKeydown).toHaveBeenCalledOnce();
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('routes Space from a button focused by keyboard once the pointer presses it', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const button = mount(document.createElement('button'));
+            button.focus();
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+
+            const event = dispatchKey(button, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
             expect(event.defaultPrevented).toBe(true);
         });
 

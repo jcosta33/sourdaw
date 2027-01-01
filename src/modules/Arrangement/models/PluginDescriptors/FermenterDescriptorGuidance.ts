@@ -6,21 +6,19 @@ import { FERMENTER_SOURCE_PARAMETER_GUIDANCE } from './FermenterDescriptorGuidan
 import { instrumentGuidance } from './GuidanceProfiles';
 
 /**
- * Guidance for Fermenter, taken from `crates/daw-dsp/src/fermenter`.
+ * Guidance for Fermenter.
  *
- * `MasterSynth::set_param` (`synth.rs`) keeps the effect, mix and layer-count
- * controls itself and hands every other write to the one layer `activeLayer`
- * selects (`layer.rs`). Per voice (`voice.rs` `render`): the engine's
- * oscillator, warp, audio-rate AM, `oscLevel`, added noise, the filter model
- * at a modulated cutoff, `voiceDrive`, then amp envelope × velocity. Layers
- * sum through `layerLevel`/`layerPan`; the sum runs the shared effect chain
- * and `masterGain`. The MSEG shape, step-sequencer pattern and audio-rate
- * modulator waveform are fixed in the engine, and the sampler has no
- * sample-loading path: it plays its built-in one-second 440 Hz tone
- * (`sampler.rs`). The parameter entries are split by stage across the three
- * `FermenterDescriptorGuidance*.ts` companions. The agent reads them in
- * eight-parameter manifest pages that each carry this device guidance and must
- * fit one tool receipt (`deviceManifestPaging.spec.ts`), so all of it stays terse.
+ * `MasterSynth::set_param` keeps the effect, mix and layer-count controls
+ * itself and hands every other write to the one layer `activeLayer` selects.
+ * Per voice: the engine's oscillator, warp, audio-rate AM, `oscLevel`, added
+ * noise, the filter model at a modulated cutoff, `voiceDrive`, then amp
+ * envelope × velocity. Layers sum through `layerLevel`/`layerPan`; the sum
+ * runs the shared effect chain and `masterGain`. The MSEG shape,
+ * step-sequencer pattern and audio-rate modulator waveform are fixed in the
+ * engine, and the sampler has no sample-loading path: it plays its built-in
+ * one-second 440 Hz tone. The agent reads parameter entries in eight-parameter
+ * manifest pages that each carry this device guidance and must fit one tool
+ * receipt, so all of it stays terse.
  */
 export const FERMENTER_GUIDANCE = instrumentGuidance(
     'Pick an engine per layer, shape it with the filter, envelopes and modulation, then set the shared effects and masterGain.',

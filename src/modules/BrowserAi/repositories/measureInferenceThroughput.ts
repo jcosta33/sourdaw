@@ -1,50 +1,33 @@
 /**
  * Repository: measure real offline-render inference throughput.
  *
- * What this measures, and why this figure
- * ---------------------------------------
- * `capabilityDetector` used to grade a device from `navigator.gpu.requestAdapter()`
- * latency. Adapter acquisition is essentially constant and says nothing about
- * whether a model renders faster than real time, so the tier it produced could
- * not answer the question it was asked.
+ * WebGPU adapter acquisition is essentially constant and says nothing about
+ * whether a model renders faster than real time, so the figure that changes a
+ * decision is throughput against real time: `audioSeconds / elapsedSeconds`.
+ * Every inference path in this module is an offline render in a Worker, so
+ * nothing runs per audio block.
  *
- * Every inference path in this module is an offline render in a Worker
- * (`renderKokoroTts`, `renderDiffSingerPhrase`): a whole phrase in, a finished
- * waveform out, cached to OPFS. Nothing runs per audio block. So the figure that
- * would actually change a decision is **throughput against real time** —
- * `audioSeconds / elapsedSeconds`, the "realtime factor". A device at 2.0x
- * renders a 10 s phrase in 5 s; a device at 0.1x takes 100 s for the same
- * phrase, and that is a different product.
- *
- * The probe is the real Kokoro model
- * ----------------------------------
  * The measurement runs the admitted Kokoro ONNX graph through the same
- * `inferenceWorkerBridge` and the same execution-provider selection production
- * uses. A synthetic graph would need a calibration constant to become a realtime
- * factor, and that constant would be invented — the exact defect being fixed.
- * Kokoro is the one family in this module with a complete, working, end-to-end
- * browser path, so it is the honest probe.
+ * `inferenceWorkerBridge` and execution-provider selection production uses. A
+ * synthetic graph would need an invented calibration constant to become a
+ * realtime factor. Kokoro is the one family in this module with a complete,
+ * working, end-to-end browser path.
  *
  * Two deliberate deviations from the production render path, both because they
  * change the number without changing the compute:
  *
  * 1. **The style vector is a fixed constant, not the CDN voice embedding.**
- *    `renderKokoroTts` fetches a ~500 KB voice file from HuggingFace. Network
- *    time is not inference time, and the graph's cost does not depend on the
- *    style values — only on their shape, which is pinned at 256 floats. Using a
- *    constant keeps the probe offline and deterministic.
+ *    Fetching a ~500 KB voice file is network time, not inference time, and the
+ *    graph's cost depends only on the style shape, pinned at 256 floats.
  * 2. **Session creation is excluded from the timed window.** Loading 86 MB of
  *    weights is a once-per-session cost amortised across every subsequent
- *    render; folding it into a per-phrase throughput figure would understate
- *    steady-state throughput by an amount that depends on phrase length.
+ *    render; folding it in would understate steady-state throughput by an amount
+ *    that depends on phrase length.
  *
- * When it cannot measure, it says so
- * ----------------------------------
- * No WebGPU, no cached model, no runtime, or an empty output all resolve to
- * `{ status: 'not-measured', reason }`. None of them produce a tier. This is the
- * three-state contract from `scripts/measureRenderDeadline.ts`: "I could not
- * measure" and "I measured something bad" are different claims and must not
- * share a representation.
+ * When it cannot measure, it says so: no WebGPU, no cached model, no runtime, or
+ * an empty output all resolve to `{ status: 'not-measured', reason }` and
+ * produce no tier. "I could not measure" and "I measured something bad" are
+ * different claims and must not share a representation.
  */
 
 import { inject } from '#/infra/di/inject';
@@ -61,7 +44,7 @@ import { readVerifiedModel } from './readVerifiedModel';
 const PROBE_MODEL_ID = KOKORO_MODEL_ARTIFACT.id;
 const PROBE_MODEL_FAMILY = 'kokoro';
 
-/** Kokoro ONNX emits 24 kHz PCM — see `onnxInferenceWorker.runKokoroOnnx`. */
+/** Kokoro ONNX emits 24 kHz PCM. */
 const KOKORO_NATIVE_SAMPLE_RATE = 24000;
 
 /** Kokoro's style input is `float32[1, 256]`. Only the shape matters to the cost. */
@@ -125,8 +108,8 @@ export const measureInferenceThroughput = inject({ logger, readVerifiedModel })(
             }
 
             try {
-                // Session creation is outside the timed window on purpose — see the
-                // header. `loadOnnxSession` is idempotent; the worker caches by modelId.
+                // Session creation is outside the timed window on purpose;
+                // `loadOnnxSession` is idempotent and the worker caches by modelId.
                 executionProviders = await inferenceWorkerBridge.loadOnnxSession({
                     modelId: PROBE_MODEL_ID,
                     modelDataPort,

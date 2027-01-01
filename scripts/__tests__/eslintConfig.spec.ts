@@ -14,7 +14,7 @@ const eslint = new ESLint();
 
 const restrictedSyntaxFor = async (filePath: string) => {
     const config = await eslint.calculateConfigForFile(resolve(filePath));
-    const entry: unknown = config?.rules['no-restricted-syntax'];
+    const entry: unknown = config?.rules?.['no-restricted-syntax'];
     if (!Array.isArray(entry)) {
         throw new TypeError(`ESLint resolved no no-restricted-syntax entry for ${filePath}`);
     }
@@ -27,7 +27,7 @@ const restrictedSyntaxFor = async (filePath: string) => {
 
 const lint = async (file: string, code: string) => {
     const config = await eslint.calculateConfigForFile(resolve(file));
-    const rule = config?.rules['no-restricted-syntax'];
+    const rule = config?.rules?.['no-restricted-syntax'];
     if (!rule || rule[0] !== 2) {
         throw new Error(`No active no-restricted-syntax rule for ${file}`);
     }
@@ -133,8 +133,8 @@ describe('ESLint configuration', () => {
         const config = await eslint.calculateConfigForFile(
             resolve('src/modules/Example/presentations/components/Example.tsx')
         );
-        if (!config) {
-            throw new Error('ESLint did not load the presentation configuration');
+        if (!config?.rules) {
+            throw new Error('ESLint did not load the presentation configuration and rules');
         }
         const sourdawRules = Object.keys(await configuredSourdawRules());
 

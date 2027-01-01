@@ -4,6 +4,7 @@ import { setMarkerColor } from '../../useCases/marker/markerOperations/setMarker
 import { getMarkerState } from '../../useCases/timelineQueries';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isSetMarkerColorSessionEntry } from './markerForwardSessionEntryValidators';
 
 export const handleSetMarkerColor = createHandler<'setMarkerColor'>({
     canReportConflict: true,
@@ -47,4 +48,5 @@ export const handleSetMarkerColor = createHandler<'setMarkerColor'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetMarkerColorSessionEntry,
 });

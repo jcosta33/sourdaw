@@ -99,7 +99,6 @@ impl DilatedConv1D {
 
         self.write_pos = (self.write_pos + 1) % self.ring_buffer.len();
 
-        // Activation function (gated tanh)
         output.tanh()
     }
 
@@ -116,7 +115,6 @@ struct LstmCell {
     w_ih: Vec<f32>,
     w_hh: Vec<f32>,
     bias: Vec<f32>,
-    // State
     hidden: Vec<f32>,
     cell: Vec<f32>,
     gates: Vec<f32>,
@@ -137,28 +135,23 @@ impl LstmCell {
     }
 
     fn process(&mut self, input: f32) -> f32 {
-        // Simplified single-input LSTM
-        // In production this would be a proper matrix multiply
         let h = self.hidden_size;
         self.gates.fill(0.0);
 
-        // Compute gate activations (simplified for single input)
         for g in 0..4 * h {
             self.gates[g] = input * self.w_ih[g] + self.hidden[g % h] * self.w_hh[g] + self.bias[g];
         }
 
-        // Apply gate activations
         for i in 0..h {
-            let i_gate = sigmoid(self.gates[i]); // input gate
-            let f_gate = sigmoid(self.gates[h + i]); // forget gate
-            let g_gate = self.gates[2 * h + i].tanh(); // cell gate
-            let o_gate = sigmoid(self.gates[3 * h + i]); // output gate
+            let i_gate = sigmoid(self.gates[i]);
+            let f_gate = sigmoid(self.gates[h + i]);
+            let g_gate = self.gates[2 * h + i].tanh();
+            let o_gate = sigmoid(self.gates[3 * h + i]);
 
             self.cell[i] = f_gate * self.cell[i] + i_gate * g_gate;
             self.hidden[i] = o_gate * self.cell[i].tanh();
         }
 
-        // Output: sum of hidden state
         self.hidden.iter().sum::<f32>() / h as f32
     }
 
@@ -186,9 +179,7 @@ fn parse_custom_conv_weight_param(name: &str) -> Option<(usize, usize)> {
 /// Neural capture processor supporting multiple architectures.
 #[allow(dead_code)]
 pub struct NeuralCapture {
-    // WaveNet-style layers
     conv_layers: Vec<DilatedConv1D>,
-    // LSTM tier
     lstm: LstmCell,
 
     tier: ModelTier,
@@ -280,10 +271,10 @@ impl NeuralCapture {
                 if value > 0.5 {
                     if self.custom_profile_active {
                         // Already on the imported path: the patch sender
-                        // re-posts the mode on every patch sync, and a
-                        // repeated write here used to reset the runtime state
-                        // and re-arm the 40 ms warmup crossfade behind a
-                        // model that had already settled.
+                        // re-posts the mode on every patch sync; a repeated
+                        // write here would reset the runtime state and re-arm
+                        // the 40 ms warmup crossfade behind a model that had
+                        // already settled.
                         return;
                     }
                     self.selected_model_slot = None;
@@ -386,7 +377,7 @@ impl NeuralCapture {
         let processed = match self.tier {
             // Every convolutional tier takes its depth from
             // `active_layer_count`, which folds the tier and the CPU budget
-            // together. Hardcoding the Lite and Nano depths here left
+            // together. Hardcoding the Lite and Nano depths here would leave
             // `neuralCpuBudget` with no effect outside the Standard tier.
             ModelTier::Standard | ModelTier::Lite | ModelTier::Nano => {
                 let mut signal = shaped_input;
@@ -396,10 +387,7 @@ impl NeuralCapture {
                 }
                 signal
             }
-            ModelTier::Recurrent => {
-                // LSTM tier
-                self.lstm.process(shaped_input)
-            }
+            ModelTier::Recurrent => self.lstm.process(shaped_input),
         };
 
         let contour_coeff = (2.0 * std::f32::consts::PI * 1_800.0 / self.sample_rate).min(0.3);
@@ -480,10 +468,10 @@ impl NeuralCapture {
     /// The neural stage adds no latency, whatever model is loaded and at any
     /// sample rate. Every hosted NAM architecture (Linear, ConvNet, WaveNet,
     /// LSTM) runs one sample at a time and is causal: a convolution tap reads
-    /// `(kernel - 1 - k) * dilation >= 0` samples back (`nam/conv.rs`), and the
-    /// last tap is the current input. The receptive field is history, not
-    /// lookahead; nothing is buffered in blocks and the stage does not
-    /// resample, so there is no delay for a host to compensate.
+    /// `(kernel - 1 - k) * dilation >= 0` samples back, and the last tap is the
+    /// current input. The receptive field is history, not lookahead; nothing is
+    /// buffered in blocks and the stage does not resample, so there is no delay
+    /// for a host to compensate.
     pub fn latency_samples(&self) -> u32 {
         0
     }
@@ -658,8 +646,7 @@ mod tests {
     }
 
     /// Two different .nam captures must sound different through the same
-    /// capture path — the issue's "different models collapse to the same
-    /// sound" defect, inverted.
+    /// capture path: different models cannot collapse to the same sound.
     #[test]
     fn two_different_models_produce_distinct_output() {
         let wavenet_json = wavenet_fixture();
@@ -710,9 +697,8 @@ mod tests {
 
     /// The render path may not allocate — for every architecture the runtime
     /// can load, not only one fixture per family. The WaveNet entry carries a
-    /// PReLU post-stack head: `PostStackHead::process` used to clone the
-    /// head's activation per conv per sample, and a `Prelu(Vec<f32>)` clone
-    /// allocates on the audio thread.
+    /// PReLU post-stack head: cloning the head's activation per conv per sample
+    /// would allocate a `Prelu(Vec<f32>)` on the audio thread.
     #[test]
     fn loaded_model_render_path_is_allocation_free() {
         let linear_json = serde_json::json!({
@@ -816,8 +802,8 @@ mod tests {
         sum / (total - settle_start) as f32
     }
 
-    /// F13-5: `process_capture` hardcoded `take(6)` / `take(3)` for the Lite
-    /// and Nano tiers, so `neuralCpuBudget` did nothing outside Standard.
+    /// `process_capture` must honour `neuralCpuBudget` for the Lite and Nano
+    /// tiers, not only Standard.
     ///
     /// A convolution layer that ran has advanced its ring-buffer write
     /// position; one that was skipped has not. Counting them after a single

@@ -9,7 +9,8 @@ type NativeClapAuxReturnStatus = {
     route: ClapAuxReturn;
     active: boolean;
     witness?: NonNullable<ReturnType<typeof readClapAuxReturnWitness>>;
-    admission?: { engineIncarnation: string; batchesApplied: number };
+    admission?: { engineIncarnation: string; batchesApplied: number; connectedBatch: number };
+    disconnectState?: 'saving' | 'reconcile';
     reason: string | null;
 };
 
@@ -32,4 +33,48 @@ export function setNativeClapAuxReturnStatus(busId: string, status: NativeClapAu
     }
     const remaining = Object.entries(current ?? {}).filter(([id]) => id !== busId);
     nativeClapAuxReturnStatusStore.set(Object.fromEntries(remaining));
+}
+
+// The graph-session queue owns this pending bridge effect. An abandoned
+// renderer handle alone does not stop the engine or fence a late request.
+type RecordingExclusion = { unconfirmed: boolean };
+let recordingExclusion: RecordingExclusion | undefined;
+
+export function readNativeClapAuxReturnRecordingRefusal(): string | null {
+    if (!recordingExclusion) {
+        return null;
+    }
+    if (recordingExclusion.unconfirmed) {
+        return 'The CLAP return disconnect could not be confirmed. Stop playback, then try recording again.';
+    }
+    return 'The CLAP return disconnect is in progress. Try recording again after the Bus input settles.';
+}
+
+function releaseRecordingExclusion(owner: RecordingExclusion): void {
+    if (recordingExclusion === owner) {
+        recordingExclusion = undefined;
+    }
+}
+
+export function captureNativeClapAuxReturnRecordingRelease(): (() => void) | undefined {
+    const owner = recordingExclusion;
+    if (owner) {
+        return () => releaseRecordingExclusion(owner);
+    }
+    return undefined;
+}
+
+export function excludeRecordingForNativeClapAuxReturnRemoval() {
+    const reason = readNativeClapAuxReturnRecordingRefusal();
+    if (reason) {
+        throw new Error(reason);
+    }
+    const owner = { unconfirmed: false };
+    recordingExclusion = owner;
+    return {
+        release: () => releaseRecordingExclusion(owner),
+        markUnconfirmed: () => {
+            owner.unconfirmed = true;
+        },
+    };
 }

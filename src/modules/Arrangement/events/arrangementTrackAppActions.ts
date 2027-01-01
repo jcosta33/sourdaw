@@ -1,6 +1,8 @@
 import { type AutomationMode, type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { type MidiCcSnapshot, type MidiNotesSnapshot, type MidiPitchBendSnapshot } from '#/modules/MIDI/events';
 
+import { type MixerChannelSnapshot } from '../models/MixerSnapshotTypes';
+
 import {
     type ClipSnapshot,
     type GeneratedMidiStateGuard,
@@ -84,6 +86,19 @@ export type TrackAlternativeStateSnapshot = {
 };
 
 export type ArrangementTrackAppAction =
+    | {
+          type: 'editMixerSnapshot';
+          payload:
+              | { kind: 'save' }
+              | { kind: 'rename'; snapshotId: string; name: string }
+              | { kind: 'delete'; snapshotId: string };
+      }
+    | {
+          type: 'applyMixerSnapshot';
+          payload:
+              | { kind: 'recall'; snapshotId: string }
+              | { kind: 'replay'; expected: MixerChannelSnapshot[]; replacement: MixerChannelSnapshot[] };
+      }
     | {
           type: 'importStemSet';
           payload: {

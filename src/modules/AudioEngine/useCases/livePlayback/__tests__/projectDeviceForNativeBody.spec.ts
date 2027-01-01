@@ -16,6 +16,7 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Device, type DeviceStateChunk } from '#/modules/Arrangement/stores';
 import { getPluginById } from '#/modules/Arrangement/useCases';
+import { FERMENTER_PARAMS } from '#/modules/Fermenter/useCases';
 import {
     grinderNeuralLibraryStore,
     DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
@@ -33,6 +34,19 @@ function createDevice(overrides: Partial<Device> & { id: string }): Device {
 }
 
 const A_DEVICE_STATE: DeviceStateChunk = { version: 1, data: { kit: { name: 'Plain Bread' } } };
+
+function fermenterDeviceState(overrides: Readonly<Record<string, number | number[]>>): DeviceStateChunk {
+    const patch: { [key: string]: string | number | number[] } = {
+        version: 1,
+        name: 'Init',
+        macros: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+    };
+    for (const param of FERMENTER_PARAMS) {
+        patch[param.id] = param.default;
+    }
+    Object.assign(patch, overrides);
+    return { version: 1, data: { patch } };
+}
 
 describe('projectDeviceForNativeBody', () => {
     afterEach(() => {
@@ -78,13 +92,69 @@ describe('projectDeviceForNativeBody', () => {
             })
         );
 
-        expect(projected.parameterValues).toEqual({ engine: 2, cutoff: 800, osc_level: 0.5 });
+        expect(projected.parameterValues).toMatchObject({
+            engine: 2,
+            cutoff: 800,
+            osc_level: 0.5,
+            eq_low_freq: 100,
+            eq_high_freq: 8000,
+            delay_time: 375,
+            delay_feedback: 0.35,
+            chorus_rate: 1.2,
+            chorus_depth: 0.4,
+            phaser_rate: 0.5,
+            comp_threshold: -20,
+            unison_detune: 15,
+            unison_spread: 0.7,
+            ks_brightness: 0.7,
+            fm_ratio1: 1,
+            fm_ratio2: 2,
+            fm_ratio3: 3,
+            fm_ratio4: 4,
+            fm_level1: 1,
+            fm_level2: 0.8,
+            fm_level3: 0.5,
+            fm_level4: 0.3,
+        });
+        expect(projected.parameterValues).not.toHaveProperty('oscEngine');
+        expect(projected.parameterValues).not.toHaveProperty('filterCutoff');
+        expect(projected.parameterValues).not.toHaveProperty('oscLevel');
     });
 
     it('leaves everything but the parameters of a projected device alone', () => {
         const device = createDevice({ id: 'device-a', type: 'fermenter', bypassed: true, name: 'Lead' });
 
-        expect(projectDeviceForNativeBody(device)).toEqual({ ...device, parameterValues: {} });
+        expect(projectDeviceForNativeBody(device)).toEqual({
+            ...device,
+            parameterValues: expect.objectContaining({
+                engine: 0,
+                eq_low_freq: 100,
+                eq_high_freq: 8000,
+                delay_time: 375,
+            }),
+        });
+    });
+
+    it('keeps a valid Fermenter snapshot and stored overrides in the projected record', () => {
+        const projected = projectDeviceForNativeBody(
+            createDevice({
+                id: 'device-a',
+                type: 'fermenter',
+                parameterValues: { filterCutoff: 700 },
+                deviceState: fermenterDeviceState({
+                    eqHighFreq: 6500,
+                    filterCutoff: 1200,
+                    macros: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+                }),
+            })
+        );
+
+        expect(projected.parameterValues).toMatchObject({
+            cutoff: 700,
+            eq_high_freq: 6500,
+            eq_low_freq: 100,
+            macro0: 0.1,
+        });
     });
 
     // `knead` already names its parameters the way the engine does, so the
@@ -104,7 +174,13 @@ describe('projectDeviceForNativeBody', () => {
             createDevice({ id: 'device-a', type: 'Fermenter', parameterValues: { oscEngine: 1 } })
         );
 
-        expect(projected.parameterValues).toEqual({ engine: 1 });
+        expect(projected.parameterValues).toMatchObject({
+            engine: 1,
+            eq_low_freq: 100,
+            eq_high_freq: 8000,
+            delay_time: 375,
+        });
+        expect(projected.parameterValues).not.toHaveProperty('oscEngine');
     });
 
     // A hosted plugin's parameters are the plugin's own and the renderer holds

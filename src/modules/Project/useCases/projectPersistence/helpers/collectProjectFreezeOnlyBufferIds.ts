@@ -17,12 +17,21 @@ export function collectProjectFreezeOnlyBufferIds(data: HydratableProjectData): 
                 if (id) {
                     ordinary.add(id);
                 }
+                if (clip.originalAudioBufferId) {
+                    ordinary.add(clip.originalAudioBufferId);
+                }
+                if (clip.denoisedAudioBufferId) {
+                    ordinary.add(clip.denoisedAudioBufferId);
+                }
             }
         }
     };
     visit(data.arrangement.tracks);
     for (const arrangement of data.arrangements ?? []) {
         visit(arrangement.tracks?.tracks ?? []);
+    }
+    for (const slot of data.loopStation?.slots ?? []) {
+        ordinary.add(slot.audioBufferId);
     }
     return Array.from(frozen).filter((id) => !ordinary.has(id));
 }

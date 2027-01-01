@@ -7,8 +7,7 @@ import { loadWorkletProcessor } from './workletBundleHarness';
 // Every processor here is evaluated from the bundled artifact the app loads
 // (`?worker&url` + `worker.format: 'iife'`), not from regex-stripped source, so
 // there is no list of injected globals to keep in step with the processors'
-// imports. See `workletBundleHarness.ts` for the three times the old harness
-// broke on an import that was correct in production.
+// imports.
 
 type QueuedMessage = { sampleFrame: number; val: string };
 
@@ -45,7 +44,6 @@ describe('AudioWorklet Processor Queues (_queueHead Read Index)', () => {
                 const ProcessorClass = await loadWorkletProcessor<QueueProcessor>({ entryFileName, registeredName });
                 processor = new ProcessorClass();
 
-                // Mock out the dispatch method to just record the messages
                 processor._dispatch = function (message: QueuedMessage) {
                     if (!this.dispatched) {
                         this.dispatched = [];
@@ -73,7 +71,6 @@ describe('AudioWorklet Processor Queues (_queueHead Read Index)', () => {
 
                 expect(processor._queue.length).toBe(4);
 
-                // Drain up to frame 25 (should dispatch a and b)
                 processor._drainQueue(25);
 
                 expect(processor.dispatched).toEqual([
@@ -81,11 +78,9 @@ describe('AudioWorklet Processor Queues (_queueHead Read Index)', () => {
                     { sampleFrame: 20, val: 'b' },
                 ]);
 
-                // The queue length shouldn't change yet, but head should advance
                 expect(processor._queueHead).toBe(2);
                 expect(processor._queue.length).toBe(4);
 
-                // Drain the rest
                 processor._drainQueue(45);
                 expect(processor.dispatched).toEqual([
                     { sampleFrame: 10, val: 'a' },
@@ -94,7 +89,6 @@ describe('AudioWorklet Processor Queues (_queueHead Read Index)', () => {
                     { sampleFrame: 40, val: 'd' },
                 ]);
 
-                // Once fully drained, it should clear in place
                 expect(processor._queueHead).toBe(0);
                 expect(processor._queue.length).toBe(0);
             });
@@ -105,9 +99,7 @@ describe('AudioWorklet Processor Queues (_queueHead Read Index)', () => {
                 processor._enqueue({ sampleFrame: 200, val: 'later' });
 
                 // Block [0, 127]: the bound 128 is the FIRST frame of the next
-                // block, so nothing here is due yet. Every other case in this
-                // spec keeps queued frames strictly inside the bound, which is
-                // why a `>` vs `>=` drain reads identically to them.
+                // block, so nothing here is due yet.
                 processor._drainQueue(128);
                 expect(processor.dispatched).toEqual([]);
                 expect(processor._queueHead).toBe(0);
@@ -168,14 +160,8 @@ describe('FermenterProcessor parameter automation', () => {
     });
 
     // The bundled worklet derives its ordinal bound from the imported
-    // `FERMENTER_AUTOMATION_PARAM_IDS` table (`models/FermenterAutomationParams`).
-    // A worklet that restates that bound as a literal — as it did before #1351,
-    // when a hard-coded `15` silently dropped every `oscWaveform` (ordinal 15)
-    // automation message — disagrees with the table and fails here.
-    //
-    // This assertion is only reachable at all because the harness evaluates the
-    // bundle: the old source-stripping harness deleted that import and could
-    // only see the table if it was hand-injected as a global.
+    // `FERMENTER_AUTOMATION_PARAM_IDS` table. A worklet that restates that bound
+    // as a literal disagrees with the table and fails here.
     const highestOrdinal = Math.max(...Object.values(FERMENTER_AUTOMATION_PARAM_IDS));
     const firstInvalidOrdinal = Object.keys(FERMENTER_AUTOMATION_PARAM_IDS).length;
 

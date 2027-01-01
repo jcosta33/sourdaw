@@ -170,6 +170,7 @@ describe('a single action aborted after it learned its inverse', () => {
                 name: 'Lead',
                 category: 'user',
                 trackKind: 'audio',
+                midiFx: [],
                 devices: [],
                 sends: [],
                 gain: 0.8,

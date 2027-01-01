@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +9,7 @@ import { runDeliverCli } from '../deliverPullRequest.ts';
 import { parseFindingLineage, renderFindingLineage, type FindingLineage } from '../findingLineage.ts';
 import * as githubIdentity from '../githubAppIdentity.ts';
 import { AUTHOR_BOT_NODE_ID, REVIEWER_BOT_NODE_ID } from '../githubAppIdentity.ts';
-import { supersessionCommentBody } from '../prContract.ts';
+import { supersessionCommentBody, TRUSTED_ORIGIN_COMMIT_ENV, TRUSTED_PRIMARY_ROOT_ENV } from '../prContract.ts';
 import * as mutationOwnership from '../pullRequestMutationLock.ts';
 import {
     deliveryRecoveryReceiptRef,
@@ -46,6 +46,8 @@ import {
     type SupersededReviewThread,
     type SupersededPullRequest,
 } from '../supersedePullRequestGh.ts';
+
+import { relativeImportClosure } from './fixtures/relativeImportClosure.ts';
 
 const oldNumber = 2244;
 const parentNumber = 2245;
@@ -2069,6 +2071,7 @@ describe('pull-request supersession', () => {
             writeFileSync(lineagePath, JSON.stringify(repairedLineage));
             const nativeSerialize = withPullRequestMutationLock;
             const dispose = vi.fn();
+            vi.spyOn(githubIdentity, 'assertTrustedImportClosure').mockImplementation(() => undefined);
             vi.spyOn(githubIdentity, 'originMainBlob').mockReturnValue(
                 readFileSync(join(import.meta.dirname, '../supersedePullRequest.ts'), 'utf8')
             );
@@ -3348,9 +3351,9 @@ describe('pull-request supersession', () => {
     });
 
     it.each([
-        ['repeated', 'issue-comments-1'],
-        ['empty', ''],
-    ])('fails closed on a %s issue-comment cursor', (_case, cursor) => {
+        ['repeated', 'issue-comments-1', 2],
+        ['empty', '', 1],
+    ])('fails closed on a %s issue-comment cursor', (_case, cursor, expectedCalls) => {
         let call = 0;
         expect(() =>
             inspectIssueComments('PR_kwDOExample', () => {
@@ -3368,6 +3371,7 @@ describe('pull-request supersession', () => {
                 });
             })
         ).toThrow(/pagination/i);
+        expect(call).toBe(expectedCalls);
     });
     it('rejects a valid-looking comment page for a different subject node', () => {
         expect(() =>
@@ -6683,6 +6687,7 @@ describe('stale finding lineage recovery after ambiguous supersession', () => {
             writeFileSync(lineagePath, JSON.stringify(extendedLineage));
             const nativeSerialize = withPullRequestMutationLock;
             const dispose = vi.fn();
+            vi.spyOn(githubIdentity, 'assertTrustedImportClosure').mockImplementation(() => undefined);
             vi.spyOn(githubIdentity, 'originMainBlob').mockReturnValue(
                 readFileSync(join(import.meta.dirname, '../supersedePullRequest.ts'), 'utf8')
             );
@@ -7458,5 +7463,154 @@ describe('stale finding lineage recovery after ambiguous supersession', () => {
                 validOwnerOid,
             ])
         ).toThrow(/usage/i);
+    });
+});
+
+const supersedeRepositoryRoot = join(import.meta.dirname, '..', '..');
+const supersedeFixtureGitTimeoutMs = 2_000;
+
+function supersedeFixtureGitEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        GIT_TRACE2_EVENT: '0',
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_CONFIG_COUNT: '2',
+        GIT_CONFIG_KEY_0: 'maintenance.auto',
+        GIT_CONFIG_VALUE_0: 'false',
+        GIT_CONFIG_KEY_1: 'gc.auto',
+        GIT_CONFIG_VALUE_1: '0',
+        GIT_AUTHOR_NAME: 'Fixture',
+        GIT_AUTHOR_EMAIL: 'fixture@example.com',
+        GIT_COMMITTER_NAME: 'Fixture',
+        GIT_COMMITTER_EMAIL: 'fixture@example.com',
+        ...overrides,
+    };
+    delete env.GIT_CONFIG_PARAMETERS;
+    return env;
+}
+
+function runSupersedeFixtureGit(args: string[], cwd: string): string {
+    const result = spawnSync('git', args, {
+        cwd,
+        env: supersedeFixtureGitEnv(),
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        timeout: supersedeFixtureGitTimeoutMs,
+    });
+    if (result.error !== undefined) {
+        throw result.error;
+    }
+    if (result.status !== 0) {
+        throw new Error(result.stderr.trim() || `git ${args.join(' ')} failed`);
+    }
+    return result.stdout.trim();
+}
+
+/** A temporary Git repository pinning the entry's complete relative-import closure. */
+function supersedeClosureFixture() {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-supersede-closure-')));
+    const git = (args: string[]) => runSupersedeFixtureGit(args, root);
+    try {
+        git(['init', '-b', 'main']);
+        git(['config', 'user.name', 'Fixture']);
+        git(['config', 'user.email', 'fixture@example.com']);
+        git(['remote', 'add', 'origin', join(root, 'missing-origin.git')]);
+        const closure = relativeImportClosure(supersedeRepositoryRoot, 'scripts/supersedePullRequest.ts');
+        for (const path of closure) {
+            mkdirSync(dirname(join(root, path)), { recursive: true });
+            writeFileSync(join(root, path), readFileSync(join(supersedeRepositoryRoot, path)));
+        }
+        writeFileSync(join(root, 'package.json'), '{"type":"module"}\n');
+        git(['add', 'scripts', 'package.json']);
+        git(['commit', '-m', 'test: pin the direct supersede closure']);
+        git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+        const entry = join(root, 'scripts/supersedePullRequest.ts');
+        const run = (args: string[], env: NodeJS.ProcessEnv = supersedeFixtureGitEnv()) =>
+            spawnSync(process.execPath, [entry, ...args], {
+                cwd: root,
+                encoding: 'utf8',
+                env,
+                timeout: supersedeFixtureGitTimeoutMs * 8,
+            });
+        return {
+            closure,
+            entry,
+            git,
+            root,
+            run,
+            dispose: () => rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }),
+        };
+    } catch (error) {
+        rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        throw error;
+    }
+}
+
+describe('direct supersede import-closure verification', () => {
+    const owner = 'scripts/supersede-pr/operation.ts';
+    const mustInclude = [owner, 'scripts/trusted-github/import-scan.ts', 'scripts/trusted-github/source-lexer.ts'];
+
+    it('refuses a mutated closure owner while the direct facade is trusted', { timeout: 60_000 }, () => {
+        const fixture = supersedeClosureFixture();
+        try {
+            expect(fixture.closure).toEqual(expect.arrayContaining(mustInclude));
+            writeFileSync(
+                join(fixture.root, owner),
+                `${readFileSync(join(fixture.root, owner), 'utf8')}\n// mutated owner\n`
+            );
+
+            const result = fixture.run([
+                String(oldNumber),
+                '--head',
+                head,
+                '--replacement',
+                String(replacementNumber),
+                '--lineage',
+                join(fixture.root, 'lineage.json'),
+            ]);
+
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain(`${owner} does not match origin/main; refusing to run a mutated copy`);
+        } finally {
+            fixture.dispose();
+        }
+    });
+
+    it('checks the inspection closure against its pinned source commit', { timeout: 60_000 }, () => {
+        const fixture = supersedeClosureFixture();
+        try {
+            expect(fixture.closure).toEqual(expect.arrayContaining(mustInclude));
+            const pinned = fixture.git(['rev-parse', 'HEAD']);
+            const ownerPath = join(fixture.root, owner);
+            writeFileSync(ownerPath, `${readFileSync(ownerPath, 'utf8')}\n// newer owner\n`);
+            fixture.git(['add', owner]);
+            fixture.git(['commit', '-m', 'test: move the owner after the pin']);
+            fixture.git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+
+            const result = fixture.run(
+                [
+                    '--inspect-parent-completion',
+                    '--parent-pr',
+                    String(parentNumber),
+                    '--expected-head',
+                    parentHead,
+                    '--replacement',
+                    String(replacementNumber),
+                ],
+                supersedeFixtureGitEnv({
+                    [TRUSTED_PRIMARY_ROOT_ENV]: fixture.root,
+                    [TRUSTED_ORIGIN_COMMIT_ENV]: pinned,
+                })
+            );
+
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain(`${owner} does not match ${pinned}; refusing to run a mutated copy`);
+        } finally {
+            fixture.dispose();
+        }
     });
 });

@@ -5,8 +5,7 @@ import { storageSupport } from './storageSupport';
  *
  * The synchronous cache is updated first so an immediate {@link readProjectJson}
  * sees the new value regardless of how the write settles. The durable write
- * goes to IndexedDB only — the localStorage copy this used to keep was project
- * content in a 5 MiB bounded store whose quota throw was swallowed (ADR 0013).
+ * goes to IndexedDB only — project content never lives in localStorage.
  *
  * Rejects when the transaction aborts or the database cannot be opened. Callers
  * must await it rather than treat the call as fire-and-forget.

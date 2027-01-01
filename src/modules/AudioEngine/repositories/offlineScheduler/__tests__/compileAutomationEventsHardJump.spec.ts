@@ -3,12 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { type AutomationPoint } from '../../../models/AutomationViewTypes';
 import { type CompiledAutomationEvent, compileAutomationEvents } from '../compileAutomationEvents';
 
-// Audit #4591 — two points on one beat are how this codebase writes a hard
-// automation jump: the array-earlier point is the value held approaching the
-// jump, the array-later one takes over at and after it
-// (`transformAutomationPoints.ts`). The live lookup brackets a beat with the
-// last point at or before it and the next point, so a ramp into a jump plays
-// the ramp. The offline compiler (bounce, freeze and the native engine's
+// Two points on one beat are how this codebase writes a hard automation jump:
+// the array-earlier point is the value held approaching the jump, the
+// array-later one takes over at and after it. The live lookup brackets a beat
+// with the last point at or before it and the next point, so a ramp into a jump
+// plays the ramp. The offline compiler (bounce, freeze and the native engine's
 // segments) must play the same ramp.
 
 function identityProjector(beat: number): number {

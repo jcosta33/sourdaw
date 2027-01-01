@@ -1,14 +1,13 @@
 /**
- * The shape `pnpm transport:clock --record` writes, and the percentile
+ * The shape the transport-clock record command writes, and the percentile
  * summaries computed from it.
  *
- * Split from the driver in `scripts/measureTransportClock.ts` so that what a
- * baseline record *contains* can be read without reading how the browser
- * probe is launched and driven — the same reason `desktopLatencyRecord.ts`
- * is split from `measureDesktopLatency.ts`. `percentiles` lives here rather
- * than in the driver so the record and the printed report derive every
- * summary figure from one function; a second copy invites drift between what
- * the terminal prints and what the committed baseline says.
+ * Split from the driver so that what a baseline record *contains* can be read
+ * without reading how the browser probe is launched and driven — the same
+ * reason the desktop-latency record is split from its driver. `percentiles`
+ * lives here rather than in the driver so the record and the printed report
+ * derive every summary figure from one function; a second copy invites drift
+ * between what the terminal prints and what the committed baseline says.
  *
  * A record outlives the run that produced it, and the native-cutover
  * comparison this exists for reads it to know what it is comparing against —
@@ -51,9 +50,9 @@ export function percentiles(values: readonly number[]): Percentiles {
 
 /**
  * One `AudioContext.currentTime` granularity probe, structurally identical to
- * `measureTransportClock.ts`'s own `GranularityRun` — kept as a separate
- * declaration rather than an import so this module has no dependency back on
- * the driver, only the driver depends on this one.
+ * the driver's own granularity run — kept as a separate declaration rather than
+ * an import so this module has no dependency back on the driver, only the
+ * driver depends on this one.
  */
 export type GranularityLegEntry = {
     label: string;
@@ -105,7 +104,7 @@ export type TickRunSummary = {
      * the scheduler.
      */
     rawDeltaMs: Percentiles;
-    /** `rawDeltaMs - lookAheadMs` per over-budget tick — what `startPlayheadScheduler.ts:195` actually discards. */
+    /** `rawDeltaMs - lookAheadMs` per over-budget tick — what the playhead scheduler actually discards. */
     discardedMs: Percentiles;
     totalLostSec: number;
     beatsAt120Bpm: number;

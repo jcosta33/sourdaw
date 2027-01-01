@@ -13,7 +13,14 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     getHeldClips: (await importOriginal<typeof import('#/modules/Arrangement/stores')>()).getHeldClips,
     sanitizeTrackSnapshot: (await importOriginal<typeof import('#/modules/Arrangement/stores')>())
         .sanitizeTrackSnapshot,
+    isLosslessMixerSnapshotState: (await importOriginal<typeof import('#/modules/Arrangement/stores')>())
+        .isLosslessMixerSnapshotState,
     isFrozenTrackRefusingRecording: vi.fn(() => false),
+    readSoloWithheldPadTrackIds: () => new Set<string>(),
+    readSoloPadWithholding: () => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    }),
     readMusicalRangeInputs: vi.fn(() => []),
     timelineEditingStore: { value: null },
     getGainEnvelopeSeries: vi.fn(),
@@ -56,6 +63,8 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     activeRecordingRef: { current: [] },
     isValidTakePlacement: vi.fn(),
     isValidTakeRange: vi.fn(),
+    mixerSnapshotStore: { value: { snapshots: [] }, subscribe: vi.fn(() => () => undefined) },
+    mixerSnapshotProjectRevisionStore: { value: 0, subscribe: vi.fn(() => () => undefined) },
 }));
 
 import { describeAction } from '#/modules/Command/useCases';
@@ -600,6 +609,14 @@ describe('describePlannedAction', () => {
             );
             expect(describePlannedAction({ action: addChord(4, 9, 'minor'), context })).toBe(
                 'Add A minor chord at bar 2 (2.1.1), length 1.0.0, planned in 4/4'
+            );
+        });
+
+        it('describes a chord crossing different beat units in quarter notes', () => {
+            timeSignatureMapStore.set({ changes: [{ id: 'seven-eight', beat: 6, numerator: 7, denominator: 8 }] });
+
+            expect(describePlannedAction({ action: addChord(4, 0, 'major', 4), context })).toBe(
+                'Add C major chord at bar 2 (2.1.1), length 4 quarter notes, planned in 4/4'
             );
         });
 

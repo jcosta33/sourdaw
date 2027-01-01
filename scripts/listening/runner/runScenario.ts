@@ -158,7 +158,7 @@ async function driveApp(
 ): Promise<void> {
     const scope = createRuntimeScope(join(runDir, 'app'));
     record.runtimeScope = scope;
-    // The step records only the pid: the session holds Playwright handles that run.json cannot hold.
+    // The step records only the pid: the session holds Playwright handles that the run record cannot hold.
     await recordStep(record, progress, 'launch', 'launch the app', async () => {
         session.app = await launchInOrder(hooks, (onAppPid) => launchApp(lane, scope, SCRATCH_TMP, onAppPid));
         return { pid: session.wiring.emergency.appPid };
@@ -287,7 +287,7 @@ async function liveSession(
         if (failure !== null) {
             record.failure = failure;
         }
-        // The output is settled: a run killed during analysis must not leave run.json saying it is held.
+        // The output is settled: a run killed during analysis must not leave the run record saying it is held.
         try {
             writeRunRecord(runDir, record);
         } catch (error) {
@@ -356,7 +356,7 @@ function treeMayBeAlive(record: RunRecord): boolean {
 
 /**
  * The end-of-run settle is the last word on the output: the failure text states its outcome (via
- * `outputOutcomeOf`, the classifier the batch headline and `summary.md` use), never the watchdog's
+ * `outputOutcomeOf`, the classifier the batch headline and summary use), never the watchdog's
  * own precomputed claim, which a later restore or hold may have overturned. A tripped watchdog only
  * adds the neutral fact that it tripped. The watchdog's message stands alone only when no settle
  * result was recorded at all; `runScenario` always settles after a trip, so that is a guard, not a path.

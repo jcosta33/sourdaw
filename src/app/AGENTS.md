@@ -20,11 +20,3 @@ Application composition root: dependency registration, DI container initializati
 ## Project identity inspection
 
 - Active track alternatives retain a stored clip snapshot that can lag live edits. Identity inspection must recognize the active snapshot by its enclosing track's valid active alternative ID, while still detecting duplicates within that snapshot, in inactive alternatives, and across live owners. Exercise duplicated audio tracks through a move and saved-project reload, including raw document and cold projection evidence.
-
-## Verification
-
-Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
-
-```bash
-pnpm guard --profile focused -- pnpm test:run <changed-spec>
-```

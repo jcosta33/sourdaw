@@ -35,6 +35,7 @@ export async function renderAgentMeasurementTarget({
         targetTrackId: targetId,
         renderTracks: subgraph.renderTracks,
         printTrackIds: subgraph.printTrackIds,
+        midiOnlyTrackIds: subgraph.midiOnlyTrackIds,
         startBeat,
         endBeat,
         tailSeconds: 0,

@@ -7,6 +7,8 @@ import { createGrooveTemplate } from '#/modules/MIDI/useCases';
 import { type YeastState } from '../../../stores/yeastStore';
 import { YeastPanel } from '../YeastPanel';
 
+const PANEL_DEVICE_ID = 'yeast-panel-device';
+
 const storeMock = vi.hoisted(() => ({
     yeastState: null as YeastState | null,
     setYeastState: vi.fn(),
@@ -25,9 +27,17 @@ vi.mock('../../../stores/yeastStore', () => ({
     // The panel pins its device on mount (issue #2422); these tests drive the
     // store mock directly, so the pin is an observed no-op.
     setActiveYeastDevice: vi.fn(),
+    // The panel's device; every rack gesture names it, and the mocked store is its rack.
+    getActiveYeastDeviceId: () => PANEL_DEVICE_ID,
+    nonActiveYeastDeviceId: () => null,
+    yeastDeviceIdsInProjectOrder: () => [PANEL_DEVICE_ID],
     // Groove-assignment reconcile reads the union of every rack; the mocked
     // active rack is the only one these tests carry.
     readAllYeastRacks: () => [storeMock.yeastState ?? { processors: [], uiLevel: 1 }],
+    readAllYeastRackEntries: () => [
+        { deviceId: PANEL_DEVICE_ID, state: storeMock.yeastState ?? { processors: [], uiLevel: 1 } },
+    ],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 
 vi.mock('../../../engine/yeastRuntime', async (importOriginal) => ({
@@ -76,7 +86,7 @@ describe('YeastPanel groove assignment reactivity', () => {
         // groove state instead.
         render(<YeastPanel />);
         expandGrooveRow();
-        const combobox = screen.getByRole('combobox', { name: 'Groove template' }) as HTMLSelectElement;
+        const combobox = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Groove template' });
         expect(combobox.value).toBe('groove-straight');
         expect(screen.queryByRole('textbox', { name: 'Groove template name' })).not.toBeInTheDocument();
 
@@ -117,7 +127,7 @@ describe('YeastPanel groove assignment reactivity', () => {
 
         render(<YeastPanel />);
         expandGrooveRow();
-        const combobox = screen.getByRole('combobox', { name: 'Groove template' }) as HTMLSelectElement;
+        const combobox = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Groove template' });
         expect(combobox.value).toBe(USER_TEMPLATE_ID);
         expect(screen.getByRole('textbox', { name: 'Groove template name' })).toHaveValue('User pocket');
     });

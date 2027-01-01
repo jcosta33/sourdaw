@@ -411,7 +411,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
-        result.noteOn(62, 96, 6000, 4, 8);
+        result.noteOn(62, 96, 6000, { channel: 4, articulationId: 8 });
 
         expect(postMessage).toHaveBeenCalledWith({
             type: 'noteOn',

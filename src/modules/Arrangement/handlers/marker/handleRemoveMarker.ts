@@ -6,6 +6,7 @@ import { removeMarker } from '../../useCases/marker/markerOperations/removeMarke
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isRemoveMarkerSessionEntry } from './markerForwardSessionEntryValidators';
 
 function matchesRemoveMarkerGuard(
     action: Extract<AppAction, { type: 'removeMarker' }>,
@@ -77,4 +78,5 @@ export const handleRemoveMarker = createHandler<'removeMarker'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isRemoveMarkerSessionEntry,
 });

@@ -1,8 +1,5 @@
-import {
-    deriveVcaMultiplier,
-    shouldCreateLiveTrackStrip,
-    type getTrackEligibility,
-} from '#/modules/Arrangement/stores';
+import { deriveVcaMultiplier, shouldCreateLiveTrackStrip } from '#/modules/Arrangement/stores';
+import { modulationStore } from '#/modules/Automation/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
@@ -16,7 +13,6 @@ import { connectOfflineSidechainRoutes } from '../repositories/offlineRouting/co
 import { makeOfflineFrameScheduler } from '../repositories/offlineScheduler/makeOfflineFrameScheduler';
 
 import { type DeviceNodeEntry } from './buildDeviceChain';
-import { acceptsSidechainInput } from './deviceCapabilities/acceptsSidechainInput';
 import { hasPadOutputHost } from './deviceCapabilities/hasPadOutputHost';
 import { hostsPadOutputs } from './deviceCapabilities/hostsPadOutputs';
 import { getSidechainKeyDelay } from './latencyCompensation/compensation/getSidechainKeyDelay';
@@ -27,8 +23,10 @@ import { canPreemptAgentRender } from './offlineRender/canPreemptAgentRender';
 import { captureLiveLatencyInput } from './offlineRender/captureLiveLatencyInput';
 import { checkCancel } from './offlineRender/checkCancel';
 import { collectDeviceRuntimeFailures } from './offlineRender/collectDeviceRuntimeFailures';
+import { collectStemRoutedAllTracks } from './offlineRender/collectStemRoutedAllTracks';
 import { connectOfflineOutputWithRouteDelay } from './offlineRender/connectOfflineOutputWithRouteDelay';
 import { connectOfflinePadOutputs } from './offlineRender/connectOfflinePadOutputs';
+import { connectOfflineStemRoutes } from './offlineRender/connectOfflineStemRoutes';
 import { connectOfflineToasterPadRoutes } from './offlineRender/connectOfflineToasterPadRoutes';
 import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './offlineRender/constants';
 import { createOfflineTrackStrip } from './offlineRender/createOfflineTrackStrip';
@@ -37,8 +35,11 @@ import { cropHistoryFromRenderedBuffer } from './offlineRender/cropHistoryFromRe
 import { destroyOfflineDeviceStrategies } from './offlineRender/destroyOfflineDeviceStrategies';
 import { endExportCancellationScope } from './offlineRender/endExportCancellationScope';
 import { isCancelRequested } from './offlineRender/isCancelRequested';
+import { isTrackMutedWithVca } from './offlineRender/isTrackMutedWithVca';
 import { planPrintedLatencyFrames } from './offlineRender/planPrintedLatencyFrames';
+import { planStemGraph } from './offlineRender/planStemGraph';
 import { prepareOfflineContext } from './offlineRender/prepareOfflineContext';
+import { readPlayedFrozenBufferId } from './offlineRender/readPlayedFrozenBufferId';
 import { refuseUnsupportedClapAuxReturn } from './offlineRender/refuseUnsupportedClapAuxReturn';
 import { renderInSegments } from './offlineRender/renderInSegments';
 import { resolveDynamicsWarmupFrameCount } from './offlineRender/resolveDynamicsWarmupFrameCount';
@@ -58,47 +59,6 @@ type ExportStemsFn = {
     (opts: OfflineRenderOptions): Promise<Map<string, AudioBuffer>>;
 };
 
-/**
- * FX-9 — which sidechain keys a single stem has to reproduce, and which extra
- * tracks must exist in that stem's context to drive them.
- *
- * A sidechain compressor is an insert on the stem's *own* track, so its gain
- * reduction is part of that track's processed output — not a property of the
- * mix around it. Rendering the insert without its key left the stem carrying a
- * compressor that never compressed, so the stems could not be summed back into
- * the mixdown they came from. Each stem gets its own `OfflineAudioContext`
- * containing only that track, so the key source has to be rebuilt inside it.
- *
- * The key source is an auxiliary, never a second voice: the caller builds a
- * strip for it and wires it to the detector, but never to the destination.
- */
-type StemSidechainRoute = {
-    sourceTrackId: string;
-    targetTrackId: string;
-    targetDeviceId: string;
-};
-
-type StemSidechainTrack = {
-    id: string;
-    disabled: boolean;
-    // Same eligibility kind `shouldCreateOfflineStrip` takes, so the key source
-    // is filtered by the one strip-eligibility rule rather than a parallel one.
-    kind: Parameters<typeof getTrackEligibility>[0];
-    devices: readonly { id: string; type: string; bypassed: boolean }[];
-};
-
-type PlanStemSidechainInput<TTrack extends StemSidechainTrack> = {
-    routes: readonly StemSidechainRoute[];
-    /** The tracks this stem already renders — its own track plus grouped pads. */
-    stemTrackIds: ReadonlySet<string>;
-    allTracks: readonly TTrack[];
-};
-
-type PlanStemSidechainOutput<TTrack extends StemSidechainTrack> = {
-    routes: StemSidechainRoute[];
-    keySourceTracks: TTrack[];
-};
-
 /** A device that refuses to render fails the whole stem set, not just its stem. */
 function isDeviceRefusal(error: unknown): boolean {
     return (
@@ -109,54 +69,53 @@ function isDeviceRefusal(error: unknown): boolean {
     );
 }
 
-function planStemSidechain<TTrack extends StemSidechainTrack>({
-    routes,
-    stemTrackIds,
-    allTracks,
-}: PlanStemSidechainInput<TTrack>): PlanStemSidechainOutput<TTrack> {
-    const stemRoutes: StemSidechainRoute[] = [];
-    const keySourceTracks: TTrack[] = [];
-    // Tracks whose keyed compressors are already planned: the stem's own tracks
-    // and every key source taken in so far. It also ends a keying cycle.
-    const plannedTrackIds = new Set(stemTrackIds);
-    const pendingTrackIds = [...stemTrackIds];
-
-    // A key source is rendered through its own inserts, so a compressor on it is
-    // keyed too — the live graph and the mixdown duck it before it ducks anything
-    // else. The key set is therefore closed over the routes, as
-    // `getUpstreamSubgraph` closes the freeze set.
-    for (let index = 0; index < pendingTrackIds.length; index++) {
-        const targetTrackId = pendingTrackIds[index];
-        for (const route of routes) {
-            if (route.targetTrackId !== targetTrackId) {
-                continue;
-            }
-            const targetTrack = allTracks.find((candidate) => candidate.id === route.targetTrackId);
-            const targetDevice = targetTrack?.devices.find(
-                (device) => device.id === route.targetDeviceId && !device.bypassed
-            );
-            if (!targetDevice || !acceptsSidechainInput(targetDevice.type)) {
-                continue;
-            }
-            const sourceTrack = allTracks.find((candidate) => candidate.id === route.sourceTrackId);
-            // A key whose source left the project (or cannot own a strip) is dropped
-            // rather than rendered silent, matching the mixdown's route filter.
-            if (!sourceTrack || sourceTrack.disabled || !shouldCreateLiveTrackStrip(sourceTrack, hostsPadOutputs)) {
-                continue;
-            }
-
-            stemRoutes.push(route);
-            // A track can key a compressor on itself, or sit in a cycle; it is
-            // already planned, so it needs no second strip.
-            if (!plannedTrackIds.has(sourceTrack.id)) {
-                plannedTrackIds.add(sourceTrack.id);
-                pendingTrackIds.push(sourceTrack.id);
-                keySourceTracks.push(sourceTrack);
-            }
+function resolveStemAuxAllTracks<
+    TTrack extends Parameters<typeof resolveToasterPadBinding>[0][number] & {
+        freezeState?: { status: string };
+        clips?: unknown[];
+    },
+>(projectTracks: readonly TTrack[], allStemTrackIds: ReadonlySet<string>): readonly TTrack[] {
+    return projectTracks.map((candidate) => {
+        const isToasterPad = Boolean(resolveToasterPadBinding(projectTracks, candidate.id));
+        if (isToasterPad && (candidate.freezeState?.status === 'frozen' || !allStemTrackIds.has(candidate.id))) {
+            return { ...candidate, clips: [] };
         }
-    }
+        return candidate;
+    });
+}
 
-    return { routes: stemRoutes, keySourceTracks };
+function wireStemToasterPadRoutes({
+    auxiliaryHasToasterPad,
+    groupedPads,
+    groupedTopology,
+    projectTracks,
+    trackStripsById,
+    deviceEntriesByTrack,
+    destination,
+    sum,
+}: {
+    auxiliaryHasToasterPad: boolean;
+    groupedPads: readonly { id: string }[];
+    groupedTopology: Parameters<typeof connectOfflineToasterPadRoutes>[0]['tracks'];
+    projectTracks: Parameters<typeof connectOfflineToasterPadRoutes>[0]['tracks'];
+    trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
+    deviceEntriesByTrack: ReadonlyMap<string, DeviceNodeEntry[]>;
+    destination: AudioNode;
+    sum: ReturnType<typeof offlineDeterministicSum>;
+}): void {
+    if (auxiliaryHasToasterPad) {
+        connectOfflineToasterPadRoutes({ tracks: projectTracks, trackStripsById, deviceEntriesByTrack });
+    } else if (groupedPads.length > 0) {
+        connectOfflineToasterPadRoutes({ tracks: groupedTopology, trackStripsById, deviceEntriesByTrack });
+    }
+    if (groupedPads.length > 0) {
+        connectOfflinePadOutputs(groupedPads, trackStripsById, destination, sum);
+    }
+}
+
+function captureStemModulators(optsOrBeats: OfflineRenderOptions | number) {
+    const supplied = typeof optsOrBeats === 'object' ? optsOrBeats.modulators : undefined;
+    return structuredClone(supplied ?? modulationStore.value?.modulators ?? []);
 }
 
 export const exportStems: ExportStemsFn = async function exportStems(
@@ -186,6 +145,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             throw createExportError(`Invalid export duration: ${durationBeats} beats.`);
         }
 
+        const modulators = captureStemModulators(optsOrBeats);
         const { renderContext, historyFrameCount, outputFrameCount } = resolveHistoryAwareRenderContext({
             durationBeats,
             startBeat,
@@ -247,6 +207,9 @@ export const exportStems: ExportStemsFn = async function exportStems(
             projectChannelBend,
         };
 
+        const busTrackIds = new Set(
+            tracks.tracks.filter((candidate) => candidate.kind === 'bus').map((candidate) => candidate.id)
+        );
         const toasterParentIds = new Set(
             tracks.tracks
                 .filter(
@@ -332,15 +295,15 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 track,
                 ...boundPads.map((pad) => (pad.freezeState.status === 'frozen' ? { ...pad, clips: [] } : pad)),
             ];
-            // FX-9 — plan the keys before constructing the context so warmup and
-            // preparation cover both the stem's own tracks and its sidechain keys.
-            const stemSidechain = planStemSidechain({
-                routes: sidechainRoutes,
+            const stemAllTracks = collectStemRoutedAllTracks(groupedTopology, tracks.tracks);
+            const stemGraph = planStemGraph({
                 stemTrackIds: new Set(groupedTracks.map((groupedTrack) => groupedTrack.id)),
                 allTracks: tracks.tracks,
+                sidechainRoutes,
             });
+            const allStemTracks = [...groupedTracks, ...stemGraph.auxiliaryTracks];
             const warmupFrames = resolveDynamicsWarmupFrameCount({
-                tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
+                tracks: allStemTracks,
                 sampleRate,
                 roomFrames: MAX_OFFLINE_FRAMES - frameCount - shiftFrames,
             });
@@ -367,13 +330,20 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 // module registered afterwards is registered too late.
                 await prepareOfflineContext({
                     offlineCtx,
-                    tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
+                    tracks: allStemTracks,
                     onWarning,
                 });
-                const buildStemStrips = async (targets: readonly (typeof groupedTracks)[number][]) => {
+                const buildStemStrips = async (
+                    targets: readonly (typeof groupedTracks)[number][],
+                    honorMuted: boolean
+                ) => {
                     for (const candidate of targets) {
-                        const built = await createOfflineTrackStrip(offlineCtx, candidate, {
-                            honorMuted: false,
+                        let stripTrack = candidate;
+                        if (honorMuted) {
+                            stripTrack = { ...candidate, muted: isTrackMutedWithVca(candidate, tracks.tracks) };
+                        }
+                        const built = await createOfflineTrackStrip(offlineCtx, stripTrack, {
+                            honorMuted,
                             vcaMultiplier: deriveVcaMultiplier({
                                 vcaGroupId: candidate.vcaGroupId,
                                 tracks: tracks.tracks,
@@ -389,26 +359,40 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 };
                 // Stems carry the track's content even when muted (M-037); VCA
                 // multiplier rides the dedicated post-fader `vcaGainNode`.
-                await buildStemStrips(groupedTracks);
+                await buildStemStrips(groupedTracks, false);
                 const strip = trackStripsById.get(track.id)!;
-                if (groupedPads.length > 0) {
-                    connectOfflineToasterPadRoutes({
-                        tracks: groupedTopology,
-                        trackStripsById,
-                        deviceEntriesByTrack,
-                    });
-                    connectOfflinePadOutputs(groupedPads, trackStripsById, strip.inputNode, sum);
-                }
                 connectOfflineOutputWithRouteDelay(offlineCtx, track.id, strip.outputNode, { latency, sum });
 
-                // FX-9 — key sources shape the stem via sidechain only and never
-                // connect to `offlineCtx.destination`.
-                await buildStemStrips(stemSidechain.keySourceTracks);
-                if (stemSidechain.routes.length > 0) {
+                // Auxiliary feeders (sends, output-routed submix sources, feeder Toaster parents)
+                // and FX-9 sidechain keys honor mute/VCA mute and never connect to destination.
+                await buildStemStrips(stemGraph.auxiliaryTracks, true);
+                const auxiliaryHasToasterPad = stemGraph.auxiliaryTracks.some((candidate) =>
+                    Boolean(resolveToasterPadBinding(tracks.tracks, candidate.id))
+                );
+                wireStemToasterPadRoutes({
+                    auxiliaryHasToasterPad,
+                    groupedPads,
+                    groupedTopology,
+                    projectTracks: tracks.tracks,
+                    trackStripsById,
+                    deviceEntriesByTrack,
+                    destination: strip.inputNode,
+                    sum,
+                });
+                const sendAutomationParamsByTrack = connectOfflineStemRoutes({
+                    offlineCtx,
+                    auxiliaryTracks: stemGraph.auxiliaryTracks,
+                    trackStripsById,
+                    busTrackIds,
+                    groupedPadIds: new Set(groupedPads.map((pad) => pad.id)),
+                    latency,
+                    sum,
+                });
+                if (stemGraph.sidechainRoutes.length > 0) {
                     connectOfflineSidechainRoutes({
                         offlineCtx,
                         connector: sum,
-                        routes: stemSidechain.routes,
+                        routes: stemGraph.sidechainRoutes,
                         trackStripsById,
                         deviceEntriesByTrack,
                         // FX-5 — the same alignment resolver the mixdown and the live
@@ -420,11 +404,13 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 for (const groupedTrack of groupedTracks) {
                     const groupedStrip = trackStripsById.get(groupedTrack.id)!;
                     await scheduleTrackClips({
+                        modulators,
                         latency,
                         offlineCtx,
                         track: groupedTrack === track ? track : { ...groupedTrack, clips: [] },
                         midi,
                         trackInputNode: groupedStrip.inputNode,
+                        trackPreFaderTap: groupedStrip.preFaderTap,
                         trackGainNode: groupedStrip.faderNode,
                         trackPanNode: groupedStrip.panNode,
                         destination: offlineCtx.destination,
@@ -435,7 +421,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         projections,
                         onWarning,
                         pendingWorkletEvents,
-                        allTracks: groupedTopology,
+                        allTracks: stemAllTracks,
                         deviceEntriesByTrack,
                         honorMuted: false,
                         regionStartBeat: 0,
@@ -445,20 +431,21 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     });
                 }
 
-                // FX-9 — a key strip with no program would duck nothing, so the key
-                // sources are scheduled like any other track. `destination` is still the
-                // context's, matching the grouped calls: it is the scheduler's reference
-                // for tail/limit handling, not a connection of this strip's output.
-                for (const keySourceTrack of stemSidechain.keySourceTracks) {
-                    const keyStrip = trackStripsById.get(keySourceTrack.id)!;
+                const allStemTrackIds = new Set(allStemTracks.map((candidate) => candidate.id));
+                const auxAllTracks = resolveStemAuxAllTracks(tracks.tracks, allStemTrackIds);
+                for (const auxTrack of stemGraph.auxiliaryTracks) {
+                    const auxStrip = trackStripsById.get(auxTrack.id)!;
                     await scheduleTrackClips({
+                        modulators,
                         latency,
                         offlineCtx,
-                        track: keySourceTrack,
+                        track: auxTrack,
                         midi,
-                        trackInputNode: keyStrip.inputNode,
-                        trackGainNode: keyStrip.faderNode,
-                        trackPanNode: keyStrip.panNode,
+                        trackInputNode: auxStrip.inputNode,
+                        trackPreFaderTap: auxStrip.preFaderTap,
+                        trackGainNode: auxStrip.faderNode,
+                        trackPanNode: auxStrip.panNode,
+                        sendAutomationParams: sendAutomationParamsByTrack.get(auxTrack.id),
                         destination: offlineCtx.destination,
                         durationSeconds: stemDurationSeconds,
                         regionEndSeconds,
@@ -467,9 +454,9 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         projections,
                         onWarning,
                         pendingWorkletEvents,
-                        allTracks: tracks.tracks,
+                        allTracks: readPlayedFrozenBufferId(auxTrack) !== null ? tracks.tracks : auxAllTracks,
                         deviceEntriesByTrack,
-                        honorMuted: false,
+                        honorMuted: true,
                         regionStartBeat: 0,
                         scheduleFrame,
                         vcaMultiplier: 1,
@@ -479,7 +466,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
 
                 scheduleOfflineTracksVcaAutomation({
                     projectTracks: tracks.tracks,
-                    tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
+                    tracks: allStemTracks,
                     trackStripsById,
                     latency,
                     durationSeconds: stemDurationSeconds,

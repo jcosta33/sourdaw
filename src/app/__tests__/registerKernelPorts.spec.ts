@@ -111,6 +111,7 @@ describe('registerKernelPorts after registration', () => {
         expect(switchTransport.stop).toBe(transport.stopPlayback);
         expect(switchTransport.hasActiveRecording).toBe(transport.hasActiveRecording);
         expect(switchTransport.stopRecording).toBe(transport.stopActiveRecording);
+        expect(typeof switchTransport.reconcileAfterBranchSwitch).toBe('function');
     });
 
     it("waits for recording settlement through Transport's waitUntilRecordingClosed", () => {
@@ -255,6 +256,12 @@ describe('registerKernelPorts after registration', () => {
             crdtDocument.branchSwitchTransport.configure({
                 ...switchTransport,
                 stopRecording: () => Promise.resolve(),
+            })
+        ).toThrow(/branchSwitchTransport\.configure: .*differs/);
+        expect(() =>
+            crdtDocument.branchSwitchTransport.configure({
+                ...switchTransport,
+                reconcileAfterBranchSwitch: () => Promise.resolve(),
             })
         ).toThrow(/branchSwitchTransport\.configure: .*differs/);
 

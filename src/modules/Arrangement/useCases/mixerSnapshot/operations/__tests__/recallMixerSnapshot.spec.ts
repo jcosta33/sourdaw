@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { handleApplyMixerSnapshot } from '../../../../handlers/mixerSnapshot/handleApplyMixerSnapshot';
 import { type MixerSnapshot } from '../../../../models/MixerSnapshotTypes';
-import { recallMixerSnapshot } from '../recallMixerSnapshot';
 
 type MockTrack = { id: string; gain: number; pan: number; muted: boolean; soloed: boolean };
 type MockTrackState = { tracks: MockTrack[]; selectedTrackId: string | null };
@@ -34,10 +34,14 @@ vi.mock('../../../../stores/mixerSnapshotStore', () => ({
     },
 }));
 
-describe('recallMixerSnapshot', () => {
+function recall(snapshotId: string) {
+    return { type: 'applyMixerSnapshot' as const, payload: { kind: 'recall' as const, snapshotId } };
+}
+
+describe('applyMixerSnapshot', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('applies the snapshot channels to matching tracks and returns the previous mix', () => {
+    it('applies the saved channels and captures an inverse only for changed matches', () => {
         mocks.trackHolder.value = {
             tracks: [
                 { id: 't1', gain: 0.5, pan: 0, muted: false, soloed: false },
@@ -56,13 +60,16 @@ describe('recallMixerSnapshot', () => {
             ],
         };
 
-        const previous = recallMixerSnapshot('snap-1');
-
-        // The pre-recall mix is returned so callers can build an undo entry.
-        expect(previous).toEqual([
-            { trackId: 't1', gain: 0.5, pan: 0, muted: false, soloed: false },
-            { trackId: 't2', gain: 0.8, pan: -0.25, muted: true, soloed: false },
-        ]);
+        const action = recall('snap-1');
+        expect(handleApplyMixerSnapshot.describe(action).inverseAction).toEqual({
+            type: 'applyMixerSnapshot',
+            payload: {
+                kind: 'replay',
+                expected: [{ trackId: 't1', gain: 1, pan: 0.5, muted: true, soloed: false }],
+                replacement: [{ trackId: 't1', gain: 0.5, pan: 0, muted: false, soloed: false }],
+            },
+        });
+        expect(handleApplyMixerSnapshot.execute(action)).toMatchObject({ status: 'written' });
 
         const setCall = mocks.setTrackState.mock.calls[0];
         if (!setCall) {
@@ -74,31 +81,31 @@ describe('recallMixerSnapshot', () => {
         expect(tracks[1]).toEqual({ id: 't2', gain: 0.8, pan: -0.25, muted: true, soloed: false });
     });
 
-    it('returns null when the snapshot id is unknown', () => {
+    it('writes nothing when the snapshot id is unknown', () => {
         mocks.snapshotHolder.value = { snapshots: [] };
         mocks.trackHolder.value = { tracks: [], selectedTrackId: null };
 
-        expect(recallMixerSnapshot('missing')).toBeNull();
+        expect(handleApplyMixerSnapshot.execute(recall('missing'))).toEqual({ status: 'no-write' });
         expect(mocks.setTrackState).not.toHaveBeenCalled();
     });
 
-    it('returns null when the track store has not loaded', () => {
+    it('writes nothing when the track store has not loaded', () => {
         mocks.snapshotHolder.value = {
             snapshots: [{ id: 'snap-1', name: 'S', createdAt: 0, channels: [] }],
         };
         mocks.trackHolder.value = null;
 
-        expect(recallMixerSnapshot('snap-1')).toBeNull();
+        expect(handleApplyMixerSnapshot.execute(recall('snap-1'))).toEqual({ status: 'no-write' });
         expect(mocks.setTrackState).not.toHaveBeenCalled();
     });
 
-    it('returns null when the snapshot store itself has not loaded', () => {
+    it('writes nothing when the snapshot store itself has not loaded', () => {
         // mixerSnapshotStore.value is null: the snapshots list falls back to []
         // and the lookup misses, so nothing is recalled.
         mocks.snapshotHolder.value = null;
         mocks.trackHolder.value = { tracks: [], selectedTrackId: null };
 
-        expect(recallMixerSnapshot('snap-1')).toBeNull();
+        expect(handleApplyMixerSnapshot.execute(recall('snap-1'))).toEqual({ status: 'no-write' });
         expect(mocks.setTrackState).not.toHaveBeenCalled();
     });
 });

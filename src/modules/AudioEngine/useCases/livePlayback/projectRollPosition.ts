@@ -1,6 +1,6 @@
 /**
  * Where a session that joins an already-rolling transport has to roll from,
- * given how long its start took (#3577).
+ * given how long its start took.
  *
  * This is the `rolling` join's arithmetic, not every start's. A session start
  * is not instant: the probe, the topology batch, the plugin re-bind, the
@@ -39,14 +39,13 @@
  * that has crossed the loop end describes a playhead that is already back
  * inside the region; rolling the engine past the end would put the two carriers
  * a whole loop apart. The wrap mirrors the scheduler's own
- * (`startPlayheadScheduler.ts`: `loopStart + ((newPosition - loopStart) %
- * loopLength)`) so both engines land on the same seam arithmetic rather than on
- * two roundings of it.
+ * (`loopStart + ((newPosition - loopStart) % loopLength)`) so both engines land
+ * on the same seam arithmetic rather than on two roundings of it.
  *
  * A position that already stands at or past the loop end plays straight
  * through, untouched: that is the engine's stated meaning of a locate past the
- * loop end (`repositionNativeLiveGraphSession.ts`), and the region cannot pull
- * a playhead into itself that never entered it.
+ * loop end, and the region cannot pull a playhead into itself that never
+ * entered it.
  *
  * ── The fold is on whole frames ───────────────────────────────────────────
  *

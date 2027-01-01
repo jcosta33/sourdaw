@@ -22,7 +22,9 @@ const mockEventBus = {
     emit: vi.fn(),
 };
 
-function makePayload(overrides: Partial<ConfirmPayload>): ConfirmPayload {
+type MessagePayload = Extract<ConfirmPayload, { message: string }>;
+
+function makePayload(overrides: Partial<MessagePayload>): MessagePayload {
     return {
         id: 'confirm-1',
         message: 'Are you sure?',
@@ -56,6 +58,103 @@ describe('ConfirmDialog', () => {
         expect(screen.getByRole('dialog')).toBeInTheDocument();
         expect(screen.getByText('Delete Track')).toBeInTheDocument();
         expect(screen.getByText('This cannot be undone.')).toBeInTheDocument();
+    });
+
+    // jsdom lays nothing out, so this pins the classes that keep the buttons on screen.
+    it("bounds a long message's height and lets it scroll", async () => {
+        const fire = await renderAndGetHandler();
+        const message = 'A branch name. '.repeat(200).trim();
+        act(() => {
+            fire(makePayload({ message }));
+        });
+
+        const text = screen.getByText(message).parentElement;
+        expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]');
+        expect(text).toHaveClass('min-h-0', 'overflow-y-auto');
+        expect(screen.getByText(message)).not.toHaveClass('overflow-y-auto');
+        expect(text).not.toContainElement(screen.getByRole('button', { name: 'OK' }));
+    });
+
+    // As above: jsdom lays nothing out, so this pins what keeps a window with a long name on a small screen.
+    it('caps the window and the title, and scrolls the title with the text above the buttons', async () => {
+        const fire = await renderAndGetHandler();
+        const title = `Delete “${'Bass'.repeat(80)}”?`;
+        act(() => {
+            fire(makePayload({ title }));
+        });
+
+        const text = screen.getByText(title).parentElement;
+        expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]');
+        expect(screen.getByText(title)).toHaveClass('line-clamp-3');
+        expect(screen.getByRole('dialog')).toHaveAccessibleName(title);
+        expect(text).toHaveClass('min-h-0', 'overflow-y-auto');
+        expect(text).toContainElement(screen.getByText('Are you sure?'));
+        expect(text).not.toContainElement(screen.getByRole('button', { name: 'Cancel' }));
+    });
+
+    it('lists what goes and whether undo brings it back in two fixed lines, as the dialog description', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire({
+                id: 'confirm-1',
+                title: 'Delete “Bass”?',
+                fate: {
+                    removes: { what: 'The track', detail: 'and what is on it: 2 clips' },
+                    undo: 'Brings it all back, until you leave this arrangement, branch or project',
+                },
+                resolve: vi.fn(),
+            });
+        });
+
+        const dialog = screen.getByRole('dialog', { name: 'Delete “Bass”?' });
+        expect(Array.from(dialog.querySelectorAll('dt'), (term) => term.textContent)).toEqual(['Removes', 'Undo']);
+        expect(Array.from(dialog.querySelectorAll('dd'), (definition) => definition.textContent)).toEqual([
+            'The trackand what is on it: 2 clips',
+            'Brings it all back, until you leave this arrangement, branch or project',
+        ]);
+        expect(dialog).toHaveAccessibleDescription(/Removes.*The track.*2 clips.*Undo.*Brings it all back, until/);
+    });
+
+    it('lists the first three names a line each, counts the rest, and describes itself with every name', async () => {
+        const fire = await renderAndGetHandler();
+        const names = ['A', 'B', 'C', 'D', 'E'].map((letter) => ({ id: letter, name: `“${letter}”` }));
+        act(() => {
+            fire({
+                id: 'confirm-1',
+                title: 'Delete 5 branches?',
+                fate: { removes: { names }, undo: 'Not possible' },
+                resolve: vi.fn(),
+            });
+        });
+
+        const dialog = screen.getByRole('dialog', { name: 'Delete 5 branches?' });
+        const listed = dialog.querySelectorAll('dd [aria-hidden="true"] > *');
+        expect(Array.from(listed, (line) => line.textContent)).toEqual(['“A”', '“B”', '“C”', 'and 2 more']);
+        expect(screen.getByText('“A”')).toHaveClass('truncate');
+        expect(screen.getByText('“A”, “B”, “C”, “D” and “E”')).toHaveClass('sr-only');
+        expect(dialog).toHaveAccessibleDescription(/Removes.*“A”, “B”, “C”, “D” and “E”.*Undo.*Not possible/);
+        expect(dialog).not.toHaveAccessibleDescription(/and 2 more/);
+    });
+
+    it('puts a second loss under the first, ahead of the undo line', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire({
+                id: 'confirm-1',
+                title: 'Delete 1 branch?',
+                fate: {
+                    removes: { names: [{ id: 'idea', name: '“Idea”' }] },
+                    alsoRemoves: { what: 'Unsaved work in “Main”', detail: 'To keep it, cancel and save' },
+                    undo: 'Not possible',
+                },
+                resolve: vi.fn(),
+            });
+        });
+
+        const dialog = screen.getByRole('dialog', { name: 'Delete 1 branch?' });
+        expect(Array.from(dialog.querySelectorAll('dt'), (term) => term.textContent)).toEqual(['Removes', 'Undo']);
+        expect(dialog.querySelectorAll('dd')).toHaveLength(3);
+        expect(dialog).toHaveAccessibleDescription(/“Idea”.*Unsaved work in “Main”.*cancel and save.*Undo/);
     });
 
     it('renders default OK/Cancel labels when none are provided', async () => {
@@ -135,7 +234,7 @@ describe('ConfirmDialog', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    // A transient save failure opens Don't Save while the user is typing: a
+    // A transient save failure opens Don’t save while the user is typing: a
     // stray Space or Enter must never pick the destructive answer.
     it('gives a danger confirmation Cancel as its initial focus and Enter on its content cancels', async () => {
         const fire = await renderAndGetHandler();
@@ -144,8 +243,8 @@ describe('ConfirmDialog', () => {
             fire(
                 makePayload({
                     variant: 'danger',
-                    title: 'Leave "Song" without saving?',
-                    confirmLabel: "Don't Save",
+                    title: 'Leave “Song” without saving?',
+                    confirmLabel: 'Don’t save',
                     cancelLabel: 'Cancel',
                     resolve,
                 })
@@ -153,7 +252,7 @@ describe('ConfirmDialog', () => {
         });
 
         await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
-        expect(screen.getByRole('button', { name: "Don't Save" })).not.toHaveFocus();
+        expect(screen.getByRole('button', { name: 'Don’t save' })).not.toHaveFocus();
 
         fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter' });
 
@@ -279,14 +378,39 @@ describe('ConfirmDialog', () => {
         expect(secondResolve).toHaveBeenCalledExactlyOnceWith(false);
     });
 
-    it('applies the danger outline for a danger variant', async () => {
+    // The act says the danger itself, so the window draws no coloured edge of its own.
+    it('draws a destructive act as a danger key beside a bright Cancel, with no outline on the window', async () => {
         const fire = await renderAndGetHandler();
         act(() => {
-            fire(makePayload({ variant: 'danger', message: 'Danger message' }));
+            fire(makePayload({ variant: 'danger', confirmLabel: 'Delete' }));
         });
 
-        const dialogPanel = screen.getByText('Danger message').closest('div');
-        expect(dialogPanel?.className).toContain('outline-[var(--color-state-danger)]/40');
+        expect(screen.getByRole('dialog').className).not.toContain('outline-[var(--color-state-danger)]');
+        expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('data-variant', 'destructive');
+        expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('text-text-primary');
+    });
+
+    it('draws the act of a harmless question as the main key, beside a quiet Cancel', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire(makePayload({}));
+        });
+
+        expect(screen.getByRole('button', { name: 'OK' })).toHaveAttribute('data-variant', 'primary');
+        expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveClass('text-text-primary');
+    });
+
+    // jsdom lays nothing out, so this pins the classes that stack the keys and the order they stack in.
+    it('lets the keys wrap, Cancel first, inside the marked foot', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire(makePayload({ confirmLabel: 'Delete' }));
+        });
+
+        const foot = screen.getByRole('button', { name: 'Cancel' }).parentElement;
+        expect(foot).toHaveAttribute('data-slot', 'dialog-footer');
+        expect(foot).toHaveClass('flex-wrap', 'justify-end');
+        expect(Array.from(foot?.children ?? [], (key) => key.textContent)).toEqual(['Cancel', 'Delete']);
     });
 
     it('pulls focus back to Cancel when something outside the open dialog takes it', async () => {

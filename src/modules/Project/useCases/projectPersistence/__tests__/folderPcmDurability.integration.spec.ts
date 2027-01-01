@@ -7,8 +7,10 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
+    captureCachedAudioBuffersForExport,
     clearRuntimeCachedAudioBuffers,
     ensureCachedAudioBuffersDurable,
     exportCachedAudioBuffers,
@@ -18,13 +20,19 @@ import {
     prepareCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
 import {
+    captureProjectRootIdentity,
     DOC_PREFIX_ROOT,
     exportSdawFile,
+    getCrdtDoc,
     mutateCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { loopStationStore } from '#/modules/SessionLauncher/stores';
+import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { projectDirectory } from '../../../repositories/project/projectDirectory';
+import { openProjectDirectoryFromPicker } from '../openProjectDirectoryFromPicker';
 import { prepareProjectDirectoryRead } from '../projectDirectoryRead';
 
 const PROJECT_ID = '00000000-0000-4000-8000-000000000001';
@@ -34,6 +42,7 @@ const FRAMES = (WINDOW_BYTES / Float32Array.BYTES_PER_ELEMENT) * 2 + 5;
 const CHANNEL_BYTES = FRAMES * Float32Array.BYTES_PER_ELEMENT;
 const SAMPLE_RATE = 48_000;
 const BrowserBlob = globalThis.Blob;
+const testIndexedDB = new IDBFactory();
 
 function observeFullSizePcmAllocations() {
     const allocations = { count: 0, bytes: 0 };
@@ -287,7 +296,7 @@ async function sampleBytesHash(bytes: Uint8Array<ArrayBuffer>): Promise<string> 
 }
 
 function pcmHash(samples: Float32Array<ArrayBuffer>): Promise<string> {
-    return sampleBytesHash(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength));
+    return sampleBytesHash(Uint8Array.from(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength)));
 }
 
 async function writeCommittedStereoFolder() {
@@ -355,6 +364,140 @@ async function writeCommittedStereoFolder() {
     return { root, manifest, hashes };
 }
 
+const LOOP_METADATA = {
+    projectId: PROJECT_ID,
+    name: 'Saved committed loops',
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+    keyRoot: 0,
+    scaleName: 'Major',
+    tuning: { name: 'Equal temperament', frequencies: [] },
+};
+
+function loopSlot(index: number): CommittedLoopSlot {
+    const layerId = `folder-layer-${index}`;
+    return {
+        id: `folder-loop-${index}`,
+        trackId: `loop-track-${index}`,
+        row: index,
+        column: index,
+        lengthBeats: index + 1,
+        audioBufferId: layerId,
+        layers: [{ id: layerId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+        volume: 1,
+        quantize: true,
+        fadeBeats: 0.125,
+    };
+}
+
+async function writeCommittedLoopFolder() {
+    resetCrdtProjectAuthority(LOOP_METADATA.name);
+    const slots = [loopSlot(0), loopSlot(1)];
+    const tracks = slots.map(({ trackId }) => ({ id: trackId, kind: 'audio', name: trackId, clips: [] }));
+    mutateCrdtDoc({
+        id: DOC_PREFIX_ROOT,
+        changeFn: (root) => {
+            root.projectMeta = LOOP_METADATA;
+            root.tracks = { tracks };
+            root.loopStation = { slots };
+        },
+    });
+    const document = new Uint8Array(await readBlob(exportSdawFile()));
+    const root = new MemoryProjectDirectory(PROJECT_ID);
+    const pcm = new Map(
+        slots.map(({ audioBufferId }, index) => {
+            const buffer = MockAudioBuffer.create(2, 7 + index, SAMPLE_RATE);
+            buffer.getChannelData(0).fill((index + 1) / 8);
+            buffer.getChannelData(1).fill(-(index + 2) / 8);
+            return [audioBufferId, buffer];
+        })
+    );
+    const write = (snapshotSlots: CommittedLoopSlot[]) =>
+        projectDirectory.write({
+            directory: root,
+            projectId: PROJECT_ID,
+            document,
+            snapshot: JSON.stringify({
+                version: 2,
+                meta: LOOP_METADATA,
+                arrangement: { tracks },
+                loopStation: { slots: snapshotSlots },
+            }),
+            media: new Map(),
+            unavailableOriginals: [],
+            pcm,
+            isCurrent: () => true,
+        });
+    const manifest = await write(slots);
+    return { root, slots, manifest, write };
+}
+
+describe('committed Loop Station ownership on folder admission', () => {
+    it.each([
+        ['missing loop channel', 'No valid project manifest generation is available'],
+        ['swapped slot PCM', 'media references differ between its document and snapshot'],
+        ['wrong audio track', 'media references differ between its document and snapshot'],
+    ] as const)('rejects a generation with %s before replacing the live project', async (variant, message) => {
+        const emit = vi.fn(() => Promise.resolve());
+        injectDependencies(notifyUser, { eventBus: { emit } });
+        fillAudioEngineToken();
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        const { root, slots, manifest, write } = await writeCommittedLoopFolder();
+        const [first, second] = slots;
+        if (!first || !second) {
+            throw new Error('The committed loop fixture needs two distinct owners');
+        }
+        resetCrdtProjectAuthority('Outgoing project');
+        const audioContext = getAudioContext();
+        Object.defineProperty(audioContext, 'createBuffer', { configurable: true, value: MockAudioBuffer.create });
+        vi.stubGlobal('showDirectoryPicker', async () => root);
+        try {
+            const outgoing = captureProjectRootIdentity();
+            const outgoingDocument = getCrdtDoc(DOC_PREFIX_ROOT);
+            const outgoingRuntime = loopStationStore.value;
+            const binding = { projectId: PROJECT_ID, recentKey: 'folder-loops', root };
+            const valid = await prepareProjectDirectoryRead(binding, () => true);
+            expect(Object.keys(valid.decodedAudioBuffers).sort()).toEqual([first.audioBufferId, second.audioBufferId]);
+            expect(valid.decodedAudioBuffers[first.audioBufferId]?.getChannelData(0)[0]).toBe(0.125);
+            expect(valid.decodedAudioBuffers[second.audioBufferId]?.getChannelData(1)[0]).toBe(-0.375);
+
+            if (variant === 'missing loop channel') {
+                const channel = manifest.pcm.find(({ bufferId }) => bufferId === first.audioBufferId)?.channels[1];
+                if (!channel) {
+                    throw new Error('The first loop needs a right channel');
+                }
+                const pcm = await root.getDirectoryHandle('pcm');
+                await pcm.removeEntry(channel.path.slice('pcm/'.length));
+            } else if (variant === 'swapped slot PCM') {
+                await write([
+                    { ...first, audioBufferId: second.audioBufferId, layers: second.layers },
+                    { ...second, audioBufferId: first.audioBufferId, layers: first.layers },
+                ]);
+            } else {
+                await write([{ ...first, trackId: second.trackId }, second]);
+            }
+
+            await expect(prepareProjectDirectoryRead(binding, () => true)).rejects.toThrow(message);
+            await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+            expect(emit).toHaveBeenCalledExactlyOnceWith('ui.notify', {
+                message: 'Could not open the project folder.',
+                level: 'error',
+                action: undefined,
+            });
+            expect(captureProjectRootIdentity()).toBe(outgoing);
+            expect(getCrdtDoc(DOC_PREFIX_ROOT)).toBe(outgoingDocument);
+            expect(loopStationStore.value).toBe(outgoingRuntime);
+            for (const { audioBufferId } of slots) {
+                expect(getCachedAudioBuffer({ bufferId: audioBufferId })).toBeNull();
+            }
+        } finally {
+            Reflect.deleteProperty(audioContext, 'createBuffer');
+            vi.unstubAllGlobals();
+        }
+    });
+});
+
 describe('regular PCM durability on folder reopen', () => {
     beforeEach(() => {
         fillAudioEngineToken();
@@ -366,10 +509,123 @@ describe('regular PCM durability on folder reopen', () => {
         vi.unstubAllGlobals();
     });
 
+    it('fences a deferred same-id source through failed persistence and authenticated retry', async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        vi.stubGlobal('indexedDB', testIndexedDB);
+        vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        const { root, hashes } = await writeCommittedStereoFolder();
+        vi.stubGlobal('Blob', NodeBlob);
+        const audioContext = getAudioContext();
+        const createBuffer = vi.fn(MockAudioBuffer.create);
+        Object.defineProperty(audioContext, 'createBuffer', { configurable: true, value: createBuffer });
+        const priorBuffer = MockAudioBuffer.create(1, 2, SAMPLE_RATE);
+        priorBuffer.getChannelData(0).set([0.9375, -0.8125]);
+        const prior = await importCachedAudioBuffers({
+            audioContext,
+            buffers: {},
+            decodedBuffers: { [BUFFER_ID]: priorBuffer },
+        });
+        expect(prior?.publish()).toBe(1);
+        await expect(prior?.persist()).resolves.toBe(true);
+        const oldRows = await readStoredPcmState();
+        const reopened = await projectDirectory.readForReopen(root, PROJECT_ID, () => true, {
+            createBuffer,
+            selectDeferred: () => new Set([BUFFER_ID]),
+        });
+        expect(reopened.pcm.decoded.size).toBe(0);
+        expect(createBuffer.mock.calls).toEqual([[2, 1, SAMPLE_RATE]]);
+        const source = reopened.pcm.durabilitySources.get(BUFFER_ID);
+        if (!source) {
+            throw new Error('Expected the authenticated deferred source');
+        }
+        const candidate = await importCachedAudioBuffers({
+            audioContext,
+            buffers: {},
+            decodedDurabilitySources: { [BUFFER_ID]: source },
+            cacheIds: [],
+        });
+        expect(candidate?.publish()).toBe(0);
+        if (!candidate) {
+            throw new Error('Expected the deferred import candidate');
+        }
+        expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBeNull();
+        expect(await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] })).toEqual({});
+        expect(await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] })).toEqual({});
+        const rejected = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const originalPut = FakeObjectStore.prototype.put;
+        let rejectNext = true;
+        vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+            const request = originalPut.call(this, value, key);
+            if (rejectNext && this.name === 'buffers' && Array.isArray(key) && value instanceof NodeBlob) {
+                rejectNext = false;
+                const transaction = this.transaction;
+                const onAbort = transaction.onabort;
+                transaction.onabort = (event) => {
+                    rejected.resolve();
+                    void release.promise.then(() => onAbort?.call(transaction, event));
+                };
+                request.addEventListener('success', () => transaction.abort(), { once: true });
+            }
+            return request;
+        });
+        const first = candidate.persist();
+        try {
+            await Promise.race([
+                rejected.promise,
+                first.then(() => {
+                    throw new Error('Expected held failed write');
+                }),
+            ]);
+            expect(await readStoredPcmState()).toEqual(oldRows);
+            expect(await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] })).toEqual({});
+            expect(await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] })).toEqual({});
+        } finally {
+            release.resolve();
+        }
+        await expect(first).resolves.toBe(false);
+        expect(await readStoredPcmState()).toEqual(oldRows);
+        expect(await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] })).toEqual({});
+        expect(await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] })).toEqual({});
+        const retry = await ensureCachedAudioBuffersDurable([BUFFER_ID]);
+        expect(retry.status).toBe('durable');
+        if (retry.status === 'durable') {
+            retry.release();
+        }
+        await expect(candidate.persist()).resolves.toBe(true);
+        expect(createBuffer.mock.calls).toEqual([[2, 1, SAMPLE_RATE]]);
+        const archived = await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] });
+        const channels = archived[BUFFER_ID]?.channelData;
+        if (!channels) {
+            throw new Error('Expected the authenticated deferred PCM in the archive');
+        }
+        const archiveHashes = await Promise.all(
+            channels.map((channel) => sampleBytesHash(Uint8Array.from(atob(channel), (byte) => byte.charCodeAt(0))))
+        );
+        expect(archiveHashes).toEqual(hashes);
+        const binary = await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] });
+        const binaryReader = binary[BUFFER_ID];
+        if (!binaryReader) {
+            throw new Error('Expected the authenticated binary PCM reader');
+        }
+        const binaryHashes = await Promise.all(
+            [0, 1].map(async (channel) => {
+                const samples = await binaryReader.readChannelSlice(channel, 0, FRAMES);
+                return sampleBytesHash(
+                    Uint8Array.from(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength))
+                );
+            })
+        );
+        expect(binaryHashes).toEqual(hashes);
+        expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBeNull();
+    });
+
     it('keeps located stereo PCM bounded through rejection, authenticated retry, and folder-less recovery', async () => {
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
-        vi.stubGlobal('indexedDB', new IDBFactory());
+        vi.stubGlobal('indexedDB', testIndexedDB);
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         const { root, manifest, hashes } = await writeCommittedStereoFolder();

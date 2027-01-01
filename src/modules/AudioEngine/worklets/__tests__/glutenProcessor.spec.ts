@@ -42,6 +42,12 @@ let latencyFollowsParams = false;
 // When non-null, initSync throws this value (covers String(error) + the
 // error-after-ready arm of the onmessage catch).
 let initShouldThrow: unknown = null;
+/** What the engine meters for one block. */
+type BlockMeter = { grDb: number; inputDb: number; outputDb: number };
+const STEADY_METER: BlockMeter = { grDb: -3, inputDb: -12, outputDb: -10 };
+/** Blocks metered differently from the steady signal, by their position among all processed blocks. */
+const blockMeters = new Map<number, BlockMeter>();
+const currentMeter = (): BlockMeter => blockMeters.get(processCalls.length) ?? STEADY_METER;
 
 class GlutenInstanceMock {
     set_param(name: string, value: number): void {
@@ -80,13 +86,13 @@ class GlutenInstanceMock {
         return latencyFollowsParams ? 10 + paramCalls.length : nextLatency;
     }
     get_gr_db(): number {
-        return -3;
+        return currentMeter().grDb;
     }
     get_input_db(): number {
-        return -12;
+        return currentMeter().inputDb;
     }
     get_output_db(): number {
-        return -10;
+        return currentMeter().outputDb;
     }
     get_crest(): number {
         return 6;
@@ -163,6 +169,7 @@ function resetRecording(): void {
     latencyFollowsParams = false;
     processShouldThrow = false;
     initShouldThrow = null;
+    blockMeters.clear();
 }
 
 describe('GlutenProcessor message handling', () => {
@@ -447,6 +454,146 @@ describe('GlutenProcessor process paths', () => {
         expect(view[0]).toBe(-3); // get_gr_db()
         expect(view[1]).toBe(-12); // get_input_db()
         expect(view[5]).toBe(0); // get_latency_samples()
+    });
+
+    describe('between two readings', () => {
+        async function meteredProcessor() {
+            const proc = await loadProcessor();
+            send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+            const sab = new SharedArrayBuffer(Float32Array.BYTES_PER_ELEMENT * 32);
+            send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+            resetRecording();
+
+            const render = (blocks: number): void => {
+                for (let block = 0; block < blocks; block++) {
+                    proc.process([stereo(FRAMES, 0.5)], [stereo(FRAMES, 0)]);
+                }
+            };
+            const view = new Float32Array(sab);
+            // Reduction, input, output.
+            const levels = (): number[] => [...view.subarray(0, 3)];
+
+            return { proc, render, levels };
+        }
+
+        // Louder and more reduced than the steady blocks either side of it.
+        const HIT: BlockMeter = { grDb: -9, inputDb: -2, outputDb: -4 };
+
+        it('reads a hit in the third of eight blocks, and no longer in the next reading', async () => {
+            const { render, levels } = await meteredProcessor();
+            blockMeters.set(3, HIT);
+
+            render(8);
+            expect(levels()).toEqual([-9, -2, -4]);
+
+            render(8);
+            expect(levels()).toEqual([-3, -12, -10]);
+        });
+
+        it('drops a hit the input left with, so a returning signal is read on its own', async () => {
+            const { proc, render, levels } = await meteredProcessor();
+            blockMeters.set(1, HIT);
+            render(2);
+
+            proc.process([[]], [stereo(FRAMES, 0)]);
+            expect(levels()).toEqual([0, -100, -100]);
+
+            // The returning signal gets a whole reading to itself, so the silent one is not overwritten early.
+            render(7);
+            expect(levels()).toEqual([0, -100, -100]);
+
+            render(1);
+            expect(levels()).toEqual([-3, -12, -10]);
+        });
+
+        it('covers 16 blocks at 96 kHz, so a reading is not shorter than a screen frame', async () => {
+            vi.stubGlobal('sampleRate', 96000);
+            try {
+                const { render, levels } = await meteredProcessor();
+                blockMeters.set(3, HIT);
+
+                render(15);
+                expect(levels()).toEqual([0, 0, 0]);
+
+                render(1);
+                expect(levels()).toEqual([-9, -2, -4]);
+            } finally {
+                vi.stubGlobal('sampleRate', 48000);
+            }
+        });
+    });
+
+    describe('when the input goes away', () => {
+        const SEQUENCE_INDEX = 31;
+
+        async function meteredProcessor() {
+            const proc = await loadProcessor();
+            send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+            const sab = new SharedArrayBuffer(Float32Array.BYTES_PER_ELEMENT * 32);
+            send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+            resetRecording();
+            nextLatency = 64;
+
+            const signal = (): void => {
+                for (let block = 0; block < 8; block++) {
+                    proc.process([stereo(FRAMES, 0.5)], [stereo(FRAMES, 0)]);
+                }
+            };
+            const unfed = (): boolean => proc.process([[]], [stereo(FRAMES, 0)]);
+            const view = new Float32Array(sab);
+            const reading = (): number[] => [...view.subarray(0, 6)];
+            const sequence = (): number => Atomics.load(new Int32Array(sab), SEQUENCE_INDEX);
+
+            return { signal, unfed, reading, sequence };
+        }
+
+        // Reduction, input, output, crest, phase correlation, latency.
+        const HEARD = [-3, -12, -10, 6, expect.closeTo(0.9, 6), 64];
+        const SILENT = [0, -100, -100, 0, 1, 64];
+
+        it('publishes one silent reading, keeping the latency', async () => {
+            const { signal, unfed, reading, sequence } = await meteredProcessor();
+            signal();
+            expect(reading()).toEqual(HEARD);
+
+            expect(unfed()).toBe(true);
+
+            expect(reading()).toEqual(SILENT);
+            expect(sequence() % 2).toBe(0);
+            expect(processCalls).toHaveLength(8);
+        });
+
+        it('publishes once however long the silence lasts', async () => {
+            const { signal, unfed, sequence } = await meteredProcessor();
+            signal();
+            unfed();
+            const afterFirst = sequence();
+
+            unfed();
+            unfed();
+
+            expect(sequence()).toBe(afterFirst);
+        });
+
+        it('reads a signal that comes back, and reports the next silence', async () => {
+            const { signal, unfed, reading } = await meteredProcessor();
+            signal();
+            unfed();
+
+            signal();
+            expect(reading()).toEqual(HEARD);
+            unfed();
+
+            expect(reading()).toEqual(SILENT);
+        });
+
+        it('publishes nothing for an input that never arrived', async () => {
+            const { unfed, sequence } = await meteredProcessor();
+
+            unfed();
+
+            expect(sequence()).toBe(0);
+        });
     });
 
     it('does not throw when no SAB was initialised', async () => {

@@ -15,6 +15,12 @@ export type BacteriaFactoryPatchAction = {
         label: string;
         before: BacteriaFactoryPatchSnapshot;
         after: BacteriaFactoryPatchSnapshot;
+        /**
+         * The owner-declared `deviceState.data` fields this patch owns. Absent
+         * in captures saved before field-scoped patches; the owner default is
+         * its modulation-assignment table.
+         */
+        deviceStateDataKeys?: readonly string[];
     };
 };
 

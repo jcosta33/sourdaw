@@ -19,7 +19,7 @@ export function formatStepLine(scenarioId: string, entry: StepRecord, phase: 'st
 
 /**
  * The resource guard holds a command's output until it exits, so each line also goes to
- * `progress.log` in the run directory, where a guarded run can be followed while it runs.
+ * a log in the run directory, where a guarded run can be followed while it runs.
  */
 function printAndAppend(runDir: string): (line: string) => void {
     return (line) => {
@@ -29,7 +29,7 @@ function printAndAppend(runDir: string): (line: string) => void {
 }
 
 /**
- * Prints each step's start and end and rewrites run.json at both, so a run the resource guard
+ * Prints each step's start and end and rewrites the run record at both, so a run the resource guard
  * kills still leaves a record naming the step it was in and when that step started.
  */
 export function createRunProgress(

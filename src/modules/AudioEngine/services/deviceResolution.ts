@@ -35,9 +35,9 @@ type DeviceParamTargetDefinition = {
      * for laws the affine `scale`/`offset` pair cannot express — dB→linear
      * gain, or a floor such as the flanger's minimum delay. The offline
      * scheduler slews, clamps and quantises in device units and runs this once
-     * per emitted sample, exactly where live's `updateDeviceParam` converts
-     * (issue #3738). Must be kept identical to the applier's own conversion;
-     * shared constants come from `models/DeviceParamLaws.ts`.
+     * per emitted sample, exactly where live's `updateDeviceParam` converts.
+     * Must be kept identical to the applier's own conversion; shared constants
+     * come from the device-parameter laws model.
      */
     convert?: (deviceValue: number) => number;
 };
@@ -53,8 +53,7 @@ export type ResolvedDeviceParamTarget = {
  * Every offline-automatable built-in Web Audio control, resolved against the
  * same graphs the device factories build and the same laws their static
  * appliers apply. Controls whose DSP has no AudioParam home (impulse and
- * curve regeneration) are deliberately absent — the offline automation
- * binding census carries those rows with reasons.
+ * curve regeneration) are deliberately absent.
  */
 const paramTargetMap: Record<string, readonly DeviceParamTargetDefinition[]> = {
     'builtin-eq:eq-low-gain': [{ nodeIndex: 0, property: 'gain' }],
@@ -137,7 +136,7 @@ const paramTargetMap: Record<string, readonly DeviceParamTargetDefinition[]> = {
     // lim-ceiling is deliberately absent: the advertised cap lives in the
     // clipper's WaveShaper curve, so it has no AudioParam. It resolves through
     // `resolveDeviceCurveWriteTargets` below instead, which rebuilds that curve
-    // at every automation frame (#4437).
+    // at every automation frame.
     'builtin-filter:filter-cutoff': [{ nodeName: 'filter', property: 'frequency' }],
     'builtin-filter:filter-resonance': [{ nodeName: 'filter', property: 'Q' }],
     // dist-drive regenerates the WaveShaper curve (no AudioParam).

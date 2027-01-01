@@ -3,10 +3,9 @@
  * `null` when the provider's response carried no figure for it — a cache write, for
  * instance, is Anthropic-only and stays `null` for every other provider.
  *
- * This shape lives in `models/` rather than beside the adapters in `repositories/` because
- * `errors/ToolPlanningRejectedError.ts` carries it too, and only `useCases/` may reach into
- * `repositories/`. `repositories/cloudLlm/cloudInference/hostedToolPlan.ts` re-exports this
- * type so every existing adapter import keeps resolving from that one path.
+ * Kept with the models because the rejected-tool error carries the shape too and only use
+ * cases may reach into repositories; the tool-plan module re-exports it so existing adapter
+ * imports keep resolving.
  */
 export type HostedToolPlanUsage = {
     /** Total billed input, including provider-reported cache reads and cache creation. */

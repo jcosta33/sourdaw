@@ -14,6 +14,26 @@ function diff(previous: Proposal, next: Proposal) {
 }
 
 describe('diffProposalCommands', () => {
+    it('distinguishes identical Yeast processor IDs on different devices', () => {
+        const first = proposalCommandShape.identity('setYeastProcessorBypass', {
+            deviceId: 'device-a',
+            processorId: 'duplicate',
+            bypassed: true,
+        });
+        const same = proposalCommandShape.identity('setYeastProcessorBypass', {
+            deviceId: 'device-a',
+            processorId: 'duplicate',
+            bypassed: false,
+        });
+        const other = proposalCommandShape.identity('setYeastProcessorBypass', {
+            deviceId: 'device-b',
+            processorId: 'duplicate',
+            bypassed: true,
+        });
+        expect(first.object).toBe(same.object);
+        expect(first.object).not.toBe(other.object);
+    });
+
     it('retains the actual unchanged occurrence when an earlier clip on the same track is removed', () => {
         const bar1 = { type: 'addClip', payload: { trackId: 'midi-1', startBeat: 0, endBeat: 4 } };
         const bar2 = { type: 'addClip', payload: { trackId: 'midi-1', startBeat: 4, endBeat: 8 } };

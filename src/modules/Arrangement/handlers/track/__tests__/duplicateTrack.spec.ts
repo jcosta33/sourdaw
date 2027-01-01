@@ -186,6 +186,16 @@ describe('handleDuplicateTrack', () => {
         });
     });
 
+    it('fails closed when the track store state is missing even with a validation context', () => {
+        mocks.getTrackStoreState.mockReturnValue(null);
+        const action = {
+            type: 'duplicateTrack',
+            payload: { trackId: 't1', targetTrackId: 'target-track' },
+        } as const;
+
+        expect(handleDuplicateTrack.describe(action, { actions: [action], actionIndex: 0 })?.inverseAction).toBeNull();
+    });
+
     it('conflicts when the source is missing and no-ops only when the prepared target already exists', () => {
         const missingSource = {
             type: 'duplicateTrack',

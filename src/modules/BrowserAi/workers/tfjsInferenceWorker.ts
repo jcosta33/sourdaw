@@ -56,17 +56,17 @@ async function initializeTfjs(): Promise<TfjsWorkerRuntime> {
         throw new Error(`DDSP requires WebGPU; TF.js selected ${tf.getBackend() || 'no backend'}`);
     }
 
-    // This file's only tfjs-core type route is the dynamic import above (#4466):
-    // every tfjs-core type here derives from that import's value, so the file
-    // holds one tfjs-core type identity even while @spotify/basic-pitch's own
+    // The only tfjs-core type route is the dynamic import above: every
+    // tfjs-core type here derives from that import's value, so the file holds
+    // one tfjs-core type identity even while @spotify/basic-pitch's own
     // internally consistent 3.21 stack coexists in the tree. Module edges carry
     // only the structural TfjsWorker* types.
     type TfjsTensor = InstanceType<(typeof tf)['Tensor']>;
     type TfjsNamedTensorMap = Record<string, TfjsTensor>;
 
     if (!rollRegistered) {
-        // Adapted from Magenta.js DDSP model.ts at immutable revision
-        // 0692eb2b79681f062c6b6dd53a0361967f298caa (Apache-2.0).
+        // Adapted from Magenta.js DDSP (Apache-2.0) at revision
+        // 0692eb2b79681f062c6b6dd53a0361967f298caa.
         converter.registerOp('Roll', (node) => {
             const input = node.inputs[0];
             if (input === undefined) {

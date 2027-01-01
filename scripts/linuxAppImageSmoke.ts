@@ -33,9 +33,9 @@ import {
 export const STARTUP_TIMEOUT_MS = 45_000;
 /** Read by nothing: it only has to survive the restart, spaces and non-ASCII included. */
 export const SMOKE_ARGUMENT = 'sourdaw smoke argument é';
-/** `electron/pluginEditorEmbedding.ts` says this only on Wayland after the X server probe failed. */
+/** The plugin editor embedding says this only on Wayland after the X server probe failed. */
 export const NO_X_SERVER_REFUSAL = 'could not connect to an X server on this computer when it started';
-/** `electron/linuxDisplayServer.ts` logs this just before it replaces the process. */
+/** The display server logs this just before it replaces the process. */
 const RESTART_LINE = '[shell] restarting on X11 so plugin editors can open';
 const X11_ARGUMENT = '--ozone-platform=x11';
 
@@ -45,7 +45,7 @@ export type BrowserProcess = {
     readonly environment: string;
 };
 
-/** The browser process as Chromium identifies it and as `/proc` shows it. */
+/** The browser process as Chromium identifies it and as the OS reports it. */
 export async function readBrowserProcess(page: Page): Promise<BrowserProcess> {
     const browser = page.context().browser();
     assert(browser !== null, 'expected a browser CDP connection to the packaged app');
@@ -127,7 +127,7 @@ export function verifyRestartedOnX11({ launch, spawned, browser, output }: Autom
     );
 }
 
-/** The size of a `/proc` environment block and how much of it survives, without any of its contents. */
+/** The size of the browser process environment block and how much of it survives, without any of its contents. */
 export function describeEnvironmentBlock(block: Buffer): string {
     const kept = block.filter((byte) => byte !== 0).length;
     return `restarted process /proc environ: ${String(block.length)} bytes, ${String(kept)} not zero`;
@@ -140,8 +140,9 @@ export async function verifyAutomaticStartup(app: PackagedApp, launch: PackagedL
 }
 
 /**
- * That the restarted process kept the session it was launched with. `/proc` no
- * longer shows it, so the harness loaded into that process reports it.
+ * That the restarted process kept the session it was launched with. The
+ * restarted process no longer exposes its environment, so the harness loaded
+ * into that process reports it.
  */
 export function verifySessionSurvivedRestart(launch: PackagedLaunchOptions, pid: number, output: string): void {
     const entries = harnessEnvironment(output, pid);

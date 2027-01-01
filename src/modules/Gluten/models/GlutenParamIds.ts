@@ -2,18 +2,16 @@
  * The project-facing id for every Gluten parameter this module authors.
  *
  * A panel control, a preset loader and a hydration field all spell the
- * camelCase id the Arrangement descriptor declares; the engine answers to the
- * snake_case name `GLUTEN_DSP_PARAM_NAMES`
- * (`src/modules/AudioEngine/models/GlutenDspParamNames.ts`) maps that id to.
- * Models constants never cross module boundaries, so this file restates the
- * camelCase half of that weld for Gluten's own authoring sites — the panel, the
- * patch loader and the project hydration bridge — and `glutenParamIds.spec.ts`
- * pins the two key sets equal. An id added to one table without the other reds
- * there instead of surfacing later as a control that writes a parameter the
- * engine silently ignores (`set_param` answers a name it does not know by
- * doing nothing).
+ * camelCase id the Arrangement descriptor declares; the engine answers to a
+ * snake_case name that a translation table maps each id to. Models constants
+ * never cross module boundaries, so this table restates the camelCase half of
+ * that weld for Gluten's own authoring sites. A parity test pins the two key
+ * sets equal. An id added to one table without the other would red that test
+ * instead of surfacing later as a control that writes a parameter the engine
+ * silently ignores (`set_param` answers a name it does not know by doing
+ * nothing).
  *
- * Order mirrors `GLUTEN_DSP_PARAM_NAMES` so the parity spec's diff reads
+ * Order mirrors the engine's parameter-name table so a parity diff reads
  * line-for-line.
  */
 export const GLUTEN_PARAM_IDS = {

@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
+import { automationStore } from '#/modules/Automation/stores';
+import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
+import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
 import { normalizeTrack, type Clip, type Track } from '../../../models/Track';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { bounceTrack, type BounceOptions } from '../bounceTrack';
 
 import type { TrackStoreState } from '../../../stores/trackStore';
@@ -126,6 +130,24 @@ function createTestAudioBuffer(): AudioBuffer {
     };
 }
 
+function createFadedEndAudioBuffer(): AudioBuffer {
+    const sampleRate = 48000;
+    const length = 2000;
+    const fadeFrames = Math.max(1, Math.floor(sampleRate * MICRO_FADE_SECONDS));
+    const channel = Float32Array.from({ length }, (_, index) => {
+        const framesLeft = length - index;
+        return framesLeft <= fadeFrames ? framesLeft / fadeFrames : 1;
+    });
+
+    return {
+        sampleRate,
+        length,
+        duration: length / sampleRate,
+        numberOfChannels: 1,
+        getChannelData: () => channel,
+    } as unknown as AudioBuffer;
+}
+
 function createAudioClip(overrides: Partial<Clip>): Clip {
     return {
         id: 'clip-1',
@@ -153,6 +175,23 @@ function createAudioTrack(overrides: Partial<Track> = {}): Track {
         clips: [createAudioClip({})],
         ...overrides,
     });
+}
+
+function takeLaneWithSpanningTake(selected: boolean): TakeLane {
+    const lane = createTakeLane('track-1');
+    lane.takes = [
+        {
+            ...createTake('clip-a', 'Spanning take', 0, 8),
+            id: 'take-span',
+            selected,
+            sourceOffsetBeats: 0,
+            passAnchorSeconds: 0,
+            passDepthSeconds: 0,
+            passSourceEndSeconds: 1,
+        },
+        { ...createTake('clip-b', 'Other take', 0, 8), id: 'take-other', selected: false },
+    ];
+    return lane;
 }
 
 function setTrackStoreState(state: TrackStoreState): void {
@@ -188,6 +227,7 @@ describe('bounceTrack', () => {
     });
 
     afterEach(() => {
+        takeLaneStore.set({ lanes: [] });
         vi.useRealTimers();
         vi.restoreAllMocks();
     });
@@ -329,6 +369,56 @@ describe('bounceTrack', () => {
 
         expect(didWrite).toBe(false);
         expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+    });
+
+    it('refuses a routed MIDI source before render, cache, history, or project work', async () => {
+        const sourceTrack = createAudioTrack({ kind: 'midi', midiOutputTrackId: 'track-2' });
+        setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+        const didWrite = await bounceTrack('track-1', {
+            includeInserts: true,
+            includeSends: true,
+            includeAutomation: true,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'replace',
+        });
+
+        expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        expect(mocks.trackStore.set).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Clear its MIDI routing'), 'warning');
+        expect(didWrite).toBe(false);
+    });
+
+    it('refuses a routed MIDI destination before render, cache, history, or project work', async () => {
+        const destinationTrack = createAudioTrack({ kind: 'midi' });
+        const sourceTrack = createAudioTrack({
+            id: 'source-track',
+            name: 'Routed source',
+            kind: 'midi',
+            midiOutputTrackId: 'track-1',
+        });
+        setTrackStoreState({ tracks: [destinationTrack, sourceTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+        const didWrite = await bounceTrack('track-1', {
+            includeInserts: true,
+            includeSends: true,
+            includeAutomation: true,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'replace',
+        });
+
+        expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        expect(mocks.trackStore.set).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Clear its MIDI routing'), 'warning');
+        expect(didWrite).toBe(false);
     });
 
     it('returns false when offline render produces no buffer', async () => {
@@ -1033,6 +1123,291 @@ describe('bounceTrack', () => {
             expect(mocks.removeAutomationLane).not.toHaveBeenCalled();
         });
 
+        it('keeps fader, pan, sends, and mixer automation live on replace when an unbaked pre-fader send is present (#9015)', async () => {
+            const gainLane: LaneFixture = { id: 'lane-gain', trackId: 'track-1', parameterId: 'gain' };
+            const panLane: LaneFixture = { id: 'lane-pan', trackId: 'track-1', parameterId: 'pan' };
+            mocks.getAutomationLanes.mockImplementation(() => [gainLane, panLane]);
+            const sends = [{ busId: 'return-bus', level: 0.75, preFader: true }];
+            const sourceTrack = createAudioTrack({
+                gain: 0.5,
+                pan: -25,
+                clips: [createAudioClip({})],
+                sends,
+            });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+            await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'replace',
+            });
+
+            expect(mocks.renderTrackOffline).toHaveBeenCalledWith(
+                sourceTrack,
+                0,
+                4,
+                expect.objectContaining({ targetMixer: 'keepLive' })
+            );
+            const replaced = mocks.trackStore.value?.tracks[0];
+            expect(replaced?.gain).toBe(0.5);
+            expect(replaced?.pan).toBe(-25);
+            expect(replaced?.sends).toEqual(sends);
+            expect(mocks.removeAutomationLane).not.toHaveBeenCalled();
+        });
+
+        it('treats a silent bounce with gain 0 and an unbaked pre-fader send as a silent bake (#9015)', async () => {
+            const sourceTrack = createAudioTrack({
+                gain: 0,
+                pan: 0,
+                clips: [createAudioClip({})],
+                sends: [{ busId: 'return-bus', level: 0.75, preFader: true }],
+            });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onScheduled?: (tally: {
+                        scheduledNotes: number;
+                        scheduledBuffers: string[];
+                        withheldDeviceTypes: string[];
+                    }) => void;
+                };
+                opts.onScheduled?.({ scheduledNotes: 1, scheduledBuffers: [], withheldDeviceTypes: [] });
+                return createTestAudioBuffer();
+            });
+
+            const didWrite = await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'replace',
+            });
+
+            // Because the unbaked pre-fader send forces keepLive (bakedFaderGain: 1),
+            // track.gain === 0 must not suppress silent-bake detection.
+            expect(didWrite).toBe(false);
+            expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('silent'), 'error');
+        });
+
+        it('keeps fader, pan, sends, and clones mixer automation onto new track when an unbaked pre-fader send is present (#9015)', async () => {
+            const fullLane = (id: string, trackId: string, parameterId: string, clipId?: string) => {
+                const lane: LaneFixture & {
+                    parameterName: string;
+                    points: Array<{ beat: number; value: number; curve: 'linear'; tension: number }>;
+                    objects: never[];
+                    visible: boolean;
+                    enabled: boolean;
+                    collapsed: boolean;
+                    minValue: number;
+                    maxValue: number;
+                } = {
+                    id,
+                    trackId,
+                    parameterId,
+                    parameterName: parameterId,
+                    points: [{ beat: 0, value: 0.5, curve: 'linear', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                };
+                if (clipId !== undefined) {
+                    lane.clipId = clipId;
+                }
+                return lane;
+            };
+            const sourceLanes = [
+                fullLane('lane-gain', 'track-1', 'gain'),
+                fullLane('lane-pan', 'track-1', 'pan'),
+                fullLane('lane-device', 'track-1', 'drive'),
+                fullLane('lane-clip', 'track-1', 'gain', 'clip-1'),
+                fullLane('lane-other', 'track-2', 'gain'),
+            ];
+            automationStore.set({ lanes: [] });
+            mocks.getAutomationLanes.mockImplementation(() => {
+                const storedLanes = automationStore.value?.lanes ?? [];
+                return [...sourceLanes, ...storedLanes];
+            });
+            const sends = [{ busId: 'return-bus', level: 0.75, preFader: true }];
+            const sourceTrack = createAudioTrack({
+                gain: 0.5,
+                pan: -25,
+                clips: [createAudioClip({})],
+                sends,
+            });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+            await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'new-track',
+            });
+
+            expect(mocks.renderTrackOffline).toHaveBeenCalledWith(
+                sourceTrack,
+                0,
+                4,
+                expect.objectContaining({ targetMixer: 'keepLive' })
+            );
+            const newTrack = mocks.trackStore.value?.tracks[1];
+            expect(newTrack?.gain).toBe(0.5);
+            expect(newTrack?.pan).toBe(-25);
+            expect(newTrack?.sends).toEqual(sends);
+
+            const clonedLanes = (automationStore.value?.lanes ?? []).filter((lane) => lane.trackId === newTrack?.id);
+            expect(clonedLanes).toHaveLength(2);
+            expect(clonedLanes.map((lane) => lane.parameterId)).toEqual(['gain', 'pan']);
+            expect(clonedLanes.every((lane) => lane.clipId === undefined)).toBe(true);
+            expect(clonedLanes.every((lane) => lane.id !== 'lane-gain' && lane.id !== 'lane-pan')).toBe(true);
+
+            const clonedIds = clonedLanes.map((lane) => lane.id);
+            const [, undo, redo] = getFirstUndoEntry();
+            undo();
+            expect(mocks.removeAutomationLane.mock.calls.map((call) => call[0])).toEqual(clonedIds);
+            redo();
+            expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(clonedLanes);
+        });
+
+        it('still bakes and commits fader and pan on replace with a post-fader send when includeSends is false (#9015)', async () => {
+            const sourceTrack = createAudioTrack({
+                gain: 0.5,
+                pan: -25,
+                clips: [createAudioClip({})],
+                sends: [{ busId: 'return-bus', level: 0.5, preFader: false }],
+            });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+            await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'replace',
+            });
+
+            const renderOptions = mocks.renderTrackOffline.mock.calls[0]?.[3] as { targetMixer?: string } | undefined;
+            expect(renderOptions?.targetMixer).not.toBe('keepLive');
+            const replaced = mocks.trackStore.value?.tracks[0];
+            expect(replaced?.gain).toBe(1);
+            expect(replaced?.pan).toBe(0);
+        });
+
+        it('still bakes, commits fader and pan, and clears sends on replace with a pre-fader send when includeSends is true (#9015)', async () => {
+            const sourceTrack = createAudioTrack({
+                gain: 0.5,
+                pan: -25,
+                clips: [createAudioClip({})],
+                sends: [{ busId: 'return-bus', level: 0.75, preFader: true }],
+            });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+            await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: true,
+                includeAutomation: true,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'replace',
+            });
+
+            const renderOptions = mocks.renderTrackOffline.mock.calls[0]?.[3] as { targetMixer?: string } | undefined;
+            expect(renderOptions?.targetMixer).not.toBe('keepLive');
+            const replaced = mocks.trackStore.value?.tracks[0];
+            expect(replaced?.gain).toBe(1);
+            expect(replaced?.pan).toBe(0);
+            expect(replaced?.sends).toEqual([]);
+        });
+
+        it('retains fader/pan and clones mixer automation onto new track when includeAutomation is false (#9015)', async () => {
+            const fullLane = (id: string, trackId: string, parameterId: string, clipId?: string) => {
+                const lane: LaneFixture & {
+                    parameterName: string;
+                    points: Array<{ beat: number; value: number; curve: 'linear'; tension: number }>;
+                    objects: never[];
+                    visible: boolean;
+                    enabled: boolean;
+                    collapsed: boolean;
+                    minValue: number;
+                    maxValue: number;
+                } = {
+                    id,
+                    trackId,
+                    parameterId,
+                    parameterName: parameterId,
+                    points: [{ beat: 0, value: 0.5, curve: 'linear', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                };
+                if (clipId !== undefined) {
+                    lane.clipId = clipId;
+                }
+                return lane;
+            };
+            const sourceLanes = [
+                fullLane('lane-gain', 'track-1', 'gain'),
+                fullLane('lane-pan', 'track-1', 'pan'),
+                fullLane('lane-device', 'track-1', 'drive'),
+                fullLane('lane-clip', 'track-1', 'gain', 'clip-1'),
+                fullLane('lane-other', 'track-2', 'gain'),
+            ];
+            automationStore.set({ lanes: [] });
+            mocks.getAutomationLanes.mockImplementation(() => {
+                const storedLanes = automationStore.value?.lanes ?? [];
+                return [...sourceLanes, ...storedLanes];
+            });
+            const sourceTrack = createAudioTrack({
+                gain: 0.5,
+                pan: -25,
+                clips: [createAudioClip({})],
+            });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+            await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: false,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'new-track',
+            });
+
+            const newTrack = mocks.trackStore.value?.tracks[1];
+            expect(newTrack?.gain).toBe(0.5);
+            expect(newTrack?.pan).toBe(-25);
+
+            const clonedLanes = (automationStore.value?.lanes ?? []).filter((lane) => lane.trackId === newTrack?.id);
+            expect(clonedLanes).toHaveLength(2);
+            expect(clonedLanes.map((lane) => lane.parameterId)).toEqual(['gain', 'pan']);
+            expect(clonedLanes.every((lane) => lane.clipId === undefined)).toBe(true);
+            expect(clonedLanes.every((lane) => lane.id !== 'lane-gain' && lane.id !== 'lane-pan')).toBe(true);
+
+            const clonedIds = clonedLanes.map((lane) => lane.id);
+            const [, undo, redo] = getFirstUndoEntry();
+            undo();
+            expect(mocks.removeAutomationLane.mock.calls.map((call) => call[0])).toEqual(clonedIds);
+            redo();
+            expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(clonedLanes);
+        });
+
         it('clears the replaced track sends when the bounce captured the returns', async () => {
             const sourceTrack = createAudioTrack({
                 clips: [createAudioClip({})],
@@ -1126,6 +1501,78 @@ describe('bounceTrack', () => {
             const withoutPreEdge = mocks.trackStore.value?.tracks[0]?.clips[0];
             expect(withoutPreEdge?.skipMicroFadeIn).toBe(true);
             expect(withoutPreEdge?.skipMicroFadeOut).toBe(true);
+        });
+
+        it('omits the right-edge skip flag when the effective take programme ends before the bounce end', async () => {
+            const sourceTrack = createAudioTrack({
+                clips: [
+                    createAudioClip({ id: 'clip-a', startBeat: 0, endBeat: 8 }),
+                    createAudioClip({ id: 'clip-b', startBeat: 0, endBeat: 8 }),
+                ],
+            });
+            // The selected take's [0,8] region masks clip-b, while its placed pass ends at
+            // beat 2, so the effective programme ends before the bounce end. Raw clips
+            // would still end at the bounce end, so this observes the comped programme.
+            takeLaneStore.set({ lanes: [takeLaneWithSpanningTake(true)] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                return createFadedEndAudioBuffer();
+            });
+            const bounceOptions = {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off' as const,
+                tailHandling: 'off' as const,
+                destination: 'replace' as const,
+            };
+
+            expect(await bounceTrack('track-1', bounceOptions)).toBe(true);
+
+            const bounced = mocks.trackStore.value?.tracks[0]?.clips.find((clip) =>
+                clip.id.startsWith('bounced-clip-')
+            );
+            expect(bounced).toBeDefined();
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeOut')).toBe(false);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeIn')).toBe(false);
+        });
+
+        it('keeps the right-edge skip flag when no take is selected', async () => {
+            const sourceTrack = createAudioTrack({
+                clips: [
+                    createAudioClip({ id: 'clip-a', startBeat: 0, endBeat: 4 }),
+                    createAudioClip({ id: 'clip-b', startBeat: 0, endBeat: 8 }),
+                ],
+            });
+            takeLaneStore.set({ lanes: [takeLaneWithSpanningTake(false)] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                return createFadedEndAudioBuffer();
+            });
+            const bounceOptions = {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off' as const,
+                tailHandling: 'off' as const,
+                destination: 'replace' as const,
+            };
+
+            expect(await bounceTrack('track-1', bounceOptions)).toBe(true);
+
+            const bounced = mocks.trackStore.value?.tracks[0]?.clips.find((clip) =>
+                clip.id.startsWith('bounced-clip-')
+            );
+            expect(bounced?.skipMicroFadeOut).toBe(true);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeIn')).toBe(false);
         });
     });
 });

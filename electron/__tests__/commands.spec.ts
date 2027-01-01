@@ -1,13 +1,11 @@
 /**
- * The exposed and denied command sets, re-derived from Rust at test time
- * (AC-003).
+ * The exposed and denied command sets, re-derived from Rust at test time.
  *
  * A list of names copied into TypeScript is only as good as the check that it
  * still matches the thing it mirrors. So the registered surface is not taken
- * from `electron/commands.ts` at its word: it is re-derived from the addon's
- * own `#[napi]` items in every file under `crates/sourdaw-native/src/addon/`. A command
- * added, removed or renamed on the Rust side fails here rather than at the
- * moment a musician invokes it.
+ * from `EXPOSED_COMMANDS` and `DENIED_COMMANDS` at their word: it is re-derived
+ * from the addon's own `#[napi]` items. A command added, removed or renamed on
+ * the native side fails here rather than at the moment a musician invokes it.
  *
  * Which registered commands the renderer may invoke is the product decision
  * `EXPOSED_COMMANDS` records — there is no second manifest to derive it from.
@@ -43,13 +41,12 @@ const matches = (source: string, pattern: RegExp): string[] =>
 
 const sorted = (names: readonly string[]): string[] => [...new Set(names)].sort();
 
-/** The directory every file the Node addon publishes `#[napi]` items from lives in. */
 const ADDON_SOURCE_DIRECTORY = 'crates/sourdaw-native/src/addon';
 
 /**
- * Every Rust source under the addon directory, concatenated: a `#[napi]` item
- * is published from whichever file defines it, so reading `mod.rs` alone
- * would let an item in any other file escape the partition.
+ * Every Rust source of the addon, concatenated: a `#[napi]` item
+ * is published from whichever file defines it, so reading one file alone
+ * would let an item in another file escape the partition.
  */
 const readAddonSources = (directory: string = ADDON_SOURCE_DIRECTORY): string =>
     readdirSync(directory, { withFileTypes: true })
@@ -63,7 +60,6 @@ const readAddonSources = (directory: string = ADDON_SOURCE_DIRECTORY): string =>
         })
         .join('\n');
 
-/** Every method the Node addon publishes, from its `#[napi]` items. */
 const addonMethods = (): string[] =>
     sorted(matches(readAddonSources(), /#\[napi[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*pub (?:async )?fn (\w+)/gu));
 
@@ -76,18 +72,12 @@ const addonMethods = (): string[] =>
  * registered set by default and must be triaged here explicitly to escape the
  * exposed/denied partition.
  *
- * The scan-worker leaf entry point used to be one of these, reached through a
- * `#[napi] run_plugin_scan_worker` wrapper; it is now
- * `sourdaw-plugin-scan-helper`, a standalone executable outside the addon
- * entirely, and publishes nothing here to plumb.
- *
  * `stop_plugin_scan_helpers` is the scan utility's own terminate path, called
- * by `scanWorker.ts` as that process is told to exit, so the renderer has no
+ * by the scan worker as that process is told to exit, so the renderer has no
  * reason to reach it.
  *
- * `gpu_memory_budget` (`addon/gpu.rs`) is a property of the machine the main
- * process reads for itself (`readGpuMemoryBudget` in `electron/native.ts`),
- * outside the command router; the renderer never asks for it.
+ * `gpu_memory_budget` is a property of the machine the main process reads for
+ * itself, outside the command router; the renderer never asks for it.
  */
 const ADDON_PLUMBING: ReadonlySet<string> = new Set([
     'with_runtime_scope_v1',
@@ -103,14 +93,13 @@ const ADDON_PLUMBING: ReadonlySet<string> = new Set([
     'stop_plugin_scan_helpers',
 ]);
 
-/** Every command the product registers: the addon surface minus plumbing. */
 const registeredCommands = (): string[] => addonMethods().filter((name) => !ADDON_PLUMBING.has(name));
 
-/** The renderer's copy of the argument table, at the one path it lives at. */
 const SEAM_TABLE_PATH = join('src', 'utils', 'sourdawCommandArguments.ts');
 
 describe('the Electron command surface', () => {
     it.each([
+        'capture_grouped_project_take',
         'capture_project_take',
         'collab_apply_change',
         'collab_create_project',
@@ -136,22 +125,20 @@ describe('the Electron command surface', () => {
     });
 
     it('grants only commands with a production caller', { timeout: WHOLE_TREE_SCAN_TIMEOUT_MS }, async () => {
-        // The capability file died with the Tauri shell, so minimality is the
-        // check that remains: an exposed command nothing in `src/` invokes is
-        // pure attack surface and fails here until a caller exists.
+        // Minimality is the check: an exposed command nothing in the renderer
+        // invokes is pure attack surface and fails here until a caller exists.
         //
-        // A string mention is a weak proxy for a caller (jcosta33/sourdaw#2221):
-        // this check passes on any quoted occurrence, reachable or not. An
-        // exposure therefore also needs the call chain verified by hand and
-        // recorded in the exposing commit.
+        // A string mention is a weak proxy for a caller: this check passes on
+        // any quoted occurrence, reachable or not. An exposure therefore also
+        // needs the call chain verified by hand and recorded in the exposing
+        // commit.
         const productionSource = await readProductionTypescript('src', (path) => path === SEAM_TABLE_PATH);
-        // The seam table's own quoted command names would satisfy every
-        // membership check below regardless of whether a real caller exists,
-        // so its exclusion from the scan is load-bearing: prove it is still
-        // in effect rather than trusting the walk's skip silently.
-        // The identifier alone is the wrong probe — `desktopBridge.ts` is a
-        // legitimate production caller and imports it by name — so this
-        // matches the *declaration*, which only the seam table itself carries.
+        // `SOURDAW_COMMAND_ARGUMENTS` carries quoted command names that would
+        // satisfy every membership check below regardless of whether a real
+        // caller exists, so its exclusion from the scan is load-bearing: prove it
+        // is still in effect rather than trusting the walk's skip silently.
+        // The identifier alone is the wrong probe — a legitimate production
+        // caller imports it by name — so this matches the *declaration* itself.
         expect(productionSource, 'the seam table is back in the caller scan').not.toMatch(
             /export const SOURDAW_COMMAND_ARGUMENTS/u
         );
@@ -197,7 +184,7 @@ describe('the Electron command surface', () => {
     it('keeps grant_plugin_folder denied while its list and revoke commands stay exposed', () => {
         // Granting widens the roots a scan loads plugin code from, so only the
         // main-process picker may call it, with the path its own dialog
-        // returned (#6574). Listing and revoking can only report or narrow.
+        // returned. Listing and revoking can only report or narrow.
         expect(DENIED_COMMANDS).toContain('grant_plugin_folder');
         expect(EXPOSED_COMMANDS).not.toContain('grant_plugin_folder');
         expect(isExposedCommand('grant_plugin_folder')).toBe(false);
@@ -215,11 +202,11 @@ describe('the Electron command surface', () => {
     });
 
     it('keeps shell runtime code out of the renderer tree', { timeout: WHOLE_TREE_SCAN_TIMEOUT_MS }, async () => {
-        // Only the specs may reach into `src/` (this file cross-checks the
-        // renderer's seam table, through the explicit relative import at the
-        // top). `electron/tsconfig.json` carries no `paths` alias, so `#/` is
-        // unresolvable in the shell to begin with; this pin is what keeps
-        // either route from becoming a runtime dependency on the renderer.
+        // Only tests may reach into the renderer (this file cross-checks the
+        // renderer's `SOURDAW_COMMAND_ARGUMENTS`, through the explicit relative
+        // import at the top). The shell defines no `paths` alias, so `#/` is
+        // unresolvable in the shell to begin with; this pin is what keeps either
+        // route from becoming a runtime dependency on the renderer.
         const shellSource = await readProductionTypescript('electron');
 
         expect(shellSource).not.toMatch(/from\s+'#\//u);
@@ -227,12 +214,12 @@ describe('the Electron command surface', () => {
     });
 
     it('scans a shell file that shares the seam table filename', async () => {
-        // The seam-table exclusion belongs to the `src` caller scan alone. Held
-        // in the shared walk it would also exempt a shell file of that name
-        // from the pin above, where an exclusion can only hide a breach — and
-        // a shell-side copy of the argument table is exactly the file that
-        // would arrive under that name. Run against a throwaway tree so the
-        // pin's real inputs are never disturbed.
+        // The renderer-only exclusion belongs to the renderer caller scan alone.
+        // Held in the shared walk it would also exempt a shell file of that name
+        // from the pin above, where an exclusion can only hide a breach — and a
+        // shell-side copy of the renderer data is exactly the file that would
+        // arrive under that name. Run against a throwaway tree so the pin's real
+        // inputs are never disturbed.
         const directory = mkdtempSync(join(tmpdir(), 'sourdaw-shell-scan-'));
 
         try {
@@ -265,10 +252,10 @@ describe('addon method naming', () => {
     });
 
     it('publishes the plugin-window host methods the shell registers against', () => {
-        // pluginGui.ts dereferences these by their napi camelCase names, and
-        // its deliberate stale-addon tolerance turns a rename into silently
-        // unavailable plugin editors rather than a failing test — so the
-        // names are pinned here against the Rust source.
+        // The plugin-window host dereferences these by their napi camelCase
+        // names, and its deliberate stale-addon tolerance turns a rename into
+        // silently unavailable plugin editors rather than a failing test — so
+        // the names are pinned here against the Rust source.
         const published = new Set(addonMethods());
 
         expect(published.has('register_plugin_window_host')).toBe(true);
@@ -365,9 +352,9 @@ const addonSignatures = (): ReadonlyMap<string, AddonSignature> => {
  * What each exposed command's positional arguments are, in order.
  *
  * `SourdawBridge` takes a positional array, so this order *is* the contract
- * every renderer call site is written against. Under Tauri's named-argument
- * `invoke` a transposition was unrepresentable; here `load_plugin`'s leading
- * `plugin_id, instance_id` pair and `provider_gateway_request`'s consecutive `String`
+ * every renderer call site is written against. A named-argument call could not
+ * express a transposition, but here `load_plugin`'s leading `plugin_id,
+ * instance_id` pair and `provider_gateway_request`'s consecutive `String`
  * parameters would be accepted swapped by napi-rs deserialization without a
  * word, and surface as a plugin that will not load or a request signed with the
  * wrong key.
@@ -389,6 +376,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['arm_recording', ['instance_id', 'threshold', 'target_pad', 'max_duration_secs', 'expected_incarnation']],
     ['arm_retrospective_capture', ['track_id', 'channels']],
     ['begin_export_file', ['path']],
+    ['begin_graph_offline', ['batch', 'frames', 'sample_rate', 'render_id', 'prints_compensation_head']],
     ['begin_levain_bank', ['bank_key', 'instrument_id']],
     ['cancel_graph_offline', ['render_id']],
     ['cancel_provider_gateway_request', ['request_id']],
@@ -408,6 +396,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['detect_onsets', ['instance_id', 'sample_id', 'algorithm']],
     ['detect_smart_loop_points', ['instance_id', 'sample_id']],
     ['disarm_retrospective_capture', []],
+    ['engine_master_pcm_chunk', ['max_frames', 'reset']],
     ['engine_rt_diagnostics', []],
     ['engine_transport_position', []],
     ['engine_transport_set_maps', ['maps']],
@@ -425,8 +414,9 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['list_midi_inputs', []],
     ['load_cached_whisper_model', []],
     ['load_plugin', ['plugin_id', 'instance_id', 'reload']],
-    ['load_sample', ['instance_id', 'file_path']],
+    ['load_sample', ['instance_id', 'file_path', 'expected_incarnation']],
     ['map_graph_batch', ['prior', 'batch', 'sample_rate', 'session']],
+    ['next_graph_offline_section', ['render_id']],
     ['open_midi_input', ['port_index']],
     ['open_plugin_gui', ['instance_id']],
     ['open_provider_gateway_session', ['adapter_id', 'origin', 'credential_source', 'credential']],
@@ -461,6 +451,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
 
 describe('positional argument contract', () => {
     it.each([
+        'capture_grouped_project_take',
         'capture_project_take',
         'collab_apply_change',
         'collab_create_project',
@@ -504,8 +495,8 @@ describe('positional argument contract', () => {
     });
 
     it('matches the renderer seam table, so the seam orders arguments by the same contract', () => {
-        // The renderer cannot import `electron/**`, so the seam keeps its own
-        // copy of this table; this equality is what keeps the copy honest.
+        // The renderer cannot import the shell, so each side states the argument
+        // order independently; this equality is what keeps them honest.
         const bySortedName = (entries: ReadonlyMap<string, readonly string[]>): [string, readonly string[]][] =>
             [...entries.entries()].sort(([a], [b]) => a.localeCompare(b));
 

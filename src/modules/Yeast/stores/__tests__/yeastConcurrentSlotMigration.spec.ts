@@ -9,7 +9,8 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { type YeastProcessorInfo, type YeastState } from '../../models/YeastState';
-import { createYeastAutomergeStorage, LEGACY_SHARED_RACK_DEVICE_ID } from '../yeastAutomergeStorage';
+import { createYeastAutomergeStorage } from '../yeastAutomergeStorage';
+import { LEGACY_SHARED_RACK_DEVICE_ID } from '../yeastRackSlotFormat';
 
 type RootDocument = { yeast?: unknown };
 type TestPort = NonNullable<Parameters<typeof configureAutomergeStoragePort>[0]>;

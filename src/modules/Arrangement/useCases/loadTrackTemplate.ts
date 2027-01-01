@@ -53,7 +53,12 @@ export function loadTrackTemplate(templateId: string): void {
     const applied = {
         ...track,
         devices,
-        sends: template.sends.map((send) => ({ ...send })),
+        midiFx: template.midiFx.map((effect) => ({
+            ...effect,
+            id: `midifx-${crypto.randomUUID()}`,
+            parameterValues: structuredClone(effect.parameterValues),
+        })),
+        sends: structuredClone(template.sends),
         gain: template.gain,
         pan: template.pan,
         color: template.color,

@@ -637,6 +637,7 @@ describe('track templates with Yeast', () => {
                 name: 'Legacy',
                 category: 'User',
                 trackKind: 'midi',
+                midiFx: [],
                 devices: [{ id: 'old-yeast', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
                 sends: [],
                 gain: 1,

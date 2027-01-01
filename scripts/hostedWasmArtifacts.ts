@@ -22,15 +22,16 @@ import {
     type HostedWasmSourceContext,
 } from './hostedWasmSourceContext.ts';
 import { assertCanonicalArtifactPath, hostedWasmOutputLimit, readHostedArtifactZip } from './hostedWasmZip.ts';
-import { wasmArtifacts, type WasmManifest } from './wasm-artifacts.ts';
+import { wasmArtifacts } from './wasm-artifacts.ts';
 
-const supportedIds = ['scoring', 'proof-chamber', 'daw-dsp'] as const;
+export const hostedWasmSupportedIds = ['scoring', 'proof-chamber', 'daw-dsp', 'daw-wasm-decoder'] as const;
+const supportedIds = hostedWasmSupportedIds;
 const manifestPath = 'public/wasm/manifest.json';
 const outputLimit = hostedWasmOutputLimit;
-const hashPattern = /^sha256:[a-f0-9]{64}$/;
 const shaPattern = /^[a-f0-9]{40}$/;
 export const sharedInputs: ReadonlySet<string> = new Set([
     '.cargo/config.toml',
+    'scripts/buildWasmPackage.ts',
     '.github/workflows/wasm-artifacts.yml',
     'scripts/hostedWasmArtifacts.ts',
     'scripts/hostedWasmSourceContext.ts',
@@ -52,6 +53,7 @@ export const generators: Readonly<Record<string, string>> = {
     'proof-chamber': 'scripts/gen-proof-chamber-worklet.ts',
     'daw-dsp': 'scripts/gen-daw-dsp-worklet.ts',
 };
+
 type Command = (command: string, args: string[]) => void;
 type Capture = (command: string, args: string[]) => string;
 type BuildIdentity = {
@@ -79,7 +81,7 @@ type BuildReceipt = BuildIdentity & {
     files: Record<string, string>;
 };
 function packageSpec(id: string) {
-    if (!supportedIds.some((supported) => supported === id)) {
+    if (!(supportedIds as readonly string[]).includes(id)) {
         throw new Error(`Unsupported hosted WASM package: ${id}`);
     }
     const spec = wasmArtifacts.packages.find((candidate) => candidate.id === id);
@@ -88,48 +90,61 @@ function packageSpec(id: string) {
     }
     return spec;
 }
-export function selectHostedWasmPackages(input: {
-    manifest: WasmManifest;
-    sourceHashes: Record<string, string>;
-    changedPaths: string[];
-}): string[] {
-    const sharedChange = input.changedPaths.some((path) => sharedInputs.has(path));
-    const selected: string[] = [];
-    for (const spec of wasmArtifacts.packages) {
-        const recorded = input.manifest.packages[spec.id];
-        const live = input.sourceHashes[spec.id];
-        if (
-            !recorded ||
-            recorded.crate !== spec.crateDir ||
-            !hashPattern.test(recorded.crateSourceHash) ||
-            !live ||
-            !hashPattern.test(live)
-        ) {
-            throw new Error(`Invalid WASM source provenance for ${spec.id}`);
+export type WasmRebuildSelectionInput = {
+    changedPaths: readonly string[];
+    closureChanged: ReadonlySet<string>;
+};
+
+/**
+ * Select packages whose generated output must be rebuilt. Inputs changed is
+ * derived from Git only: `closureChanged` is the set of packages whose input
+ * closure differs between the PR merge-base and head. Shared generation inputs,
+ * a package's generator file, any changed declared output and the shared
+ * manifest remain explicit selection triggers; a manifest-only change
+ * conservatively selects every package in `supported`. A changed package
+ * outside `supported` fails explicitly rather than being silently skipped.
+ */
+export function selectWasmPackagesForRebuild(input: WasmRebuildSelectionInput, supported: readonly string[]): string[] {
+    const known = new Set(wasmArtifacts.packages.map((spec) => spec.id));
+    for (const id of supported) {
+        if (!known.has(id)) {
+            throw new Error(`Unknown WASM package: ${id}`);
         }
-        if (!supportedIds.some((id) => id === spec.id) && live !== recorded.crateSourceHash) {
+    }
+    for (const id of input.closureChanged) {
+        if (!known.has(id)) {
+            throw new Error(`Unknown WASM package closure: ${id}`);
+        }
+    }
+    const supportedSet = new Set(supported);
+    const changedArtifacts = new Set<string>();
+    for (const spec of wasmArtifacts.packages) {
+        if (spec.artifacts.some((artifact) => input.changedPaths.includes(artifact))) {
+            changedArtifacts.add(spec.id);
+        }
+    }
+    for (const spec of wasmArtifacts.packages) {
+        const changed = input.closureChanged.has(spec.id) || changedArtifacts.has(spec.id);
+        if (changed && !supportedSet.has(spec.id)) {
             throw new Error(`Unsupported stale WASM package: ${spec.id}; this workflow cannot rebuild it`);
         }
     }
-    for (const id of supportedIds) {
-        const spec = packageSpec(id);
-        const recorded = input.manifest.packages[id];
-        const live = input.sourceHashes[id];
-        if (
-            !recorded ||
-            recorded.crate !== spec.crateDir ||
-            !hashPattern.test(recorded.crateSourceHash) ||
-            !live ||
-            !hashPattern.test(live)
-        ) {
-            throw new Error(`Invalid WASM source provenance for ${id}`);
-        }
-        if (sharedChange || input.changedPaths.includes(generators[id]!) || live !== recorded.crateSourceHash) {
-            selected.push(id);
-        }
-    }
-    return selected;
+    const sharedChange = input.changedPaths.some((path) => sharedInputs.has(path));
+    const manifestChange = input.changedPaths.includes(manifestPath);
+    return supported.filter(
+        (id) =>
+            sharedChange ||
+            manifestChange ||
+            input.changedPaths.includes(generators[id] ?? '') ||
+            input.closureChanged.has(id) ||
+            changedArtifacts.has(id)
+    );
 }
+
+export function selectHostedWasmPackages(input: WasmRebuildSelectionInput): string[] {
+    return selectWasmPackagesForRebuild(input, supportedIds);
+}
+
 function required(env: NodeJS.ProcessEnv, key: string, pattern: RegExp): string {
     const value = env[key];
     if (!value || !pattern.test(value)) {
@@ -174,10 +189,14 @@ function changedWorktreePaths(capture: Capture): string[] {
         capture('git', ['ls-files', '--others', '--exclude-standard', '-z']),
     ].flatMap((output) => output.split('\0').filter(Boolean));
 }
+export type ClosureChangeReader = (baseRevision: string, headRevision: string) => ReadonlySet<string>;
+
 export function planHostedWasmBuild(
     identity: BuildIdentity,
     capture: Capture = captureAt(wasmArtifacts.repoRoot),
-    source: HostedWasmSourceContext = { root: wasmArtifacts.repoRoot, toolkit: wasmArtifacts }
+    source: HostedWasmSourceContext = { root: wasmArtifacts.repoRoot, toolkit: wasmArtifacts },
+    readClosureChanges: ClosureChangeReader = (baseRevision, headRevision) =>
+        wasmArtifacts.changedWasmCrateClosures(baseRevision, headRevision, source.root)
 ): string[] {
     assertHead(capture, identity.headSha);
     if (changedWorktreePaths(capture).length > 0) {
@@ -190,11 +209,8 @@ export function planHostedWasmBuild(
     const changedPaths = capture('git', ['diff', '--name-only', '-z', mergeBase, identity.headSha])
         .split('\0')
         .filter(Boolean);
-    const manifest = source.toolkit.readManifest();
-    const sourceHashes = Object.fromEntries(
-        source.toolkit.packages.map((spec) => [spec.id, source.toolkit.hashCrateClosure(spec.crateDir)])
-    );
-    return selectHostedWasmPackages({ manifest, sourceHashes, changedPaths });
+    const closureChanged = readClosureChanges(mergeBase, identity.headSha);
+    return selectHostedWasmPackages({ changedPaths, closureChanged });
 }
 export function hostedArtifactPaths(selected: readonly string[]): string[] {
     if (new Set(selected).size !== selected.length) {
@@ -325,7 +341,7 @@ export function buildHostedWasmArtifacts(input: {
     for (const id of input.selected) {
         run('pnpm', [packageSpec(id).buildScript]);
     }
-    run('pnpm', ['wasm:manifest', ...input.selected.flatMap((id) => ['--package', id])]);
+    run('pnpm', ['wasm:manifest']);
     run('pnpm', ['wasm:verify']);
     assertHead(capture, input.identity.headSha);
     const unexpected = changedWorktreePaths(capture).filter((path) => !allowed.includes(path));

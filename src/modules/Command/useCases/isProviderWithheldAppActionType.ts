@@ -1,4 +1,5 @@
 import { executableAppActionDescriptorByType, isExecutableAppActionType } from './executableAppActionRegistry';
+import { type ExecutableAppActionDescriptor } from './executableDescriptors/sharedDescriptorParts';
 
 /**
  * Whether a provider-authored command list or transform emit must refuse this action type: the
@@ -8,6 +9,9 @@ export function isProviderWithheldAppActionType(actionType: string): boolean {
     if (!isExecutableAppActionType(actionType)) {
         return false;
     }
-    const descriptor = executableAppActionDescriptorByType.get(actionType);
-    return descriptor !== undefined && 'discoverability' in descriptor && descriptor.discoverability === 'withheld';
+    return isWithheld(executableAppActionDescriptorByType.get(actionType));
+}
+
+function isWithheld(descriptor: ExecutableAppActionDescriptor | undefined): boolean {
+    return descriptor?.discoverability === 'withheld';
 }

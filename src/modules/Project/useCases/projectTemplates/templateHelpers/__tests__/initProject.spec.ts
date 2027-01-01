@@ -47,13 +47,13 @@ describe('initProject', () => {
     });
 
     it('does not signal workspace-ready — the async template build has not settled yet', () => {
-        // Red-first (CC-10, ready-before-settle): initProject runs at the START of
-        // an async template build, before finalizeTemplate commits the tracks and
-        // selection. If it latched `initialized` (workspace-ready) here, the
-        // launch overlay would exit while those writes are still in flight, and the
-        // template's late-landing setTrackState would clobber whatever track the
-        // user clicked in that window (see devices.spec.ts:11 under contention).
-        // The ready latch belongs to createFromTemplate, after the action commits.
+        // initProject runs at the START of an async template build, before
+        // finalizeTemplate commits the tracks and selection. If it latched
+        // `initialized` (workspace-ready) here, the launch overlay would exit
+        // while those writes are still in flight, and the template's late-landing
+        // setTrackState would clobber whatever track the user clicked in that
+        // window. The ready latch belongs to createFromTemplate, after the
+        // action commits.
         initProject({ name: 'EDM', bpm: 128 });
 
         expect(mocks.projectSet).toHaveBeenCalledOnce();
@@ -67,8 +67,8 @@ describe('initProject', () => {
     it('seeds the template transport from non-default Recording preferences', () => {
         // Every shipped template builds its transport through initProject, so
         // the full-state replace here is the one place the preference seed
-        // would be silently dropped (#4673): non-default Recording preferences
-        // must survive the template's tempo/time-signature overrides.
+        // would be silently dropped: non-default Recording preferences must
+        // survive the template's tempo/time-signature overrides.
         preferencesStore.set({ ...defaultPreferences, recordCountIn: 2, preRollEnabled: true, preRollBars: 1 });
 
         initProject({ name: 'EDM', bpm: 128 });

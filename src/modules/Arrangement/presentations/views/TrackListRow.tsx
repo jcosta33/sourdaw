@@ -1,6 +1,7 @@
-import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
+import { type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { isKeyboardEditableTarget } from '#/modules/CommandInterface/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import {
@@ -10,6 +11,7 @@ import {
     VARIATION_LANE_HEIGHT,
 } from '../../models/TimelineTrackExtent';
 import { type Track } from '../../models/Track';
+import { isFromOutsideElement } from '../helpers/isFromOutsideElement';
 
 import { TrackHeader } from './TrackHeader';
 import { openTrackMenu } from './TrackHeader/openTrackMenu';
@@ -61,6 +63,17 @@ function handleMenuKey(event: KeyboardEvent<HTMLDivElement>): void {
     }
 }
 
+/**
+ * Left to the browser, a dropped file opens in place of the app. Anything else dragged over a text
+ * field is the field's to take.
+ */
+function handleOutsideDrag(event: DragEvent<HTMLDivElement>): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (event.dataTransfer.types.includes('Files') || !isKeyboardEditableTarget(target)) {
+        event.preventDefault();
+    }
+}
+
 /** Name of one lane under a track, on the row's own sheet and lined up with the track's name. */
 const SUB_ROW_CLASS =
     'box-border flex items-center overflow-hidden border-b border-recess-cut bg-surface-panel pl-[14px] pr-[9px] text-[11px] text-text-tertiary';
@@ -109,20 +122,35 @@ export function TrackListRow({
                     onKeyDown={handleMenuKey}
                     onPointerMove={handleNamePointerMove}
                     onDragStart={(event) => {
+                        if (isFromOutsideElement(event)) {
+                            return;
+                        }
                         event.dataTransfer.setData('text/plain', track.id);
                         event.dataTransfer.effectAllowed = 'move';
                         onDragStart();
                     }}
                     onDragOver={(event) => {
+                        if (isFromOutsideElement(event)) {
+                            handleOutsideDrag(event);
+                            return;
+                        }
                         event.preventDefault();
                         event.dataTransfer.dropEffect = 'move';
                         onDragOver();
                     }}
                     onDrop={(event) => {
+                        if (isFromOutsideElement(event)) {
+                            handleOutsideDrag(event);
+                            return;
+                        }
                         event.preventDefault();
                         onDrop();
                     }}
-                    onDragEnd={onDragEnd}
+                    onDragEnd={(event) => {
+                        if (!isFromOutsideElement(event)) {
+                            onDragEnd();
+                        }
+                    }}
                     data-track-id={track.id}
                     data-drop-target={isDragOver ? true : undefined}
                     // `main.css` outlines the focused row inside its ground.
@@ -144,7 +172,7 @@ export function TrackListRow({
                     ))}
                 </div>
             </TooltipTrigger>
-            <TooltipContent side="right" align="start" sideOffset={4}>
+            <TooltipContent side="right" align="start">
                 <span className="block">{track.name}</span>
                 <span className="block text-muted-foreground">Double-click to rename</span>
             </TooltipContent>

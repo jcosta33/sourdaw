@@ -3,11 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { MomentaryLUFS } from '../MomentaryLUFS';
 
 /**
- * The BS.1770-4 reference-tone suite, restated from the Rust meter's own
- * (`a_minus_23_dbfs_stereo_tone_reads_minus_23_lufs` in
- * crates/daw-dsp/src/proof/metering.rs): a 48 kHz 1 kHz sine at -23 dBFS on
- * both channels of a stereo programme must read -23.0 LUFS. The old path this
- * replaces measured that tone at -41.96.
+ * The BS.1770-4 reference-tone suite, restated from the Rust meter's own: a
+ * 48 kHz 1 kHz sine at -23 dBFS on both channels of a stereo programme must
+ * read -23.0 LUFS.
  */
 
 const SAMPLE_RATE = 48_000;
@@ -72,16 +70,14 @@ describe('MomentaryLUFS — BS.1770-4 reference tones', () => {
 
     it('reads a -23 dBFS stereo tone at 100 Hz with the K-weighting gain the standard states there', () => {
         // Expected: -23 dBFS - 1.1335 dB (K gain at 100 Hz) - 0.691 offset
-        // = -24.82. The one-pole fake this replaces read 100 Hz some 16 LU
-        // off its 1 kHz reading; K-weighting dips under 2 LU there.
+        // = -24.82.
         const measured = momentaryOf(peakAmplitude(-23), 100);
         expect(Math.abs(measured - (-23 + K_GAIN_DB.at100Hz - 0.691))).toBeLessThanOrEqual(TOLERANCE_LU);
     });
 
     it('reads a -23 dBFS stereo tone at 10 kHz with the K-weighting gain the standard states there', () => {
         // Expected: -23 dBFS + 4.0419 dB (K gain at 10 kHz) - 0.691 offset
-        // = -19.65 — the shelf's high-frequency emphasis, which the fake's
-        // flat-ish +1 dB approximation hid.
+        // = -19.65 — the shelf's high-frequency emphasis.
         const measured = momentaryOf(peakAmplitude(-23), 10_000);
         expect(Math.abs(measured - (-23 + K_GAIN_DB.at10kHz - 0.691))).toBeLessThanOrEqual(TOLERANCE_LU);
     });

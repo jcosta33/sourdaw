@@ -71,6 +71,12 @@ export type ArrangementTakeAppAction =
               takeId: string | null;
               expectedLaneId?: string;
               expectedSelectedTakeId?: string | null;
+              /** Internal replay metadata, never provider input. When present,
+               *  selects exactly these existing take ids and nothing else (an
+               *  empty set clears the lane selection); absent keeps the
+               *  single-take `takeId` selection. Emitted only when the captured
+               *  set is not the single id `takeId` already names. */
+              selectedTakeIds?: readonly string[];
           };
       }
     | { type: 'replaceOriginalMidiTakeRow'; payload: OriginalMidiTakeRowReplacementPayload }

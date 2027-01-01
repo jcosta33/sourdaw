@@ -2,7 +2,7 @@
  * Text weight follows the size as seen on screen: up to 13px is 500, 14 to 17px is 400, 18px and up is 300.
  * No class or state sets a weight of its own.
  *
- * This compiles `main.css` with the installed Tailwind and reads what it emits. jsdom does not resolve
+ * This compiles the stylesheet with the installed Tailwind and reads what it emits. jsdom does not resolve
  * `@layer` or `:where` in its cascade, so the cascade claims are asserted on the compiled selectors and their
  * layer, not on getComputedStyle.
  */
@@ -15,9 +15,11 @@ import { describe, expect, it } from 'vitest';
 
 import { textWeightForSizePx } from '#/utils/UI/canvasFont';
 
+import { readStylesheet } from '../testing/readStylesheet';
+
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
-const tokensSource = readFileSync(resolve(stylesDirectory, 'tokens.css'), 'utf8');
+const tokensSource = readStylesheet('src/styles/tokens.css');
 
 // Every `--text-<name>: <n>rem` size token, in source order. Weight variants (`--text-<name>--font-weight`) do not match.
 const sizeTokens = Array.from(
@@ -28,7 +30,7 @@ const sizeTokens = Array.from(
     })
 );
 
-const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+const compiler = await compile(readStylesheet('src/styles/main.css'), {
     base: stylesDirectory,
     loadStylesheet: (id, base) => {
         const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);

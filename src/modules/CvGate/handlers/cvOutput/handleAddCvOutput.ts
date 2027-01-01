@@ -4,6 +4,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { cvGateStore, VOLTAGE_RANGES, type CvOutputChannel } from '../../stores/cvGate';
 import { addCvOutput } from '../../useCases/cvOutputOperations/addCvOutput';
 
+import { isAddCvOutputSessionEntry } from './isAddCvOutputSessionEntry';
+
 type AddCvOutputAction = Extract<AppAction, { type: 'addCvOutput' }>;
 type RemoveCvOutputAction = Extract<AppAction, { type: 'removeCvOutput' }>;
 
@@ -115,5 +117,6 @@ export const handleAddCvOutput = createHandler<'addCvOutput'>({
             redoAction: { type: 'addCvOutput', payload: state.redo },
         };
     },
+    validateSessionEntry: isAddCvOutputSessionEntry,
     undoable: true,
 });

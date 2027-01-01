@@ -164,8 +164,8 @@ async function commitHydratedProjectStores(
                     // notification to the end of the batch, so the hydration
                     // writes above have not reached their subscribers yet. The
                     // dirty tracker is one of them, and it reads this flag to
-                    // tell a load apart from an edit (audit M-011). Cleared
-                    // below, once the flush has drained.
+                    // tell a load apart from an edit. Cleared below, once the
+                    // flush has drained.
                     loading: true,
                     initialized: true,
                 })
@@ -175,7 +175,7 @@ async function commitHydratedProjectStores(
             // Hydration and metadata publication enqueue CRDT-backed store writes.
             // Drain them while `loading` is still true so their terminal projection
             // cannot mark an unedited loaded project dirty when `compactProject()`
-            // or a later animation frame flushes them (#8460).
+            // or a later animation frame flushes them.
             runCommittedStep('hydrated Automerge storage write drain', flushAutomergeStorageWrites);
         });
     } catch (error) {
@@ -326,8 +326,7 @@ export async function replaceProjectData({
     // `abortProjectReplacement` has left the previous session intact: none has
     // published any of the incoming project (hydration happens only in the
     // committed batch), and the audio-graph teardown abort rebuilds the previous
-    // graph via `restorePreviousAudioGraph`. Mirrors `newProject`'s
-    // `retainedProjectTransition.claimLoading` / `failNewProjectActivation` pair.
+    // graph via `restorePreviousAudioGraph`.
     //
     // The one exception is a throw *after* the CRDT authority switch, which is
     // not an abort at all — the previous session no longer exists to restore,
@@ -336,11 +335,10 @@ export async function replaceProjectData({
     // `failProjectReplacement` instead.
     //
     // Claiming and restoring are one decision and need the same predicate. Every
-    // caller allocates its transaction before a long await — `loadRecentProject`
-    // before the project JSON read, `pickAndImportProjectFile` before
-    // `file.text()` — so this can be entered already superseded. Writing the
-    // flags there and then (correctly) declining to give them back on abort
-    // lands in exactly the wedged state this guard exists to prevent.
+    // caller allocates its transaction before a long await, so this can be
+    // entered already superseded. Writing the flags there and then (correctly)
+    // declining to give them back on abort lands in exactly the wedged state
+    // this guard exists to prevent.
     //
     // `canActivate()` is the whole test: `isCurrent()` is false here by
     // construction, because nothing has called `activate()` yet. And a
@@ -369,8 +367,7 @@ export async function replaceProjectData({
         // uses — claiming and restoring are one decision. An `isCurrent() ||`
         // disjunct here would be dead: `isCurrent()` requires `activated` plus
         // `===` on both ordering counters, `canActivate()` only `>=` on the same
-        // two, so `isCurrent()` implies `canActivate()`. `newProject.ts:31`
-        // carries that dead disjunct; left alone, it is not this PR's file.
+        // two, so `isCurrent()` implies `canActivate()`.
         if (transaction.canActivate()) {
             if (retainedProjectTransition.restoreAfterAbort(transaction)) {
                 // `markDirty` ignored the edits this window committed into the
@@ -407,9 +404,9 @@ export async function replaceProjectData({
         // cannot carry this state: `{ initialized: false, loading: false }`
         // renders as the full editor mid-session, because `AppShell` latches
         // `launchReady` on the first open and never re-reveals the launch
-        // screen (`AppShell.tsx:436-444`). That is the same "normally opened
-        // session" outcome as restoring `initialized: true`, so the flags are
-        // left claimed and `projectLoadFailureStore` is what the shell renders.
+        // screen. That is the same "normally opened session" outcome as
+        // restoring `initialized: true`, so the flags are left claimed and
+        // `projectLoadFailureStore` is what the shell renders.
         //
         // Nothing compacted, so IndexedDB still holds the user's project and a
         // reload restores it — which is what the surface tells them to do.

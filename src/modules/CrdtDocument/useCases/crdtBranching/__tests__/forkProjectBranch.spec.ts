@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     hasDoc: vi.fn(() => false),
     insertDoc: vi.fn(),
     replaceDoc: vi.fn(),
+    replaceRootPreservingLivePlayback: vi.fn(),
     replaceRootContentPreservingIdentity: vi.fn(),
     removeDoc: vi.fn(),
     rootIdentityEpoch: 1,
@@ -48,6 +49,7 @@ vi.mock('../../../repositories/automergeRepository', () => ({
         hasDoc: mocks.hasDoc,
         insertDoc: mocks.insertDoc,
         replaceDoc: mocks.replaceDoc,
+        replaceRootPreservingLivePlayback: mocks.replaceRootPreservingLivePlayback,
         replaceRootContentPreservingIdentity: mocks.replaceRootContentPreservingIdentity,
         removeDoc: mocks.removeDoc,
     },
@@ -93,6 +95,9 @@ describe('forkProjectBranch', () => {
                 mocks.rootIdentityEpoch++;
             }
         });
+        mocks.replaceRootPreservingLivePlayback.mockImplementation(() => {
+            mocks.rootIdentityEpoch++;
+        });
         mocks.compactProject.mockResolvedValue(undefined);
         mocks.loadCrdtProject.mockResolvedValue(true);
         mocks.captureRevision.mockReturnValue(4);
@@ -102,9 +107,9 @@ describe('forkProjectBranch', () => {
     it('repoints the root slot at the forked doc so post-fork edits route to the new branch', async () => {
         await forkProjectBranch('feature');
 
-        // Regression: fork must replaceDoc('root', <forked>) — without it, edits
+        // Regression: fork must replace the root with <forked> — without it, edits
         // keep landing in the source branch while the UI shows the new branch.
-        expect(mocks.replaceDoc).toHaveBeenCalledWith('root', CLONED_DOC);
+        expect(mocks.replaceRootPreservingLivePlayback).toHaveBeenCalledWith(CLONED_DOC);
 
         // The fork is also stored under its own branch slot.
         expect(mocks.insertDoc).toHaveBeenCalledWith('branch_main', CLONED_DOC);
@@ -125,7 +130,7 @@ describe('forkProjectBranch', () => {
             order.push(`get:${id}`);
             return id === 'root' ? SOURCE_DOC : undefined;
         });
-        mocks.replaceDoc.mockImplementation(() => {
+        mocks.replaceRootPreservingLivePlayback.mockImplementation(() => {
             order.push('replace');
         });
 
@@ -203,15 +208,15 @@ describe('forkProjectBranch', () => {
         mocks.stopRecording.mockImplementationOnce(async () => {
             order.push('stopRecording');
         });
-        mocks.replaceDoc.mockImplementationOnce(() => {
-            order.push('replaceDoc');
+        mocks.replaceRootPreservingLivePlayback.mockImplementationOnce(() => {
+            order.push('replaceRootPreservingLivePlayback');
             mocks.rootIdentityEpoch++;
         });
 
         await forkProjectBranch('feature');
 
         expect(mocks.stopRecording).toHaveBeenCalledOnce();
-        expect(order).toEqual(['stopRecording', 'replaceDoc']);
+        expect(order).toEqual(['stopRecording', 'replaceRootPreservingLivePlayback']);
     });
 
     it('aborts the fork when settling the active recording fails', async () => {
@@ -220,7 +225,7 @@ describe('forkProjectBranch', () => {
         mocks.stopRecording.mockRejectedValueOnce(error);
 
         await expect(forkProjectBranch('feature')).rejects.toBe(error);
-        expect(mocks.replaceDoc).not.toHaveBeenCalled();
+        expect(mocks.replaceRootPreservingLivePlayback).not.toHaveBeenCalled();
         expect(mocks.insertDoc).not.toHaveBeenCalled();
     });
 
@@ -229,7 +234,7 @@ describe('forkProjectBranch', () => {
 
         await expect(forkProjectBranch('feature')).rejects.toThrow(/Recording started while creating a branch/);
         expect(mocks.stopRecording).not.toHaveBeenCalled();
-        expect(mocks.replaceDoc).not.toHaveBeenCalled();
+        expect(mocks.replaceRootPreservingLivePlayback).not.toHaveBeenCalled();
         expect(mocks.insertDoc).not.toHaveBeenCalled();
     });
 
@@ -248,11 +253,11 @@ describe('forkProjectBranch', () => {
 
         const first = forkProjectBranch('first');
         await expect(forkProjectBranch('second')).rejects.toThrow(/A branch transition is already in progress/);
-        expect(mocks.replaceDoc).not.toHaveBeenCalled();
+        expect(mocks.replaceRootPreservingLivePlayback).not.toHaveBeenCalled();
         expect(mocks.insertDoc).not.toHaveBeenCalled();
 
         heldStop.resolve();
         await first;
-        expect(mocks.replaceDoc).toHaveBeenCalledWith('root', CLONED_DOC);
+        expect(mocks.replaceRootPreservingLivePlayback).toHaveBeenCalledWith(CLONED_DOC);
     });
 });

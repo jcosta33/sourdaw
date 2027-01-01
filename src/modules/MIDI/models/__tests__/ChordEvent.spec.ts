@@ -38,6 +38,28 @@ describe('formatChordName', () => {
             })
         ).toBe('D');
     });
+
+    it('defaults to sharp spelling when useFlats is omitted', () => {
+        expect(formatChordName({ id: 'x', beat: 0, root: 8, quality: 'major', duration: 4 })).toBe('G#');
+    });
+
+    it('uses sharp spelling when useFlats is explicitly false', () => {
+        expect(formatChordName({ id: 'x', beat: 0, root: 8, quality: 'major', duration: 4 }, false)).toBe('G#');
+    });
+
+    it('wraps negative roots modulo 12 with flat spelling', () => {
+        expect(formatChordName({ id: 'x', beat: 0, root: -4, quality: 'major', duration: 4 }, true)).toBe('Ab');
+    });
+
+    it.each([
+        [8, 'major', 'Ab'],
+        [1, 'maj7', 'Dbmaj7'],
+        [3, 'major', 'Eb'],
+        [10, 'minor', 'Bbminor'],
+        [6, 'dim', 'Gbdim'],
+    ] as const)('spells root %i %s with flats when requested', (root, quality, expected) => {
+        expect(formatChordName({ id: 'x', beat: 0, root, quality, duration: 4 }, true)).toBe(expected);
+    });
 });
 
 describe('createChordEvent', () => {

@@ -12,6 +12,7 @@ import {
 import { type DeviceStateChunkSnapshot } from '#/modules/Arrangement/events';
 import {
     defaultTrackState,
+    gainEnvelopeStore,
     markerStore,
     resolveEligibleDeviceWriteTarget,
     takeLaneStore,
@@ -58,6 +59,7 @@ import {
 } from '#/modules/MIDI/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+import { loopStationStore } from '#/modules/SessionLauncher/stores';
 import { getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import {
@@ -72,6 +74,7 @@ import { clearHandlerRegistry, getHandlerMap, registerHandlerMap } from '../../s
 import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { executeAppAction } from '../executeAppAction';
+import { getAppActionPreviewExecution } from '../getAppActionPreviewExecution';
 import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
@@ -117,6 +120,7 @@ type DivergedFixture = {
     readonly divergedAction?: AppAction;
     readonly createDivergedAction?: () => AppAction | Promise<AppAction>;
     readonly reason?: string;
+    readonly reported?: true;
     readonly verifyRefusalNonEffects?: () => void;
     readonly cleanup?: () => void;
 };
@@ -860,6 +864,100 @@ function createToasterConflictFixture(actionType: 'setToasterFactoryKit' | 'setT
     };
 }
 
+function createMidiFxConflictFixture(
+    actionType: 'addMidiFx' | 'removeMidiFx' | 'bypassMidiFx' | 'updateMidiFxParam'
+): DivergedFixture {
+    let previousTrackState: NonNullable<typeof trackStore.value> | null = null;
+    let verifyNonEffects: (() => void) | undefined;
+    return {
+        title: `${actionType} refuses to write against a diverged MIDI FX chain`,
+        actionType,
+        createDivergedAction: () => {
+            const current = trackStore.value ?? { ...defaultTrackState, tracks: [] };
+            previousTrackState = structuredClone(current);
+            const midiTrack: Track = {
+                ...createTrack({ id: 'midi-fx-live', name: 'MIDI FX Live', kind: 'midi', withoutDefaultDevice: true }),
+                midiFx: [
+                    {
+                        id: 'fx-live',
+                        name: 'Arpeggiator',
+                        type: 'arp',
+                        bypassed: false,
+                        parameterValues: { rate: 0.25 },
+                    },
+                ],
+            };
+            const seededState = {
+                ...current,
+                tracks: [...current.tracks, midiTrack],
+            };
+            setTrackStoreState(seededState);
+            const expectedAfterRefusal = structuredClone(trackStore.value);
+            verifyNonEffects = () => {
+                expect(trackStore.value).toEqual(expectedAfterRefusal);
+            };
+            if (actionType === 'addMidiFx') {
+                return {
+                    type: 'addMidiFx',
+                    payload: {
+                        trackId: 'midi-fx-live',
+                        fxType: 'velocity',
+                        name: 'Velocity',
+                        fxId: 'fx-new',
+                        expectedMidiFxIds: [],
+                    },
+                };
+            }
+            if (actionType === 'removeMidiFx') {
+                return {
+                    type: 'removeMidiFx',
+                    payload: {
+                        trackId: 'midi-fx-live',
+                        fxId: 'fx-live',
+                        expectedMidiFxIds: ['fx-live'],
+                        expectedFx: {
+                            id: 'fx-live',
+                            name: 'Renamed elsewhere',
+                            type: 'arp',
+                            bypassed: false,
+                            parameterValues: { rate: 0.25 },
+                        },
+                    },
+                };
+            }
+            if (actionType === 'bypassMidiFx') {
+                return {
+                    type: 'bypassMidiFx',
+                    payload: {
+                        trackId: 'midi-fx-live',
+                        fxId: 'fx-live',
+                        bypassed: false,
+                        expectedBypassed: true,
+                    },
+                };
+            }
+            return {
+                type: 'updateMidiFxParam',
+                payload: {
+                    trackId: 'midi-fx-live',
+                    fxId: 'fx-live',
+                    paramId: 'rate',
+                    value: 0.5,
+                    expectedValue: 0.75,
+                    expectedValuePresent: true,
+                },
+            };
+        },
+        verifyRefusalNonEffects: () => verifyNonEffects?.(),
+        cleanup: () => {
+            if (previousTrackState) {
+                setTrackStoreState(previousTrackState);
+                previousTrackState = null;
+            }
+        },
+    };
+}
+
 function createBacteriaConflictFixture(): DivergedFixture {
     type BacteriaRoot = { tracks: { tracks: Track[] } };
     const deviceId = 'bacteria-conflict';
@@ -900,6 +998,7 @@ function createBacteriaConflictFixture(): DivergedFixture {
                     label: 'Load Bitcrush Cascade',
                     before: { name: 'Bitcrush Cascade', deviceState: null, parameterValues: { band2_bitDepth: 4 } },
                     after: { name: 'Init', deviceState: null, parameterValues: { band2_bitDepth: null } },
+                    deviceStateDataKeys: ['modAssignments'],
                 },
             } satisfies AppAction;
             expect(getCommandHandler(inverse)?.validate?.(inverse, { actions: [inverse], actionIndex: 0 })).toBe(true);
@@ -1376,6 +1475,42 @@ function createProofConflictFixture(): DivergedFixture {
     };
 }
 
+function createLoopSlotConflictFixture(): DivergedFixture {
+    let previousState: typeof loopStationStore.value = null;
+    let installedSlots: NonNullable<typeof loopStationStore.value>['slots'] | undefined;
+    return {
+        title: 'editLoopStationSlot refuses an already created pad on a live track',
+        actionType: 'editLoopStationSlot',
+        reason: 'The loop slot already exists or its track changed.',
+        createDivergedAction: async () => {
+            previousState = loopStationStore.value;
+            if (!previousState) {
+                throw new Error('Expected the live Loop Station store');
+            }
+            const pad = { id: 'pad-already-created', trackId: 'track-live', row: 0, column: 0 };
+            const action: AppAction = { type: 'editLoopStationSlot', payload: { kind: 'create', pad } };
+            const result = await getCommandHandler(action)?.execute(action);
+            if (result?.status !== 'written' || !result.afterCommit) {
+                throw new Error('Expected the first pad creation to publish');
+            }
+            await result.afterCommit();
+
+            const slots = loopStationStore.value?.slots;
+            expect(slots).toContainEqual(expect.objectContaining({ ...pad, state: 'empty' }));
+            installedSlots = structuredClone(slots);
+            return action;
+        },
+        verifyRefusalNonEffects: () => {
+            expect(loopStationStore.value?.slots).toEqual(installedSlots);
+        },
+        cleanup: () => {
+            if (previousState) {
+                loopStationStore.set(previousState);
+            }
+        },
+    };
+}
+
 const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     createFermenterConflictFixture(),
     createToasterConflictFixture('setToasterFactoryKit'),
@@ -1386,6 +1521,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     createGrinderConflictFixture(),
     createLevainConflictFixture(),
     createProofConflictFixture(),
+    createLoopSlotConflictFixture(),
     ...(['source', 'owner'] as const).map((edit) => ({
         title: `relinkClipAudioSources refuses an otherwise valid replay after its ${edit} changes`,
         actionType: 'relinkClipAudioSources',
@@ -1679,6 +1815,21 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         divergedAction: {
             type: 'setClipColor',
             payload: { clipId: 'clip-live', color: '#00ff00', expectedColor: '#0000ff' },
+        },
+    },
+    {
+        // Live clip carries no matching expected audioBufferId; the guard expects 'stale-buf'.
+        title: 'setClipDenoiseAudio refuses to write against a diverged audio buffer',
+        actionType: 'setClipDenoiseAudio',
+        divergedAction: {
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: 'clip-live',
+                audioBufferId: 'denoised-buf',
+                originalAudioBufferId: 'stale-buf',
+                denoisedAudioBufferId: 'denoised-buf',
+                expectedAudioBufferId: 'stale-buf',
+            },
         },
     },
     {
@@ -1978,12 +2129,438 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     ...BATCH_FEATURE_CONFLICT_FIXTURES,
     ...CLIP_LIFECYCLE_CONFLICT_FIXTURES,
     ...DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES,
+    {
+        title: 'applyMixerSnapshot refuses a replay after a matched track changes',
+        actionType: 'applyMixerSnapshot',
+        divergedAction: {
+            type: 'applyMixerSnapshot',
+            payload: {
+                kind: 'replay',
+                expected: [{ trackId: 'track-live', gain: 0.4, pan: 0, muted: false, soloed: false }],
+                replacement: [{ trackId: 'track-live', gain: 0.6, pan: 0, muted: true, soloed: false }],
+            },
+        },
+        reason: 'Mixer channels changed after the snapshot was recalled',
+        verifyRefusalNonEffects: () => expect(getAllTracks().find(({ id }) => id === 'track-live')?.gain).toBe(0.8),
+    },
     ...TRACK_STATE_FREEZE_CONFLICT_FIXTURES,
     ...MARKER_SCRATCH_PAD_CONFLICT_FIXTURES,
     ...MIDI_CONFLICT_FIXTURES,
+    createMidiFxConflictFixture('addMidiFx'),
+    createMidiFxConflictFixture('removeMidiFx'),
+    createMidiFxConflictFixture('bypassMidiFx'),
+    createMidiFxConflictFixture('updateMidiFxParam'),
     ...SLICE_1_CONFLICT_FIXTURES,
     ...TRACK_LIFECYCLE_ROUTING_CONFLICT_FIXTURES,
     ...TRANSPORT_CONFLICT_FIXTURES,
+    {
+        title: 'setClipGain refuses to write against a diverged expectedGain',
+        actionType: 'setClipGain',
+        divergedAction: { type: 'setClipGain', payload: { clipId: 'clip-live', gain: 0.5, expectedGain: 0.25 } },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')?.gain).toBe(1);
+        },
+    },
+    {
+        title: 'renameClip refuses to write against a diverged expectedName',
+        actionType: 'renameClip',
+        divergedAction: {
+            type: 'renameClip',
+            payload: { clipId: 'clip-live', name: 'Renamed', expectedName: 'Stale clip' },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')?.name).toBe('Live clip');
+        },
+    },
+    {
+        title: 'muteClip refuses to write against a diverged expectedMuted',
+        actionType: 'muteClip',
+        divergedAction: { type: 'muteClip', payload: { clipId: 'clip-live', muted: false, expectedMuted: true } },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')?.muted).toBe(false);
+        },
+    },
+    {
+        title: 'lockClip refuses to write against a diverged expectedLocked',
+        actionType: 'lockClip',
+        divergedAction: { type: 'lockClip', payload: { clipId: 'clip-live', locked: false, expectedLocked: true } },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')?.locked).toBe(false);
+        },
+    },
+    {
+        title: 'nudgeClip refuses to write against a diverged expectedPlacement',
+        actionType: 'nudgeClip',
+        divergedAction: {
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'clip-live',
+                beats: 2,
+                expectedPlacement: { startBeat: 4, endBeat: 12 },
+                placement: { startBeat: 6, endBeat: 14 },
+            },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')).toMatchObject({
+                startBeat: 0,
+                endBeat: 8,
+            });
+        },
+    },
+    {
+        title: 'trimClipEnd refuses to write against a diverged expectedEndBeat',
+        actionType: 'trimClipEnd',
+        divergedAction: {
+            type: 'trimClipEnd',
+            payload: { clipId: 'clip-live', newEndBeat: 4, expectedEndBeat: 6 },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')?.endBeat).toBe(8);
+        },
+    },
+    {
+        title: 'restoreClipPlacement refuses to write against a diverged placement',
+        actionType: 'restoreClipPlacement',
+        divergedAction: {
+            type: 'restoreClipPlacement',
+            payload: {
+                clipId: 'clip-live',
+                expected: { trackId: 'track-live', startBeat: 4, endBeat: 12, automationLanes: [] },
+                replacement: { trackId: 'track-live', startBeat: 0, endBeat: 8, automationLanes: [] },
+            },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')).toMatchObject({
+                trackId: 'track-live',
+                startBeat: 0,
+                endBeat: 8,
+            });
+        },
+    },
+    {
+        title: 'restoreClipLoop refuses to write against a diverged loop state',
+        actionType: 'restoreClipLoop',
+        divergedAction: {
+            type: 'restoreClipLoop',
+            payload: {
+                clipId: 'clip-live',
+                expected: { present: true, enabled: true },
+                replacement: { present: false, enabled: false },
+            },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')?.loopEnabled).toBeUndefined();
+        },
+    },
+    {
+        title: 'restoreClipLoopLength refuses to write against a diverged loopLength',
+        actionType: 'restoreClipLoopLength',
+        divergedAction: {
+            type: 'restoreClipLoopLength',
+            payload: {
+                clipId: 'clip-live',
+                expected: { present: true, value: 4 },
+                replacement: { present: true, value: 2 },
+            },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')?.loopLength).toBeUndefined();
+        },
+    },
+    {
+        title: 'restoreClipMoves refuses to write against diverged expectedPlacements',
+        actionType: 'restoreClipMoves',
+        divergedAction: {
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'clip-live', trackId: 'track-live', startBeat: 2 }],
+                neighborShifts: [],
+                expectedPlacements: [{ clipId: 'clip-live', trackId: 'track-live', startBeat: 4, endBeat: 12 }],
+            },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')).toMatchObject({
+                trackId: 'track-live',
+                startBeat: 0,
+                endBeat: 8,
+            });
+        },
+    },
+    {
+        title: 'discardDrawnClip refuses to write against diverged expectedPlacements',
+        actionType: 'discardDrawnClip',
+        divergedAction: {
+            type: 'discardDrawnClip',
+            payload: {
+                clipId: 'clip-live',
+                trackId: 'track-live',
+                ripplePlan: null,
+                expectedPlacements: [{ clipId: 'clip-live', trackId: 'track-live', startBeat: 4, endBeat: 12 }],
+            },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'clip-live')).toMatchObject({
+                trackId: 'track-live',
+                startBeat: 0,
+                endBeat: 8,
+            });
+        },
+    },
+    (() => {
+        const seededEnvelope = {
+            clipId: 'clip-live',
+            enabled: true,
+            points: [{ id: 'p-live', beatOffset: 0, gainDb: -3 }],
+        };
+        let previousEnvelopes: typeof gainEnvelopeStore.value = null;
+        return {
+            title: 'setClipGainEnvelope refuses to write against a diverged expectedEnvelope',
+            actionType: 'setClipGainEnvelope',
+            createDivergedAction: () => {
+                previousEnvelopes = structuredClone(gainEnvelopeStore.value);
+                gainEnvelopeStore.set({ envelopes: { 'clip-live': structuredClone(seededEnvelope) } });
+                return {
+                    type: 'setClipGainEnvelope',
+                    payload: {
+                        clipId: 'clip-live',
+                        envelope: null,
+                        expectedEnvelope: {
+                            clipId: 'clip-live',
+                            enabled: false,
+                            points: [{ id: 'p-stale', beatOffset: 0, gainDb: -9 }],
+                        },
+                    },
+                };
+            },
+            verifyRefusalNonEffects: () => {
+                expect(gainEnvelopeStore.value?.envelopes['clip-live']).toEqual(seededEnvelope);
+            },
+            cleanup: () => {
+                gainEnvelopeStore.set(previousEnvelopes ?? { envelopes: {} });
+                previousEnvelopes = null;
+            },
+        };
+    })(),
+    (() => {
+        const seededEnvelope = {
+            clipId: 'clip-live',
+            enabled: true,
+            points: [
+                { id: 'p1', beatOffset: 0, gainDb: 0 },
+                { id: 'p2', beatOffset: 2, gainDb: -3 },
+            ],
+        };
+        let previousEnvelopes: typeof gainEnvelopeStore.value = null;
+        return {
+            title: 'removeGainEnvelopePoint refuses to write against a diverged expectedPoint',
+            actionType: 'removeGainEnvelopePoint',
+            createDivergedAction: () => {
+                previousEnvelopes = structuredClone(gainEnvelopeStore.value);
+                gainEnvelopeStore.set({ envelopes: { 'clip-live': structuredClone(seededEnvelope) } });
+                return {
+                    type: 'removeGainEnvelopePoint',
+                    payload: {
+                        clipId: 'clip-live',
+                        pointId: 'p2',
+                        expectedPoint: { id: 'p2', beatOffset: 2, gainDb: -9 },
+                    },
+                };
+            },
+            verifyRefusalNonEffects: () => {
+                expect(gainEnvelopeStore.value?.envelopes['clip-live']).toEqual(seededEnvelope);
+            },
+            cleanup: () => {
+                gainEnvelopeStore.set(previousEnvelopes ?? { envelopes: {} });
+                previousEnvelopes = null;
+            },
+        };
+    })(),
+    (() => {
+        const seededEnvelope = {
+            clipId: 'clip-live',
+            enabled: true,
+            points: [{ id: 'p1', beatOffset: 0, gainDb: 0 }],
+        };
+        let previousEnvelopes: typeof gainEnvelopeStore.value = null;
+        return {
+            title: 'toggleClipGainEnvelope refuses to write against a diverged expectedEnabled',
+            actionType: 'toggleClipGainEnvelope',
+            createDivergedAction: () => {
+                previousEnvelopes = structuredClone(gainEnvelopeStore.value);
+                gainEnvelopeStore.set({ envelopes: { 'clip-live': structuredClone(seededEnvelope) } });
+                return {
+                    type: 'toggleClipGainEnvelope',
+                    payload: { clipId: 'clip-live', expectedEnabled: false },
+                };
+            },
+            verifyRefusalNonEffects: () => {
+                expect(gainEnvelopeStore.value?.envelopes['clip-live']).toEqual(seededEnvelope);
+            },
+            cleanup: () => {
+                gainEnvelopeStore.set(previousEnvelopes ?? { envelopes: {} });
+                previousEnvelopes = null;
+            },
+        };
+    })(),
+    {
+        title: 'addDevice refuses to write against diverged expectedDeviceIds',
+        actionType: 'addDevice',
+        divergedAction: {
+            type: 'addDevice',
+            payload: { trackId: 'track-live', deviceType: 'gluten', expectedDeviceIds: ['stale-device'] },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.devices).toEqual([]);
+        },
+    },
+    (() => {
+        const seededDevice = {
+            id: 'device-live',
+            name: 'Gluten',
+            type: 'gluten',
+            bypassed: false,
+            parameterValues: { threshold: -12 },
+        };
+        return {
+            title: 'removeDevice refuses to write against diverged expectedDeviceIds',
+            actionType: 'removeDevice',
+            createDivergedAction: () => {
+                const state = trackStore.value!;
+                setTrackStoreState({
+                    ...state,
+                    tracks: state.tracks.map((track) =>
+                        track.id === 'track-live' ? { ...track, devices: [seededDevice] } : track
+                    ),
+                });
+                return {
+                    type: 'removeDevice',
+                    payload: {
+                        deviceId: 'device-live',
+                        expectedTrackId: 'track-live',
+                        expectedDeviceIds: ['other-device', 'device-live'],
+                    },
+                };
+            },
+            verifyRefusalNonEffects: () => {
+                expect(trackStore.value?.tracks[0]?.devices).toEqual([seededDevice]);
+            },
+        };
+    })(),
+    {
+        title: 'restoreDevice refuses to write against diverged expectedDeviceIds',
+        actionType: 'restoreDevice',
+        divergedAction: {
+            type: 'restoreDevice',
+            payload: {
+                trackId: 'track-live',
+                deviceSnapshot: {
+                    id: 'device-live',
+                    name: 'Gluten',
+                    type: 'gluten',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+                deviceIndex: 0,
+                expectedDeviceIds: ['peer-device'],
+            },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.devices).toEqual([]);
+        },
+    },
+    (() => {
+        const seededDevice = {
+            id: 'device-live',
+            name: 'Gluten',
+            type: 'gluten',
+            bypassed: false,
+            parameterValues: { threshold: -12 },
+        };
+        return {
+            title: 'setDeviceParameter refuses to write against a diverged expectedValue',
+            actionType: 'setDeviceParameter',
+            createDivergedAction: () => {
+                const state = trackStore.value!;
+                setTrackStoreState({
+                    ...state,
+                    tracks: state.tracks.map((track) =>
+                        track.id === 'track-live' ? { ...track, devices: [seededDevice] } : track
+                    ),
+                });
+                return {
+                    type: 'setDeviceParameter',
+                    payload: {
+                        deviceId: 'device-live',
+                        paramId: 'threshold',
+                        value: -18,
+                        expectedTrackId: 'track-live',
+                        expectedDeviceType: 'gluten',
+                        expectedDeviceIds: ['device-live'],
+                        expectedValue: -6,
+                        expectedValuePresent: true,
+                    },
+                };
+            },
+            verifyRefusalNonEffects: () => {
+                expect(trackStore.value?.tracks[0]?.devices).toEqual([seededDevice]);
+            },
+        };
+    })(),
+    (() => {
+        const seededDevice = {
+            id: 'device-live',
+            name: 'Gluten',
+            type: 'gluten',
+            bypassed: false,
+            parameterValues: { threshold: -12 },
+        };
+        return {
+            title: 'bypassDevice refuses to write against a diverged expectedBypassed',
+            actionType: 'bypassDevice',
+            createDivergedAction: () => {
+                const state = trackStore.value!;
+                setTrackStoreState({
+                    ...state,
+                    tracks: state.tracks.map((track) =>
+                        track.id === 'track-live' ? { ...track, devices: [seededDevice] } : track
+                    ),
+                });
+                return {
+                    type: 'bypassDevice',
+                    payload: { deviceId: 'device-live', bypassed: false, expectedBypassed: true },
+                };
+            },
+            verifyRefusalNonEffects: () => {
+                expect(trackStore.value?.tracks[0]?.devices).toEqual([seededDevice]);
+            },
+        };
+    })(),
+    (() => {
+        let initialColor = '';
+        return {
+            title: 'setTrackColor refuses to write against a diverged expectedColor',
+            actionType: 'setTrackColor',
+            createDivergedAction: () => {
+                initialColor = trackStore.value?.tracks[0]?.color ?? '';
+                expect(initialColor).not.toBe('#010203');
+                return {
+                    type: 'setTrackColor',
+                    payload: { trackId: 'track-live', color: '#123456', expectedColor: '#010203' },
+                };
+            },
+            verifyRefusalNonEffects: () => {
+                expect(trackStore.value?.tracks[0]?.color).toBe(initialColor);
+            },
+        };
+    })(),
+    {
+        title: 'setTrackPan refuses to write against a diverged expectedPan',
+        actionType: 'setTrackPan',
+        divergedAction: { type: 'setTrackPan', payload: { trackId: 'track-live', pan: -10, expectedPan: 25 } },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.pan).toBe(0);
+        },
+    },
 ];
 
 /** Every action type a fixture proves — the one legal flagged set. */
@@ -2161,9 +2738,20 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
         expect(flagged).toEqual(FIXTURE_PROVEN_ACTION_TYPES);
     });
 
+    it('declares live Loop Station edits unsupported for isolated project preview', () => {
+        expect(getAppActionPreviewExecution('editLoopStationSlot')).toBe('unsupported-external');
+    });
     it.each(CONFLICT_CAPABLE_FIXTURES)(
         '$title',
-        async ({ actionType, divergedAction, createDivergedAction, reason, verifyRefusalNonEffects, cleanup }) => {
+        async ({
+            actionType,
+            divergedAction,
+            createDivergedAction,
+            reason,
+            reported,
+            verifyRefusalNonEffects,
+            cleanup,
+        }) => {
             try {
                 const action = createDivergedAction ? await createDivergedAction() : divergedAction;
                 if (!action) {
@@ -2173,8 +2761,9 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
 
                 expect(action.type).toBe(actionType);
                 expect(handler?.canReportConflict).toBe(true);
+                const expected = reason === undefined ? { status: 'conflict' } : { status: 'conflict', reason };
                 expect(await handler?.execute(action)).toEqual(
-                    reason === undefined ? { status: 'conflict' } : { status: 'conflict', reason }
+                    reported === true ? { ...expected, reported: true } : expected
                 );
                 verifyRefusalNonEffects?.();
             } finally {

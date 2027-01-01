@@ -11,7 +11,7 @@ export function createSlotPlaybackProgressReader(slotId: string) {
     const playback = owner.playing;
     const context = getAudioContext();
     const buffer = getCachedAudioBuffer({ bufferId: owner.bufferId });
-    if (!buffer || buffer.length <= 0 || buffer.sampleRate <= 0 || context.state === 'closed') {
+    if (!buffer || buffer.length === 0 || buffer.sampleRate <= 0 || context.state === 'closed') {
         return () => null;
     }
     const periodUnits = buffer.length * playback.sampleRate;

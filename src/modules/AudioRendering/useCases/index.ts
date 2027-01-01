@@ -1,4 +1,3 @@
-// AudioRendering/useCases — public contract surface for audio encoding/export.
 export { audioBufferToWav } from './audioBufferToWav';
 export { stageAudioBufferAsset } from './stageAudioBufferAsset';
 export { audioBufferToMp3 } from './audioBufferToMp3';
@@ -17,7 +16,8 @@ export { renderAgentMeasurementScope } from './renderAgentMeasurementScope';
 export { renderAgentMeasurementWindows } from './renderAgentMeasurementWindows';
 export { renderAgentPreviewMeasurementScope } from './renderAgentPreviewMeasurementScope';
 export { renderAgentPreviewMeasurementWindows } from './renderAgentPreviewMeasurementWindows';
-export { getAgentMeasurementArtifact } from './getAgentMeasurementArtifact';
+export { getAgentAuditionPair } from './getAgentAuditionPair';
 export { getAgentMeasurementArtifacts } from './getAgentMeasurementArtifacts';
 export { clearAgentMeasurementArtifacts } from './clearAgentMeasurementArtifacts';
-export { retainAgentMeasurementRenders } from './retainAgentMeasurementRenders';
+export { retainAgentAuditionPair } from './retainAgentAuditionPair';
+export { AUDIO_EXPORT_LABELS } from './audioExportLabels';

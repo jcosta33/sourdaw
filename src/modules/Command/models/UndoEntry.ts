@@ -1,4 +1,4 @@
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type ForwardOrigin } from '#/utils/handlerContract';
 
 export type UndoSource = 'manual' | 'prompt' | 'voice' | 'ai';
 
@@ -17,6 +17,8 @@ export type ActionUndoEntry = UndoEntryBase & {
     inverseAction: AppAction | null;
     /** Optional snapshot-exact replay used when recomputing `action` against later state is unsafe. */
     redoAction?: AppAction;
+    /** Present when this entry's forward action replayed a recorded leg as a new edit. */
+    forwardOrigin?: ForwardOrigin;
 };
 
 export type CallbackUndoEntry = UndoEntryBase & {

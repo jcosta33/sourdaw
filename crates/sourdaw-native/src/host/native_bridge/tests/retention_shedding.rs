@@ -2,6 +2,7 @@
 //! declined block arriving behind a full queue of channel messages sheds them,
 //! never the key or the pedal lift it carries.
 
+use super::support::*;
 use super::*;
 
 const KEY_CHANNEL: i16 = 0;

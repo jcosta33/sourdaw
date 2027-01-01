@@ -129,6 +129,57 @@ describe('planDevicePatchWrite', () => {
         expect(plan([owner(p)], [patch(p, m), patch(p, n)], 1).status).toBe('conflict');
     });
 
+    it('matches and writes only the owned deviceState fields of a scoped captured patch', () => {
+        const assignments = [{ sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false }];
+        const before: DevicePatchState = {
+            deviceState: {
+                version: 1,
+                data: {
+                    modAssignments: assignments,
+                    snapshots: [{ id: 'A', name: 'A', paramValues: { mix: 0.2 } }],
+                    exportMetadata: { label: 'Guitar' },
+                },
+            },
+            parameterValues: { filterCutoff: 600, filterModel: null },
+        };
+        const expected: DevicePatchState = {
+            deviceState: { version: 1, data: { modAssignments: assignments, snapshots: [] } },
+            parameterValues: { filterCutoff: 600, filterModel: null },
+        };
+        const after: DevicePatchState = {
+            deviceState: {
+                version: 1,
+                data: {
+                    modAssignments: [{ ...assignments[0], amount: 0.9 }],
+                },
+            },
+            parameterValues: { filterCutoff: 1800, filterModel: 2 },
+        };
+        const scopedStep = { ...patch(expected, after), deviceStateDataKeys: ['modAssignments'] };
+
+        const result = plan([owner(before)], [scopedStep], 0);
+
+        expect(result).toMatchObject({
+            status: 'ready',
+            prefix: { kind: 'device', state: before },
+            terminal: {
+                kind: 'device',
+                state: {
+                    deviceState: {
+                        version: 1,
+                        data: {
+                            modAssignments: [{ ...assignments[0], amount: 0.9 }],
+                            snapshots: [{ id: 'A', name: 'A', paramValues: { mix: 0.2 } }],
+                            exportMetadata: { label: 'Guitar' },
+                        },
+                    },
+                    parameterValues: { filterCutoff: 1800, filterModel: 2 },
+                },
+            },
+        });
+        expect(plan([owner(before)], [patch(expected, after)], 0).status).toBe('conflict');
+    });
+
     it('plans absent-device restoration before a patch and terminal removal after a patch', () => {
         const restored = plan(
             [{ id: 'owner', frozen: false, devices: [] }],

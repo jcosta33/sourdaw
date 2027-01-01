@@ -60,10 +60,10 @@ describe('encodePatchValue', () => {
         expect(warnSpy).not.toHaveBeenCalled();
     });
 
-    // The engine selects a body by its index in `convolution.rs`, and reads
-    // -1 as no body. A band saved before bodies could be chosen holds `''` and
-    // has always passed its audio through, so `''` — and any name that is not
-    // a built-in body — must encode to -1 rather than switch a body on.
+    // The engine selects a body by its index and reads -1 as no body. A band
+    // saved before bodies could be chosen holds `''` and has always passed its
+    // audio through, so `''` — and any name that is not a built-in body — must
+    // encode to -1 rather than switch a body on.
     it('should encode each built-in body to its engine index and no body to -1', () => {
         expect(encodePatchValue('convolutionIr', 'ceramic')).toBe(0);
         expect(encodePatchValue('convolutionIr', 'wood')).toBe(1);
@@ -75,9 +75,8 @@ describe('encodePatchValue', () => {
     });
 
     it('should warn when an unrecognized string-valued key is dropped', () => {
-        // Regression: a newly added string field that is not registered as a
-        // mode-index map nor as a known non-audio key would silently never
-        // reach the engine. The bridge must surface it in dev instead.
+        // A new string field must surface in dev rather than silently never
+        // reach the engine.
         expect(encodePatchValue('newStringField', 'someValue')).toBeNull();
         expect(warnSpy).toHaveBeenCalledTimes(1);
         expect(String(warnSpy.mock.calls[0]?.[0])).toContain('newStringField');

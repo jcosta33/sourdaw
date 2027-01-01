@@ -1639,6 +1639,98 @@ describe('createYeastWorker — ready and terminal lifecycle', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('accepts a delayed ready within a selected startup budget', async () => {
+        acknowledgeReady = false;
+        const creation = createYeastWorkerClient(makeContext(), { timeoutMs: 250 });
+        await vi.advanceTimersByTimeAsync(120);
+        replyReady(lastWorker());
+        const node = await creation;
+        expect(lastWorker().terminate).not.toHaveBeenCalled();
+        node.destroy();
+    });
+
+    it('caps a selected startup budget at its deadline', async () => {
+        acknowledgeReady = false;
+        const creation = createYeastWorkerClient(makeContext(), { timeoutMs: 250 });
+        const rejection = creation.catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(249);
+        expect(lastWorker().terminate).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await rejection).toEqual(
+            expect.objectContaining({ message: 'YeastWorker startup timed out after 250ms' })
+        );
+        expect(lastWorker().terminate).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the default 90 ms cold startup deadline', async () => {
+        acknowledgeReady = false;
+        const creation = createYeastWorkerClient(makeContext());
+        const rejection = creation.catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(89);
+        expect(lastWorker().terminate).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await rejection).toEqual(
+            expect.objectContaining({ message: 'YeastWorker startup timed out after 90ms' })
+        );
+        expect(lastWorker().terminate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['process', 'projection'] as const)(
+        'keeps the %s deadline at 90 ms after extended startup',
+        async (kind) => {
+            acknowledgeReady = false;
+            const creation = createYeastWorkerClient(makeContext(), { timeoutMs: 250 });
+            await vi.advanceTimersByTimeAsync(120);
+            replyReady(lastWorker());
+            const node = await creation;
+            const pending =
+                kind === 'process' ? node.processBlock([], 0, 128, transport, 'track-a') : node.setProjection([]);
+            let failure: unknown;
+            void pending.catch((error: unknown) => {
+                failure = error;
+            });
+            await vi.advanceTimersByTimeAsync(89);
+            expect(failure).toBeUndefined();
+            await vi.advanceTimersByTimeAsync(1);
+            expect(failure).toEqual(expect.any(Error));
+            expect(String(failure)).toMatch(
+                kind === 'process' ? /processBlock timed out/ : /projection acknowledgement timed out/
+            );
+            node.destroy();
+        }
+    );
+
+    it('does not construct a Worker for an already-aborted startup', async () => {
+        const controller = new AbortController();
+        controller.abort();
+        await expect(createYeastWorkerClient(makeContext(), { signal: controller.signal })).rejects.toThrow(
+            'YeastWorker startup cancelled'
+        );
+        expect(installedWorkers).toHaveLength(0);
+    });
+
+    it('terminates a pending startup synchronously when its owner aborts', async () => {
+        acknowledgeReady = false;
+        const controller = new AbortController();
+        const creation = createYeastWorkerClient(makeContext(), { timeoutMs: 250, signal: controller.signal });
+        const rejection = creation.catch((error: unknown) => error);
+        controller.abort();
+        expect(lastWorker().terminate).toHaveBeenCalledTimes(1);
+        expect(await rejection).toEqual(expect.objectContaining({ message: 'YeastWorker startup cancelled' }));
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('terminates if the owner aborts after ready but before the client is exposed', async () => {
+        acknowledgeReady = false;
+        const controller = new AbortController();
+        const creation = createYeastWorkerClient(makeContext(), { signal: controller.signal });
+        const rejection = creation.catch((error: unknown) => error);
+        replyReady(lastWorker());
+        controller.abort();
+        expect(lastWorker().terminate).toHaveBeenCalledTimes(1);
+        expect(await rejection).toEqual(expect.objectContaining({ message: 'YeastWorker startup cancelled' }));
+    });
+
     it('terminates and rejects within the bounded startup deadline when ready never arrives', async () => {
         acknowledgeReady = false;
         const creation = createYeastWorkerClient(makeContext());

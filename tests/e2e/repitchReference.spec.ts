@@ -10,7 +10,6 @@ import { installFilePickerCapture } from './exportFilePickerCapture';
 const SAMPLE_RATE = 48_000;
 const SOURCE_FRAMES = 192_000;
 const SOURCE_HZ = 440;
-// crates/daw-dsp/testdata/time_stretch/manifest.json
 const SOURCE_SHA256 = '2f0f3fc39f5b0988f8b7cb1f4d78f2c35896609c7a426e2ab73baa3623c3ed55';
 const RELATIVE_TOLERANCE = 0.001;
 const PCM24_SCALE = 0x80_0000;
@@ -126,11 +125,11 @@ async function exportMixdown(page: Page, path: string): Promise<Buffer> {
         await page.keyboard.press(`${MODIFIER}+Shift+E`);
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '24-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
-        await dialog.getByRole('button', { name: 'Off', exact: true }).click();
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '24-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'Off', exact: true }).click();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         await dialog.getByLabel('Auto-detect').uncheck();
         await dialog.getByLabel('Tail seconds').fill('1');

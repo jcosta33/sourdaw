@@ -94,8 +94,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     projectCrdtToStores: vi.fn(),
     projectRevisionMatchesLiveIgnoringCommandCheckpoint: vi.fn(() => true),
     // The live revision is the fixed label 'revision-1' with no document behind it, so the
-    // save-insensitive question is answered as equality with it; answerAfterSave.spec.ts asks it over
-    // a real save.
+    // save-insensitive question is answered as equality with it.
     projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(
         (expectedRevision: string) => expectedRevision === 'revision-1'
     ),
@@ -270,7 +269,8 @@ describe('submitAdmittedPromptRequest', () => {
                 idempotencyKey: 'batch-key-1',
                 scope: authority.scope,
                 preconditions: [],
-                commands: [{ commandId: 'command-1' }],
+                commands: [{ commandId: 'command-1', dependencyIds: [] }],
+                batchLocalBindings: [],
             },
         });
         mocks.executePromptActionGroup.mockResolvedValue({ status: 'committed' });
@@ -1070,7 +1070,10 @@ describe('submitAdmittedPromptRequest', () => {
             const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
             registerLiveStemAssetsOnNextCreate(stems);
             mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
-            const cleanup = vi.spyOn(preparedStemImportCleanup, 'discard').mockResolvedValue(undefined);
+            const cleanup = vi.fn(async () => undefined);
+            const createCleanup = vi
+                .spyOn(preparedStemImportCleanup, 'createRetryableCleanup')
+                .mockReturnValue({ discard: cleanup, discardBestEffort: vi.fn(async () => undefined) });
             const oldDiscard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
             const release = vi.spyOn(preparedStemImportResources, 'release');
             const result = await submitAdmittedPromptRequest({
@@ -1079,6 +1082,7 @@ describe('submitAdmittedPromptRequest', () => {
                 actions: [stemAction],
                 requiresConfirmation: true,
             });
+            expect(createCleanup).toHaveBeenCalledWith(stems, expect.any(String));
             expect(release).toHaveBeenCalledExactlyOnceWith({ runId: RUN_ID, stems });
             if (sourceBytes === 64) {
                 expect(result.status).toBe('awaiting-approval');
@@ -1108,10 +1112,11 @@ describe('submitAdmittedPromptRequest', () => {
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
         registerLiveStemAssetsOnNextCreate(stems);
         mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
-        const cleanup = vi
-            .spyOn(preparedStemImportCleanup, 'discard')
-            .mockRejectedValueOnce(new Error('Retained lease cleanup failed'))
-            .mockResolvedValueOnce(undefined);
+        const cleanup = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('Retained lease cleanup failed'));
+        vi.spyOn(preparedStemImportCleanup, 'createRetryableCleanup').mockReturnValue({
+            discard: cleanup,
+            discardBestEffort: vi.fn(async () => undefined),
+        });
         const result = await submitAdmittedPromptRequest({
             prompt: 'Import prepared stems',
             source: 'preset',
@@ -1147,7 +1152,10 @@ describe('submitAdmittedPromptRequest', () => {
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
         registerLiveStemAssetsOnNextCreate(stems);
         mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
-        const cleanup = vi.spyOn(preparedStemImportCleanup, 'discard').mockResolvedValue(undefined);
+        const cleanup = vi.fn(async () => undefined);
+        const createCleanup = vi
+            .spyOn(preparedStemImportCleanup, 'createRetryableCleanup')
+            .mockReturnValue({ discard: cleanup, discardBestEffort: vi.fn(async () => undefined) });
         const oldDiscard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
         const transition = agentRunLifecycle.transitionPhase;
         vi.spyOn(agentRunLifecycle, 'transitionPhase').mockImplementation((input) => {
@@ -1164,6 +1172,7 @@ describe('submitAdmittedPromptRequest', () => {
                 requiresConfirmation: true,
             })
         ).rejects.toThrow('Waiting phase storage failed');
+        expect(createCleanup).toHaveBeenCalledWith(stems, expect.any(String));
         await vi.waitFor(() => expect(cleanup).toHaveBeenCalledOnce());
         expect(oldDiscard).not.toHaveBeenCalled();
         expect(getPendingActionConfirmation('prompt-confirmation-00000000-0000-0000-0000-000000000001')?.status).toBe(

@@ -679,15 +679,15 @@ writeFileSync(join(directory,'index.js'),${JSON.stringify(downloader)});`;
     it('keeps the authenticated official bootstrap byte pin and composite runtime immutable', () => {
         const directory = join(repository, '.github/actions/setup-pnpm');
         const manifest: unknown = JSON.parse(readFileSync(join(directory, 'bootstrap/package.json'), 'utf8'));
-        expect(manifest).toEqual({ name: 'sourdaw-pnpm-bootstrap', private: true, dependencies: { pnpm: '12.18.0' } });
+        expect(manifest).toEqual({ name: 'sourdaw-pnpm-bootstrap', private: true, dependencies: { pnpm: '12.31.0' } });
         const lock: unknown = JSON.parse(readFileSync(join(directory, 'bootstrap/package-lock.json'), 'utf8'));
         expect(lock).toMatchObject({
             packages: {
                 'node_modules/pnpm': {
-                    version: '12.18.0',
-                    resolved: 'https://registry.npmjs.org/pnpm/-/pnpm-12.18.0.tgz',
+                    version: '12.31.0',
+                    resolved: 'https://registry.npmjs.org/pnpm/-/pnpm-12.31.0.tgz',
                     integrity:
-                        'sha512-nXiC1dyCFH7PxOBiqjSDTgrQKWcQoYN6ERWuASEn02txCeMhrBWYod0KZVl2gbHpmRfhLtDXSerpEYeUM2O+sw==',
+                        'sha512-kM3+6MZe+YIIFSUmk7DKFNFrsVKD+1cp2Cs33DPEb2mg3CU5wMyop/c3paHiCjUdYwYRzggJUE+CTap+NvS50A==',
                 },
             },
         });
@@ -701,11 +701,13 @@ writeFileSync(join(directory,'index.js'),${JSON.stringify(downloader)});`;
             'freebsd-x64',
             'linux-arm64',
             'linux-arm64-musl',
+            'linux-loong64',
             'linux-ppc64',
             'linux-riscv64',
             'linux-s390x',
             'linux-x64',
             'linux-x64-musl',
+            'netbsd-x64',
             'win32-arm64',
             'win32-x64',
         ];
@@ -714,16 +716,16 @@ writeFileSync(join(directory,'index.js'),${JSON.stringify(downloader)});`;
         );
         for (const target of targets) {
             expect(packageLock.packages[`node_modules/@pnpm/exe.${target}`]).toMatchObject({
-                version: '12.18.0',
-                resolved: `https://registry.npmjs.org/@pnpm/exe.${target}/-/exe.${target}-12.18.0.tgz`,
+                version: '12.31.0',
+                resolved: `https://registry.npmjs.org/@pnpm/exe.${target}/-/exe.${target}-12.31.0.tgz`,
                 integrity: expect.stringMatching(/^sha512-[A-Za-z0-9+/]+={0,2}$/),
                 optional: true,
             });
         }
-        expect(readFileSync(join(repository, '.node-version'), 'utf8').trim()).toBe('26.13.1');
+        expect(readFileSync(join(repository, '.node-version'), 'utf8').trim()).toBe('26.15.1');
         expect(JSON.parse(readFileSync(join(repository, 'package.json'), 'utf8'))).toMatchObject({
-            packageManager: 'pnpm@12.18.0',
-            engines: { node: '>=26.13.1 <27' },
+            packageManager: 'pnpm@12.31.0',
+            engines: { node: '>=26.15.1 <27' },
         });
         const action: unknown = parseDocument(readFileSync(join(directory, 'action.yml'), 'utf8')).toJS();
         expect(typeof action === 'object' && action !== null && !Array.isArray(action)).toBe(true);
@@ -736,7 +738,7 @@ writeFileSync(join(directory,'index.js'),${JSON.stringify(downloader)});`;
             steps: [
                 {
                     uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
-                    with: { 'node-version': '26.13.1', 'package-manager-cache': false },
+                    with: { 'node-version': '26.15.1', 'package-manager-cache': false },
                 },
                 {
                     shell: 'bash',

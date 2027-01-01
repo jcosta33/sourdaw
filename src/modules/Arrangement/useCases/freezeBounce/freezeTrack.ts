@@ -7,6 +7,7 @@ import {
     getCompensationDelay,
     getDeviceChainTailSeconds,
 } from '#/modules/AudioEngine/useCases';
+import { buildOfflineModulatorPlans } from '#/modules/Automation/useCases';
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
@@ -40,6 +41,7 @@ import { getFreezeRenderSpan } from './getFreezeRenderSpan';
 import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
 import { readDocumentFreezeStatus } from './readDocumentFreezeStatus';
 import { refuseFreezeCommit } from './refuseFreezeCommit';
+import { refuseRoutedMidiSourceBake } from './refuseRoutedMidiSourceBake';
 import { rememberSettledFreezeState } from './rememberSettledFreezeState';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
 import { restoreCancelledFreeze } from './restoreCancelledFreeze';
@@ -169,6 +171,7 @@ async function readFreezeTailSeconds(freezeRender: FreezeRender, task: FreezeTas
     return getDeviceChainTailSeconds({
         devices: target.devices,
         automationLanes: source.project.automationLanes.filter((lane) => lane.trackId === target.id),
+        modulatorPlans: buildOfflineModulatorPlans({ tracks: [target], modulators: source.session.modulators }),
         tailForDeviceType: (deviceType) => getPluginById(deviceType)?.tail,
         hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
             .tailSamplesByInstanceId,
@@ -191,6 +194,9 @@ function resolveFreezeStartTarget(tracks: readonly Track[], trackId: string): Tr
     }
     if (isDrumPadTrack(tracks, trackId)) {
         notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+        return null;
+    }
+    if (refuseRoutedMidiSourceBake(track)) {
         return null;
     }
     return track;

@@ -38,7 +38,7 @@ registerDeviceEnginePorts();
  * A recipe step that sets Steep Mono Bass on a widener a saved project holds writes to a key the
  * document never stored. These rows drive the real handlers against a real document and read the
  * document itself: the switch must land as an explicit 1, and Undo must put the record back exactly,
- * the key absent rather than an explicit 0 (ADR 0067, symmetric with ADR 0064's Auto Makeup).
+ * the key absent rather than an explicit 0.
  */
 
 const TRACK_ID = 'wide-track';

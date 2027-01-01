@@ -104,19 +104,58 @@ describe('native recording lifecycle', () => {
         expect(crumbsRecordingStore.value?.[DEVICE]?.phase).toBe('cancelled');
     });
 
-    it('binds the recorder listener to persistent device creation and retracts late setup on disposal', async () => {
+    it('does not register a recorder listener when native creation resolves after disposal', async () => {
         await syncCrumbsRecordingState(DEVICE, 'detach');
         const create = Promise.withResolvers<{ attached: boolean }>();
         bridge.create.mockReturnValueOnce(create.promise);
         const dispose = syncCrumbsNativeInstances();
-        const populate = devicePopulation.subscribe.mock.calls[0]?.[0];
-        expect(populate).toBeDefined();
-        populate?.({ tracks: [{ devices: [{ id: DEVICE, type: 'builtin-crumbs' }] }] });
-        await waitFor(() => expect(bridge.create).toHaveBeenCalledOnce());
-        dispose();
-        create.resolve({ attached: true });
-        await waitFor(() => expect(unlisten).toHaveBeenCalledTimes(2));
-        expect(crumbsRecordingOwners.has(DEVICE)).toBe(false);
+        try {
+            const populate = devicePopulation.subscribe.mock.calls[0]?.[0];
+            expect(populate).toBeDefined();
+            populate?.({ tracks: [{ devices: [{ id: DEVICE, type: 'builtin-crumbs' }] }] });
+            await waitFor(() => expect(bridge.create).toHaveBeenCalledOnce());
+            dispose();
+            create.resolve({ attached: true });
+            await create.promise;
+
+            expect(bridge.on).toHaveBeenCalledOnce();
+            expect(unlisten).toHaveBeenCalledOnce();
+            expect(crumbsRecordingOwners.has(DEVICE)).toBe(false);
+        } finally {
+            dispose();
+            create.resolve({ attached: true });
+        }
+    });
+
+    it('removes a pending recorder listener when its registration resolves after disposal', async () => {
+        await syncCrumbsRecordingState(DEVICE, 'detach');
+        const registration = Promise.withResolvers<() => void>();
+        const lateUnlisten = vi.fn();
+        bridge.on.mockReturnValueOnce(registration.promise);
+        const dispose = syncCrumbsNativeInstances();
+        try {
+            const populate = devicePopulation.subscribe.mock.calls[0]?.[0];
+            expect(populate).toBeDefined();
+            populate?.({ tracks: [{ devices: [{ id: DEVICE, type: 'builtin-crumbs' }] }] });
+            await waitFor(() => expect(bridge.on).toHaveBeenCalledTimes(2));
+            const owner = crumbsRecordingOwners.get(DEVICE);
+            if (!owner) {
+                throw new Error('Expected the pending recording owner');
+            }
+
+            dispose();
+            expect(crumbsRecordingOwners.has(DEVICE)).toBe(false);
+            expect(lateUnlisten).not.toHaveBeenCalled();
+            registration.resolve(lateUnlisten);
+            await owner.setup;
+
+            expect(lateUnlisten).toHaveBeenCalledOnce();
+            expect(bridge.get).toHaveBeenCalledOnce();
+            expect(crumbsRecordingOwners.has(DEVICE)).toBe(false);
+        } finally {
+            dispose();
+            registration.resolve(lateUnlisten);
+        }
     });
 
     it('keeps native completion independent of panel subscription lifetime', async () => {

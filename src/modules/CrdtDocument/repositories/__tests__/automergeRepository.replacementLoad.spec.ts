@@ -8,7 +8,7 @@ import { loadCrdtProject } from '../../useCases/loadCrdtProject';
 import { persistCrdtProject } from '../../useCases/persistCrdtProject';
 import { runCrdtPersistenceLoad } from '../../useCases/runCrdtPersistenceLoad';
 import { automergeRepository } from '../automergeRepository';
-import { loadAllFromIdb } from '../crdtPersistence/loadAllFromIdb';
+import { loadPersistenceSnapshotFromIdb } from '../crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { EMPTY_PERSISTENCE_AUTHORITY } from '../crdtPersistence/persistenceAuthorityModel';
 
 import {
@@ -55,13 +55,12 @@ async function loadRootOnlyProject(): Promise<void> {
 }
 
 /**
- * Split out of automergeRepository.worker.spec.ts: there, per-test
- * `vi.resetModules()` forced every `await import` to re-evaluate the whole
- * CrdtDocument graph (automerge WASM init included) inside the test body,
- * so under parallel load the test blew the 5000 ms budget while its real
- * work is microseconds of deterministic microtasks. Here the graph loads
- * once at collection time; the worker/persistence harness stays
- * microtask-driven (no real timers anywhere).
+ * The graph loads once at collection time, not per test: a per-test
+ * `vi.resetModules()` forces every `await import` to re-evaluate the whole
+ * CrdtDocument graph (automerge WASM init included) inside the test body, so
+ * under parallel load the test blows the 5000 ms budget while its real work is
+ * microseconds of deterministic microtasks. The worker/persistence harness
+ * stays microtask-driven (no real timers anywhere).
  */
 describe('AutomergeRepository replacement load authority', () => {
     beforeEach(() => {
@@ -139,7 +138,7 @@ describe('AutomergeRepository replacement load authority', () => {
 
         expect(delayedWorkerRequest.worker.posted.filter(({ type }) => type === 'encodeIncrementals')).toHaveLength(2);
 
-        const durableBundle = await loadAllFromIdb();
+        const durableBundle = (await loadPersistenceSnapshotFromIdb())?.bundle ?? null;
         if (!durableBundle) {
             throw new Error('Expected durable project bundle');
         }

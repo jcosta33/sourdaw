@@ -8,23 +8,18 @@ import { type EnvelopeParams, type VoiceStackParams } from './CrumbsTypes';
  *
  *  1. `CRUMBS_DESCRIPTOR.parameters[].id` — the declared range a write is clamped
  *     to, and the population an automation lane can be drawn on.
- *  2. `parse_crumbs_param` (`crates/daw-dsp/src/crumbs/types.rs:316`) — the
- *     camelCase names the engine matches. An unmatched name is not an error
- *     there, it is a `None`, so a typo is silent.
+ *  2. `parse_crumbs_param` — the camelCase names the engine matches. An unmatched
+ *     name is not an error there, it is a `None`, so a typo is silent.
  *  3. `Device.parameterValues` keys, which `projectTrackToLiveStrip` replays into
  *     the worklet on project open.
  *
  * The list is duplicated rather than imported from `CRUMBS_DESCRIPTOR`: models do
- * not cross module boundaries. `crumbsParameterRegistry.spec.ts` derives the
- * population from the descriptor at test time and holds this map to it, so the
- * duplication cannot drift silently — adding a parameter to the descriptor without
- * adding it here reds.
+ * not cross module boundaries. A test derives the population from the descriptor
+ * and holds this map to it, so the duplication cannot drift silently — adding a
+ * parameter to the descriptor without adding it here reds.
  *
  * `filterType` is deliberately absent: it declares no descriptor parameter, so it
- * has no range to be clamped to and no automation surface. The three `voiceStack`
- * controls used to be absent for the same reason and no longer are — they declare
- * ranges now, checked against both knob travel and the engine's own clamps, and
- * they persist and automate like the rest.
+ * has no range to be clamped to and no automation surface.
  */
 export const CRUMBS_PERSISTED_PARAM_IDS = [
     'masterGain',

@@ -1,5 +1,5 @@
 /**
- * Session permission policy (REQ-008).
+ * Session permission policy.
  *
  * Electron's default is to grant every permission a page asks for. That is the
  * wrong default for a DAW shell: the renderer runs third-party model output and
@@ -62,15 +62,15 @@ const parseLoopbackDevServerUrl = (raw: string | undefined): string | undefined 
  * Packaged builds ignore every development override unconditionally: honoring
  * `SOURDAW_DESKTOP_DEV`, `SOURDAW_DEV_SERVER_URL`, or
  * `SOURDAW_DESKTOP_PROBE_EXIT_MS` in a packaged app would let an external
- * environment redirect a signed, fuse-hardened binary outside `app.asar`, admit
- * that origin into `allowedOrigins()` (granting native IPC, microphone, MIDI,
- * and filesystem access), skip `PRODUCTION_CSP`, and execute the isolation
- * probe.
+ * environment redirect a signed, fuse-hardened binary outside the packaged
+ * archive, admit that origin into the allowed origins (granting native IPC,
+ * microphone, MIDI, and filesystem access), skip `PRODUCTION_CSP`, and
+ * execute the isolation probe.
  *
  * Unpackaged builds honor these variables only when `SOURDAW_DESKTOP_DEV=1` and
  * require `SOURDAW_DEV_SERVER_URL` to be a credential-free loopback HTTP/HTTPS
  * URL (`localhost`, `127.0.0.1`, or `[::1]`) so an arbitrary remote origin is
- * never admitted into `allowedOrigins()`.
+ * never admitted into the allowed origins.
  */
 export const resolveDesktopShellLaunchConfig = ({
     isPackaged,
@@ -116,9 +116,9 @@ export type BuildScanWorkerEnvInput = {
 };
 
 /**
- * Build the environment handed to the forked `scanWorker.js` utility process.
+ * Build the environment handed to the forked scan-worker utility process.
  *
- * `scanWorker.js` has no Electron `app` handle, so it relies on main passing
+ * The scan worker has no Electron `app` handle, so it relies on main passing
  * the resolved addon path through `SOURDAW_NATIVE_ADDON`. On Windows, spreading
  * `process.env` into a plain object keeps each key's original casing, letting a
  * mixed-case `sourdaw_native_addon` (or other colliding override key) survive
@@ -163,10 +163,8 @@ export const buildScanWorkerEnv = ({
  * The permissions the renderer is allowed to hold, on the app's origin only.
  *
  * Derived by walking the renderer for the Web APIs that raise a Chromium
- * permission, not from a list written ahead of the code — the first version of
- * this file was written that way and denied capabilities the product uses,
- * silently. Each entry below names the API that triggers it, which is what
- * makes the entry checkable.
+ * permission, not from a list written ahead of the code. Each entry below names
+ * the API that triggers it, which is what makes the entry checkable.
  *
  * Re-running that derivation means sweeping two namespaces, not one. On
  * `navigator`: `mediaDevices`, `requestMIDIAccess`, `clipboard`, `storage`,
@@ -174,9 +172,8 @@ export const buildScanWorkerEnv = ({
  * itself: `showSaveFilePicker`, `showOpenFilePicker`, `showDirectoryPicker`.
  * The File System Access API is a window-level API that Electron brokers
  * through this same handler, so a sweep restricted to `navigator.*` cannot see
- * it — and did not, which is how `fileSystem` was missed the first time. Any
- * later sweep that reports "nothing new" while looking only at `navigator` has
- * observed nothing.
+ * it — any later sweep that reports "nothing new" while looking only at
+ * `navigator` has observed nothing.
  *
  * - `media` — `navigator.mediaDevices.getUserMedia`: audio input, recording and
  *   input monitoring.
@@ -208,8 +205,8 @@ export const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The File System Access API, brokered through this handler since
- * electron#41419 under this permission string.
+ * The File System Access API, brokered through this handler under this
+ * permission string.
  *
  * Not a seventh member of the set above, because the string is not the whole
  * request: `details` carries `filePath`, `isDirectory` and `fileAccessType`,
@@ -232,20 +229,19 @@ export type FileSystemAccess = {
  * Why each half exists, by the call site that needs it:
  *
  * - file + `writable` — `window.showSaveFilePicker()` then
- *   `handle.createWritable()`, in `downloadProjectFile.ts`,
- *   `handleExportDawProject.ts` and `ExportDialog.tsx`. The first two catch a
- *   refusal and fall back to an anchor download, so denial costs the user the
- *   chosen location. The export dialog has no such fallback on the handle
- *   branch: its catch only sets error text, so a denial there discards a
- *   completed offline stem render *after* the user picked a destination — all
- *   of the cost, none of the result.
+ *   `handle.createWritable()`, in the project download, the DAW project export
+ *   and the stem export dialog. The first two catch a refusal and fall back to
+ *   an anchor download, so denial costs the user the chosen location. The export
+ *   dialog has no such fallback on the handle branch: its catch only sets error
+ *   text, so a denial there discards a completed offline stem render *after* the
+ *   user picked a destination — all of the cost, none of the result.
  * - file + `readable` — the read grant Chromium pairs with every picked file
  *   handle. Electron consults this policy for the *status* of a grant it has
  *   already auto-granted internally (`GetStatus` delegates wholesale once a
  *   permission check handler is installed), so denying the read half of a
  *   handle whose write half is allowed produces a handle no call site can use.
- * - directory + `readable` — `window.showDirectoryPicker({ mode: 'read' })` in
- *   `connectFolder.ts`, and the `{ mode: 'read' }` query/request that
+ * - directory + `readable` — `window.showDirectoryPicker({ mode: 'read' })` when
+ *   connecting a sample folder, and the `{ mode: 'read' }` query/request that
  *   re-establishes a persisted library root on restart. Denied, the sample
  *   library cannot connect a folder at all.
  * - directory + `writable` — denied. Nothing asks for it: the shell's own
@@ -284,11 +280,11 @@ export const isNavigationAllowed = (allowedOrigins: readonly string[], url: stri
 };
 
 /**
- * The origin check every IPC handler runs before it does anything (REQ-004).
+ * The origin check every IPC handler runs before it does anything.
  *
  * The same allow-list navigation uses, lifted here rather than composed at the
  * call site: this one line is the whole sender-origin guard, and a copy of it
- * living in the composition root is a line no spec can reach. The spoofed-frame
+ * living in the composition root is a line no test can reach. The spoofed-frame
  * assertions drive this export, so they observe the guard the shell installs
  * rather than a re-implementation of it.
  *
@@ -304,6 +300,21 @@ export const trustedFrameGuard =
     (url: string | undefined): boolean =>
         url !== undefined && isNavigationAllowed(allowedOrigins(), url);
 
+/** Basenames the renderer may open from the bundled legal documents in the OS default handler. */
+export const LEGAL_DOCUMENTS = [
+    'THIRD-PARTY-NOTICES.md',
+    'Llama-3.1-LICENSE.txt',
+    'Llama-3.1-ACCEPTABLE-USE-POLICY.txt',
+    'Llama-NOTICE.txt',
+    'RELINKING.md',
+    'DEPENDENCY-LICENSES.txt',
+] as const;
+
+export type LegalWindowOpenDocument = (typeof LEGAL_DOCUMENTS)[number];
+
+export const isLegalWindowOpenDocument = (value: string): value is LegalWindowOpenDocument =>
+    (LEGAL_DOCUMENTS as readonly string[]).includes(value);
+
 /**
  * What to do with a window-open request.
  *
@@ -318,7 +329,7 @@ export const trustedFrameGuard =
 export type WindowOpenDecision = {
     readonly action: 'deny';
     readonly openExternally: boolean;
-    readonly legalDocument?: 'THIRD-PARTY-NOTICES.md';
+    readonly legalDocument?: LegalWindowOpenDocument;
 };
 
 export const decideWindowOpen = (url: string): WindowOpenDecision => {
@@ -327,11 +338,15 @@ export const decideWindowOpen = (url: string): WindowOpenDecision => {
         if (
             target.protocol === 'app:' &&
             target.host === APP_HOST &&
-            target.pathname === '/legal/THIRD-PARTY-NOTICES.md' &&
             target.search === '' &&
-            target.hash === ''
+            target.hash === '' &&
+            target.pathname.startsWith('/legal/')
         ) {
-            return { action: 'deny', openExternally: false, legalDocument: 'THIRD-PARTY-NOTICES.md' };
+            const name = target.pathname.slice('/legal/'.length);
+            // Exact basename match rejects subdirectories, case variants and encoded separators.
+            if (isLegalWindowOpenDocument(name) && target.pathname === `/legal/${name}`) {
+                return { action: 'deny', openExternally: false, legalDocument: name };
+            }
         }
         return { action: 'deny', openExternally: /^https?:$/u.test(target.protocol) };
     } catch {

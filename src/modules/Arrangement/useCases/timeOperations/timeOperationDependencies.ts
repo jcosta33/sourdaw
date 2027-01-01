@@ -51,7 +51,7 @@ export type MidiSplitOperation = {
     newClipId: string;
     splitBeat: number;
     discardBeforeBeat?: number;
-    /** Media windows that stay on the source clip beside the boundary split (#5112). */
+    /** Media windows that stay on the source clip beside the boundary split. */
     retainOnSourceWindows?: readonly { start: number; end: number }[];
     /** The source loops: the new clip copies its whole loop, and nothing is partitioned. */
     copiesLoopMaterial?: true;
@@ -127,9 +127,9 @@ export type TimeOperationDependencies = {
 let registeredDependencies: TimeOperationDependencies | null = null;
 
 /**
- * Arrangement may not import the automation, MIDI or tempo-map owners, so the
- * composition root (`#/app/bootstrap`) fills this once at boot, before any
- * command can run.
+ * Arrangement may not import the layers that own automation, note and tempo-map
+ * state, so the composition root fills this once at boot, before any command
+ * can run.
  */
 export function setTimeOperationDependencies(deps: TimeOperationDependencies): void {
     registeredDependencies = deps;
@@ -138,8 +138,8 @@ export function setTimeOperationDependencies(deps: TimeOperationDependencies): v
 export const timeOperationDependencies = {
     /**
      * Reading before registration throws rather than skipping: an unfilled
-     * reader would reject every saved restore plan or edit time without the
-     * automation, MIDI and tempo-map owners.
+     * reader would reject every saved restore plan or edit time without those
+     * owning layers.
      */
     read(caller: string): TimeOperationDependencies {
         if (registeredDependencies === null) {

@@ -134,10 +134,8 @@ export type EmergencyDependencies = {
 
 /**
  * How long the resource guard lets a stopped command live before it SIGKILLs the whole tree:
- * the force-kill timer in `scripts/resourceGuard.ts`. Mirrored here, not imported, because the
- * runner must not depend on the guard; `listenEmergencyBudget.spec.ts` reads the guard's source
- * and fails when the two drift apart. A SIGKILL skips every cleanup, so the emergency path
- * must finish well inside this.
+ * the guard's force-kill timer. Mirrored here, not imported, because the runner must not depend
+ * on the guard. A SIGKILL skips every cleanup, so the emergency path must finish well inside this.
  */
 export const GUARD_TERM_GRACE_MS = 5000;
 /** The emergency stop of the app tree; the normal stop waits up to `TREE_STOP_TIMEOUT_MS`. */

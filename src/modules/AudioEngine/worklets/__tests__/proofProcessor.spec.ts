@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import { createProofRuntimeParameterIds } from '../../models/ProofRuntimeControl';
@@ -15,22 +15,20 @@ const PROOF_PATCH_SOURCE = join(REPO_ROOT, 'src/modules/Proof/models/ProofPatch.
 type Range = readonly [number, number];
 
 /**
- * `PROOF_PATCH_RANGES` read out of `src/modules/Proof/models/ProofPatch.ts` as
- * source text rather than imported.
+ * `PROOF_PATCH_RANGES` read out of the product's patch model as source text
+ * rather than imported.
  *
  * The table is the product's source of truth — the slider, the store,
  * `isValidProofPatch` and the descriptor all read it — and the worklet keeps a
- * transcription because worklet isolation forbids the processor importing
- * `#/modules/Proof`. Deriving the expectations below from that table rather
- * than restating the numbers is the whole point: a bound widened there and
- * forgotten in the worklet fails here instead of silently pinning the value.
+ * transcription because worklet isolation forbids the processor importing the
+ * Proof module. Deriving the expectations below from that table rather than
+ * restating the numbers is the whole point: a bound widened there and forgotten
+ * in the worklet fails here instead of silently pinning the value.
  *
- * It is read rather than imported for the reason
- * `declaredRangeVsKnobTravel.spec.ts` reads its tables the same way: a spec
- * reaching into another module's `models/` is a deep cross-module import, and
- * the test-inclusive dependency cruise refuses it — `cross-module-index-only`
- * admits only `useCases`, `events`, `stores` and `presentations/views`
- * barrels, and no Proof barrel re-exports this constant.
+ * It is read rather than imported because a spec reaching into another module's
+ * internals is a deep cross-module import, and the test-inclusive dependency
+ * cruise refuses it — it admits only public module barrels, none of which
+ * re-exports this constant.
  */
 function readDeclaredRanges(): Record<string, unknown> {
     const source = readFileSync(PROOF_PATCH_SOURCE, 'utf8');
@@ -72,7 +70,7 @@ const DECLARED_RANGES = readDeclaredRanges();
  * One `[min, max]` pair out of the parsed table, by key path.
  *
  * Throwing rather than answering a default matters: a rename or a reshape in
- * `ProofPatch.ts` must stop this file loudly, not quietly hand every
+ * the patch model must stop this file loudly, not quietly hand every
  * expectation below a fabricated bound that no worklet value can miss.
  */
 function declared(...path: readonly string[]): Range {
@@ -242,6 +240,9 @@ class ProofInstanceMock {
     set_param(name: string, value: number): void {
         proofParamCalls.push({ name, value });
     }
+    set_param_by_id(paramId: number, value: number): void {
+        proofParamByIdCalls.push({ id: paramId, value });
+    }
     reorder(a: number, b: number, c: number, d: number, e: number): void {
         proofReorderCalls.push([a, b, c, d, e]);
     }
@@ -252,6 +253,7 @@ class ProofInstanceMock {
 
 // Shared recording/controllable state for the message-handling describe block.
 const proofParamCalls: Array<{ name: string; value: number }> = [];
+const proofParamByIdCalls: Array<{ id: number; value: number }> = [];
 let proofReorderCalls: number[][] = [];
 let proofResetCalls = 0;
 let proofLatencyQueue: number[] = [256];
@@ -259,7 +261,7 @@ let proofProcessShouldThrow = false;
 // When true the engine's latency is derived from the parameters it has received.
 let proofLatencyFollowsParams = false;
 // When true, make initSync throw a non-Error value so the catch falls into the
-// String(error) arm (proofProcessor.ts:67).
+// String(error) arm.
 let proofInitShouldThrow: unknown = null;
 
 vi.mock('../../wasm/daw_dsp.js', () => ({
@@ -275,8 +277,8 @@ vi.mock('../../wasm/daw_dsp.js', () => ({
 
 const MINIMAL_WASM_MODULE = new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
 
-// Seqlock counter index within the telemetry slot — mirrors TELEMETRY_SEQ_IDX
-// in engine/telemetryAllocator.ts (FLOATS_PER_SLOT - 1).
+// Seqlock counter index within the telemetry slot — mirrors `TELEMETRY_SEQ_IDX`
+// in the main-thread telemetry slot geometry (`FLOATS_PER_SLOT - 1`).
 const TELEMETRY_SEQ_IDX = 31;
 const FLOATS_PER_SLOT = 32;
 const PROOF = {
@@ -351,8 +353,8 @@ describe('ProofProcessor telemetry seqlock', () => {
         send(proc, { type: 'init-sab', sab, byteOffset: 0 });
     }
 
-    // ── Fix 7: the telemetry write is bracketed by a seqlock so a concurrent
-    // poll never reads a snapshot torn across the 25 non-atomic float writes. ──
+    // ── The telemetry write is bracketed by a seqlock so a concurrent poll
+    // never reads a snapshot torn across the 25 non-atomic float writes. ──
     it('leaves the seqlock counter even after a completed meter write and advances it by 2', async () => {
         const proc = await loadProcessor();
         init(proc);
@@ -422,13 +424,12 @@ describe('ProofProcessor telemetry slot initialization', () => {
         floatView = new Float32Array(sab);
     });
 
-    // ── `typeof msg.byteOffset === 'number'` was the whole guard before
-    // `new Float32Array(msg.sab, msg.byteOffset, 32)`. A negative, fractional,
-    // misaligned or out-of-bounds offset threw into the onmessage catch, which
-    // marks the processor faulted for the rest of its life — one malformed
-    // initialization message permanently killed a device that was passing
-    // audio perfectly well. NaN did not throw at all: it coerced to 0 and
-    // silently mapped another device's slot. ──
+    // ── A negative, Infinity, misaligned or out-of-bounds offset would throw
+    // into the onmessage catch, which marks the processor faulted for the rest
+    // of its life — one malformed initialization message permanently kills a
+    // device that was passing audio perfectly well. A fractional offset
+    // truncates and NaN does not throw: it coerces to 0, so either can silently
+    // map another device's slot. ──
     it.each([
         ['negative', -4],
         ['fractional', 4.5],
@@ -758,9 +759,9 @@ describe('ProofProcessor message handling & process guards', () => {
         expect(out[0]![0]).toBeCloseTo(0.5, 6);
     });
 
-    // ── error-after-ready: a control handler that throws once ready enters the
-    // onmessage catch, which reports it and marks the instance faulted — the
-    // same policy the process() catch has always had. ──
+    // ── A control handler that throws once ready enters the onmessage catch,
+    // which reports it and marks the instance faulted, the same policy the
+    // process() catch has. ──
     it('posts an error and stops taking work when a control handler throws while already ready', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE }); // _ready = true
@@ -784,7 +785,7 @@ describe('ProofProcessor message handling & process guards', () => {
         expect(proofParamCalls).toEqual([]);
     });
 
-    // ── line 67 String(error) arm: init throws a non-Error value. ──
+    // ── The String(error) arm: init throws a non-Error value. ──
     it('reports String(error) when init throws a non-Error value', async () => {
         proofInitShouldThrow = 'boom-string';
         const proc = await loadProcessor();
@@ -798,7 +799,7 @@ describe('ProofProcessor message handling & process guards', () => {
     });
 
     // ── process() guards: missing first input channel, missing first output,
-    // and the mono `input[1] ?? in0` fallback at line 150. ──
+    // and the mono `input[1] ?? in0` fallback. ──
     it('returns early when the first input channel is missing', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
@@ -825,11 +826,11 @@ describe('ProofProcessor message handling & process guards', () => {
     });
 
     // ── The wire boundary validates the f32 the engine actually receives, not
-    // the JavaScript f64 the message carries, and it holds each parameter to
-    // its declared range. `Number.isFinite(msg.value)` alone accepted
+    // the JavaScript f64 the message carries, and it holds each parameter to its
+    // declared range. `Number.isFinite(msg.value)` alone would accept
     // `Number.MAX_VALUE`, which arrives at the wasm boundary as f32 Infinity;
-    // `input_gain` then computed `10^(inf / 20)` and stored an infinite gain
-    // factor that multiplied every later sample for the life of the device. ──
+    // `input_gain` would then compute `10^(inf / 20)` and store an infinite gain
+    // factor that multiplies every later sample for the life of the device. ──
     it.each([
         ['Number.MAX_VALUE (f32 Infinity)', Number.MAX_VALUE],
         ['-Number.MAX_VALUE (f32 -Infinity)', -Number.MAX_VALUE],
@@ -951,14 +952,14 @@ describe('ProofProcessor message handling & process guards', () => {
         expect(proofParamCalls).toEqual([{ name: 'lim_release', value: 500 }]);
     });
 
-    // ── The worklet keeps its own transcription of the declared ranges,
-    // because worklet isolation forbids the production file importing
-    // `#/modules/Proof`. A test is under no such rule, so this drives the real
-    // boundary and asserts the bound it clamps onto is the bound
-    // `PROOF_PATCH_RANGES` declares — the same table the slider, the store,
-    // the project validator and the descriptor read. Widening a range there
-    // and forgetting this one would otherwise leave the worklet quietly
-    // pinning every value above the old bound while everything else moved. ──
+    // ── The worklet keeps its own transcription of the declared ranges, because
+    // worklet isolation forbids the production code importing the Proof module.
+    // A test is under no such rule, so this drives the real boundary and asserts
+    // the bound it clamps onto is the bound `PROOF_PATCH_RANGES` declares — the
+    // same table the slider, the store, the project validator and the descriptor
+    // read. Widening a range there and forgetting this one would otherwise leave
+    // the worklet quietly pinning every value above the old bound while
+    // everything else moved. ──
     it.each(EXPECTED_WIRE_RANGES)(
         '%s retains its product bounds and refuses invalid discrete choices',
         async (parameterId, min, max) => {
@@ -993,11 +994,10 @@ describe('ProofProcessor message handling & process guards', () => {
 
     it('reads real bounds out of the product model rather than fabricating them', () => {
         // The check above is only worth anything if `readDeclaredRanges` truly
-        // observed `ProofPatch.ts`. A parser that silently produced an empty
-        // object would make every expectation there trivially satisfiable, so
-        // pin the reader itself against a handful of the numbers actually
-        // written in that file, including a nested group and an underscored
-        // numeric literal.
+        // observed the patch model. A parser that silently produced an empty
+        // object would make every expectation there trivially satisfiable, so pin
+        // the reader itself against a handful of the numbers actually written
+        // there, including a nested group and an underscored numeric literal.
         expect(Object.keys(DECLARED_RANGES).length).toBeGreaterThan(10);
         expect(declared('limCeiling')).toEqual([-12, 0]);
         expect(declared('limRelease')).toEqual([10, 500]);
@@ -1072,9 +1072,9 @@ describe('ProofProcessor message handling & process guards', () => {
     });
 
     // ── `only()` judges a record without allocating a key array per message.
-    // `Object.keys(...).every(...)` allocated one on every call, and a single
+    // `Object.keys(...).every(...)` would allocate one on every call, and a single
     // message is judged by four or five of those calls, so ordinary control
-    // traffic allocated on the AudioWorklet thread for every change.
+    // traffic would allocate on the AudioWorklet thread for every change.
     //
     // `event.data` crosses a `MessagePort` by structured clone, so it is
     // always a plain object — no getter, no proxy trap, nothing lazy. This
@@ -1129,11 +1129,11 @@ describe('ProofProcessor message handling & process guards', () => {
         expect(proofParamCalls).toEqual([{ name: 'lim_ceiling', value: -1 }]);
     });
 
-    // ── The legacy `{ type: 'reorder' }` message indexed `msg.order` with no
-    // validation. A missing, null or non-indexable `order` threw a TypeError
-    // before the call reached wasm, and that throw lands in the onmessage
-    // catch — which marks the processor faulted for the rest of its life, so
-    // one malformed message left a dead Proof device for the session. A
+    // ── Indexing the legacy `{ type: 'reorder' }` message's `msg.order` without
+    // prior validation would throw a TypeError for a missing or null `order`
+    // before the call reaches wasm, and that throw lands in the onmessage catch
+    // — which marks the processor faulted for the rest of its life, so one
+    // malformed message would leave a dead Proof device for the session. A
     // duplicate index needs no throw: it describes a chain running one module
     // twice and dropping another. ──
     it.each([
@@ -1188,9 +1188,9 @@ describe('ProofProcessor message handling & process guards', () => {
         expect(proofReorderCalls).toEqual([[2, 0, 4, 1, 3]]);
     });
 
-    // ── _passthrough mono fallback (proofProcessor.ts:113 `input[1] ?? in0`):
-    // the fault path's _passthrough copies the left channel into the right output
-    // when the input declares a second-channel slot that is absent (undefined). ──
+    // ── _passthrough mono fallback (`input[1] ?? in0`): the fault path's
+    // _passthrough copies the left channel into the right output when the input
+    // declares a second-channel slot that is absent (undefined). ──
     it('passthrough falls back to the left channel for the right output when the right input is absent', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
@@ -1208,5 +1208,111 @@ describe('ProofProcessor message handling & process guards', () => {
         // Left copied to both outputs (right got in0 via the ?? fallback).
         expect(out[0]![0]).toBeCloseTo(0.7, 6);
         expect(out[1]![0]).toBeCloseTo(0.7, 6);
+    });
+});
+
+describe('ProofProcessor offline output_gain automation', () => {
+    beforeEach(() => {
+        proofParamCalls.length = 0;
+        proofParamByIdCalls.length = 0;
+        proofLatencyQueue = [256];
+        proofProcessShouldThrow = false;
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    afterEach(() => {
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    async function initialisedProcessor(): Promise<ProofProcessorLike> {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        proofParamByIdCalls.length = 0;
+        return proc;
+    }
+
+    function processAt(proc: ProofProcessorLike, frame: number): void {
+        vi.stubGlobal('currentFrame', frame);
+        const input = [new Float32Array(128), new Float32Array(128)];
+        const output = [new Float32Array(128), new Float32Array(128)];
+        proc.process([input], [output]);
+    }
+
+    it('applies the compiled output_gain segments at their frames and dedupes held values', async () => {
+        const proc = await initialisedProcessor();
+        send(proc, {
+            type: 'paramAutomation',
+            paramId: 3,
+            segments: [{ startFrame: 0, endFrame: 256, startValue: 0, endValue: -24 }],
+        });
+
+        processAt(proc, 0);
+        processAt(proc, 128);
+        processAt(proc, 256);
+        processAt(proc, 384);
+
+        expect(proofParamByIdCalls).toEqual([
+            { id: 3, value: 0 },
+            { id: 3, value: -12 },
+            { id: 3, value: -24 },
+        ]);
+    });
+
+    it('holds the static value until the first segment starts and then applies the lane', async () => {
+        const proc = await initialisedProcessor();
+        send(proc, { type: 'param', name: 'output_gain', value: -3 });
+        expect(proofParamCalls).toEqual([{ name: 'output_gain', value: -3 }]);
+
+        send(proc, {
+            type: 'paramAutomation',
+            paramId: 3,
+            segments: [{ startFrame: 256, endFrame: 512, startValue: -6, endValue: -18 }],
+        });
+        processAt(proc, 0);
+        processAt(proc, 128);
+        expect(proofParamByIdCalls).toEqual([]);
+
+        processAt(proc, 256);
+        processAt(proc, 384);
+        expect(proofParamByIdCalls).toEqual([
+            { id: 3, value: -6 },
+            { id: 3, value: -12 },
+        ]);
+    });
+
+    it('ignores an unmapped parameter id or malformed automation segments', async () => {
+        const proc = await initialisedProcessor();
+        for (const message of [
+            {
+                type: 'paramAutomation',
+                paramId: 3,
+                segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: 1 }],
+            },
+            {
+                type: 'paramAutomation',
+                paramId: 2,
+                segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: 1 }],
+            },
+            { type: 'paramAutomation', paramId: 3, segments: [] },
+            {
+                type: 'paramAutomation',
+                paramId: 3,
+                segments: [{ startFrame: -1, endFrame: 10, startValue: 0, endValue: 1 }],
+            },
+            {
+                type: 'paramAutomation',
+                paramId: 3,
+                segments: [{ startFrame: 10, endFrame: 9, startValue: 0, endValue: 1 }],
+            },
+            {
+                type: 'paramAutomation',
+                paramId: 3,
+                segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: Number.NaN }],
+            },
+        ]) {
+            send(proc, message);
+        }
+        processAt(proc, 0);
+        expect(proofParamByIdCalls).toEqual([{ id: 3, value: 0 }]);
     });
 });

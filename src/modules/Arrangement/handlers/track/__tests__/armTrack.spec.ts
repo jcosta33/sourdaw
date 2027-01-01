@@ -24,6 +24,7 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
 vi.mock('#/modules/MIDI/useCases', () => ({
     getMidiInputTrack: mocks.getMidiInputTrack,
     getMidiInputTrackOwnerId: mocks.getMidiInputTrackOwnerId,
+    getNotesForClip: vi.fn(() => []),
 }));
 
 describe('handleArmTrack', () => {

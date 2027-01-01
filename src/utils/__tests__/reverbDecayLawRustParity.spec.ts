@@ -13,12 +13,10 @@ import {
 } from '../reverbDecayLaw';
 
 /**
- * `reverbDecayLaw.ts` and `crates/proof-chamber/src/decay_curve.rs` are two
- * independent implementations of one law. Each suite previously pinned only its
- * own hand-copied literals, so changing a constant on one side and updating that
- * side's expectations left both suites green while the panel readout and the
- * engine silently disagreed — a mutation raising the Rust ceiling from 30 s to
- * 45 s passed 17/17 Rust and 18/18 TypeScript tests.
+ * The TypeScript and Rust implementations of the reverb decay law must agree.
+ * Pinning only each side's own hand-copied literals lets a constant change on
+ * one side and that side's expectations update together, leaving both suites
+ * green while the readout and the engine silently disagree.
  *
  * This reads the Rust source and asserts the shared constants match. It is
  * deliberately source-level rather than behavioural: the compiled wasm is a
@@ -26,7 +24,7 @@ import {
  * the wrong thing.
  */
 describe('reverbDecayLaw parity with the Rust decay_curve', () => {
-    // Vitest runs with the repo root as cwd (see vitest.config.ts `root`).
+    // Vitest runs with the repository root as its working directory.
     const rustSource = readFileSync(resolve(process.cwd(), 'crates/proof-chamber/src/decay_curve.rs'), 'utf8');
 
     function rustConstant(name: string): number {

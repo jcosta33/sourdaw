@@ -1,14 +1,14 @@
 /**
  * Order two incremental-chunk keys by their full ordering token.
  *
- * Keys are built as `${docId}:incremental:${Date.now()}-${seq.toString(36)}`
- * (see `saveIncrementalToIdb.ts`). The trailing token is `${millis}-${seqBase36}`,
- * where `seq` is a strictly-increasing counter added precisely to disambiguate
- * two chunks written within the same millisecond.
+ * Keys are built as `${docId}:incremental:${Date.now()}-${seq.toString(36)}`.
+ * The trailing token is `${millis}-${seqBase36}`, where `seq` is a
+ * strictly-increasing counter added precisely to disambiguate two chunks written
+ * within the same millisecond.
  *
- * A previous comparator parsed only `parseInt(token, 10)`, which stops at the
- * `-` and discards the `seq` tiebreaker — so same-millisecond chunks compared
- * equal and their replay order fell back to sort stability + IDB iteration
+ * A comparator that parsed only `parseInt(token, 10)` would stop at the `-` and
+ * discard the `seq` tiebreaker — so same-millisecond chunks would compare equal
+ * and their replay order would fall back to sort stability + IDB iteration
  * order rather than the monotonic `seq` the writer encodes. This parses the
  * whole compound token: millis first, then `seq` (base 36) as the tiebreaker.
  */

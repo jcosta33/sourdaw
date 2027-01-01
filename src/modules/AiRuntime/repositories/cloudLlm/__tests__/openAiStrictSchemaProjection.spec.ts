@@ -329,6 +329,21 @@ describe('projectOpenAiStrictToolSchema', () => {
         }
     });
 
+    it('allows null or true, but not false, for the production proposal confirmation flag', () => {
+        const proposal = getPlanningProviderToolSchemas().find(
+            (schema) => schema.function.name === 'command.batch.propose'
+        );
+        expect(proposal).toBeDefined();
+        if (proposal === undefined) {
+            throw new Error('Expected the production proposal schema.');
+        }
+        const projected = projectOpenAiStrictToolSchema(proposal);
+        expect(projected.function.parameters.required).toContain('requiresConfirmation');
+        expect(projected.function.parameters.properties.requiresConfirmation).toMatchObject({
+            anyOf: [{ enum: [true] }, { type: 'null' }],
+        });
+    });
+
     it('wraps an optional enum property in anyOf with a null branch, keeping the enum', () => {
         const schema = tool({
             type: 'object',

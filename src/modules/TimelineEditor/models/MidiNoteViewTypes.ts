@@ -1,6 +1,6 @@
 /**
- * Workspace-local view shape of MIDI's note/CC/pitch-bend models
- * (AGENTS.md §95 — model isolation). Not re-exports.
+ * TimelineEditor-local view shape of MIDI's note/CC/pitch-bend models.
+ * Not re-exports.
  */
 
 export type MidiNote = {
