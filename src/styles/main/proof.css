@@ -1364,6 +1364,11 @@
     height: 28px;
 }
 
+.proof-lim-dither [role='radiogroup'] > [role='radio'] {
+    flex: 1 1 auto;
+    padding-inline: 0;
+}
+
 .proof-lim-dither-scr {
     margin-left: 20px;
     width: 878px;

@@ -234,7 +234,7 @@ export const ProofLimiterTab = ({
                     <h2 className="proof-lim-dither-h2">Dither</h2>
                     <DawSegmentGroup
                         label="Dither"
-                        fit="share"
+                        fit="content"
                         options={DITHER_OPTIONS}
                         value={patch.ditherMode}
                         onChange={(value) => onPatchChange({ key: 'ditherMode', value, isTransient: false })}
@@ -243,7 +243,7 @@ export const ProofLimiterTab = ({
                     <div title={bitsTooltip}>
                         <DawSegmentGroup
                             label="Bits"
-                            fit="share"
+                            fit="content"
                             options={BITS_OPTIONS}
                             value={String(patch.ditherBits)}
                             onChange={(value) =>
