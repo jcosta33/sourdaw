@@ -150,7 +150,6 @@ export function startCrdtAutoSave(): () => void {
             }
 
             const recoveryCompleted = await attemptDurabilityCompact((error) => {
-                retryRequired = true;
                 logger.error(
                     new Error('[CrdtAutoSave] Immediate full project persist recovery failed', { cause: error })
                 );
@@ -158,6 +157,7 @@ export function startCrdtAutoSave(): () => void {
             if (recoveryCompleted) {
                 return;
             }
+            retryRequired = true;
 
             try {
                 await persistCrdtProject();
