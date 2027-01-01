@@ -575,6 +575,10 @@ export function executeAppAction(action: AppAction, options?: ExecuteAppActionOp
     if (options?.replaysRecordedAction === true || action.type === 'undo' || action.type === 'redo') {
         return executeTrackedAppAction(action, options);
     }
+    const handler = getCommandHandler(action);
+    if (!handler || handler.executionKind === 'runtime' || handler.historyNavigationWait === 'none') {
+        return executeTrackedAppAction(action, options);
+    }
     const releaseForwardCommit = beginPendingForwardAction();
     const onCommitted = options?.onCommitted;
     const trackedOptions: ExecuteAppActionOptions = {

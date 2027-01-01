@@ -43,5 +43,6 @@ export const handleDetectKey = createHandler<'detectKey'>({
         }
     },
     describe: () => ({ label: 'Detect key from audio' }),
+    historyNavigationWait: 'none',
     undoable: false,
 });

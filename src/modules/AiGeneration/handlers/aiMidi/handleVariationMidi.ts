@@ -168,5 +168,6 @@ export const handleVariationMidi = createHandler<'variationMidi'>({
         };
     },
     requiresAbortCompensation: false,
+    historyNavigationWait: 'none',
     undoable: true,
 });

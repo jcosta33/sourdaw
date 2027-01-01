@@ -11,7 +11,7 @@ import { createCrdtDoc, getCrdtDoc, registerCrdtStorageRuntime, removeCrdtDoc } 
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
-import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
+import { AppActionCommittedError, AppActionNotDispatchedError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { trackForwardAction, waitForPendingForwardActions } from '../../stores/pendingForwardActions';
 import { undoStore } from '../../stores/undoStore';
@@ -33,12 +33,16 @@ function readDocTempo(): number | undefined {
 type TempoHandlerHooks = {
     beforeCommit?: (action: SetTempoAction) => Promise<void> | void;
     afterCommit?: (action: SetTempoAction) => Promise<void> | void;
+    historyNavigationWait?: 'commit' | 'none';
+    executionKind?: 'project' | 'runtime';
 };
 
 function registerSetTempoHandler(hooks: TempoHandlerHooks = {}): void {
     const handler: ActionHandler<SetTempoAction> = {
         undoable: true,
         requiresAbortCompensation: false,
+        historyNavigationWait: hooks.historyNavigationWait,
+        executionKind: hooks.executionKind,
         describe: (action) => ({
             label: `Set tempo ${action.payload.bpm}`,
             inverseAction: {
@@ -424,5 +428,117 @@ describe('pendingForwardActions', () => {
             rejectedGate.resolve();
             await Promise.allSettled([failureOutcome, rejectWaiter]);
         }
+    });
+
+    it('does not block undo, redo, or moveHistoryToStep when a handler with historyNavigationWait none is suspended in execute', async () => {
+        const executeStarted = Promise.withResolvers<void>();
+        const releaseExecute = Promise.withResolvers<void>();
+        let holdExecute = true;
+
+        registerSetTempoHandler({
+            historyNavigationWait: 'none',
+            beforeCommit: async (action) => {
+                if (action.payload.bpm === 150 && holdExecute) {
+                    holdExecute = false;
+                    executeStarted.resolve();
+                    await releaseExecute.promise;
+                }
+            },
+        });
+
+        await executeAppAction({ type: 'setTempo', payload: { bpm: 130 } });
+        const priorEntryId = undoStore.value?.past[0]?.id;
+        if (!priorEntryId) {
+            throw new Error('Expected prior undo entry id');
+        }
+        await executeAppAction({ type: 'setTempo', payload: { bpm: 140 } });
+
+        const forwardPromise = executeAppAction({ type: 'setTempo', payload: { bpm: 150 } });
+        try {
+            await executeStarted.promise;
+
+            expect(waitForPendingForwardActions()).toBeUndefined();
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            expect(tempoStorage.get()).toEqual({ bpm: 130 });
+            expect(readDocTempo()).toBe(130);
+            expect(undoStore.value?.past.map((entry) => entry.label)).toEqual(['Set tempo 130']);
+            expect(undoStore.value?.future.map((entry) => entry.label)).toEqual(['Set tempo 140']);
+
+            await expect(redo()).resolves.toEqual({ headConsumed: true });
+            expect(tempoStorage.get()).toEqual({ bpm: 140 });
+            expect(readDocTempo()).toBe(140);
+            expect(undoStore.value?.past.map((entry) => entry.label)).toEqual(['Set tempo 130', 'Set tempo 140']);
+            expect(undoStore.value?.future).toHaveLength(0);
+
+            await moveHistoryToStep(priorEntryId);
+            expect(tempoStorage.get()).toEqual({ bpm: 130 });
+            expect(readDocTempo()).toBe(130);
+            expect(undoStore.value?.past.map((entry) => entry.id)).toEqual([priorEntryId]);
+            expect(undoStore.value?.future.map((entry) => entry.label)).toEqual(['Set tempo 140']);
+        } finally {
+            releaseExecute.resolve();
+            await Promise.allSettled([forwardPromise]);
+        }
+    });
+
+    it('does not block undo, redo, or moveHistoryToStep when a runtime handler is suspended in execute', async () => {
+        const executeStarted = Promise.withResolvers<void>();
+        const releaseExecute = Promise.withResolvers<void>();
+        let holdExecute = true;
+
+        registerSetTempoHandler();
+        await executeAppAction({ type: 'setTempo', payload: { bpm: 130 } });
+        const priorEntryId = undoStore.value?.past[0]?.id;
+        if (!priorEntryId) {
+            throw new Error('Expected prior undo entry id');
+        }
+        await executeAppAction({ type: 'setTempo', payload: { bpm: 140 } });
+
+        clearHandlerRegistry();
+        registerSetTempoHandler({
+            executionKind: 'runtime',
+            beforeCommit: async (action) => {
+                if (action.payload.bpm === 150 && holdExecute) {
+                    holdExecute = false;
+                    executeStarted.resolve();
+                    await releaseExecute.promise;
+                }
+            },
+        });
+
+        const forwardPromise = executeAppAction({ type: 'setTempo', payload: { bpm: 150 } });
+        try {
+            await executeStarted.promise;
+
+            expect(waitForPendingForwardActions()).toBeUndefined();
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            expect(tempoStorage.get()).toEqual({ bpm: 130 });
+            expect(undoStore.value?.past.map((entry) => entry.label)).toEqual(['Set tempo 130']);
+            expect(undoStore.value?.future.map((entry) => entry.label)).toEqual(['Set tempo 140']);
+
+            await expect(redo()).resolves.toEqual({ headConsumed: true });
+            expect(tempoStorage.get()).toEqual({ bpm: 140 });
+            expect(undoStore.value?.past.map((entry) => entry.label)).toEqual(['Set tempo 130', 'Set tempo 140']);
+            expect(undoStore.value?.future).toHaveLength(0);
+
+            await moveHistoryToStep(priorEntryId);
+            expect(tempoStorage.get()).toEqual({ bpm: 130 });
+            expect(undoStore.value?.past.map((entry) => entry.id)).toEqual([priorEntryId]);
+            expect(undoStore.value?.future.map((entry) => entry.label)).toEqual(['Set tempo 140']);
+        } finally {
+            releaseExecute.resolve();
+            await Promise.allSettled([forwardPromise]);
+        }
+    });
+
+    it('rejects with AppActionNotDispatchedError and leaves waitForPendingForwardActions undefined for an unregistered action', async () => {
+        clearHandlerRegistry();
+
+        await expect(executeAppAction({ type: 'setTempo', payload: { bpm: 130 } })).rejects.toBeInstanceOf(
+            AppActionNotDispatchedError
+        );
+        expect(waitForPendingForwardActions()).toBeUndefined();
     });
 });
