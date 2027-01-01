@@ -99,13 +99,13 @@ Pitch analysis and commit must decode the complete interleaved WAV stream before
 
 Nightly runs the focused crate tests and formatting under the debug profile. Never add `--release`:
 it compiles every allocation guard away. Read the `running N tests` line in the Nightly log; a filter
-that matches nothing exits 0 (`test-design` rule 10). PR CI's Rust workspace gate runs
-the Rust health-gates script, which covers the workspace and excludes `sourdaw-native`; Nightly's
-native crate jobs cover that crate.
+that matches nothing exits 0 (`test-design` rule 10). PR CI runs the Rust health-gates script (which covers the workspace and excludes `sourdaw-native`)
+plus the scope-selected `Native crate (Linux)` job for `sourdaw-native`, while Nightly runs
+`native-macos`, `native-linux` (with the ALSA sequencer guest VM), and `native-windows-crate`.
 
 **Why:** a green run that executed no guard proves nothing.
 
-**Enforced by:** the Rust health-gates script for the workspace and the `native-macos`, `native-linux` and `native-windows-crate` jobs in the Nightly workflow (debug profile).
+**Enforced by:** the Rust health-gates script for the workspace, the scope-selected `Native crate (Linux)` job in the PR validation workflow, and the `native-macos`, `native-linux` and `native-windows-crate` jobs in the Nightly workflow (debug profile).
 
 ## References
 

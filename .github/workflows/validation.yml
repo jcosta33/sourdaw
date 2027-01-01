@@ -22,6 +22,9 @@ on:
       rust:
         description: Whether the head touches Rust.
         value: ${{ jobs.decide.outputs.rust }}
+      native_linux:
+        description: Whether the head touches sourdaw-native, its crate dependencies, workspace manifests, or the Rust toolchain.
+        value: ${{ jobs.decide.outputs.native_linux }}
       e2e:
         description: Whether the head touches the browser surface. It selects static checks only; no end-to-end test runs here.
         value: ${{ jobs.decide.outputs.e2e }}
@@ -53,6 +56,7 @@ jobs:
     outputs:
       heavy: ${{ steps.scope.outputs.heavy }}
       rust: ${{ steps.scope.outputs.rust }}
+      native_linux: ${{ steps.scope.outputs.native_linux }}
       e2e: ${{ steps.scope.outputs.e2e }}
       web: ${{ steps.scope.outputs.web }}
       code: ${{ steps.scope.outputs.code }}
@@ -95,6 +99,25 @@ jobs:
               - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
               - 'src/modules/AudioEngine/wasm/daw_dsp.js'
               - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
+            native_linux:
+              - 'crates/sourdaw-native/**'
+              - 'crates/daw-core/**'
+              - 'crates/daw-collab/**'
+              - 'crates/daw-engine/**'
+              - 'crates/daw-plugin-host/**'
+              - 'crates/daw-dsp/**'
+              - 'crates/daw-io/**'
+              - 'crates/proof-chamber/**'
+              - 'crates/scoring/**'
+              - 'crates/sourdaw-harness-fx/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.cargo/config.toml'
+              - 'rust-toolchain.toml'
+              - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/aptWithoutMicrosoftFeed.sh'
+              - '.github/workflows/validation.yml'
+              - '.github/workflows/cargo-dependency-seed.yml'
             e2e:
               - 'src/**'
               - 'public/**'
@@ -234,6 +257,25 @@ jobs:
               - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
               - 'src/modules/AudioEngine/wasm/daw_dsp.js'
               - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
+            native_linux:
+              - 'crates/sourdaw-native/**'
+              - 'crates/daw-core/**'
+              - 'crates/daw-collab/**'
+              - 'crates/daw-engine/**'
+              - 'crates/daw-plugin-host/**'
+              - 'crates/daw-dsp/**'
+              - 'crates/daw-io/**'
+              - 'crates/proof-chamber/**'
+              - 'crates/scoring/**'
+              - 'crates/sourdaw-harness-fx/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.cargo/config.toml'
+              - 'rust-toolchain.toml'
+              - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/aptWithoutMicrosoftFeed.sh'
+              - '.github/workflows/validation.yml'
+              - '.github/workflows/cargo-dependency-seed.yml'
             e2e:
               - 'src/**'
               - 'public/**'
@@ -337,6 +379,7 @@ jobs:
           # or it failed too) fall through to the first attempt's, and both
           # being empty leaves the value empty for the guard below to refuse.
           RUST: ${{ steps.filter-retry.outputs.rust || steps.filter.outputs.rust }}
+          NATIVE_LINUX: ${{ steps.filter-retry.outputs.native_linux || steps.filter.outputs.native_linux }}
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
           WEB: ${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}
           WASM: ${{ steps.filter-retry.outputs.wasm || steps.filter.outputs.wasm }}
@@ -345,7 +388,7 @@ jobs:
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$E2E" "$WEB" "$WASM" "$UNCLASSIFIED"; do
+          for verdict in "$RUST" "$NATIVE_LINUX" "$E2E" "$WEB" "$WASM" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -358,11 +401,13 @@ jobs:
           heavy=false
           if [ "$EVENT" = "pull_request_review" ]; then heavy=true; fi
           rust=$RUST
+          native_linux=$NATIVE_LINUX
           e2e=$E2E
           web=$WEB
           wasm=$WASM
           if [ "$UNCLASSIFIED" = "true" ]; then
             rust=true
+            native_linux=true
             e2e=true
             web=true
             wasm=true
@@ -372,6 +417,7 @@ jobs:
             case "$PROFILE" in
               docs|tooling)
                 rust=false
+                native_linux=false
                 e2e=false
                 web=false
                 wasm=false
@@ -386,7 +432,7 @@ jobs:
           # even when no path filter claims the change (a non-Markdown file under
           # docs/, say); lint must never skip it.
           code=false
-          if [ "$rust" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$wasm" = "true" ]; then
+          if [ "$rust" = "true" ] || [ "$native_linux" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$wasm" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
@@ -394,6 +440,7 @@ jobs:
           {
             printf 'heavy=%s\n' "$heavy"
             printf 'rust=%s\n' "$rust"
+            printf 'native_linux=%s\n' "$native_linux"
             printf 'e2e=%s\n' "$e2e"
             printf 'web=%s\n' "$web"
             printf 'code=%s\n' "$code"
@@ -903,6 +950,61 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: node --run health:rust
 
+  native-linux:
+    name: Native crate (Linux)
+    needs: decide
+    if: needs.decide.outputs.native_linux == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install ALSA development headers
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
+
+      - name: Restore pinned Rust toolchain
+        id: pinned-toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.rustup/toolchains
+          key: pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+
+      - name: Install the pinned Rust toolchain
+        run: bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Cache Cargo dependencies
+        id: cargo-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
+
+      - name: Lint the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
+
+      # Both skipped tests open an ALSA sequencer virtual port; the hosted runner's
+      # Azure kernel has no snd-seq module, so Nightly's guest VM runs them.
+      - name: Test the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+
   wasm-freshness:
     name: WASM artifact freshness
     needs: decide
@@ -1351,6 +1453,7 @@ jobs:
       - lint
       - affected-unit
       - rust
+      - native-linux
       - wasm-freshness
       - dependency-review
       - pr-secrets
@@ -1369,9 +1472,9 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "affected-unit", "rust", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "affected-unit", "rust", "native-linux", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.rust, .e2e, .web, .code, .tooling, .wasm] | all(. == "true" or . == "false")) and
+            (.decide.outputs | [.rust, .native_linux, .e2e, .web, .code, .tooling, .wasm] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .["affected-unit"].result == selected(.decide.outputs.web) and
             (if .decide.outputs.web == "true"
@@ -1382,6 +1485,7 @@ jobs:
                (.["affected-unit"].outputs.outcome? // "") == ""
              end) and
             .rust.result == selected(.decide.outputs.rust) and
+            .["native-linux"].result == selected(.decide.outputs.native_linux) and
             .["wasm-freshness"].result == selected(.decide.outputs.wasm) and
             .["dependency-review"].result == selected($pr) and
             .["pr-secrets"].result == selected($pr)'
