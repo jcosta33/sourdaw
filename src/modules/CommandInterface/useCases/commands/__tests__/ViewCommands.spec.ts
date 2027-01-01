@@ -11,7 +11,6 @@ import {
     toggleAutomationPanel,
 } from '#/modules/WorkspaceShell/useCases';
 
-import { getCommandInapplicabilityReason } from '../../getCommandInapplicabilityReason';
 import { onboardingTourLauncher } from '../../onboardingTourLauncher';
 import { viewCommands } from '../ViewCommands';
 
