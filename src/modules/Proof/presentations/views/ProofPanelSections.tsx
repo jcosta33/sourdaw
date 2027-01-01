@@ -242,7 +242,7 @@ const ProofLimiterTabWithMeters = ({
 };
 
 const ProofMeteringTabWithMeters = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string }): ReactElement => {
-    const { status, fftData, sampleRate, fftSize } = useProofAnalyser(deviceId);
+    const { status, fftData, fftVersion, sampleRate, fftSize } = useProofAnalyser(deviceId);
     const samples = useProofLoudnessHistory(deviceId);
     const inputLufs = useProofMeter(deviceId, (state) => state.inputLufs);
     const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
@@ -260,6 +260,7 @@ const ProofMeteringTabWithMeters = ({ patch, deviceId }: { patch: ProofPatch; de
             correlation={correlation}
             analyserStatus={status}
             fftData={fftData}
+            fftVersion={fftVersion}
             sampleRate={sampleRate}
             fftSize={fftSize}
             hasAlert={hasAlert}

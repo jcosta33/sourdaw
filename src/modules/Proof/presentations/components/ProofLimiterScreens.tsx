@@ -101,12 +101,7 @@ export const ProofLimiterMainScreen = ({
     ].join('');
 
     return (
-        <section
-            className="proof-lim-scr"
-            aria-label="Limiting"
-            title={LIMITER_PASSAGE_TOOLTIP}
-            style={{ height }}
-        >
+        <section className="proof-lim-scr" aria-label="Limiting" title={LIMITER_PASSAGE_TOOLTIP} style={{ height }}>
             <svg
                 width={LIMITER_MAIN_WIDTH}
                 height={height}

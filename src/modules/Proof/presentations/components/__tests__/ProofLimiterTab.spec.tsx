@@ -37,10 +37,7 @@ describe('ProofLimiterTab', () => {
         expect(within(limiterCol).getByText('+1.2 dB')).toBeInTheDocument();
         expect(within(limiterCol).getByText('−1.0 dB')).toBeInTheDocument();
 
-        expect(screen.getByRole('slider', { name: 'Limiter ceiling' })).toHaveAttribute(
-            'aria-valuetext',
-            '−1.0 dBTP'
-        );
+        expect(screen.getByRole('slider', { name: 'Limiter ceiling' })).toHaveAttribute('aria-valuetext', '−1.0 dBTP');
         expect(screen.getByRole('slider', { name: 'Limiter lookahead' })).toHaveAttribute('aria-valuetext', '5.0 ms');
         expect(screen.getByRole('slider', { name: 'Limiter release' })).toHaveAttribute('aria-valuetext', '100 ms');
 

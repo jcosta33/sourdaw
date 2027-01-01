@@ -75,6 +75,70 @@ const MeteringLoudnessLabels = ({
     </>
 );
 
+const MeteringLoudnessSeries = ({
+    data,
+    gradientId,
+    aboveClipId,
+}: {
+    data: MeteringLoudnessData;
+    gradientId: string;
+    aboveClipId: string;
+}): ReactElement => {
+    const axesPath = `M${data.plotRight + 0.5} 0V${data.plotHeight}M0 ${data.plotHeight + 0.5}H${METERING_MAIN_WIDTH}`;
+    const rangeBandPath = [
+        `M${data.plotLeft} ${data.rangeTopY}H${data.plotRight}`,
+        `V${data.rangeBottomY}H${data.plotLeft}z`,
+    ].join('');
+    const rangeBracketPath = `M${data.histRight + 6} ${data.rangeTopY}h7V${data.rangeBottomY}h-7`;
+
+    return (
+        <>
+            {data.hasRange ? <path d={rangeBandPath} fill="var(--proof-wide)" opacity="0.12" /> : null}
+            {data.momentaryAreaPath !== '' ? (
+                <>
+                    <path d={data.momentaryAreaPath} fill={`url(#${gradientId})`} />
+                    <g clipPath={`url(#${aboveClipId})`}>
+                        <path d={data.momentaryAreaPath} fill="var(--proof-over)" opacity="0.4" />
+                    </g>
+                    <path d={data.momentaryLinePath} fill="none" stroke="var(--proof-dev)" strokeWidth="1.2" />
+                    <g clipPath={`url(#${aboveClipId})`}>
+                        <path d={data.momentaryLinePath} fill="none" stroke="var(--proof-over)" strokeWidth="1.4" />
+                    </g>
+                </>
+            ) : null}
+            <path d={`M${data.plotLeft} ${data.targetY}H${METERING_MAIN_WIDTH - 14}`} stroke="var(--proof-mark)" />
+            {data.shortTermLinePath !== '' ? (
+                <>
+                    <path d={data.shortTermLinePath} fill="none" stroke="var(--color-screen)" strokeWidth="4.8" />
+                    <path d={data.shortTermLinePath} fill="none" stroke="var(--proof-wide)" strokeWidth="2.4" />
+                </>
+            ) : null}
+            <path d={axesPath} stroke="var(--proof-axis)" />
+            {data.histogramBars.map((bar) => (
+                <path
+                    key={bar.index}
+                    d={bar.d}
+                    fill={bar.aboveTarget ? 'var(--proof-over)' : 'var(--proof-dev)'}
+                    opacity="0.6"
+                />
+            ))}
+            {data.hasRange ? (
+                <g>
+                    <title>{METERING_RANGE_TOOLTIP}</title>
+                    <path d={rangeBracketPath} fill="none" stroke="var(--proof-wide)" strokeWidth="1.2" />
+                </g>
+            ) : null}
+            {data.hasIntegrated ? (
+                <path
+                    data-testid="metering-integrated-marker"
+                    d={`M${data.plotRight + 2} ${data.integratedY}l8 -4v8z`}
+                    fill="var(--proof-mark)"
+                />
+            ) : null}
+        </>
+    );
+};
+
 /** 30 s Momentary/Short-term loudness, 64-bin histogram, and 10th-95th range screen. */
 export const ProofMeteringLoudnessScreen = ({
     samples,
@@ -92,12 +156,6 @@ export const ProofMeteringLoudnessScreen = ({
         ...data.tickCoords.map((t) => `M${data.plotLeft} ${t.y}H${METERING_MAIN_WIDTH - 14}`),
         ...data.timeCoords.map((t) => `M${t.x.toFixed(1)} 0V${data.plotHeight}`),
     ].join('');
-    const axesPath = `M${data.plotRight + 0.5} 0V${data.plotHeight}M0 ${data.plotHeight + 0.5}H${METERING_MAIN_WIDTH}`;
-    const rangeBandPath = [
-        `M${data.plotLeft} ${data.rangeTopY}H${data.plotRight}`,
-        `V${data.rangeBottomY}H${data.plotLeft}z`,
-    ].join('');
-    const rangeBracketPath = `M${data.histRight + 6} ${data.rangeTopY}h7V${data.rangeBottomY}h-7`;
 
     return (
         <section className="proof-met-loud-scr" aria-label="Loudness" style={{ height }}>
@@ -117,48 +175,7 @@ export const ProofMeteringLoudnessScreen = ({
                     </clipPath>
                 </defs>
                 <path d={gridLines} stroke="var(--proof-grid)" />
-                {data.hasRange ? <path d={rangeBandPath} fill="var(--proof-wide)" opacity="0.12" /> : null}
-                {data.momentaryAreaPath !== '' ? (
-                    <>
-                        <path d={data.momentaryAreaPath} fill={`url(#${gradientId})`} />
-                        <g clipPath={`url(#${aboveClipId})`}>
-                            <path d={data.momentaryAreaPath} fill="var(--proof-over)" opacity="0.4" />
-                        </g>
-                        <path d={data.momentaryLinePath} fill="none" stroke="var(--proof-dev)" strokeWidth="1.2" />
-                        <g clipPath={`url(#${aboveClipId})`}>
-                            <path d={data.momentaryLinePath} fill="none" stroke="var(--proof-over)" strokeWidth="1.4" />
-                        </g>
-                    </>
-                ) : null}
-                <path d={`M${data.plotLeft} ${data.targetY}H${METERING_MAIN_WIDTH - 14}`} stroke="var(--proof-mark)" />
-                {data.shortTermLinePath !== '' ? (
-                    <>
-                        <path d={data.shortTermLinePath} fill="none" stroke="var(--color-screen)" strokeWidth="4.8" />
-                        <path d={data.shortTermLinePath} fill="none" stroke="var(--proof-wide)" strokeWidth="2.4" />
-                    </>
-                ) : null}
-                <path d={axesPath} stroke="var(--proof-axis)" />
-                {data.histogramBars.map((bar) => (
-                    <path
-                        key={bar.index}
-                        d={bar.d}
-                        fill={bar.aboveTarget ? 'var(--proof-over)' : 'var(--proof-dev)'}
-                        opacity="0.6"
-                    />
-                ))}
-                {data.hasRange ? (
-                    <g>
-                        <title>{METERING_RANGE_TOOLTIP}</title>
-                        <path d={rangeBracketPath} fill="none" stroke="var(--proof-wide)" strokeWidth="1.2" />
-                    </g>
-                ) : null}
-                {data.hasIntegrated ? (
-                    <path
-                        data-testid="metering-integrated-marker"
-                        d={`M${data.plotRight + 2} ${data.integratedY}l8 -4v8z`}
-                        fill="var(--proof-mark)"
-                    />
-                ) : null}
+                <MeteringLoudnessSeries data={data} gradientId={gradientId} aboveClipId={aboveClipId} />
                 <MeteringLoudnessLabels data={data} height={height} />
             </svg>
         </section>
@@ -204,6 +221,7 @@ const MeteringTonalLabels = ({ data }: { data: TonalBalanceData }): ReactElement
 export type ProofMeteringTonalScreenProps = {
     status: ProofAnalyserStatus;
     fftData: Float32Array | null;
+    fftVersion: number;
     sampleRate: number;
     fftSize: number;
     target: ProofTarget;
@@ -213,18 +231,19 @@ export type ProofMeteringTonalScreenProps = {
 export const ProofMeteringTonalScreen = ({
     status,
     fftData,
+    fftVersion,
     sampleRate,
     fftSize,
     target,
 }: ProofMeteringTonalScreenProps): ReactElement => {
-    const data = buildTonalBalanceData({ fftData, sampleRate, fftSize, target });
+    const data = buildTonalBalanceData({ fftData, fftVersion, sampleRate, fftSize, target });
     const gridPath = [
         ...data.dbTicks.map((t) => `M${data.plotLeft} ${t.y}H${data.plotRight}`),
         ...data.freqTicks.map((f) => `M${f.x.toFixed(1)} 0V${data.plotHeight}`),
     ].join('');
 
     return (
-        <section className="proof-met-tone-scr" aria-label="Tonal balance">
+        <section className="proof-met-tone-scr" aria-label="Tonal balance" data-fft-version={data.fftVersion}>
             <svg
                 width={METERING_MAIN_WIDTH}
                 height={METERING_TONAL_HEIGHT}
@@ -277,10 +296,10 @@ export const ProofMeteringGainScreen = ({
     const data = buildGainBarsData({ inputLufs, outputLufs, height });
     const first = data.items[0];
     const second = data.items[1];
-    const axisPath =
-        first && second
-            ? `M14 ${first.y + 4.5}H${METERING_SIDE_WIDTH - 14}M14 ${second.y + 4.5}H${METERING_SIDE_WIDTH - 14}`
-            : '';
+    let axisPath = '';
+    if (first && second) {
+        axisPath = `M14 ${first.y + 4.5}H${METERING_SIDE_WIDTH - 14}M14 ${second.y + 4.5}H${METERING_SIDE_WIDTH - 14}`;
+    }
 
     return (
         <div className="proof-met-gain-scr">

@@ -20,6 +20,7 @@ function renderMeteringTab(overrides: Partial<ProofMeteringTabProps> = {}) {
             correlation={0.86}
             analyserStatus="active"
             fftData={new Float32Array(2048).fill(-20)}
+            fftVersion={1}
             sampleRate={48_000}
             fftSize={4096}
             hasAlert={false}

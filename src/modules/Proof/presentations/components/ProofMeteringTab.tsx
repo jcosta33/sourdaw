@@ -30,30 +30,48 @@ export type ProofMeteringTabProps = {
     correlation: number;
     analyserStatus: ProofAnalyserStatus;
     fftData: Float32Array | null;
+    fftVersion: number;
     sampleRate: number;
     fftSize: number;
     hasAlert: boolean;
     onResetLoudness: () => void;
 };
 
-/** Proof's redesigned Metering tab: 30 s Loudness + histogram, Gain applied, Tonal balance, and Correlation gauge. */
-export const ProofMeteringTab = ({
-    patch,
-    samples,
+const MeteringGainSection = ({
     inputLufs,
     outputLufs,
-    integratedLufs,
-    correlation,
-    analyserStatus,
-    fftData,
-    sampleRate,
-    fftSize,
-    hasAlert,
+    gainHeight,
     onResetLoudness,
-}: ProofMeteringTabProps): ReactElement => {
-    const loudHeight = hasAlert ? METERING_LOUDNESS_HEIGHT_ALERT : METERING_LOUDNESS_HEIGHT;
-    const gainHeight = hasAlert ? METERING_GAIN_HEIGHT_ALERT : METERING_GAIN_HEIGHT;
+}: {
+    inputLufs: number;
+    outputLufs: number;
+    gainHeight: number;
+    onResetLoudness: () => void;
+}): ReactElement => {
     const gainApplied = formatGainApplied(inputLufs, outputLufs);
+
+    return (
+        <section className="proof-met-side" aria-label="Gain applied">
+            <h2>Gain applied</h2>
+            <div className="proof-big56 proof-met-big">
+                {gainApplied}
+                <small>dB</small>
+            </div>
+            <div className="flex-1" />
+            <ProofMeteringGainScreen inputLufs={inputLufs} outputLufs={outputLufs} height={gainHeight} />
+            <button
+                type="button"
+                className="proof-key proof-met-reset"
+                title="Resets Integrated, Peak and LRA"
+                onClick={onResetLoudness}
+            >
+                Reset loudness
+            </button>
+        </section>
+    );
+};
+
+const MeteringCorrelationSection = ({ correlation }: { correlation: number }): ReactElement => {
     const corrText = formatCorrelation(correlation);
     const isCorrDanger = Number.isFinite(correlation) && correlation < 0.3;
 
@@ -67,6 +85,42 @@ export const ProofMeteringTab = ({
     }
 
     return (
+        <section className="proof-met-side" aria-label="Correlation">
+            <h2>Correlation</h2>
+            <div
+                className={cn('proof-big56 proof-met-corr-val', isCorrDanger && 'proof-met-danger')}
+                role={corrRole}
+                aria-live={corrLive}
+                aria-label={corrAriaLabel}
+            >
+                {corrText}
+            </div>
+            <div className="flex-1" />
+            <ProofMeteringCorrelationScreen correlation={correlation} />
+        </section>
+    );
+};
+
+/** Proof's redesigned Metering tab: 30 s Loudness + histogram, Gain applied, Tonal balance, and Correlation gauge. */
+export const ProofMeteringTab = ({
+    patch,
+    samples,
+    inputLufs,
+    outputLufs,
+    integratedLufs,
+    correlation,
+    analyserStatus,
+    fftData,
+    fftVersion,
+    sampleRate,
+    fftSize,
+    hasAlert,
+    onResetLoudness,
+}: ProofMeteringTabProps): ReactElement => {
+    const loudHeight = hasAlert ? METERING_LOUDNESS_HEIGHT_ALERT : METERING_LOUDNESS_HEIGHT;
+    const gainHeight = hasAlert ? METERING_GAIN_HEIGHT_ALERT : METERING_GAIN_HEIGHT;
+
+    return (
         <div className="proof-tab-main">
             <div className="proof-met-top" style={{ height: loudHeight }}>
                 <ProofMeteringLoudnessScreen
@@ -77,47 +131,25 @@ export const ProofMeteringTab = ({
                     hasAlert={hasAlert}
                 />
                 <div className="proof-vr proof-met-vr" aria-hidden="true" />
-                <section className="proof-met-side" aria-label="Gain applied">
-                    <h2>Gain applied</h2>
-                    <div className="proof-big56 proof-met-big">
-                        {gainApplied}
-                        <small>dB</small>
-                    </div>
-                    <div className="flex-1" />
-                    <ProofMeteringGainScreen inputLufs={inputLufs} outputLufs={outputLufs} height={gainHeight} />
-                    <button
-                        type="button"
-                        className="proof-key proof-met-reset"
-                        title="Resets Integrated, Peak and LRA"
-                        onClick={onResetLoudness}
-                    >
-                        Reset loudness
-                    </button>
-                </section>
+                <MeteringGainSection
+                    inputLufs={inputLufs}
+                    outputLufs={outputLufs}
+                    gainHeight={gainHeight}
+                    onResetLoudness={onResetLoudness}
+                />
             </div>
             <div className="proof-hr" aria-hidden="true" />
             <div className="proof-met-bottom" style={{ height: METERING_TONAL_HEIGHT }}>
                 <ProofMeteringTonalScreen
                     status={analyserStatus}
                     fftData={fftData}
+                    fftVersion={fftVersion}
                     sampleRate={sampleRate}
                     fftSize={fftSize}
                     target={patch.target}
                 />
                 <div className="proof-vr proof-met-vr" aria-hidden="true" />
-                <section className="proof-met-side" aria-label="Correlation">
-                    <h2>Correlation</h2>
-                    <div
-                        className={cn('proof-big56 proof-met-corr-val', isCorrDanger && 'proof-met-danger')}
-                        role={corrRole}
-                        aria-live={corrLive}
-                        aria-label={corrAriaLabel}
-                    >
-                        {corrText}
-                    </div>
-                    <div className="flex-1" />
-                    <ProofMeteringCorrelationScreen correlation={correlation} />
-                </section>
+                <MeteringCorrelationSection correlation={correlation} />
             </div>
         </div>
     );

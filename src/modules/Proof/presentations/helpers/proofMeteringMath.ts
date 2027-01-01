@@ -121,6 +121,7 @@ export type TonalSpectrumBar = {
 };
 
 export type TonalBalanceData = {
+    fftVersion: number;
     height: number;
     plotHeight: number;
     plotLeft: number;
@@ -231,7 +232,7 @@ function buildHistogramBars(input: {
     yFromLufs: (v: number) => number;
 }): HistogramBar[] {
     const { visible, targetLufs, plotHeight, yFromLufs } = input;
-    const bins = new Array<number>(LOUD_HIST_BINS).fill(0);
+    const bins = Array.from({ length: LOUD_HIST_BINS }, () => 0);
     for (const value of visible) {
         const idx = clamp(Math.floor((-value - 4) * 2), 0, LOUD_HIST_BINS - 1);
         bins[idx] = (bins[idx] ?? 0) + 1;
@@ -398,11 +399,12 @@ function formatFreqShort(freqHz: number): string {
 /** Build SVG paths and 100 log-spaced spectrum bars for the Metering Tonal Balance screen. */
 export function buildTonalBalanceData(input: {
     fftData: Float32Array | null;
+    fftVersion?: number;
     sampleRate: number;
     fftSize: number;
     target: ProofTarget;
 }): TonalBalanceData {
-    const { fftData, sampleRate, fftSize, target } = input;
+    const { fftData, fftVersion = 0, sampleRate, fftSize, target } = input;
     const xFromFreq = (f: number): number => PLOT_LEFT + ((TONAL_PLOT_RIGHT - PLOT_LEFT) * Math.log10(f / 20)) / 3;
     const yFromDb = (db: number): number => (-db * TONAL_PLOT_TOP) / TONAL_DB_SPAN;
 
@@ -451,6 +453,7 @@ export function buildTonalBalanceData(input: {
     }
 
     return {
+        fftVersion,
         height: METERING_TONAL_HEIGHT,
         plotHeight: TONAL_PLOT_TOP,
         plotLeft: PLOT_LEFT,
