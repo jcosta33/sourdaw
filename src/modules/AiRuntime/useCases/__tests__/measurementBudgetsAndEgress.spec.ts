@@ -2162,6 +2162,10 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${USE_CASES}/parsePromptToActions.ts`],
     },
+    ['modules/CommandInterface/presentations/views/CommandPalette.tsx']: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/parsePromptToActions.ts`],
+    },
     [`${USE_CASES}/streamHostedModelText.ts`]: { kind: 'composes', cases: [MIX_HEALTH_CASE, AI_GENERATION_CASE] },
     [`${USE_CASES}/aiRuntimeQueries/streamCloudChatCompletion.ts`]: {
         kind: 'forwards',
