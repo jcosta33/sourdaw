@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { batchStoreUpdates } from '#/infra/store/createStore';
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { type CapabilityReport } from '../../../models/CapabilityReport';
@@ -117,6 +118,30 @@ describe('CapabilityReportPanel', () => {
 
         expect(mocks.detectCapabilities).not.toHaveBeenCalled();
     });
+
+    it.each([
+        ['playback', () => transportStore.set({ ...defaultTransportState, isPlaying: true })],
+        ['recording', () => transportStore.set({ ...defaultTransportState, isRecording: true })],
+        ['recording start', () => recordingStartStore.set(true)],
+    ])(
+        'should skip retry in handleRetryCheck when %s starts before React re-renders disabled',
+        (_label, enterBusyState) => {
+            capabilityStore.set({ phase: 'timed-out' });
+            render(<CapabilityReportPanel />);
+
+            const checkAgainButton = screen.getByRole('button', { name: 'Check again' });
+            expect(checkAgainButton).toBeEnabled();
+
+            act(() => {
+                batchStoreUpdates(() => {
+                    enterBusyState();
+                    fireEvent.click(checkAgainButton);
+                });
+            });
+
+            expect(mocks.detectCapabilities).not.toHaveBeenCalled();
+        }
+    );
 
     it.each([
         ['missing-surface', 'WebGPU is not exposed by this runtime'],
