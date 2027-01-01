@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import {
     applyRuntimeGraphDelta,
+    compileRuntimeGraphDelta,
     createRuntimeGraphTopologyFingerprint,
     deactivateTrackStrip,
     ensureBusStrip,
@@ -9,6 +10,7 @@ import {
     isMidiTransformDevice,
     matchesRuntimeDeviceChainTopology,
     mirrorDeviceChainDelta,
+    resolveToasterPadBinding,
     setTrackOutput,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
@@ -27,9 +29,6 @@ import type { Track } from '../../stores/trackStore';
 const LIVE_SOURCE_STRIP_MISMATCH_REASON = 'Live source strip does not match the compiled device-chain delta';
 const PLAYBACK_LIVE_SOURCE_STRIP_MISMATCH_REASON =
     'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.';
-const MAX_ID_LENGTH = 128;
-const MAX_DEVICE_COUNT = 64;
-const MAX_PARAMETER_ID_COUNT = 128;
 
 type ApplyDeviceChainRuntimeDeltaInput = Readonly<{
     before: Track;
@@ -145,85 +144,26 @@ function isTransportActive(): boolean {
     return transportStore.value?.isPlaying === true || transportStore.value?.isRecording === true;
 }
 
-function isBoundedNonEmptyId(value: unknown): value is string {
-    return typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH;
-}
-
-function isStrictlySortedUniqueBoundedIds(values: unknown, deviceType: string): boolean {
-    if (!Array.isArray(values)) {
-        return false;
-    }
-    const entries: readonly unknown[] = values;
-    if (entries.length > MAX_PARAMETER_ID_COUNT && deviceType !== 'bacteria') {
-        return false;
-    }
-    return entries.every((value, index) => {
-        if (!isBoundedNonEmptyId(value)) {
-            return false;
-        }
-        if (index === 0) {
-            return true;
-        }
-        const previous = entries[index - 1];
-        return typeof previous === 'string' && previous.localeCompare(value) < 0;
-    });
-}
-
-type LiveStripDevice = NonNullable<ReturnType<typeof getTrackStrip>>['deviceNodes'][number];
-
-function buildLiveStripTopologyDevice(
-    device: LiveStripDevice,
-    seenDeviceIds: Set<string>
-): RuntimeGraphTopologyNode['devices'][number] | undefined {
-    if (!isBoundedNonEmptyId(device.deviceId) || seenDeviceIds.has(device.deviceId)) {
-        return undefined;
-    }
-    if (!isBoundedNonEmptyId(device.type)) {
-        return undefined;
-    }
-    if (device.externalInstanceId !== undefined && !isBoundedNonEmptyId(device.externalInstanceId)) {
-        return undefined;
-    }
-    if (device.parameterIds !== undefined && !isStrictlySortedUniqueBoundedIds(device.parameterIds, device.type)) {
-        return undefined;
-    }
-
-    seenDeviceIds.add(device.deviceId);
-    return {
-        id: device.deviceId,
-        type: device.type,
-        ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
-        parameterIds: device.parameterIds ? [...device.parameterIds] : [],
-    };
-}
-
 function buildLiveStripTopologyNode(
     trackId: string,
     kind: Track['kind'],
     strip: NonNullable<ReturnType<typeof getTrackStrip>>
 ): RuntimeGraphTopologyNode | undefined {
-    if (!isBoundedNonEmptyId(trackId)) {
-        return undefined;
-    }
     const stripTrackId: unknown = strip.trackId;
-    if (stripTrackId !== undefined && stripTrackId !== trackId) {
-        return undefined;
-    }
-    if (!Array.isArray(strip.deviceNodes) || strip.deviceNodes.length > MAX_DEVICE_COUNT) {
+    if ((stripTrackId !== undefined && stripTrackId !== trackId) || !Array.isArray(strip.deviceNodes)) {
         return undefined;
     }
 
-    const seenDeviceIds = new Set<string>();
-    const devices: RuntimeGraphTopologyNode['devices'][number][] = [];
-    for (const device of strip.deviceNodes) {
-        const compiled = buildLiveStripTopologyDevice(device, seenDeviceIds);
-        if (compiled === undefined) {
-            return undefined;
-        }
-        devices.push(compiled);
-    }
-
-    return { id: trackId, kind, devices };
+    return {
+        id: trackId,
+        kind,
+        devices: strip.deviceNodes.map((device) => ({
+            id: device.deviceId,
+            type: device.type,
+            ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
+            parameterIds: Array.isArray(device.parameterIds) ? [...device.parameterIds] : [],
+        })),
+    };
 }
 
 function rejectLiveSourceMismatchDuringPlayback(): ApplyDeviceChainRuntimeDeltaResult {
@@ -268,7 +208,12 @@ function restoreIncomingRoutesAfterDeactivation(rebuiltTrack: Track): void {
             continue;
         }
         if (candidate.outputId === rebuiltTrack.id && getTrackStrip(candidate.id) !== undefined) {
-            setTrackOutput(candidate.id, rebuiltTrack.id);
+            const padBinding = resolveToasterPadBinding(tracks, candidate.id);
+            if (padBinding) {
+                setTrackOutput(candidate.id, rebuiltTrack.id, padBinding);
+            } else {
+                setTrackOutput(candidate.id, rebuiltTrack.id);
+            }
         }
         if (candidate.sends.some((send) => send.busId === rebuiltTrack.id)) {
             projectTrackToLiveStrip({ mode: 'sends', trackId: candidate.id });
@@ -276,21 +221,37 @@ function restoreIncomingRoutesAfterDeactivation(rebuiltTrack: Track): void {
     }
 }
 
-function canReplaceMismatchedStrip(
+function buildCompiledReplaceDelta(
     liveBefore: RuntimeGraphTopologyNode | undefined,
     authoritativeAfter: RuntimeGraphTopologyNode,
     liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>,
     authoritativeTrack: Track
-): liveBefore is RuntimeGraphTopologyNode {
+) {
     if (liveBefore === undefined) {
-        return false;
+        return undefined;
     }
     if (liveStrip.outputId !== undefined && liveStrip.outputId !== authoritativeTrack.outputId) {
-        return false;
+        return undefined;
     }
-    return (
-        createRuntimeGraphTopologyFingerprint(liveBefore) !== createRuntimeGraphTopologyFingerprint(authoritativeAfter)
-    );
+    if (
+        createRuntimeGraphTopologyFingerprint(liveBefore) === createRuntimeGraphTopologyFingerprint(authoritativeAfter)
+    ) {
+        return undefined;
+    }
+
+    const candidateDelta = {
+        schemaVersion: 1 as const,
+        command: 'replace-track-device-chain' as const,
+        correlation: {
+            appRevision: getRuntimeGraphRevision(),
+            projectRevision: captureProjectRevision(),
+        },
+        operation: 'replace-device-chain' as const,
+        before: liveBefore,
+        after: authoritativeAfter,
+        parameters: [] as const,
+    };
+    return compileRuntimeGraphDelta(candidateDelta).status === 'compiled' ? candidateDelta : undefined;
 }
 
 function reconcileStoppedMismatchedStrip(
@@ -300,19 +261,9 @@ function reconcileStoppedMismatchedStrip(
     liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>
 ): ApplyDeviceChainRuntimeDeltaResult {
     const liveBefore = buildLiveStripTopologyNode(authoritativeTrack.id, authoritativeAfter.kind, liveStrip);
-    if (canReplaceMismatchedStrip(liveBefore, authoritativeAfter, liveStrip, authoritativeTrack)) {
-        const replaceResult = applyRuntimeGraphDelta({
-            schemaVersion: 1,
-            command: 'replace-track-device-chain',
-            correlation: {
-                appRevision: getRuntimeGraphRevision(),
-                projectRevision: captureProjectRevision(),
-            },
-            operation: 'replace-device-chain',
-            before: liveBefore,
-            after: authoritativeAfter,
-            parameters: [],
-        });
+    const replaceDelta = buildCompiledReplaceDelta(liveBefore, authoritativeAfter, liveStrip, authoritativeTrack);
+    if (replaceDelta !== undefined) {
+        const replaceResult = applyRuntimeGraphDelta(replaceDelta);
         if (replaceResult.acceptance !== 'accepted' || replaceResult.application !== 'applied') {
             return replaceResult;
         }

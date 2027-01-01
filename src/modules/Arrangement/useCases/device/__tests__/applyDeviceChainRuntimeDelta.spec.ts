@@ -38,7 +38,9 @@ const mocks = vi.hoisted(() => ({
     >(() => ({})),
     deactivateTrackStrip: vi.fn<(trackId: string) => void>(),
     ensureBusStrip: vi.fn<(busId: string) => void>(),
-    setTrackOutput: vi.fn<(trackId: string, outputId: string) => void>(),
+    setTrackOutput: vi.fn<
+        (trackId: string, outputId: string, padBinding?: { toasterParentTrackId: string; padIndex: number }) => void
+    >(),
     projectTrackToLiveStrip: vi.fn<typeof projectTrackToLiveStrip>(),
     matchesRuntimeDeviceChainTopology: vi.fn(() => false),
     captureProjectRevision: vi.fn(() => 'project-1'),
@@ -58,6 +60,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     return {
         isMidiTransformDevice: actual.isMidiTransformDevice,
         applyRuntimeGraphDelta: mocks.applyRuntimeGraphDelta,
+        compileRuntimeGraphDelta: actual.compileRuntimeGraphDelta,
         deactivateTrackStrip: mocks.deactivateTrackStrip,
         ensureBusStrip: mocks.ensureBusStrip,
         getRuntimeGraphRevision: mocks.getRuntimeGraphRevision,
@@ -65,6 +68,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         matchesRuntimeDeviceChainTopology: mocks.matchesRuntimeDeviceChainTopology,
         createRuntimeGraphTopologyFingerprint: (node: unknown) => JSON.stringify(node),
         mirrorDeviceChainDelta: mocks.mirrorDeviceChainDelta,
+        resolveToasterPadBinding: actual.resolveToasterPadBinding,
         setTrackOutput: mocks.setTrackOutput,
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         isDrumDevice: actual.isDrumDevice,
