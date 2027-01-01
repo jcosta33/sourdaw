@@ -1,42 +1,32 @@
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { CollaborationStatusRow } from '../CollaborationStatusRow';
 
 describe('CollaborationStatusRow', () => {
-    it('should render', () => {
-        render(<CollaborationStatusRow icon={<span data-testid="ico">i</span>} label="Connected" tone="muted" />);
-        expect(screen.getByTestId('ico')).toBeInTheDocument();
-        expect(screen.getByText('Connected')).toBeInTheDocument();
-    });
-
-    it('exposes a live status region so AT announces connection changes', () => {
-        render(<CollaborationStatusRow icon={<span>i</span>} label="Connecting..." />);
+    it('renders the status title and live region attributes', () => {
+        render(<CollaborationStatusRow dot="live" title="Live, 2 people" subtitle={null} />);
         const status = screen.getByRole('status');
         expect(status).toHaveAttribute('aria-live', 'polite');
-        expect(status).toHaveTextContent('Connecting...');
+        expect(status).toHaveTextContent('Live, 2 people');
+        expect(status).toHaveClass('collab-st', 'collab-st-live');
     });
 
-    it('applies danger styling for tone="danger"', () => {
-        render(<CollaborationStatusRow icon={<span>i</span>} label="Connection error" tone="danger" />);
-        const status = screen.getByRole('status');
-        expect(status.className).toContain('color-state-danger');
+    it.each([
+        ['live', 'collab-st-live'],
+        ['open', 'collab-st-open'],
+        ['work', 'collab-st-work'],
+        ['bad', 'collab-st-bad'],
+        ['none', 'collab-st-none'],
+    ] as const)('applies %s dot class %s', (dot, expectedClass) => {
+        render(<CollaborationStatusRow dot={dot} title="Status" subtitle={null} />);
+        expect(screen.getByRole('status')).toHaveClass(expectedClass);
     });
 
-    it('renders an end slot when provided', () => {
-        render(
-            <CollaborationStatusRow
-                icon={<span>i</span>}
-                label="Connected"
-                endSlot={<span data-testid="end-slot">extra</span>}
-            />
-        );
-        expect(screen.getByTestId('end-slot')).toBeInTheDocument();
-    });
-
-    it('omits the end slot wrapper when none is provided', () => {
-        const { container } = render(<CollaborationStatusRow icon={<span>i</span>} label="Connected" />);
-        // icon wrapper + label wrapper only — no third shrink-0 wrapper for endSlot.
-        expect(container.querySelectorAll('.shrink-0')).toHaveLength(1);
+    it('renders the optional subtitle indented under the status dot', () => {
+        render(<CollaborationStatusRow dot="none" title="Just you here" subtitle="Not connected to anyone" />);
+        const subtitle = screen.getByText('Not connected to anyone');
+        expect(subtitle).toBeInTheDocument();
+        expect(subtitle).toHaveClass('pl-[15px]');
     });
 });

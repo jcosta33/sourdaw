@@ -86,7 +86,6 @@ const useShellState = (selectedClipId: string | null) => {
         mixerOpen: workspaceState.mixerOpen,
     });
     const dialogs = useShellDialogs({
-        collaborationPanelOpen: workspaceState.collaborationPanelOpen,
         branchManagerOpen: workspaceState.branchManagerOpen,
         commandPaletteOpen: workspaceState.commandPaletteOpen,
         showAlphaNotice,

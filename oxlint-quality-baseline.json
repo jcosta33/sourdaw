@@ -8489,14 +8489,6 @@
             "count": 1
         }
     },
-    "src/modules/Collaboration/presentations/views/CollaborationPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Collaboration/repositories/__tests__/peerConnection.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1

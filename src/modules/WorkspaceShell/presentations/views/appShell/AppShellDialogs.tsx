@@ -135,7 +135,6 @@ const CollaborationPanelLayer = (): ReactElement => {
 };
 
 type ShellDialogsInput = {
-    collaborationPanelOpen: boolean;
     branchManagerOpen: boolean;
     commandPaletteOpen: boolean;
     showAlphaNotice: boolean;
@@ -180,15 +179,14 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
         },
     });
 
-    // True whenever a modal dialog or overlay covers the app. UndoHistoryPanel is
-    // deliberately absent: it is a non-modal, absolutely positioned utility panel.
+    // True whenever a modal dialog or overlay covers the app. UndoHistoryPanel and
+    // CollaborationPanel are deliberately absent: they are non-modal utility panels.
     const anyDialogOpen = [
         allProjectsOpen && !input.showLaunch,
         exportOpen,
         prefsOpen,
         input.showAlphaNotice,
         input.isProjectLoading,
-        input.collaborationPanelOpen,
         input.branchManagerOpen,
         input.commandPaletteOpen,
         cheatSheetOpen,

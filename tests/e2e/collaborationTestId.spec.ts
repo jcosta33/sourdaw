@@ -19,7 +19,7 @@ test.describe('Collaboration panel — test-id targeted', () => {
 
         const panel = page.getByRole('dialog', { name: 'Collaborate' });
         await expect(panel).toBeVisible({ timeout: 5000 });
-        await expect(panel.getByRole('status')).toHaveText('Not connected');
+        await expect(panel.getByRole('status')).toHaveText('Just you here');
     });
 
     test('collaboration panel can be closed by toggling again', async ({ page }) => {

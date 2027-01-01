@@ -203,7 +203,6 @@
     "src/modules/BrowserAi/useCases/initBrowserAi.ts": 600,
     "src/modules/BrowserAi/useCases/renderDdspInstrument.ts": 600,
     "src/modules/BrowserAi/useCases/renderKokoroTts.ts": 600,
-    "src/modules/Collaboration/presentations/views/CollaborationPanel.tsx": 600,
     "src/modules/Collaboration/repositories/durableAssetIndexedDb.ts": 600,
     "src/modules/Collaboration/repositories/durableAssetOwnerHandoffLifecycle.ts": 600,
     "src/modules/Collaboration/repositories/durableAssetOwnershipLifecycle.ts": 600,
