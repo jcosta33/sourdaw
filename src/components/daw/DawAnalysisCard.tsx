@@ -35,7 +35,9 @@ export const DawAnalysisCard = ({
         {recessed ? (
             <DawAnalysisRecess className="flex-1">{children}</DawAnalysisRecess>
         ) : (
-            <Stack gap={1.5} className="min-h-0 flex-1">{children}</Stack>
+            <Stack gap={1.5} className="min-h-0 flex-1">
+                {children}
+            </Stack>
         )}
     </Stack>
 );

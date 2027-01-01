@@ -131,8 +131,7 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
                 clientHeight: viewport.clientHeight,
                 scrollHeight: viewport.scrollHeight,
                 contentFits:
-                    gridRect.bottom <= viewportRect.bottom + 0.01 &&
-                    viewport.scrollHeight <= viewport.clientHeight + 1,
+                    gridRect.bottom <= viewportRect.bottom + 0.01 && viewport.scrollHeight <= viewport.clientHeight + 1,
             },
             cards: {
                 spectrum: rectOf(spectrumCard),
