@@ -3,6 +3,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { canonicalDestination } from '../customLanePath.ts';
 import { folderIsAbsent, isExpectedReviewLaneName } from '../laneOperationProbe.ts';
+import { nativeGitWorktreePath } from '../pr-contract/shared.ts';
 
 import { fail, type Worktree } from './contracts.ts';
 
@@ -66,7 +67,7 @@ export function parseWorktrees(value: string): Worktree[] {
             const branch = fields.find((field) => field.startsWith('branch '))?.slice('branch refs/heads/'.length);
             const locked = fields.find((field) => field === 'locked' || field.startsWith('locked '));
             return {
-                path: worktree,
+                path: nativeGitWorktreePath(worktree),
                 head,
                 branch,
                 bare: fields.includes('bare'),
