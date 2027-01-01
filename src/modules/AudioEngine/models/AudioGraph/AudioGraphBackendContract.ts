@@ -48,6 +48,7 @@ import {
 import {
     type AudioGraphSetMasterGainCommand,
     type AudioGraphSetMonitorShadowCommand,
+    type AudioGraphSetPanLawCommand,
     type AudioGraphSetTransportCommand,
     type AudioGraphSetTransportMapsCommand,
 } from './AudioGraphSessionCommands';
@@ -93,7 +94,8 @@ export type AudioGraphCommand =
     | AudioGraphSetTransportCommand
     | AudioGraphSetTransportMapsCommand
     | AudioGraphSetMonitorShadowCommand
-    | AudioGraphSetMasterGainCommand;
+    | AudioGraphSetMasterGainCommand
+    | AudioGraphSetPanLawCommand;
 
 /**
  * The correlation a graph write carries, shared with the live delta protocol

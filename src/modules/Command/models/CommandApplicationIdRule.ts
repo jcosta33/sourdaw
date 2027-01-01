@@ -303,6 +303,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     createProjectFromTemplate: noApplicationIdRule,
     setProductionBrief: noApplicationIdRule,
     repairProjectData: noApplicationIdRule,
+    setProjectPanLaw: noApplicationIdRule,
     setProjectTuning: noApplicationIdRule,
     setMidiOutput: noApplicationIdRule,
     setTrackVca: noApplicationIdRule,

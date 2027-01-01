@@ -312,6 +312,7 @@ function makeProjectState(): ProjectStoreState {
         keyRoot: 0,
         scaleName: 'major',
         tuning: { name: '12-TET', frequencies: [] },
+        panLawDb: -3,
         dirty: true,
         loading: false,
         initialized: true,

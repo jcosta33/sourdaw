@@ -430,6 +430,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -458,6 +459,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -484,6 +486,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -511,6 +514,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -536,6 +540,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -560,6 +565,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -580,6 +586,7 @@ describe('useNativeApplicationMenu', () => {
             keyRoot: 0,
             scaleName: 'chromatic',
             tuning: { name: 'Equal Temperament', frequencies: [] },
+            panLawDb: -3 as const,
             productionBrief: {} as never,
             initialized: true,
         });
@@ -608,6 +615,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -765,6 +773,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -818,6 +827,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -848,6 +858,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -875,6 +886,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -908,6 +920,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -941,6 +954,7 @@ describe('useNativeApplicationMenu', () => {
                     keyRoot: 0,
                     scaleName: 'chromatic',
                     tuning: { name: 'Equal Temperament', frequencies: [] },
+                    panLawDb: -3,
                     productionBrief: {} as never,
                     initialized: true,
                 })
@@ -974,6 +988,7 @@ describe('useNativeApplicationMenu', () => {
                     keyRoot: 0,
                     scaleName: 'chromatic',
                     tuning: { name: 'Equal Temperament', frequencies: [] },
+                    panLawDb: -3,
                     productionBrief: {} as never,
                     initialized: true,
                 }),
@@ -1004,6 +1019,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1024,6 +1040,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1048,6 +1065,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1072,6 +1090,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1107,6 +1126,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1150,6 +1170,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1191,6 +1212,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1226,6 +1248,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1262,6 +1285,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1304,6 +1328,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1337,6 +1362,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1377,6 +1403,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1409,6 +1436,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1441,6 +1469,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1472,6 +1501,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1508,6 +1538,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1538,6 +1569,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1563,6 +1595,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1593,6 +1626,7 @@ describe('useNativeApplicationMenu', () => {
             keyRoot: 0,
             scaleName: 'chromatic',
             tuning: { name: 'Equal Temperament', frequencies: [] },
+            panLawDb: -3,
             productionBrief: {} as never,
             initialized: true,
         };
@@ -1678,6 +1712,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1714,6 +1749,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1763,6 +1799,7 @@ describe('useNativeApplicationMenu', () => {
                     keyRoot: 0,
                     scaleName: 'chromatic',
                     tuning: { name: 'Equal Temperament', frequencies: [] },
+                    panLawDb: -3,
                     productionBrief: {} as never,
                     initialized: true,
                 }),
@@ -1793,6 +1830,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: {} as never,
                 initialized: true,
             })
@@ -1862,6 +1900,7 @@ describe('useNativeApplicationMenu', () => {
                     keyRoot: 0,
                     scaleName: 'chromatic',
                     tuning: { name: 'Equal Temperament', frequencies: [] },
+                    panLawDb: -3,
                     productionBrief: {} as never,
                     initialized: true,
                 }),
@@ -1902,6 +1941,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: emptyProductionBrief,
                 initialized: true,
             })
@@ -1952,6 +1992,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: emptyProductionBrief,
                 initialized: true,
             })
@@ -2002,6 +2043,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: emptyProductionBrief,
                 initialized: true,
             })
@@ -2063,6 +2105,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: emptyProductionBrief,
                 initialized: true,
             })
@@ -2109,6 +2152,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: emptyProductionBrief,
                 initialized: true,
             })
@@ -2155,6 +2199,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: emptyProductionBrief,
                 initialized: true,
             })
@@ -2202,6 +2247,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
                 productionBrief: emptyProductionBrief,
                 initialized: true,
             })

@@ -3,6 +3,7 @@ use super::super::clips::LoopPass;
 use super::super::compensation::ActiveClapAuxReturn;
 use super::super::diagnostics::TimelineRtDiagnostics;
 use super::super::graph::{ChainEntry, DetectorRoute, DeviceKind, RouteTarget, SendTap};
+use super::super::pan_law::{pan_law_compensation_gain, PanLawBlock};
 use super::super::strips::{StripSend, TimelineBus, TimelineTrack, TimelineVca};
 use super::super::MasterFader;
 use super::{DeviceChain, GeneratorMix};
@@ -378,17 +379,19 @@ pub(super) fn apply_gain(
 
 pub(super) fn apply_pan(
     pan: &mut RampedParam,
+    pan_law: PanLawBlock<'_>,
     block_start: u64,
     frames: usize,
     left: &mut [f32],
     right: &mut [f32],
     diagnostics: &mut TimelineRtDiagnostics,
 ) {
-    if let Some(value) = pan.block_constant(block_start, frames) {
-        if value == 0.0 {
+    let block_pan = pan.block_constant(block_start, frames);
+    if let (Some(value), PanLawBlock::Constant(delta_db)) = (block_pan, pan_law) {
+        if value == 0.0 && delta_db == 0.0 {
             return;
         }
-        let gains = super::stereo_pan_gains(value);
+        let gains = stereo_pan_gains_with_law(value, delta_db);
         for index in 0..frames {
             let (out_left, out_right) = super::pan_frame(gains, left[index], right[index]);
             left[index] = out_left;
@@ -398,12 +401,32 @@ pub(super) fn apply_pan(
     }
 
     for index in 0..frames {
-        let value = pan.value_at(block_start + index as u64, diagnostics);
-        let gains = super::stereo_pan_gains(value);
+        let value = match block_pan {
+            Some(value) => value,
+            None => pan.value_at(block_start + index as u64, diagnostics),
+        };
+        let gains = stereo_pan_gains_with_law(value, pan_law.delta_at(index));
         let (out_left, out_right) = super::pan_frame(gains, left[index], right[index]);
         left[index] = out_left;
         right[index] = out_right;
     }
+}
+
+/// Stereo panning gains adjusted by the project pan law's `center_delta_db`.
+///
+/// When `scale == 1.0` (including the `-3 dB` baseline or hard-panned `|pan| >= 1`),
+/// returns `stereo_pan_gains(pan)` unchanged so `-3 dB` stays bit-identical.
+#[inline]
+pub(in crate::timeline) fn stereo_pan_gains_with_law(
+    pan: f32,
+    center_delta_db: f32,
+) -> (f32, f32, f32, f32) {
+    let (l_l, l_r, r_l, r_r) = stereo_pan_gains(pan);
+    let scale = pan_law_compensation_gain(pan, center_delta_db);
+    if scale == 1.0 {
+        return (l_l, l_r, r_l, r_r);
+    }
+    (l_l * scale, l_r * scale, r_l * scale, r_r * scale)
 }
 
 /// The stereo panning rule of Web Audio's `StereoPannerNode` for a stereo

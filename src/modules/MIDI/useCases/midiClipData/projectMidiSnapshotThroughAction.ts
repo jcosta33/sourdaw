@@ -471,6 +471,7 @@ const midiSnapshotByActionType: {
     createProjectFromTemplate: unchangedSnapshot,
     setProductionBrief: unchangedSnapshot,
     repairProjectData: unchangedSnapshot,
+    setProjectPanLaw: unchangedSnapshot,
     setProjectTuning: unchangedSnapshot,
     setMidiOutput: unchangedSnapshot,
     setTrackVca: unchangedSnapshot,

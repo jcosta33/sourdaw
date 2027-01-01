@@ -3,7 +3,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
-import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+import {
+    dbToGain,
+    DEFAULT_PAN_LAW_DB,
+    FADER_MAX_GAIN,
+    PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS,
+    panLawCompensationGain,
+} from '#/utils/audioLevelLaw';
 
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
@@ -236,17 +242,18 @@ describe('TrackNode', () => {
         expect(track.strip.muted).toBe(false);
 
         // Initial wiring check (simplified)
-        // gainNode -> preFaderTap -> faderNode -> vcaGainNode -> postFaderGain -> panNode -> meterNode -> analyserNode -> carrierGate -> masterGain
+        // gainNode -> preFaderTap -> faderNode -> vcaGainNode -> postFaderGain -> panNode -> panLawGain -> meterNode -> analyserNode -> carrierGate -> masterGain
         expect(track.strip.gainNode.connect).toHaveBeenCalledWith(track.strip.preFaderTap);
         expect(track.strip.preFaderTap.connect).toHaveBeenCalledWith(track.strip.faderNode);
         expect(track.strip.faderNode.connect).toHaveBeenCalledWith(track.strip.vcaGainNode);
         expect(track.strip.vcaGainNode.connect).toHaveBeenCalledWith(track.strip.postFaderGain);
         expect(track.strip.postFaderGain.connect).toHaveBeenCalledWith(track.strip.panNode);
+        expect(track.strip.panNode.connect).toHaveBeenCalledWith(track.strip.panLawGain);
         const meterNode = track.strip.meterNode;
         if (!meterNode) {
             throw new Error('expected the track meter node to be created');
         }
-        expect(track.strip.panNode.connect).toHaveBeenCalledWith(meterNode);
+        expect(track.strip.panLawGain.connect).toHaveBeenCalledWith(meterNode);
         expect(meterNode.connect).toHaveBeenCalledWith(track.strip.analyserNode);
         // The destination hangs off the carrier gate, not off the analyser: the
         // analyser has to keep metering a track the native engine is carrying.
@@ -427,6 +434,52 @@ describe('TrackNode', () => {
         track.schedulePanAutomation(50, ctx.currentTime + 0.02);
 
         expect(panParam.linearRampToValueAtTime).toHaveBeenCalledWith(1, ctx.currentTime + 0.02);
+    });
+
+    it('glides panLawGain on setPanLaw and tracks pan changes under non-default pan laws', () => {
+        const track = new TrackNode('track-pan-law', { ...deps, initialPanLawDb: DEFAULT_PAN_LAW_DB });
+        const panLawGain = track.strip.panLawGain.gain;
+
+        expect(panLawGain.value).toBe(1);
+
+        // Switching to -6 dB at center (pan = 0) glides by -3 dB with the 5 ms time constant.
+        track.setPanLaw(-6);
+        expect(panLawGain.setTargetAtTime).toHaveBeenLastCalledWith(
+            dbToGain(-3),
+            ctx.currentTime,
+            PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS
+        );
+
+        // Switching to 0 dB at center (pan = 0) glides by +3 dB.
+        track.setPanLaw(0);
+        expect(panLawGain.setTargetAtTime).toHaveBeenLastCalledWith(
+            dbToGain(3),
+            ctx.currentTime,
+            PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS
+        );
+
+        // Moving pan updates both panNode.pan and panLawGain.gain under the active law (-4.5 dB).
+        track.setPanLaw(-4.5);
+        track.setPan(-25);
+        expect(track.strip.panNode.pan.setTargetAtTime).toHaveBeenLastCalledWith(-0.5, ctx.currentTime, 0.01);
+        expect(panLawGain.setTargetAtTime).toHaveBeenLastCalledWith(
+            panLawCompensationGain(-0.5, -4.5),
+            ctx.currentTime,
+            0.01
+        );
+
+        // Hard pan reaches unity compensation even under -4.5 dB.
+        track.setPan(50);
+        expect(panLawGain.setTargetAtTime).toHaveBeenLastCalledWith(1, ctx.currentTime, 0.01);
+
+        // Scheduled pan automation ramps both panNode.pan and panLawGain.gain.
+        track.setPanLaw(-6);
+        track.schedulePanAutomation(0, ctx.currentTime + 0.02);
+        expect(track.strip.panNode.pan.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime + 0.02);
+        expect(panLawGain.linearRampToValueAtTime).toHaveBeenLastCalledWith(
+            panLawCompensationGain(0, -6),
+            ctx.currentTime + 0.02
+        );
     });
 
     it('RT-5: schedules an existing send gain at the requested compensated time', () => {
@@ -1383,14 +1436,16 @@ describe('TrackNode', () => {
             (global as { SharedArrayBuffer?: unknown }).SharedArrayBuffer = savedSAB;
         });
 
-        it('wires panNode directly to analyserNode in rebuildChain and disposes without a meter', () => {
+        it('wires panLawGain directly to analyserNode in rebuildChain and disposes without a meter', () => {
             const track = new TrackNode('t-nosab', deps);
             expect(track.strip.meterNode).toBeNull();
 
             vi.mocked(track.strip.panNode.connect).mockClear();
+            vi.mocked(track.strip.panLawGain.connect).mockClear();
             track.rebuildChain();
-            // No meter → panNode connects straight to analyser.
-            expect(track.strip.panNode.connect).toHaveBeenCalledWith(track.strip.analyserNode);
+            // No meter → panNode connects to panLawGain, and panLawGain connects straight to analyser.
+            expect(track.strip.panNode.connect).toHaveBeenCalledWith(track.strip.panLawGain);
+            expect(track.strip.panLawGain.connect).toHaveBeenCalledWith(track.strip.analyserNode);
 
             // Dispose must not touch a meter (it is null) and must not throw.
             expect(() => track.dispose()).not.toThrow();
@@ -1415,7 +1470,7 @@ describe('TrackNode', () => {
             expect(ctx.createAnalyser).toHaveBeenCalledTimes(3);
             expect(ctx.createChannelSplitter).toHaveBeenCalledWith(2);
             const splitter = ctx.createChannelSplitter.mock.results[0]!.value;
-            expect(track.strip.panNode.connect).toHaveBeenCalledWith(splitter);
+            expect(track.strip.panLawGain.connect).toHaveBeenCalledWith(splitter);
             expect(splitter.connect).toHaveBeenCalledWith(leftAnalyser, 0, 0);
             expect(splitter.connect).toHaveBeenCalledWith(rightAnalyser, 1, 0);
 
@@ -1443,13 +1498,13 @@ describe('TrackNode', () => {
             const track = new TrackNode('t-nosab', deps);
             const splitter = ctx.createChannelSplitter.mock.results[0]!.value;
 
-            vi.mocked(track.strip.panNode.connect).mockClear();
+            vi.mocked(track.strip.panLawGain.connect).mockClear();
             track.rebuildChain();
 
-            // A rebuild sweeps every panNode edge, so the per-channel tap comes
+            // A rebuild sweeps every panLawGain edge, so the per-channel tap comes
             // back alongside the analyser edge.
-            expect(track.strip.panNode.connect).toHaveBeenCalledWith(track.strip.analyserNode);
-            expect(track.strip.panNode.connect).toHaveBeenCalledWith(splitter);
+            expect(track.strip.panLawGain.connect).toHaveBeenCalledWith(track.strip.analyserNode);
+            expect(track.strip.panLawGain.connect).toHaveBeenCalledWith(splitter);
         });
 
         it('attempts every fallback meter owner after strip and splitter faults', () => {

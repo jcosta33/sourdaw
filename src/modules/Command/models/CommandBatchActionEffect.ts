@@ -390,6 +390,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     createProjectFromTemplate: NONE,
     setProductionBrief: NONE,
     repairProjectData: NONE,
+    setProjectPanLaw: NONE,
     setProjectTuning: NONE,
     setMidiOutput: NONE,
     setTrackVca: NONE,

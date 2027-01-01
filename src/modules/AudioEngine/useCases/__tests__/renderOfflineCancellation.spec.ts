@@ -107,6 +107,7 @@ function makeStrip(trackId = 'track-1'): OfflineTrackStrip {
         vcaGainNode: makeNode() as unknown as GainNode,
         postFaderGain: makeNode() as unknown as GainNode,
         panNode: { connect: vi.fn(), pan: { value: 0 } } as unknown as StereoPannerNode,
+        panLawGain: makeNode() as unknown as GainNode,
         outputNode: makeNode() as unknown as GainNode,
         deviceEntries: [],
     };

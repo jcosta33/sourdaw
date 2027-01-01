@@ -433,6 +433,7 @@ export const plannedTrackByActionType: {
     createProjectFromTemplate: noPlannedTrack,
     setProductionBrief: noPlannedTrack,
     repairProjectData: noPlannedTrack,
+    setProjectPanLaw: noPlannedTrack,
     setProjectTuning: noPlannedTrack,
     setTrackVca: noPlannedTrack,
     setMidiOutput: noPlannedTrack,

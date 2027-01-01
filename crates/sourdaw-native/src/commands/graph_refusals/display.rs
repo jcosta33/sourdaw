@@ -320,6 +320,10 @@ impl fmt::Display for GraphRefusal {
                 "clear-midi: window {from_frame}..{to_frame} ends before it starts"
             ),
             Self::MasterGainNegative => f.write_str("set-master-gain: gain is negative"),
+            Self::InvalidPanLaw { pan_law_db } => write!(
+                f,
+                "set-pan-law: unsupported pan law {pan_law_db} dB (expected 0, -3, -4.5, or -6)"
+            ),
 
             Self::NotHostedParameterId { parameter_id } => write!(
                 f,

@@ -459,6 +459,7 @@ const projectTakeLaneActionByActionType: {
     createProjectFromTemplate: keepLanes,
     setProductionBrief: keepLanes,
     repairProjectData: keepLanes,
+    setProjectPanLaw: keepLanes,
     setProjectTuning: keepLanes,
     setMidiOutput: keepLanes,
     setTrackVca: keepLanes,

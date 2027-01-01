@@ -301,6 +301,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     createProjectFromTemplate: true,
     setProductionBrief: true,
     repairProjectData: true,
+    setProjectPanLaw: true,
     setProjectTuning: true,
     setMidiOutput: true,
     setTrackVca: true,

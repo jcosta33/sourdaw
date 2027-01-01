@@ -53,6 +53,7 @@ function makeFakeStrip(trackId: string): {
         vcaGainNode: makeGain(1),
         postFaderGain: makeGain(1),
         panNode: {},
+        panLawGain: makeGain(1),
         outputNode,
         deviceEntries: [],
     } as unknown as OfflineTrackStrip;
