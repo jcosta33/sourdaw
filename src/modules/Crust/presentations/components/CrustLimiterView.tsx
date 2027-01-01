@@ -9,7 +9,12 @@ import { CrustSaturationCurve } from './CrustSaturationCurve';
 import { CrustSaturationSection } from './CrustSaturationSection';
 import { CrustTimingSection } from './CrustTimingSection';
 
-type LimiterViewProps = { patch: CrustPatch; setParam: CrustSetParam; gestures: CrustKnobGestures };
+type LimiterViewProps = {
+    sampleRate?: number;
+    patch: CrustPatch;
+    setParam: CrustSetParam;
+    gestures: CrustKnobGestures;
+};
 
 /**
  * The detector, the saturator and its curve under the level readings. They stand in the drawn columns where
@@ -46,6 +51,7 @@ export const CrustLimiterView = ({
     patch,
     setParam,
     gestures,
+    sampleRate,
     children,
 }: LimiterViewProps & { children: ReactNode }): ReactElement => (
     // On the right, the gutter the scroll region reserves counts toward the margin, whatever its width.
@@ -55,7 +61,7 @@ export const CrustLimiterView = ({
             className="hidden border-l border-shadow-edge shadow-[1px_0_0_var(--color-edge-sheet)] @[720px]:col-start-2 @[720px]:row-span-full @[720px]:block @[720px]:justify-self-center"
         />
         <CrustAlgorithmList patch={patch} setParam={setParam} />
-        <CrustTimingSection patch={patch} setParam={setParam} gestures={gestures} />
+        <CrustTimingSection patch={patch} setParam={setParam} gestures={gestures} sampleRate={sampleRate} />
         {/* A container of its own, so that the readings lay themselves out to this column and not the panel. */}
         <div className="@container flex min-w-0 flex-col gap-3 @[720px]:col-start-3 @[720px]:row-span-3 @[720px]:row-start-1">
             {children}

@@ -1,6 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { clipSelectionStore, defaultClipSelectionState } from '#/modules/Arrangement/stores';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { setCommandEventBus } from '#/modules/Command/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { shortcutStore } from '#/modules/CommandInterface/stores';
+import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 
 import { type PadState, type Pattern, type Step } from '../../../models/ToasterKit';
@@ -306,6 +313,122 @@ function getCardChoice(group: string, choice: string): HTMLElement {
     return within(screen.getByRole('group', { name: group })).getByRole('menuitemradio', { name: choice });
 }
 
+function GlobalShortcuts(): null {
+    useGlobalKeyboardShortcuts();
+    return null;
+}
+
+describe('StepSequencer keyboard shortcuts', () => {
+    it('routes the focused step loop binding through the global shortcut to the transport', () => {
+        const previousProject = projectStore.value;
+        const previousSelection = clipSelectionStore.value;
+        const previousTransport = transportStore.value;
+        const previousShortcuts = shortcutStore.value;
+        const previousFailure = projectLoadFailureStore.value;
+        if (!previousProject || !previousSelection || !previousTransport || !previousShortcuts) {
+            throw new Error('Expected initialized shortcut and project stores');
+        }
+
+        try {
+            projectLoadFailureStore.set(null);
+            projectStore.set({ ...defaultProjectStoreState, loading: false, initialized: true });
+            clipSelectionStore.set({
+                ...defaultClipSelectionState,
+                marqueeSelection: { startBeat: 2, endBeat: 10, trackIds: ['t1'] },
+            });
+            transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 4, isLooping: false });
+            shortcutStore.set({ ...previousShortcuts, customMappings: {} });
+            setCommandEventBus({ emit: async () => {} });
+            registerHandlerMap({
+                togglePlayback: { undoable: false, execute: () => {}, describe: () => ({ label: 'Play' }) },
+            });
+
+            render(
+                <div role="dialog" aria-modal="false" data-device-editor="">
+                    <GlobalShortcuts />
+                    <StepSequencer
+                        pattern={makePattern(1, 4)}
+                        pads={[makePad(0)]}
+                        currentStep={0}
+                        isPlaying={false}
+                        onToggleStep={vi.fn()}
+                        onSetVelocity={vi.fn()}
+                        onSetSoundLock={vi.fn()}
+                    />
+                    <input aria-label="Device text" />
+                    <div role="menu">
+                        <button>Nested action</button>
+                    </div>
+                </div>
+            );
+
+            const cell = screen.getAllByRole('checkbox')[0]!;
+            cell.focus();
+            fireEvent.keyDown(cell, { key: 'l', ctrlKey: true });
+            expect(transportStore.value).toMatchObject({ loopStart: 2, loopEnd: 10, isLooping: true });
+            expect(screen.queryByRole('menu', { name: 'Step Settings' })).toBeNull();
+
+            transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 4, isLooping: false });
+            shortcutStore.set({
+                ...previousShortcuts,
+                customMappings: { 'arrangement.loopFromSelection': ['F7'] },
+            });
+            fireEvent.keyDown(cell, { key: 'l', ctrlKey: true });
+            expect(transportStore.value).toMatchObject({ loopStart: 0, loopEnd: 4, isLooping: false });
+            fireEvent.keyDown(cell, { key: 'F7' });
+            expect(transportStore.value).toMatchObject({ loopStart: 2, loopEnd: 10, isLooping: true });
+
+            transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 4, isLooping: false });
+            const input = screen.getByRole('textbox');
+            input.focus();
+            fireEvent.keyDown(input, { key: 'F7' });
+            const nested = screen.getByRole('button', { name: 'Nested action' });
+            nested.focus();
+            fireEvent.keyDown(nested, { key: 'F7' });
+            expect(transportStore.value).toMatchObject({ loopStart: 0, loopEnd: 4, isLooping: false });
+
+            cell.focus();
+            fireEvent.keyDown(cell, { key: 'l' });
+            expect(screen.getByRole('menu', { name: 'Step Settings' })).toBeTruthy();
+        } finally {
+            clearHandlerRegistry();
+            projectStore.set(previousProject);
+            projectLoadFailureStore.set(previousFailure);
+            clipSelectionStore.set(previousSelection);
+            transportStore.set(previousTransport);
+            shortcutStore.set(previousShortcuts);
+        }
+    });
+
+    it('keeps plain L for sound locks and lets modified L reach the global shortcut', () => {
+        const onKeyDown = vi.fn();
+        render(
+            <div onKeyDown={onKeyDown}>
+                <StepSequencer
+                    pattern={makePattern(1, 4)}
+                    pads={[makePad(0)]}
+                    currentStep={0}
+                    isPlaying={false}
+                    onToggleStep={vi.fn()}
+                    onSetVelocity={vi.fn()}
+                    onSetSoundLock={vi.fn()}
+                />
+            </div>
+        );
+
+        const cell = screen.getAllByRole('checkbox')[0]!;
+        cell.focus();
+        fireEvent.keyDown(cell, { key: 'l', metaKey: true });
+        fireEvent.keyDown(cell, { key: 'l', ctrlKey: true });
+        expect(onKeyDown).toHaveBeenCalledTimes(2);
+        expect(screen.queryByRole('menu', { name: 'Step Settings' })).toBeNull();
+
+        fireEvent.keyDown(cell, { key: 'l' });
+        const settings = screen.getByRole('menu', { name: 'Step Settings' });
+        expect(within(settings).getByText('Sound')).toBeTruthy();
+        expect(onKeyDown).toHaveBeenCalledTimes(3);
+    });
+});
 describe('StepSequencer — sound locks', () => {
     it('renders sound lock badge and accessible name with ", sound lock kick-808" when step has soundLock', () => {
         const pads = [makePad(0)];
