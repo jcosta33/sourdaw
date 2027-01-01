@@ -10,7 +10,12 @@ import { type DeviceParameterView as DeviceParameter } from '../../../../models/
 import { type Device } from '../../../../models/TrackViewTypes';
 import { type useDeviceParameterGesture } from '../../../hooks/useDeviceParameterGesture';
 
-import { type ParameterRangeMapping, buildParameterRangeMapping, knobSizeForName } from './deviceParameterValueModel';
+import {
+    type ParameterRangeMapping,
+    buildParameterRangeMapping,
+    formatDeviceParameterDisplay,
+    knobSizeForName,
+} from './deviceParameterValueModel';
 import { type DeviceDropTarget } from './useDeviceParameterDropTarget';
 
 export type DeviceParameterValueControlProps = {
@@ -115,29 +120,33 @@ const ChoiceParameterControl = ({
 
 type RangeMappingControlProps = DeviceParameterValueControlProps & { mapping: ParameterRangeMapping };
 
-const SliderValueControl = ({ param, mapping, startGesture }: RangeMappingControlProps): ReactElement => (
-    <div
-        className="w-full"
-        onPointerDownCapture={() => startGesture()}
-        onKeyDownCapture={(event) => {
-            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(event.key)) {
-                startGesture();
-            }
-        }}
-    >
-        <BipolarSlider
-            value={mapping.mappedValue}
-            onValueChange={(nextValue) => mapping.applyValue(nextValue, { isTransient: true, recordingSample: true })}
-            onValueCommit={(nextValue) => mapping.applyValue(nextValue, { isTransient: false, recordingSample: false })}
-            min={mapping.min}
-            max={mapping.max}
-            step={mapping.mappedStep}
-            defaultValue={mapping.mappedDefaultValue}
-            aria-label={param.name}
-            showValue={false}
-        />
-    </div>
-);
+const SliderValueControl = ({ param, value, mapping, startGesture }: RangeMappingControlProps): ReactElement => {
+    const display = formatDeviceParameterDisplay(value, param);
+    return (
+        <div
+            className="w-full"
+            onPointerDownCapture={() => startGesture()}
+            onKeyDownCapture={(event) => {
+                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(event.key)) {
+                    startGesture();
+                }
+            }}
+        >
+            <BipolarSlider
+                value={mapping.mappedValue}
+                onValueChange={(nextValue) => mapping.applyValue(nextValue, { isTransient: true, recordingSample: true })}
+                onValueCommit={(nextValue) => mapping.applyValue(nextValue, { isTransient: false, recordingSample: false })}
+                min={mapping.min}
+                max={mapping.max}
+                step={mapping.mappedStep}
+                defaultValue={mapping.mappedDefaultValue}
+                aria-label={param.name}
+                aria-valuetext={display.unit ? `${display.value} ${display.unit}` : display.value}
+                showValue={false}
+            />
+        </div>
+    );
+};
 
 const knobDropTargetProps = (param: DeviceParameter, dropTarget: DeviceDropTarget): ComponentPropsWithoutRef<'div'> => {
     if (!param.automatable) {

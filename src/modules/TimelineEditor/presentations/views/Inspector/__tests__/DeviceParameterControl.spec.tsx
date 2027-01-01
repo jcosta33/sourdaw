@@ -97,18 +97,21 @@ vi.mock('#/components/ui/bipolar-slider', () => ({
         showValue = true,
         formatValue = String,
         'aria-label': ariaLabel,
+        'aria-valuetext': ariaValueText,
     }: {
         value: number;
         onValueChange: (v: number) => void;
         showValue?: boolean;
         formatValue?: (v: number) => string;
         'aria-label'?: string;
+        'aria-valuetext'?: string;
     }) => (
         <div>
             <input
                 type="range"
                 data-testid="bipolar-slider"
                 aria-label={ariaLabel}
+                aria-valuetext={ariaValueText}
                 value={value}
                 onChange={(event) => onValueChange(Number(event.target.value))}
             />
@@ -869,6 +872,12 @@ describe('DeviceParameterControl', () => {
             render(<DeviceParameterControl param={dbParam} device={device} trackId="track-1" />);
             expect(screen.queryByTestId('bipolar-slider-readout')).not.toBeInTheDocument();
             expect(screen.getAllByText(/-13(\.\d+)?\s*dB/)).toHaveLength(1);
+        });
+
+        it('exposes the formatted domain value on the slider', () => {
+            const device: Device = { ...mockDevice, parameterValues: { gain: -13 } };
+            render(<DeviceParameterControl param={dbParam} device={device} trackId="track-1" />);
+            expect(screen.getByRole('slider', { name: 'High Gain' })).toHaveAttribute('aria-valuetext', '-13.0 dB');
         });
 
         it('keeps the knob label column shrinkable for non-dB units', () => {
