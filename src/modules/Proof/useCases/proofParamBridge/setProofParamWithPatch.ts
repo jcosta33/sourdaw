@@ -122,6 +122,8 @@ function getPersistedPatchParams(input: OtherProofPatchEdit): ProofEngineParam[]
         case 'chainOrder':
             return input.value.map((value, index) => ({ name: `chain_order_${index}`, value }));
     }
+
+    return [];
 }
 
 function toEngineValue(value: number | boolean): number {
