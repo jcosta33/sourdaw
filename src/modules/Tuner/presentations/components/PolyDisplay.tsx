@@ -2,7 +2,7 @@ import { type ReactElement } from 'react';
 
 import { type TunerPolyStringState } from '../../models/TunerState';
 
-import { buildPolyStringRows, hasActivePolyString } from './polyDisplayModel';
+import { buildPolyStringRows, hasActivePolyString, type PolyStringRow } from './polyDisplayModel';
 import {
     arcPath,
     HubReadoutSvg,
@@ -16,6 +16,50 @@ export type PolyDisplayProps = Omit<ScoringDialProps, 'confidence'> & {
     strings: readonly TunerPolyStringState[];
     isDesktop: boolean;
 };
+
+function PolyStringRing({ ring }: { ring: PolyStringRow }): ReactElement {
+    let centsFill = 'var(--color-text-tertiary)';
+    let needlePiece: ReactElement | null = null;
+    if (ring.active) {
+        centsFill = ZONE_FILL_VARS[ring.zone];
+        needlePiece = (
+            <path
+                d={rayPath(ring.clampedCents, ring.r0 + 4, ring.r1 - 4)}
+                stroke={centsFill}
+                strokeWidth={ring.strokeWidth.toFixed(1)}
+            />
+        );
+    }
+
+    return (
+        <g>
+            <path d={arcPath(ring.r1)} stroke="var(--color-screen-grid)" fill="none" />
+            {needlePiece}
+            <text
+                x={ring.labelX.toFixed(1)}
+                y={ring.labelY}
+                textAnchor="middle"
+                fill="var(--color-text-primary)"
+                fontSize={12}
+                fontWeight={500}
+                className="tabular-nums"
+            >
+                {ring.name}
+            </text>
+            <text
+                x={ring.centsX.toFixed(1)}
+                y={ring.labelY}
+                textAnchor="middle"
+                fill={centsFill}
+                fontSize={12}
+                fontWeight={500}
+                className="tabular-nums"
+            >
+                {ring.centsText}
+            </text>
+        </g>
+    );
+}
 
 /**
  * Six concentric half-circle rings for the guitar string set (E2 outside to E4
@@ -51,46 +95,9 @@ export const PolyDisplay = ({
                 aria-label="Poly tuner display"
             >
                 <RimZonesAndRuler />
-                {rows.map((ring) => {
-                    let centsFill = 'var(--color-text-tertiary)';
-                    if (ring.active) {
-                        centsFill = ZONE_FILL_VARS[ring.zone];
-                    }
-                    return (
-                        <g key={ring.name}>
-                            <path d={arcPath(ring.r1)} stroke="var(--color-screen-grid)" fill="none" />
-                            {ring.active ? (
-                                <path
-                                    d={rayPath(ring.clampedCents, ring.r0 + 4, ring.r1 - 4)}
-                                    stroke={ZONE_FILL_VARS[ring.zone]}
-                                    strokeWidth={ring.strokeWidth.toFixed(1)}
-                                />
-                            ) : null}
-                            <text
-                                x={ring.labelX.toFixed(1)}
-                                y={ring.labelY}
-                                textAnchor="middle"
-                                fill="var(--color-text-primary)"
-                                fontSize={12}
-                                fontWeight={500}
-                                className="tabular-nums"
-                            >
-                                {ring.name}
-                            </text>
-                            <text
-                                x={ring.centsX.toFixed(1)}
-                                y={ring.labelY}
-                                textAnchor="middle"
-                                fill={centsFill}
-                                fontSize={12}
-                                fontWeight={500}
-                                className="tabular-nums"
-                            >
-                                {ring.centsText}
-                            </text>
-                        </g>
-                    );
-                })}
+                {rows.map((ring) => (
+                    <PolyStringRing key={ring.name} ring={ring} />
+                ))}
             </svg>
             <HubReadoutSvg
                 cents={cents}
