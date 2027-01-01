@@ -38,9 +38,7 @@ export const TrackNotesSection = ({ track }: TrackNotesSectionProps): ReactEleme
                 className="min-h-[60px] resize-y"
                 placeholder="Add notes…"
                 value={notesValue}
-                onChange={(event) =>
-                    setDraft({ trackId: track.id, lastSeen: track.notes, value: event.target.value })
-                }
+                onChange={(event) => setDraft({ trackId: track.id, lastSeen: track.notes, value: event.target.value })}
                 onBlur={() => {
                     if (notesValue !== track.notes) {
                         void executeUserAppAction({
