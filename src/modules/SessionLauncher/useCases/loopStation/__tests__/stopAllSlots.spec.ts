@@ -75,6 +75,7 @@ describe('stopAllSlots', () => {
                     id: 's1',
                     state: 'recording',
                     lengthBeats: 4,
+                    recordedBeatsPerBar: 3,
                     overdubFeedback: 45,
                     layers: [],
                 }),
@@ -88,6 +89,7 @@ describe('stopAllSlots', () => {
         expect(next.slots[0]!.layers).toEqual([]);
         expect(next.slots[0]!.lengthBeats).toBe(0);
         expect('overdubFeedback' in next.slots[0]!).toBe(false);
+        expect('recordedBeatsPerBar' in next.slots[0]!).toBe(false);
     });
 
     it('stops recording, playing, and overdubbing among mixed slots and leaves empty alone', () => {
@@ -101,9 +103,9 @@ describe('stopAllSlots', () => {
         loopStationStoreMock.value = {
             ...emptyLoopState(),
             slots: [
-                slotFixture({ id: 's-rec', state: 'recording', lengthBeats: 4, layers: [] }),
-                slotFixture({ id: 's-play', state: 'playing', layers: [layer] }),
-                slotFixture({ id: 's-over', state: 'overdubbing', layers: [layer] }),
+                slotFixture({ id: 's-rec', state: 'recording', lengthBeats: 4, recordedBeatsPerBar: 3, layers: [] }),
+                slotFixture({ id: 's-play', state: 'playing', recordedBeatsPerBar: 3, layers: [layer] }),
+                slotFixture({ id: 's-over', state: 'overdubbing', recordedBeatsPerBar: 3, layers: [layer] }),
                 emptySibling,
             ],
         };
@@ -113,9 +115,12 @@ describe('stopAllSlots', () => {
         const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
         expect(next.slots[0]!.state).toBe('empty');
         expect(next.slots[0]!.lengthBeats).toBe(0);
+        expect('recordedBeatsPerBar' in next.slots[0]!).toBe(false);
         expect(next.slots[1]!.state).toBe('stopped');
+        expect(next.slots[1]!.recordedBeatsPerBar).toBe(3);
         expect(next.slots[2]!.state).toBe('stopped');
         expect(next.slots[2]!.layers).toEqual([layer]);
+        expect(next.slots[2]!.recordedBeatsPerBar).toBe(3);
         expect(next.slots[3]).toEqual(emptySibling);
     });
 

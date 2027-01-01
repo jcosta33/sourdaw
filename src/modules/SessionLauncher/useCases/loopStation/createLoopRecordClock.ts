@@ -12,6 +12,8 @@ import {
 import { secondsBetweenBeats } from '#/modules/Transport/useCases';
 import { valuesEqual } from '#/utils/structuralEquality';
 
+import { resolveConstantMeterBeatsPerBar } from './resolveConstantMeterBeatsPerBar';
+
 type BarPosition = { beat: number; pass: number };
 type Boundary = BarPosition & { frame: number };
 type Transport = NonNullable<typeof transportStore.value>;
@@ -38,7 +40,7 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
     const generation = playheadClockRef.generation;
     const readPosition = createPositionReader(context, root, roll, tempoChanges);
 
-    return { nextBoundary, fixedBoundaries, lengthBeats, isCurrent, subscribe };
+    return { nextBoundary, fixedBoundaries, lengthBeats, recordedBeatsPerBar, isCurrent, subscribe };
 
     function currentPosition(): ClockPosition | null {
         if (
@@ -101,6 +103,40 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
     function lengthBeats(start: Boundary, end: BarPosition): number {
         return end.beat - start.beat + (end.pass - start.pass) * (loopEnd - loopStart);
     }
+
+    function recordedBeatsPerBar(start: Boundary, end: BarPosition): number | null {
+        return resolveConstantMeterBeatsPerBar({
+            spans: collectCoveredSpans(start, end, loopStart, loopEnd),
+            changes: meterChanges,
+            defaultNumerator: roll.timeSignatureNumerator,
+            defaultDenominator: roll.timeSignatureDenominator,
+        });
+    }
+}
+
+function collectCoveredSpans(
+    start: BarPosition,
+    end: BarPosition,
+    loopStart: number,
+    loopEnd: number
+): Array<[number, number]> {
+    if (end.pass === start.pass) {
+        return start.beat < end.beat ? [[start.beat, end.beat]] : [];
+    }
+    if (end.pass < start.pass) {
+        return [];
+    }
+    const spans: Array<[number, number]> = [];
+    if (start.beat < loopEnd) {
+        spans.push([start.beat, loopEnd]);
+    }
+    if (end.pass - start.pass > 1 && loopStart < loopEnd) {
+        spans.push([loopStart, loopEnd]);
+    }
+    if (end.beat > loopStart) {
+        spans.push([loopStart, end.beat]);
+    }
+    return spans;
 }
 
 function subscribe(listener: () => void): () => void {

@@ -34,6 +34,8 @@ export type LoopSlot = {
     state: LoopSlotState;
     /** Loop duration in beats (set after first recording) */
     lengthBeats: number;
+    /** Quarter-note beats per bar at recording time; null when mixed meters crossed the pass, omitted for legacy loops. */
+    recordedBeatsPerBar?: number | null;
     /** Resident cache identity for the committed loop. */
     audioBufferId?: string;
     overdubHistory?: 'undo' | 'redo' | 'pending';
