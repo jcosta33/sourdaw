@@ -186,7 +186,10 @@ function addPlatePassShimmer(acc: SceneAccumulator, params: ProofChamberEngineSt
 function addPlatePassTaps(acc: SceneAccumulator, ctx: PlatePassContext): void {
     const { pass, at, info } = ctx;
     const y = PLATE_LANES[pass.side];
-    const tapGroups = [{ taps: PLATE_LEFT_TAPS, up: true }, { taps: PLATE_RIGHT_TAPS, up: false }] as const;
+    const tapGroups = [
+        { taps: PLATE_LEFT_TAPS, up: true },
+        { taps: PLATE_RIGHT_TAPS, up: false },
+    ] as const;
     for (const group of tapGroups) {
         const targetY = group.up ? acc.metrics.top + 1 : acc.metrics.bot - acc.metrics.rail;
         const sign = group.up ? -1 : 1;
