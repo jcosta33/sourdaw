@@ -10,13 +10,18 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 
-function metric(controls: Locator, label: 'Input' | 'Output'): Locator {
-    return controls.getByText(label, { exact: true }).last().locator('..').locator('span').last();
+/** A reading as a number: the panel prints a true minus sign, and an infinity for silence. */
+function readingValue(reading: string, label: 'In' | 'Out'): number {
+    return Number.parseFloat(reading.replace(`${label} `, '').replace('−', '-').replace('∞', 'Infinity'));
+}
+
+function metric(controls: Locator, label: 'In' | 'Out'): Locator {
+    return controls.getByText(new RegExp(`^${label} `));
 }
 
 async function readMeters(controls: Locator): Promise<{ input: number; output: number }> {
-    const input = Number.parseFloat(await metric(controls, 'Input').innerText());
-    const output = Number.parseFloat(await metric(controls, 'Output').innerText());
+    const input = readingValue(await metric(controls, 'In').innerText(), 'In');
+    const output = readingValue(await metric(controls, 'Out').innerText(), 'Out');
     return { input, output };
 }
 
@@ -27,16 +32,17 @@ async function readPlayingMeters(page: Page): Promise<PlayingMeters> {
         const { transport }: typeof import('./persistedHydrationEntry') = await import(entry);
         const controls = document.querySelector('[aria-label="Bacteria controls"]');
         const readMetric = (label: string): number => {
-            const span = Array.from(controls?.querySelectorAll('span') ?? []).findLast(
-                (element) => element.textContent.trim() === label
+            const span = Array.from(controls?.querySelectorAll('span') ?? []).find((element) =>
+                element.textContent.startsWith(`${label} `)
             );
-            return Number.parseFloat(span?.parentElement?.lastElementChild?.textContent ?? '');
+            const reading = span?.textContent.replace(`${label} `, '') ?? '';
+            return Number.parseFloat(reading.replace('−', '-').replace('∞', 'Infinity'));
         };
         return {
             playing: transport.transportStore.value?.isPlaying === true,
             seconds: transport.readSecondsAtBeat({ beat: transport.playheadPositionRef.current }),
-            input: readMetric('Input'),
-            output: readMetric('Output'),
+            input: readMetric('In'),
+            output: readMetric('Out'),
         };
     }, ENTRY);
 }

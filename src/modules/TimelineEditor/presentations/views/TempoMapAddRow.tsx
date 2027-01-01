@@ -4,11 +4,12 @@ import { Plus } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { Row, Stack } from '#/components/layout';
+import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 import { NUMBER_FIELD_CLASS_NAME } from '../helpers/numberFieldClassName';
+import { TEMPO_MAP_COLUMNS_CLASS_NAME, TEMPO_MAP_GUTTER_CLASS_NAME } from '../helpers/tempoMapColumnsClassName';
 import { type TempoEditorState } from '../hooks/useTempoEditorState';
 
 type NumberColumnProps = {
@@ -23,7 +24,7 @@ type NumberColumnProps = {
 };
 
 const NumberColumn = ({ id, label, value, onChange, min, max, step, name }: NumberColumnProps): ReactElement => (
-    <Stack gap={0.5} className="w-[4.5rem] shrink-0">
+    <Stack gap={0.5} className="min-w-0">
         <label htmlFor={id} className="text-[11px] font-medium leading-none text-muted-foreground">
             {label}
         </label>
@@ -45,7 +46,7 @@ const NumberColumn = ({ id, label, value, onChange, min, max, step, name }: Numb
 );
 
 const CurveColumn = ({ time }: { time: TempoEditorState }): ReactElement => (
-    <Stack gap={0.5} className="min-w-0 flex-1">
+    <Stack gap={0.5} className="min-w-0">
         <label htmlFor="tempo-map-new-curve" className="text-[11px] font-medium leading-none text-muted-foreground">
             Curve
         </label>
@@ -70,7 +71,14 @@ const CurveColumn = ({ time }: { time: TempoEditorState }): ReactElement => (
 );
 
 export const TempoMapAddRow = ({ time }: { time: TempoEditorState }): ReactElement => (
-    <Row gap={1} className="mt-2 items-end border-t border-border pt-2">
+    <div
+        className={cn(
+            TEMPO_MAP_COLUMNS_CLASS_NAME,
+            TEMPO_MAP_GUTTER_CLASS_NAME,
+            // The bottom padding keeps the fields' focus rings inside the clipped box.
+            'mt-2 items-end overflow-hidden border-t border-border pt-2 pb-1'
+        )}
+    >
         <NumberColumn
             id="tempo-map-new-beat"
             label="Beat"
@@ -96,9 +104,9 @@ export const TempoMapAddRow = ({ time }: { time: TempoEditorState }): ReactEleme
             size="icon-xs"
             onClick={time.handleAddTempoChange}
             aria-label="Add tempo change"
-            className="size-6 shrink-0"
+            className="size-6"
         >
             <Plus className="size-3" />
         </Button>
-    </Row>
+    </div>
 );

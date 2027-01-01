@@ -111,8 +111,9 @@ within a lane.
 ## Checks
 
 Pull request CI owns checking; Nightly owns the complete unit suite. Fix the named cause and push
-the lane for fresh CI. An open delivery requires a manual test report; untested behaviors need a
-concrete reason. Follow the
+the lane for fresh CI. An open delivery requires a manual test report: write what you tested and
+observed, and for anything you did not test say "Did not test" and give the reason it could not be
+tested. Do not substitute automated test or CI results for manual verification. Follow the
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
 

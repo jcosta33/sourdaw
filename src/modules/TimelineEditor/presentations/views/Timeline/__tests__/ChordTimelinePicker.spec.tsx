@@ -114,8 +114,8 @@ describe('ChordTimelinePicker', () => {
 
     it.each([
         { where: 'just under its opener', opener: new DOMRect(100, 50, 24, 20), left: '100px', top: '74px' },
-        // 1024 by 768, less the picker's 192 by 228 and 8px of margin.
-        { where: 'inside the window’s far edges', opener: new DOMRect(1000, 700, 24, 20), left: '824px', top: '532px' },
+        // 1024 by 768, less the picker's 320 by 276 and 8px of margin.
+        { where: 'inside the window’s far edges', opener: new DOMRect(1000, 700, 24, 20), left: '696px', top: '484px' },
         { where: 'inside its near edges', opener: new DOMRect(-30, -40, 24, 20), left: '8px', top: '8px' },
     ])('hangs from the body $where', ({ opener: rect, left, top }) => {
         const { container } = render(<Harness />);
@@ -125,6 +125,65 @@ describe('ChordTimelinePicker', () => {
 
         expect(container).not.toContainElement(readBox());
         expect(readBox()).toHaveStyle({ left, top });
+    });
+
+    it('keeps the wider card inside a narrow window, and lets it scroll in a short one', () => {
+        vi.stubGlobal('innerWidth', 400);
+        vi.stubGlobal('innerHeight', 240);
+        try {
+            render(<Harness />);
+            vi.spyOn(screen.getByRole('button', { name: 'Opener' }), 'getBoundingClientRect').mockReturnValue(
+                new DOMRect(300, 100, 24, 20)
+            );
+
+            open();
+
+            expect(readBox()).toHaveClass('w-80');
+            expect(readBox()).toHaveStyle({ left: '72px', top: '8px' });
+            expect(screen.getByRole('menu')).toHaveClass('w-80', 'max-h-[calc(100dvh-16px)]', 'overflow-y-auto');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('offers each of the twelve roots in its seven qualities, one group for each root', () => {
+        projectStore.set({ ...defaultProjectStoreState, keyRoot: 0, scaleName: 'chromatic' });
+        render(<Harness />);
+        open();
+
+        const groups = within(screen.getByRole('menu', { name: 'Choose a chord' })).getAllByRole('group');
+        const offered = groups.map((group) => ({
+            root: group.getAttribute('aria-label'),
+            chords: within(group)
+                .getAllByRole('button')
+                .map((chord) => chord.textContent),
+        }));
+
+        const roots = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        expect(offered).toEqual(
+            roots.map((root) => ({
+                root,
+                chords: ['', 'm', '7', 'maj7', 'm7', 'dim', 'sus4'].map((suffix) => `${root}${suffix}`),
+            }))
+        );
+    });
+
+    it.each([
+        { group: 'C', chord: 'Cdim', root: 0, quality: 'dim' },
+        { group: 'F#', chord: 'F#m7', root: 6, quality: 'min7' },
+        { group: 'B', chord: 'Bsus4', root: 11, quality: 'sus4' },
+    ])('adds root $root with quality $quality for $chord', async ({ group, chord, root, quality }) => {
+        projectStore.set({ ...defaultProjectStoreState, keyRoot: 0, scaleName: 'chromatic' });
+        render(<Harness />);
+        open();
+
+        fireEvent.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name: chord }));
+
+        expect(executeAppAction).toHaveBeenCalledWith(
+            { type: 'addChordEvent', payload: { beat: 0, root, quality, duration: 4 } },
+            { onCommitted: expect.any(Function) }
+        );
+        await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     });
 
     it('stays open for a press inside it', () => {
@@ -169,12 +228,12 @@ describe('ChordTimelinePicker', () => {
         open();
 
         const picker = screen.getByRole('menu', { name: 'Choose a chord' });
-        expect(within(picker).getByRole('button', { name: 'Dbmaj7' })).toBeInTheDocument();
-        expect(within(picker).getByRole('button', { name: 'Eb' })).toBeInTheDocument();
-        expect(within(picker).getByRole('button', { name: 'Gb' })).toBeInTheDocument();
-        expect(within(picker).getByRole('button', { name: 'Bb' })).toBeInTheDocument();
+        expect(within(picker).getByRole('button', { name: 'D♭maj7' })).toBeInTheDocument();
+        expect(within(picker).getByRole('button', { name: 'E♭' })).toBeInTheDocument();
+        expect(within(picker).getByRole('button', { name: 'G♭' })).toBeInTheDocument();
+        expect(within(picker).getByRole('button', { name: 'B♭' })).toBeInTheDocument();
 
-        fireEvent.click(within(picker).getByRole('button', { name: 'Ab' }));
+        fireEvent.click(within(picker).getByRole('button', { name: 'A♭' }));
         expect(executeAppAction).toHaveBeenCalledWith(
             {
                 type: 'addChordEvent',
@@ -198,7 +257,7 @@ describe('ChordTimelinePicker', () => {
             projectStore.set({ ...defaultProjectStoreState, keyRoot: 5, scaleName: 'minor' });
         });
 
-        expect(within(picker).getByRole('button', { name: 'Ab' })).toBe(rootButton);
+        expect(within(picker).getByRole('button', { name: 'A♭' })).toBe(rootButton);
         expect(rootButton).toHaveFocus();
     });
 });

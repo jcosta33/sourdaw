@@ -6,7 +6,6 @@ test.describe('Pop Song template deep', () => {
         test.setTimeout(120000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'Pop Song' }).click();
         await wait_for_workspace_ready(page);
     });

@@ -126,7 +126,7 @@ test('Length and Record capture two physical bars and play automatically', async
     await length.press('Enter');
     await expect(length).toHaveValue('2');
     await region
-        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true })
         .first()
         .click();
 
@@ -134,7 +134,11 @@ test('Length and Record capture two physical bars and play automatically', async
     const expected = await scheduleRollingMarkers(page);
     await region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Record queued', { exact: true })).toBeVisible();
-    await expect(region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })).toBeDisabled();
+    // The queued pass can be called off from the disc; the record key waits.
+    await expect(region.getByRole('button', { name: `Stop slot 1 on ${LOOP_TRACK_NAME}`, exact: true })).toBeEnabled();
+    await expect(
+        region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
+    ).toBeDisabled();
     await expect
         .poll(async () => (await readFixedCapture(page)).publication?.start, { timeout: 6_000 })
         .toBe(expected.start);
@@ -142,7 +146,7 @@ test('Length and Record capture two physical bars and play automatically', async
         region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
     ).toBeDisabled();
     await expect(
-        region.getByText('Play', { exact: true }),
+        region.getByText('Playing', { exact: true }),
         'The selected length finishes without pressing Finish or Play'
     ).toBeVisible({ timeout: 10_000 });
 
@@ -164,7 +168,7 @@ test('Length and Record capture two physical bars and play automatically', async
     assertStereoReplay(replay, expected);
 
     await region.getByRole('button', { name: `Stop slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
-    await expect(region.getByText('Stop', { exact: true })).toBeVisible();
+    await expect(region.getByText('Stopped', { exact: true })).toBeVisible();
 });
 
 test('a parked transport records immediately and zero still waits for Finish', async ({ page }, testInfo) => {
@@ -186,11 +190,11 @@ test('a parked transport records immediately and zero still waits for Finish', a
     await length.fill('1');
     await length.press('Enter');
     await region
-        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true })
         .first()
         .click();
     await region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
-    await expect(region.getByText('Play', { exact: true })).toBeVisible({ timeout: 8_000 });
+    await expect(region.getByText('Playing', { exact: true })).toBeVisible({ timeout: 8_000 });
 
     const capture = await readFixedCapture(page);
     const { finalized } = capture;
@@ -217,7 +221,7 @@ test('a parked transport records immediately and zero still waits for Finish', a
     await length.fill('0');
     await length.press('Enter');
     await region
-        .getByRole('button', { name: `Create loop slot row 2 on ${LOOP_TRACK_NAME}`, exact: true })
+        .getByRole('button', { name: `New slot, row 2 on ${LOOP_TRACK_NAME}`, exact: true })
         .first()
         .click();
     await region.getByRole('button', { name: `Record or overdub slot 2 on ${LOOP_TRACK_NAME}`, exact: true }).click();
@@ -226,8 +230,8 @@ test('a parked transport records immediately and zero still waits for Finish', a
         exact: true,
     });
     await expect(manualFinish).toBeEnabled();
-    await expect(region.getByText('Rec', { exact: true })).toBeVisible();
+    await expect(region.getByText('Recording', { exact: true })).toBeVisible();
     await waitForLoopStationInputFrames(page);
     await manualFinish.click();
-    await expect(region.getByText('Play', { exact: true })).toBeVisible();
+    await expect(region.getByText('Playing', { exact: true })).toBeVisible();
 });

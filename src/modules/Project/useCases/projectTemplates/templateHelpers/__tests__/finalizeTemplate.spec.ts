@@ -225,7 +225,10 @@ describe('finalizeTemplate', () => {
             devices: [{ deviceId: 'levain-1', status: 'failed', stage: 'content' }],
         });
         await vi.waitFor(() =>
-            expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('levain-1'), 'warning')
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('Could not load 1 device.'),
+                'warning'
+            )
         );
     });
 
@@ -245,7 +248,10 @@ describe('finalizeTemplate', () => {
         expect(mocks.setTrackState).toHaveBeenCalledOnce();
         expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce();
         await vi.waitFor(() =>
-            expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('levain-1'), 'warning')
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('Could not load 1 device.'),
+                'warning'
+            )
         );
     });
 

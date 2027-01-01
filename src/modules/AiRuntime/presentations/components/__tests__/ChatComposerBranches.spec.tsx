@@ -6,9 +6,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { ChatComposer } from '../ChatComposer';
 
 /**
- * Deep branch specs for ChatComposer. The existing spec (1 test) only checks
- * textbox value. These cover: placeholder text (3 states), action button
- * (icon/disabled/onClick wiring), toggle buttons (disabled/onClick), textarea
+ * Deep branch specs for ChatComposer: placeholder text, action button
+ * (disabled/onClick wiring), mode and Think controls, the Model slot, textarea
  * disabled state, and onChange.
  */
 
@@ -26,17 +25,34 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
         onToggleReasoning: vi.fn(),
         onSend: vi.fn(),
         onStop: vi.fn(),
+        llmAvailable: true,
+        isCheckingLlmAvailability: false,
         ...overrides,
     };
 }
 
+describe('ChatComposer — Mode slot while generating', () => {
+    it('draws the value, the word and the arrow as unavailable', () => {
+        render(<ChatComposer {...defaultProps({ isGenerating: true })} />);
+        const select = screen.getByRole('combobox', { name: 'Agent execution mode' });
+
+        expect(select).toBeDisabled();
+        expect(select).toHaveClass(
+            'disabled:text-label-unavailable',
+            'disabled:[--select-chevron-ink:var(--color-label-unavailable)]',
+            'forced-colors:disabled:text-[GrayText]'
+        );
+        expect(screen.getByText('Mode')).toHaveClass(
+            'group-has-[select:disabled]/mode:text-label-unavailable',
+            'forced-colors:group-has-[select:disabled]/mode:text-[GrayText]'
+        );
+    });
+});
+
 describe('ChatComposer — placeholder text', () => {
     it('shows default placeholder when not generating and in chat mode', () => {
         render(<ChatComposer {...defaultProps()} />);
-        expect(screen.getByRole('textbox')).toHaveAttribute(
-            'placeholder',
-            'Send a message... (Shift+Enter for newline)'
-        );
+        expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask, or say what to change');
     });
 
     it('shows "AI is thinking..." when generating', () => {
@@ -44,14 +60,51 @@ describe('ChatComposer — placeholder text', () => {
         expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'AI is thinking...');
     });
 
-    it('shows command-mode placeholder for a write-capable mode', () => {
+    it('shows the same placeholder in a write-capable mode', () => {
         render(<ChatComposer {...defaultProps({ executionMode: 'apply' })} />);
-        expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Type a command to execute or generate...');
+        expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask, or say what to change');
     });
 
     it('generating placeholder takes priority over execution mode', () => {
         render(<ChatComposer {...defaultProps({ isGenerating: true, executionMode: 'apply' })} />);
         expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'AI is thinking...');
+    });
+
+    it('says no model is ready when the AI is unavailable', () => {
+        render(<ChatComposer {...defaultProps({ llmAvailable: false })} />);
+        expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'No AI model is ready');
+    });
+
+    it('keeps the thinking placeholder while generating even when the AI is unavailable', () => {
+        render(<ChatComposer {...defaultProps({ llmAvailable: false, isGenerating: true })} />);
+        expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'AI is thinking...');
+    });
+
+    it('does not say no model is ready while availability is still being checked', () => {
+        render(<ChatComposer {...defaultProps({ llmAvailable: false, isCheckingLlmAvailability: true })} />);
+        expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask, or say what to change');
+    });
+});
+
+describe('ChatComposer — Model slot', () => {
+    it('shows the supplied route badge when the AI is available', () => {
+        render(<ChatComposer {...defaultProps({ routeBadge: <span>Local route</span> })} />);
+        expect(screen.getByText('Local route')).toBeInTheDocument();
+        expect(screen.queryByText('Model')).not.toBeInTheDocument();
+    });
+
+    it('reads None in place of the route badge when the AI is unavailable', () => {
+        render(<ChatComposer {...defaultProps({ llmAvailable: false, routeBadge: <span>Local route</span> })} />);
+        expect(screen.getByText('Model')).toBeInTheDocument();
+        expect(screen.getByText('None')).toBeInTheDocument();
+        expect(screen.queryByText('Local route')).not.toBeInTheDocument();
+    });
+
+    it('reads Checking while availability is being detected', () => {
+        render(<ChatComposer {...defaultProps({ llmAvailable: false, isCheckingLlmAvailability: true })} />);
+        expect(screen.getByText('Model')).toBeInTheDocument();
+        expect(screen.getByText('Checking…')).toBeInTheDocument();
+        expect(screen.queryByText('None')).not.toBeInTheDocument();
     });
 });
 
@@ -84,47 +137,38 @@ describe('ChatComposer — onChange', () => {
 describe('ChatComposer — action button (Send/Stop)', () => {
     it('disables send button when input is empty', () => {
         render(<ChatComposer {...defaultProps({ inputValue: '' })} />);
-        const buttons = screen.getAllByRole('button');
-        // The action button is the last one (after Command Mode and Think toggles).
-        expect(buttons[buttons.length - 1]).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
     });
 
     it('enables send button when input has text and LLM is available', () => {
         render(<ChatComposer {...defaultProps({ inputValue: 'hello' })} />);
-        const buttons = screen.getAllByRole('button');
-        // The action button is the last one (after Command Mode and Think toggles).
-        const sendButton = buttons[buttons.length - 1]!;
-        expect(sendButton).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
     });
 
     it('keeps send enabled with nonblank input without requiring model availability', () => {
-        render(<ChatComposer {...defaultProps({ inputValue: 'hello' })} />);
-        const buttons = screen.getAllByRole('button');
-        const sendButton = buttons[buttons.length - 1]!;
-        expect(sendButton).toBeEnabled();
+        render(<ChatComposer {...defaultProps({ inputValue: 'hello', llmAvailable: false })} />);
+        expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
     });
 
     it('calls onSend when clicked (not generating)', () => {
         const onSend = vi.fn();
         render(<ChatComposer {...defaultProps({ inputValue: 'hello', onSend })} />);
-        const buttons = screen.getAllByRole('button');
-        fireEvent.click(buttons[buttons.length - 1]!);
+        fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
         expect(onSend).toHaveBeenCalledTimes(1);
     });
 
     it('calls onStop when clicked (generating)', () => {
         const onStop = vi.fn();
-        render(<ChatComposer {...defaultProps({ isGenerating: true, onStop })} />);
-        const buttons = screen.getAllByRole('button');
-        // When generating, the action button should call onStop, not onSend.
-        fireEvent.click(buttons[buttons.length - 1]!);
+        const onSend = vi.fn();
+        render(<ChatComposer {...defaultProps({ isGenerating: true, onStop, onSend })} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Stop generation' }));
         expect(onStop).toHaveBeenCalledTimes(1);
+        expect(onSend).not.toHaveBeenCalled();
     });
 
     it('action button is enabled when generating (to allow stop)', () => {
         render(<ChatComposer {...defaultProps({ isGenerating: true, inputValue: '' })} />);
-        const buttons = screen.getAllByRole('button');
-        expect(buttons[buttons.length - 1]!).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Stop generation' })).toBeEnabled();
     });
 });
 
@@ -145,6 +189,14 @@ describe('ChatComposer — mode and toggle controls', () => {
         expect(onToggleReasoning).toHaveBeenCalledTimes(1);
     });
 
+    it('Think is a toggle whose pressed state follows enableReasoning', () => {
+        const { rerender } = render(<ChatComposer {...defaultProps({ enableReasoning: false })} />);
+        expect(screen.getByRole('button', { name: 'Think' })).toHaveAttribute('aria-pressed', 'false');
+
+        rerender(<ChatComposer {...defaultProps({ enableReasoning: true })} />);
+        expect(screen.getByRole('button', { name: 'Think' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it('execution mode selection is disabled when generating', () => {
         render(<ChatComposer {...defaultProps({ isGenerating: true })} />);
         expect(screen.getByRole('combobox', { name: 'Agent execution mode' })).toBeDisabled();
@@ -159,13 +211,11 @@ describe('ChatComposer — mode and toggle controls', () => {
 describe('ChatComposer — button title attributes', () => {
     it('action button has no title when not generating', () => {
         render(<ChatComposer {...defaultProps({ inputValue: 'hello' })} />);
-        const buttons = screen.getAllByRole('button');
-        expect(buttons[buttons.length - 1]).not.toHaveAttribute('title');
+        expect(screen.getByRole('button', { name: 'Send message' })).not.toHaveAttribute('title');
     });
 
     it('action button has "Stop Generation" title when generating', () => {
         render(<ChatComposer {...defaultProps({ isGenerating: true })} />);
-        const buttons = screen.getAllByRole('button');
-        expect(buttons[buttons.length - 1]).toHaveAttribute('title', 'Stop Generation');
+        expect(screen.getByRole('button', { name: 'Stop generation' })).toHaveAttribute('title', 'Stop Generation');
     });
 });

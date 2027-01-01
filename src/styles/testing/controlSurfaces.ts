@@ -302,7 +302,7 @@ function themedShare(theme: Theme, element: Element, token: string): number {
     return Number(share) / 100;
 }
 
-// The fill both forms of the lamp paint: the dot before a label and the line at a foot.
+// The fill the lit dot paints.
 const LAMP_FILL = 'var(--lamp, var(--color-lamp))';
 
 /** The declarations of the lit dot, outside forced colours. */
@@ -324,12 +324,40 @@ function litDot(property: string): string {
     return only.value;
 }
 
+/** Whether the key's lamp is its own icon, in any state, rather than the dot before its label. */
+function lightsIcon(key: Element): boolean {
+    return Array.from(key.classList).some((name) => name === 'daw-lamp-icon' || name.endsWith(':daw-lamp-icon'));
+}
+
+/** The rule that colours a lit icon: the icon itself, weighing nothing, and only outside forced colours. */
+function paintsLitIcon(): boolean {
+    return stylesheetRules().some(
+        ({ selector, conditional, declarations }) =>
+            selector === ":where([class*='daw-lamp-icon'] svg)" &&
+            conditional.join() === '@media (forced-colors: none)' &&
+            declarations.some(
+                ({ property, value }) => property === 'color' && value === 'var(--lit-icon, currentColor)'
+            )
+    );
+}
+
+/** The tokens `daw-lamp-icon` lights an icon with. */
+function iconRule(): { colour: string; lightness: string } {
+    const body = utilityBody('daw-lamp-icon');
+    const colour = /(?<![\w-])--lit-icon:\s*var\(--lamp, var\((--[\w-]+)\)\);/u.exec(body)?.[1];
+    const lightness = /(?<![\w-])--lamp-lightness:\s*var\((--[\w-]+)\);/u.exec(body)?.[1];
+    if (colour === undefined || lightness === undefined || !paintsLitIcon()) {
+        throw new Error('daw-lamp-icon does not give the icon the --lamp colour outside forced colours');
+    }
+    return { colour, lightness };
+}
+
 /** The colour of a lit key's lamp: the element's own `--lamp`, its tone lifted as the rule mixes it, or the shared one. */
 export function lampColor(theme: Theme, key: Element): Painted {
-    const line = utilityBody('daw-lamp-line');
-    if (litDot('background-color') !== LAMP_FILL || !line.includes(`linear-gradient(${LAMP_FILL}, ${LAMP_FILL})`)) {
-        throw new Error('A lamp rule does not paint the --lamp colour');
+    if (litDot('background-color') !== LAMP_FILL) {
+        throw new Error('The lamp dot does not paint the --lamp colour');
     }
+    const icon = lightsIcon(key) ? iconRule() : undefined;
     const own = ownValue(key, '--lamp');
     if (own !== undefined) {
         const token = /^var\((--[\w-]+)\)$/u.exec(own)?.[1];
@@ -339,14 +367,14 @@ export function lampColor(theme: Theme, key: Element): Painted {
         return tokenColor(theme, token);
     }
     if (!key.classList.contains('daw-lamp-tone')) {
-        return tokenColor(theme, '--color-lamp');
+        return tokenColor(theme, icon?.colour ?? '--color-lamp');
     }
     const tone = 'oklch(from var(--key-light) var(--lamp-lightness) var(--lamp-chroma) h)';
     if (!utilityBody('daw-lamp-tone').includes(tone)) {
         throw new Error('daw-lamp-tone does not take its hue from its light');
     }
     const light = keyLightToken(key);
-    const lightness = lampShare(theme, key, '--lamp-lightness', 'l');
+    const lightness = lampShare(theme, key, icon?.lightness ?? '--lamp-lightness', 'l');
     const chroma = lampShare(theme, key, '--lamp-chroma', 'c');
     return {
         name: `lamp ${light} at lightness ${lightness ?? 'its own'}, chroma ${chroma ?? 'its own'}`,
@@ -367,15 +395,15 @@ function lampShare(theme: Theme, key: Element, token: string, own: 'l' | 'c'): n
 }
 
 /**
- * What a lit lamp is seen against: its socket where the theme has one, which both forms draw, and the
- * pressed floor otherwise.
+ * What a lit lamp is seen against: the pressed floor for a lit icon; for the dot, its socket where the theme
+ * has one, and the floor otherwise.
  */
-export function lampGround(theme: Theme): Surface {
-    if (
-        !litDot('box-shadow').startsWith('0 0 0 1px var(--color-lamp-seat),') ||
-        !utilityBody('daw-lamp-line').includes('linear-gradient(var(--color-lamp-seat), var(--color-lamp-seat))')
-    ) {
-        throw new Error('A lamp rule draws no socket');
+export function lampGround(theme: Theme, key: Element): Surface {
+    if (lightsIcon(key)) {
+        return litKeySurface(theme);
+    }
+    if (!litDot('box-shadow').startsWith('0 0 0 1px var(--color-lamp-seat),')) {
+        throw new Error('The lamp dot draws no socket');
     }
     const seat = tokenColor(theme, '--color-lamp-seat');
     return seat.color === 'transparent' ? tokenColor(theme, '--color-recess-floor') : seat;

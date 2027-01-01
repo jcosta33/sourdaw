@@ -161,9 +161,9 @@ describe('StatusBar', () => {
     });
 
     describe('master output readout width', () => {
-        // The meter writes `${(20 * log10(peak)).toFixed(1)} dB`, with a true minus, for any positive
-        // peak. A float32 peak bottoms out near 1.4e-45, which is −897.1 dB, so no readout is wider.
-        const widestReadout = '−897.1 dB';
+        // At or below −60 dB the meter writes −∞, and the loudest float32 peak is 770.6 dB, so no readout
+        // is wider than a figure just above the floor.
+        const widestReadout = '−59.9 dB';
 
         it('reserves a width in ch that holds the widest level readout', () => {
             renderWithTooltip(<StatusBar />);
@@ -278,13 +278,17 @@ describe('StatusBar', () => {
     });
 
     describe('narrow footer', () => {
-        it('paints the footer as a shared sheet plate over its 16px text line', () => {
+        it('draws the footer flat on the backdrop over its 20px line', () => {
             renderWithTooltip(<StatusBar />);
 
             const footer = statusFooter();
-            expect(footer).toHaveClass('daw-panel-surface', 'rounded-lg', 'min-h-4', 'leading-4');
-            expect(footer).not.toHaveClass('h-4');
-            expect(footer.firstElementChild).toHaveClass('min-h-4');
+            expect(footer).toHaveClass('min-h-5', 'leading-4');
+            const fillBorderOrShadow = Array.from(footer.classList).filter((name) =>
+                /(^|:)(bg-|border|shadow|rounded|daw-)/.test(name)
+            );
+            expect(fillBorderOrShadow).toEqual([]);
+            expect(footer).not.toHaveClass('h-5');
+            expect(footer.firstElementChild).toHaveClass('min-h-5', '*:my-0.5');
         });
 
         it('draws no compact mode and lets only latency and rate leave', () => {
@@ -318,9 +322,9 @@ describe('StatusBar', () => {
             renderWithTooltip(<StatusBar />);
 
             const footer = screen.getByRole('contentinfo', { name: 'Application status' });
-            expect(footer).toHaveClass('min-h-4', 'leading-4');
-            expect(footer).not.toHaveClass('h-4');
-            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-4', 'gap-x-[18px]');
+            expect(footer).toHaveClass('min-h-5', 'leading-4');
+            expect(footer).not.toHaveClass('h-5');
+            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-5', '*:my-0.5', 'gap-x-[18px]');
             expect(footer.firstElementChild).not.toHaveClass('h-full');
 
             for (const key of [screen.getByRole('button', { name: 'Audio starting' }), collaborationKey()]) {

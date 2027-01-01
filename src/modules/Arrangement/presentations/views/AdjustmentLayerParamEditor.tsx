@@ -1,15 +1,12 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
-import { X } from 'lucide-react';
-
-import { SIGNAL_TEXT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import { Dialog, DialogContent } from '#/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#/components/ui/dialog';
 import { Slider } from '#/components/ui/slider';
-import { cn } from '#/utils/Styles/cn';
 
 import { EFFECT_PRESETS, type AdjustmentLayer, type AdjustmentParameter } from '../../stores/adjustmentLayer';
+
+import { getAdjustmentEffectLabel } from './adjustmentEffectTypes';
 
 type AdjustmentLayerParamEditorProps = {
     layer: AdjustmentLayer;
@@ -24,6 +21,15 @@ type AdjustmentLayerParamSliderProps = {
     onSetParameter: (paramName: string, value: number) => void;
 };
 
+function SliderLabelRow({ name, value }: { name: string; value: string }): ReactElement {
+    return (
+        <Row justify="between" className="mb-1 text-[11px]">
+            <span className="font-medium">{name}</span>
+            <span className="text-text-tertiary">{value}</span>
+        </Row>
+    );
+}
+
 function AdjustmentLayerParamSlider({
     preset,
     current,
@@ -31,13 +37,7 @@ function AdjustmentLayerParamSlider({
 }: AdjustmentLayerParamSliderProps): ReactElement {
     return (
         <div>
-            <Row justify="between" className="mb-1 text-[11px]">
-                <span className="font-medium">{preset.name}</span>
-                <span className="text-text-tertiary">
-                    {current.value.toFixed(2)}
-                    {preset.unit}
-                </span>
-            </Row>
+            <SliderLabelRow name={preset.name} value={`${current.value.toFixed(2)}${preset.unit}`} />
             <Slider
                 aria-label={preset.name}
                 min={preset.min}
@@ -63,6 +63,7 @@ export const AdjustmentLayerParamEditor = ({
 }: AdjustmentLayerParamEditorProps): ReactElement => {
     const presetParams = EFFECT_PRESETS[layer.effectType];
     const paramByName = new Map(layer.parameters.map((p) => [p.name, p]));
+    const sheetRef = useRef<HTMLDivElement>(null);
 
     return (
         <Dialog
@@ -74,30 +75,24 @@ export const AdjustmentLayerParamEditor = ({
             }}
         >
             <DialogContent
-                showCloseButton={false}
+                ref={sheetRef}
                 aria-modal="true"
-                aria-label={`Adjustment Layer: ${layer.name}`}
-                className="w-[380px] sm:max-w-[380px]"
+                className="daw-sheet-focus w-[380px] sm:max-w-[380px]"
+                // Opened on a slider, one arrow press would change the sound.
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    sheetRef.current?.focus();
+                }}
             >
-                <Row justify="between">
-                    <div>
-                        <div
-                            className={cn('text-xs font-medium', SIGNAL_TEXT_CLASS)}
-                            style={signalColorStyle(layer.color)}
-                        >
-                            {layer.name}
-                        </div>
-                        <div className="text-[11px] uppercase tracking-wider text-text-tertiary">
-                            {layer.effectType}
-                        </div>
-                    </div>
-                    <Button variant="ghost" size="icon-xs" type="button" onClick={onClose} aria-label="Close inspector">
-                        <X />
-                    </Button>
-                </Row>
+                <DialogHeader>
+                    <DialogTitle className="pr-6 text-base text-text-name wrap-anywhere">{layer.name}</DialogTitle>
+                    <DialogDescription className="text-xs">
+                        {getAdjustmentEffectLabel(layer.effectType)}
+                    </DialogDescription>
+                </DialogHeader>
 
                 <div>
-                    <div className="mb-1 text-[11px] font-medium text-text-tertiary">Mix</div>
+                    <SliderLabelRow name="Mix" value={`${String(Math.round(layer.mix * 100))}%`} />
                     <Slider
                         aria-label="Mix"
                         min={0}

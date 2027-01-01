@@ -1,13 +1,16 @@
-import { type ReactElement } from 'react';
-
-import { X } from 'lucide-react';
+import { type ReactElement, useRef } from 'react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
-import { SIGNAL_TEXT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Dialog, DialogContent } from '#/components/ui/dialog';
-import { cn } from '#/utils/Styles/cn';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '#/components/ui/dialog';
 
 import { type AdjustmentLayer } from '../../stores/adjustmentLayer';
 
@@ -26,7 +29,7 @@ type AffectedTrackRowProps = {
 
 function AffectedTrackRow({ track, active, onToggle }: AffectedTrackRowProps): ReactElement {
     return (
-        <Row as="label" gap={2} className="cursor-pointer rounded-sm px-2 py-1 text-[11px] hover:bg-surface-raised">
+        <Row as="label" gap={2} className="cursor-pointer rounded-sm px-2 py-1 text-[13px] hover:bg-surface-raised">
             <DawCompactCheckbox type="checkbox" checked={active} onChange={() => onToggle(track.id)} />
             <span className="truncate">{track.name || track.id}</span>
         </Row>
@@ -35,27 +38,11 @@ function AffectedTrackRow({ track, active, onToggle }: AffectedTrackRowProps): R
 
 function AffectedTracksSummary({ count }: { count: number }): ReactElement {
     return (
-        <p className="text-[11px] text-text-tertiary">
+        <DialogDescription className="text-xs">
             {count === 0
                 ? 'No selection — all tracks at or below the insertion index receive this layer.'
                 : `${String(count)} track${count === 1 ? '' : 's'} selected.`}
-        </p>
-    );
-}
-
-function AffectedTracksHeader({ layer, onClose }: { layer: AdjustmentLayer; onClose: () => void }): ReactElement {
-    return (
-        <Row justify="between">
-            <div>
-                <div className={cn('text-xs font-medium', SIGNAL_TEXT_CLASS)} style={signalColorStyle(layer.color)}>
-                    {layer.name}
-                </div>
-                <div className="text-[11px] uppercase tracking-wider text-text-tertiary">Affected Tracks</div>
-            </div>
-            <Button variant="ghost" size="icon-xs" type="button" onClick={onClose} aria-label="Close tracks picker">
-                <X />
-            </Button>
-        </Row>
+        </DialogDescription>
     );
 }
 
@@ -65,6 +52,8 @@ export const AffectedTracksPicker = ({
     onClose,
     onChange,
 }: AffectedTracksPickerProps): ReactElement | null => {
+    const sheetRef = useRef<HTMLDivElement>(null);
+
     if (!layer) {
         return null;
     }
@@ -90,14 +79,21 @@ export const AffectedTracksPicker = ({
             }}
         >
             <DialogContent
-                showCloseButton={false}
+                ref={sheetRef}
                 aria-modal="true"
-                aria-label={`Affected tracks for ${layer.name}`}
-                className="w-[320px] sm:max-w-[320px]"
+                className="daw-sheet-focus w-[320px] sm:max-w-[320px]"
+                // Opened on a checkbox, one Space press would change which tracks the layer reaches.
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    sheetRef.current?.focus();
+                }}
             >
-                <AffectedTracksHeader layer={layer} onClose={onClose} />
-
-                <AffectedTracksSummary count={selected.size} />
+                <DialogHeader>
+                    <DialogTitle className="pr-6 text-base text-text-name wrap-anywhere">
+                        Affected Tracks for {layer.name}
+                    </DialogTitle>
+                    <AffectedTracksSummary count={selected.size} />
+                </DialogHeader>
 
                 <Stack gap={1} className="max-h-[260px] overflow-y-auto pr-1">
                     {tracks.length === 0 ? (
@@ -114,14 +110,14 @@ export const AffectedTracksPicker = ({
                     )}
                 </Stack>
 
-                <Row justify="between">
+                <DialogFooter className="flex-row justify-between sm:justify-between">
                     <Button variant="ghost" size="sm" type="button" onClick={() => onChange([])}>
                         Clear (= all below)
                     </Button>
                     <Button variant="default" size="sm" type="button" onClick={onClose}>
                         Done
                     </Button>
-                </Row>
+                </DialogFooter>
             </DialogContent>
         </Dialog>
     );

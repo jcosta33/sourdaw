@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
-import { beginDragGesture } from '#/utils/UI/activeDragGesture';
+import { beginDragGesture, isDragGestureActive, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
 import { createDefaultKit } from '../../../models/ToasterKit';
 import {
@@ -19,8 +19,12 @@ const DEVICE_ID = 'toaster-kits-1';
 // The device window is not part of its module's public surface. This stands in for its listener, which closes the
 // window on an Escape that nothing inside has handled.
 const closeWindow = vi.fn();
+let closeCandidate: KeyboardEvent | null = null;
+function classifyEscape(event: KeyboardEvent): void {
+    closeCandidate = isPlainEscapePress(event) && !isDragGestureActive() ? event : null;
+}
 function closeOnUnhandledEscape(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && !event.defaultPrevented) {
+    if (event === closeCandidate && !event.defaultPrevented) {
         closeWindow();
     }
 }
@@ -63,6 +67,8 @@ const pressEscape = (target: Element): boolean => fireEvent.keyDown(target, { ke
 describe('Toaster kit list', () => {
     beforeEach(() => {
         closeWindow.mockClear();
+        closeCandidate = null;
+        window.addEventListener('keydown', classifyEscape, true);
         document.addEventListener('keydown', closeOnUnhandledEscape);
         toasterStore.set({});
         resetToasterDeviceLifecycleState();
@@ -70,6 +76,7 @@ describe('Toaster kit list', () => {
 
     afterEach(() => {
         cleanup();
+        window.removeEventListener('keydown', classifyEscape, true);
         document.removeEventListener('keydown', closeOnUnhandledEscape);
         for (const host of headerHosts.splice(0)) {
             host.remove();

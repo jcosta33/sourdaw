@@ -354,6 +354,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mockNotifyUser }
 vi.mock('../../helpers/autoSaveHandle', () => ({ setAutoSaveHandle: mockSetAutoSaveHandle }));
 vi.mock('../../helpers/stopActiveAutoSave', () => ({ stopActiveAutoSave: mockStopActiveAutoSave }));
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { persistCrdtProject } from '#/modules/CrdtDocument/useCases';
 
@@ -369,6 +370,8 @@ import { saveProject } from '../saveProject';
 
 import type { HydratableProjectData } from '../../helpers/isHydratableProjectData';
 import type { ProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';
+
+fillCommittedLoopSlotsPort();
 
 const OPEN_PROJECT_NAME = 'Session In Progress';
 const OPEN_TRACK_ID = 'track-the-user-is-working-on';

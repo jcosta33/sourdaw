@@ -61,7 +61,12 @@ import {
     run,
 } from '../deliverPullRequest';
 import { refreshCommitGraph } from '../deliveryGit.ts';
-import { composeDeliveryReceipt, parseDeliveryReceipt, type ManualTestReport } from '../deliveryReceipt.ts';
+import {
+    MANUAL_TEST_REPORT_PROMPT,
+    composeDeliveryReceipt,
+    parseDeliveryReceipt,
+    type ManualTestReport,
+} from '../deliveryReceipt.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -1147,7 +1152,9 @@ function manualReportFixture(head: string): ManualTestReport {
         tested: [
             { action: 'Replay a saved clip', observed: 'The clip played once at the loop seam', outcome: 'passed' },
         ],
-        untested: [{ behavior: 'Record physical input', reason: 'This machine has no input device' }],
+        untested: [
+            { behavior: 'Record physical input', reason: 'Did not test because this machine has no input device' },
+        ],
     };
 }
 
@@ -6996,7 +7003,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'complete:2372')).toHaveLength(1);
     });
 
-    it('reuses a stable current v3 receipt when proof shows the historical authority is complete and current', () => {
+    it('reuses a stable current report-bearing receipt when proof shows the historical authority is complete and current', () => {
         const closes = relationshipBody('Closes #2372');
         const currentReceipt = {
             id: 'IC_current_visible_v2',
@@ -7579,7 +7586,7 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
     });
 
-    it('posts and persists a current-body v3 receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
+    it('posts and persists a current-body report-bearing receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
         const staleBody = relationshipBody('Closes #2372\nOld note.');
         const currentBody = relationshipBody('Closes #2372\nCurrent note.');
         const staleDigestReceipt = {
@@ -11146,7 +11153,7 @@ describe('manual delivery evidence', () => {
         }
     );
 
-    it('writes the tested and unavailable behavior before merging, reuses it on retry, and refuses changed evidence', () => {
+    it('writes the report before merging, reuses it on retry, and refuses changed evidence', () => {
         const snapshot = pullRequest({ headRefOid: head });
         const { port, calls, receipts, tracker } = fakePort({ primary: Array.from({ length: 5 }, () => snapshot) });
         const merge = port.merge;
@@ -11160,8 +11167,13 @@ describe('manual delivery evidence', () => {
         expect(receipts).toHaveLength(1);
         const originalBody = receipts[0]?.body ?? '';
         expect(originalBody).toContain('### Manual test report');
-        expect(originalBody).toContain('Tested Replay a saved clip — Observed The clip played once at the loop seam');
-        expect(originalBody).toContain('Untested Record physical input — This machine has no input device');
+        expect(originalBody).toContain('- Replay a saved clip — The clip played once at the loop seam');
+        expect(originalBody).toContain(
+            '- Record physical input — Did not test because this machine has no input device'
+        );
+        expect(originalBody).not.toContain('- Tested Replay a saved clip');
+        expect(originalBody).not.toContain('- Untested Record physical input');
+        expect(parseDeliveryReceipt(originalBody)?.schemaVersion).toBe(4);
         expect(parseDeliveryReceipt(originalBody)?.manualTestReport).toEqual(report);
 
         const changed = {
@@ -11270,6 +11282,8 @@ describe('delivery CLI', () => {
                 '  pnpm deliver <pr-number> --manual-test-report <json>',
                 '  pnpm deliver <pr-number> (already-merged recovery)',
                 '  pnpm deliver --recover-lock <pr-number> --owner <owner-oid>',
+                '',
+                MANUAL_TEST_REPORT_PROMPT,
             ].join('\n')
         );
     });
@@ -11511,6 +11525,8 @@ describe('delivery author authentication', () => {
             const report = manualReportFixture(headSha);
             const snapshot = pullRequest({ baseRefOid: baseSha, headRefOid: headSha });
             const { port, calls, receipts } = fakePort({ primary: [snapshot, snapshot] });
+            port.liveDeliveryTarget = () => ({ main: baseSha, head: headSha });
+            port.lintLedgerCrossing = () => ({ main: baseSha, mergeBase: baseSha, paths: [] });
             const { dependencies } = classificationDependencies({
                 root,
                 baseSha,
@@ -11853,9 +11869,18 @@ describe('delivery author authentication', () => {
             'dispose',
         ]);
     }, 30_000);
-    it.each(['success', 'already merged', 'delivery failure', 'cleanup failure'])(
+    it.each([
+        ['success', undefined, true, undefined],
+        ['already merged', undefined, true, undefined],
+        ['delivery failure', undefined, false, undefined],
+        ['cleanup coded failure before enrollment', 'EACCES', false, true],
+        ['cleanup generic failure before enrollment', undefined, false, true],
+        ['cleanup non-Error failure before enrollment', null, false, true],
+        ['cleanup unreadable code before enrollment', 'THROWING_ACCESSOR', false, true],
+        ['cleanup reported queued before unknown failure', 'PRIVATE_CODE', true, true],
+    ] as const)(
         'post-delivery cleanup: %s preserves the delivery boundary',
-        async (scenario) => {
+        async (scenario, cleanupCode, reportedQueued, cleanupFails) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
             const events: string[] = [];
             try {
@@ -11917,22 +11942,48 @@ describe('delivery author authentication', () => {
                     expect(primary).toBe(root);
                     expect(head).toBe(headSha);
                     expect(events.at(-1)).toBe('released');
-                    events.push('cleanup queued');
-                    if (scenario === 'cleanup failure') {
-                        throw new Error('cleanup pending');
+                    events.push('cleanup attempted');
+                    if (reportedQueued) {
+                        events.push('cleanup queued');
+                    }
+                    if (cleanupFails === true) {
+                        if (cleanupCode === undefined) {
+                            throw new Error('private diagnostic\nsecond line');
+                        }
+                        if (cleanupCode === null) {
+                            const rejectCleanup = vi.fn<() => Promise<void>>();
+                            rejectCleanup.mockRejectedValue('private diagnostic\nsecond line');
+                            await rejectCleanup();
+                            return;
+                        }
+                        if (cleanupCode === 'THROWING_ACCESSOR') {
+                            const error = new Error('private diagnostic\nsecond line');
+                            Object.defineProperty(error, 'code', {
+                                get: () => {
+                                    throw new Error('private accessor failure');
+                                },
+                            });
+                            throw error;
+                        }
+                        throw Object.assign(new Error('private diagnostic\nsecond line'), { code: cleanupCode });
                     }
                 };
                 dependencies.reportCleanupFailure = (message) => events.push(message);
+                const warning =
+                    'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.';
                 if (scenario === 'delivery failure') {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
-                    expect(events).not.toContain('cleanup queued');
+                    expect(events).not.toContain('cleanup attempted');
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
-                    expect(events).toContain('cleanup queued');
-                    if (scenario === 'cleanup failure') {
-                        expect(events.at(-1)).toContain('Delivery completed; lane cleanup is pending');
+                    expect(events.includes('cleanup queued')).toBe(reportedQueued);
+                    if (cleanupFails === true) {
+                        expect(events.at(-1)).toBe(warning);
                     }
                 }
+                expect(events.join('\n')).not.toContain('private diagnostic');
+                expect(events.join('\n')).not.toContain('private accessor failure');
+                expect(events.join('\n')).not.toContain('PRIVATE_CODE');
             } finally {
                 rmSync(root, { recursive: true, force: true });
             }
@@ -15994,9 +16045,12 @@ describe('historical delivery receipts', () => {
             closingIssue: 2372,
             ciAdmissionMode: 'advisory',
             observedCiState: 'successful',
+            schemaVersion: 3,
             manualTestReport: report,
         });
 
+        expect(body).toContain('- Tested Replay a saved clip — Observed The clip played once');
+        expect(body).toContain('- Untested Record physical input — This machine has no input device');
         expect(parseDeliveryReceipt(body)).toMatchObject({
             schemaVersion: 3,
             head,

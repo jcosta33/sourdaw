@@ -806,6 +806,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Two import tokens and four native writes apply detected loop points to the current sample; no project-state writes.
         'src/modules/Crumbs/useCases/smartLoopPoints.ts': 6,
         'src/modules/Fermenter/useCases/fermenterParamBridge/loadFermenterPatchWithAudio.ts': 1,
+        // Count provenance: measured 4 — the loader's imported identifier,
+        // module-specifier string and the drag's per-sample write and cancel
+        // restore. Both calls delegate the guarded engine and project writes.
+        'src/modules/Fermenter/useCases/beginFermenterMacroGesture.ts': 4,
         // Count provenance: measured 3 each — loader identifier import,
         // module-specifier string and call. These adapters delegate the actual
         // guarded write to preparation and the shared Command frame.
@@ -1184,11 +1188,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // delegates to `executeAddDeviceAction`; no compiler named.
         // 'src/modules/ContentBrowser/presentations/views/Sidebar/effectsTabHelpers.tsx': removed (0),
         'src/modules/MixerConsole/presentations/views/Mixer/DeviceChainSection.tsx': 2,
-        // Count provenance: new file entry, measured 2 — the `compileSendPreFaderAction`
-        // import and its call for the PRE/POST toggle; level commits go through
+        // Count provenance: the strip's send row, measured 2 — the `compileSendPreFaderAction`
+        // import and its call for the menu's Pre-fader entry; level commits go through
         // `commitSendLevel`. The compiled send action is committed through
         // executeAppAction; the strip writes no store or device.
-        'src/modules/MixerConsole/presentations/views/Mixer/SendsSection.tsx': 2,
+        'src/modules/MixerConsole/presentations/views/Mixer/sends/SendRow.tsx': 2,
         // Count provenance: new file entry, measured 2 — the `compileSendLevelAction`
         // import and its single call for a connect click. The compiled send action
         // is committed through executeAppAction; no device write.
@@ -1196,12 +1200,20 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: 0 in code, was 2 — the Enable Pitch Editor button
         // now dispatches through `executeAddDeviceAction`; no compiler named.
         // 'src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx': removed (0),
+        // Count provenance: new file entry, measured 2 — the `compileReorderDevicesAction`
+        // import and its call on a device card drop. The compiled action is committed
+        // through executeUserAppAction; no device write.
+        'src/modules/TimelineEditor/presentations/views/Inspector/DeviceCard.tsx': 2,
         // Count provenance: new file entry, measured 2 — the `compileSendPreFaderAction`
-        // import and its call in `SendCard`; level commits go through
-        // `commitSendLevel`. The compiled send action is committed through
-        // executeAppAction; no store or device write.
+        // import and its call for a row's Pre-fader toggle; level commits go
+        // through `commitSendLevel`. The compiled send action is committed
+        // through executeAppAction; no store or device write.
+        'src/modules/TimelineEditor/presentations/views/Inspector/SendRow.tsx': 2,
+        // Count provenance: was 2 for the pre-fader builder, which the send row
+        // now names; measured 2 — the `compileSendLevelAction` import and its
+        // single call for adding a send. The compiled send action is committed
+        // through executeAppAction; no store or device write.
         'src/modules/TimelineEditor/presentations/views/Inspector/SendsEditor.tsx': 2,
-        'src/modules/TimelineEditor/presentations/views/Inspector/TrackDevicesSection.tsx': 2,
         'src/modules/Toaster/useCases/compileToasterTrackStackActions.ts': 3,
         'src/modules/Toaster/useCases/index.ts': 2,
     },

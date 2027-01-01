@@ -28,8 +28,8 @@ vi.mock('#/modules/AudioEngine/useCases', async () => {
 });
 
 vi.mock('#/modules/Metering/presentations/views', () => ({
-    LevelMeter: ({ trackId }: { trackId: string | null }) => (
-        <div data-testid="level-meter" data-track-id={trackId ?? ''} />
+    LevelMeter: ({ trackId, side }: { trackId?: string | null; side?: 'left' | 'right' }) => (
+        <div data-testid="level-meter" data-track-id={trackId ?? ''} data-side={side} />
     ),
 }));
 
@@ -97,12 +97,12 @@ describe('MixerLevelReadout', () => {
         tick();
         expect(mocks.getTrackPeakLevel).toHaveBeenCalledWith('track-1', 0);
         expect(mocks.getMasterPeakLevel).not.toHaveBeenCalled();
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
 
         // A quieter follow-up sample must not pull a held peak back down.
         mocks.getTrackPeakLevel.mockReturnValue(0.1);
         tick();
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
     });
 
     it('exposes the held peak on a focusable reset button', () => {
@@ -116,8 +116,8 @@ describe('MixerLevelReadout', () => {
         expect(control).toBeEnabled();
         expect(control.tabIndex).toBe(0);
         expect(control).toHaveAccessibleName('Reset peak on Kick');
-        expect(control).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
-        expect(control).toHaveAccessibleDescription('Peak -6.0 dB. Click to reset');
+        expect(control).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
+        expect(control).toHaveAccessibleDescription('Peak −6.0 dB. Click to reset');
         expect(getPeakColumn()).toBe(control);
 
         control.focus();
@@ -133,6 +133,17 @@ describe('MixerLevelReadout', () => {
         expect(mocks.getTrackPeakLevel).not.toHaveBeenCalled();
         expect(getPeakColumn()).toHaveAttribute('title', 'Peak 0.0 dB. Click to reset');
         expect(getPeakControl()).toHaveAccessibleDescription('Peak 0.0 dB. Click to reset');
+    });
+
+    it('stands one clip mark and one peak reset over the two sides of the master bus', () => {
+        mocks.getMasterPeakLevel.mockReturnValue(1.5);
+        render(<MixerLevelReadout channelName="Master" trackId={null} control={null} value="0.0 dB" />);
+
+        tick();
+
+        expect(screen.getAllByTestId('level-meter').map((meter) => meter.dataset.side)).toEqual(['left', 'right']);
+        expect(screen.getAllByRole('button', { name: 'Clear clipping on Master' })).toHaveLength(1);
+        expect(screen.getAllByRole('button', { name: 'Reset peak on Master' })).toHaveLength(1);
     });
 
     // getMasterPeakLevel() returns null when the engine has no metering tap in the
@@ -167,8 +178,8 @@ describe('MixerLevelReadout', () => {
         mocks.getMasterPeakLevel.mockReturnValue(0);
         tick(32);
 
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -∞ dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −∞ dB. Click to reset');
     });
 
     it('reads "n/a" before the first tick, not a dB value', () => {
@@ -184,8 +195,8 @@ describe('MixerLevelReadout', () => {
 
         tick();
 
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -∞ dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −∞ dB. Click to reset');
     });
 
     it('shows no clip mark or status at exactly 0.0 dB', () => {
@@ -241,8 +252,8 @@ describe('MixerLevelReadout', () => {
 
         expect(queryClearMark()).not.toBeInTheDocument();
         expect(screen.getByText('0.0 dB')).toBeInTheDocument();
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -∞ dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −∞ dB. Click to reset');
     });
 
     it('clears from the clip mark and moves focus to the gain slider', () => {
@@ -256,8 +267,8 @@ describe('MixerLevelReadout', () => {
 
         expect(mark).not.toBeInTheDocument();
         expect(screen.getByRole('slider', { name: 'Gain' })).toHaveFocus();
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -∞ dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −∞ dB. Click to reset');
     });
 
     it('reads an infinite peak as "+∞ over", and clearing it lets the next level through', () => {
@@ -272,8 +283,8 @@ describe('MixerLevelReadout', () => {
         mocks.getTrackPeakLevel.mockReturnValue(0.5);
         fireEvent.click(getPeakColumn());
         tick(16);
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -6.0 dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −6.0 dB. Click to reset');
     });
 
     it('drops the word “over” on a normal strip when a mark stands before a clipped value', () => {
@@ -293,6 +304,24 @@ describe('MixerLevelReadout', () => {
         expect(screen.getByText('+3.5')).toHaveClass('text-state-danger', 'whitespace-nowrap');
         expect(screen.queryByText(/over/)).not.toBeInTheDocument();
         expect(screen.getByRole('status')).toHaveTextContent('Kick clipped');
+    });
+
+    it('drops the word “over” on a normal strip when a key stands beside a clipped value', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(10 ** (3.5 / 20));
+        render(
+            <MixerLevelReadout
+                channelName="Kick"
+                trackId="track-1"
+                control={null}
+                value="0.0"
+                besideKey={<button type="button">Disarm</button>}
+            />
+        );
+
+        tick();
+
+        expect(screen.getByText('+3.5')).toHaveClass('text-state-danger');
+        expect(screen.queryByText(/over/)).not.toBeInTheDocument();
     });
 
     it('keeps the word “over” on a wide strip with a mark and drops it again on a narrow strip', () => {

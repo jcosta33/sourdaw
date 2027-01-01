@@ -168,11 +168,11 @@ async function prepareGain(page: Page): Promise<string> {
     await inspector.getByTestId(`device-card-${deviceId}`).click();
     const gain = inspector.getByRole('slider', { name: 'Gain', exact: true });
     await gain.dblclick();
-    await gain.getByRole('textbox').fill('50');
+    await gain.getByRole('textbox').fill(String(GAIN_DB));
     await gain.getByRole('textbox').press('Enter');
     await expect(gain).toHaveAttribute('aria-valuenow', '50');
     await expect.poll(async () => (await readFixture(page)).tracks[0]?.devices[0]?.gain).toBe(GAIN_DB);
-    await inspector.getByRole('button', { name: 'Back to track', exact: true }).click();
+    await inspector.getByRole('button', { name: 'Back to track Audio 1', exact: true }).click();
     await expect(inspector.getByTestId(`device-bypass-${deviceId}`)).toHaveAttribute('aria-pressed', 'false');
 
     const fixture = await readFixture(page);
@@ -198,19 +198,16 @@ async function exportWav(page: Page, path: string): Promise<ReturnType<typeof re
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-            'aria-checked',
-            'false'
-        );
-        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
-        await expect(dialog.getByRole('checkbox', { name: /Ogg Vorbis/i })).toHaveAttribute('aria-checked', 'false');
-        await expect(dialog.getByRole('checkbox', { name: /Opus/i })).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /Ogg Vorbis/i })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /Opus/i })).not.toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
-        await dialog.getByLabel('Output channels', { exact: true }).selectOption('2');
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'Stereo', exact: true }).check();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
         await expect(dialog.getByLabel('Tail seconds', { exact: true })).toHaveValue('0');

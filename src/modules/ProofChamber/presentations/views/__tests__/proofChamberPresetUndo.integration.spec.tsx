@@ -1,4 +1,4 @@
-import { render, fireEvent, screen } from '@testing-library/react';
+import { render, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -30,7 +30,7 @@ beforeEach(() => {
  *
  * `selectSpace` expands a space into every field of the engine state and used to
  * dispatch one bare `executeAppAction` per field, so a single click on a space
- * tile left ~20 independent undo entries behind it. The observable here is what
+ * left ~20 independent undo entries behind it. The observable here is what
  * a user sees: click a space, press undo **once**, and every parameter the
  * preset moved is back where it was — not one of them.
  *
@@ -254,6 +254,12 @@ function seededReadout(): Record<string, number | undefined> {
     return Object.fromEntries(Object.keys(SEEDED).map((key) => [key, params[key]]));
 }
 
+function chooseSpace(name: string): void {
+    fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+    const list = screen.getByRole('dialog', { name: 'Dutch Oven presets' });
+    fireEvent.click(within(list).getByRole('button', { name }));
+}
+
 describe('loading a ProofChamber space preset', () => {
     beforeEach(() => {
         configureAutomergeStoragePort(null);
@@ -284,7 +290,7 @@ describe('loading a ProofChamber space preset', () => {
         expect(seededReadout()).toEqual(SEEDED);
 
         render(<ProofChamberPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getAllByText('Cathedral')[0]!);
+        chooseSpace('Cathedral');
 
         await vi.waitFor(() => {
             expect(storedParams().size).toBe(1);
@@ -306,7 +312,7 @@ describe('loading a ProofChamber space preset', () => {
 
     it('leaves the preset as one group in history, not one entry per parameter', async () => {
         render(<ProofChamberPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getAllByText('Cathedral')[0]!);
+        chooseSpace('Cathedral');
 
         await vi.waitFor(() => {
             expect(storedParams().size).toBe(1);
@@ -331,7 +337,7 @@ describe('loading a ProofChamber space preset', () => {
         });
 
         render(<ProofChamberPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getAllByText('Infinite')[0]!);
+        chooseSpace('Infinite');
 
         await vi.waitFor(() => {
             expect(storedParams().freeze).toBe(0);

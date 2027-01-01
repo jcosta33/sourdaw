@@ -2,8 +2,6 @@ import { SCALE_PATTERNS, KEY_NAMES, getScalePattern } from '#/utils/Music/Musica
 
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 
-export { NOTE_NAMES } from '#/utils/noteNames';
-
 /**
  * Stable empty array for clips with no notes yet. `useStoreSelector`'s
  * default equality is `Object.is`, so a fresh `[]` literal returned from a
@@ -25,11 +23,19 @@ export const LOWEST_PITCH = 0;
 export const HIGHEST_PITCH = 127;
 export const TOTAL_ROWS = HIGHEST_PITCH - LOWEST_PITCH + 1;
 export const ROW_HEIGHT = 16;
-export const NOTE_INSET_X = 1;
-export const getPaintedNoteWidth = (width: number): number => Math.max(4, width - 2 * NOTE_INSET_X);
+/** The left edge of a note as painted. */
+export const getPaintedNoteLeft = (startBeat: number, beatWidth: number): number => startBeat * beatWidth + 0.5;
+/** `width` is the note's length in pixels. */
+export const getPaintedNoteWidth = (width: number): number => Math.max(3, width - 1);
+export const getPaintedNoteHeight = (rowHeight: number): number => rowHeight - 2;
+
+/** These place a note's resize zones: inset from its ends, each a share of the width between. */
+export const HIT_NOTE_INSET_X = 1;
+export const getHitNoteWidth = (width: number): number => Math.max(4, width - 2 * HIT_NOTE_INSET_X);
+
 /** Minimum grid span, in beats, so an empty or very short clip still opens on a usable grid. */
 export const GRID_BEATS = 32;
-export const RULER_HEIGHT = 22;
+export const RULER_HEIGHT = 18;
 
 /**
  * The piano roll's one vertical geometry law, in pixels from the top of the
@@ -50,12 +56,8 @@ export const getPianoRollContentHeight = (rowCount: number, rowHeight = ROW_HEIG
 export const getPianoRollRowTop = (row: number, rowHeight = ROW_HEIGHT): number => RULER_HEIGHT + row * rowHeight;
 
 /** Preserve the visible pitch and its within-row position when the pitch scale changes. */
-export const getPianoRollZoomAnchor = (scrollTop: number, oldHeight: number, newHeight: number): number => {
-    if (scrollTop <= RULER_HEIGHT) {
-        return scrollTop;
-    }
-    return RULER_HEIGHT + Math.floor(((scrollTop - RULER_HEIGHT) / oldHeight) * newHeight);
-};
+export const getPianoRollZoomAnchor = (scrollTop: number, oldHeight: number, newHeight: number): number =>
+    Math.floor((scrollTop / oldHeight) * newHeight);
 
 /** Clamp a scroll anchor to the browser viewport's current content bounds. */
 export const clampPianoRollScrollTop = (
@@ -79,7 +81,10 @@ export const getPianoRollRowAtY = (y: number, rowCount: number, rowHeight = ROW_
  * that subtraction is what tells it how much of the arrangement it is actually
  * drawing.
  */
-export const PITCH_RAIL_WIDTH = 40;
+export const PITCH_RAIL_WIDTH = 66;
+
+/** How far a point lane draws left of beat 0: half a point's press area, so the first one is whole. */
+export const POINT_LANE_LEAD = 5;
 
 /**
  * Bar length used to round the grid extent, matching the ruler and grid's
@@ -215,26 +220,4 @@ export const getVisiblePitches = (scaleType: string, scaleRoot: number, isFolded
         }
     }
     return pitches;
-};
-
-/** Inject an alpha value into an oklch() color string. */
-export const colorWithAlpha = (color: string, alpha: number): string => {
-    const match = color.match(/oklch\(([^)]+)\)/);
-    if (match) {
-        const base = match[1]!.replace(/\s*\/\s*[\d.]+\s*$/, '').trim();
-        return `oklch(${base} / ${alpha})`;
-    }
-    return color;
-};
-
-/** Return a brighter version of an oklch color (for selected notes). */
-export const brightenColor = (color: string, amount: number = 0.18): string => {
-    const match = color.match(/oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
-    if (match) {
-        const length = Math.min(1, parseFloat(match[1]!) + amount);
-        const context = parseFloat(match[2]!);
-        const h = parseFloat(match[3]!);
-        return `oklch(${length.toFixed(3)} ${context} ${h})`;
-    }
-    return color;
 };

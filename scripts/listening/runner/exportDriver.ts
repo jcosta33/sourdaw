@@ -48,25 +48,39 @@ export async function cancelExportDialog(page: Page): Promise<void> {
     await dialog.waitFor({ state: 'hidden', timeout: UI_TIMEOUT_MS });
 }
 
+/** The part of a dialog locator the loop region is read through. */
+export type LoopRegionSource = {
+    getByRole: (role: 'radiogroup' | 'radio', options: { name: string | RegExp }) => LoopRegionSource;
+    getAttribute: (name: string, options: { timeout: number }) => Promise<string | null>;
+};
+
+/** Reads the loop beats from the accessible name of the dialog's loop range, or null while no loop is set. */
+export async function readLoopRegionOffer(
+    dialog: LoopRegionSource
+): Promise<{ startBeat: number; endBeat: number } | null> {
+    const label = await dialog
+        .getByRole('radiogroup', { name: 'Render range' })
+        .getByRole('radio', { name: /^Loop region/u })
+        .getAttribute('aria-label', { timeout: UI_TIMEOUT_MS });
+    return parseLoopRegionLabel(label ?? '');
+}
+
 /** The loop beats the dialog offers, which is how a loop set on the ruler is verified. */
 export async function readExportedLoopRegion(page: Page): Promise<{ startBeat: number; endBeat: number } | null> {
     const dialog = await openExportDialog(page);
     try {
-        const text = await dialog
-            .getByRole('radiogroup', { name: 'Render range' })
-            .textContent({ timeout: UI_TIMEOUT_MS });
-        return parseLoopRegionLabel(text ?? '');
+        return await readLoopRegionOffer(dialog);
     } finally {
         await cancelExportDialog(page);
     }
 }
 
 async function clickIfAvailable(dialog: Locator, name: string | RegExp): Promise<string | null> {
-    const button = dialog.getByRole('button', { name, exact: typeof name === 'string' });
-    if ((await button.count()) === 0) {
+    const choice = dialog.getByRole('radio', { name, exact: typeof name === 'string' });
+    if ((await choice.count()) === 0) {
         return null;
     }
-    await button.first().click({ timeout: UI_TIMEOUT_MS });
+    await choice.first().click({ timeout: UI_TIMEOUT_MS });
     return typeof name === 'string' ? name : name.source;
 }
 
@@ -83,7 +97,7 @@ async function selectOnlyWav(dialog: Locator): Promise<void> {
     for (const index of Array.from({ length: await formats.count() }, (_, position) => position)) {
         const format = formats.nth(index);
         const id = (await format.getAttribute('data-testid')) ?? '';
-        const checked = (await format.getAttribute('aria-checked')) === 'true';
+        const checked = await format.isChecked();
         if (checked !== (id === 'export-format-wav')) {
             await format.click({ timeout: UI_TIMEOUT_MS });
         }
@@ -91,7 +105,7 @@ async function selectOnlyWav(dialog: Locator): Promise<void> {
     const state = await Promise.all(
         (await formats.all()).map(async (format) => [
             (await format.getAttribute('data-testid')) ?? '',
-            (await format.getAttribute('aria-checked')) === 'true',
+            await format.isChecked(),
         ])
     );
     const active = state.filter(([, checked]) => checked).map(([id]) => id);

@@ -108,7 +108,7 @@ describe('hydrateCrustPatchFromProject disclosure', () => {
         expect(getCrustState('a').patch.uiLevel).toBe(5);
         expect(getCrustState('b').patch.uiLevel).toBe(2);
     });
-    it('restores absent numeric defaults without resetting nonnumeric state', () => {
+    it('restores absent numeric and choice defaults', () => {
         setCrustParam('a', 'gain', 9);
         setCrustParam('a', 'oversampling', 16);
         setCrustParam('a', 'outputBitDepth', 16);
@@ -118,7 +118,7 @@ describe('hydrateCrustPatchFromProject disclosure', () => {
             gain: DEFAULT_CRUST_PATCH.gain,
             oversampling: DEFAULT_CRUST_PATCH.oversampling,
             outputBitDepth: DEFAULT_CRUST_PATCH.outputBitDepth,
-            algorithm: 'wall',
+            algorithm: DEFAULT_CRUST_PATCH.algorithm,
         });
     });
 
@@ -154,7 +154,27 @@ describe('hydrateCrustPatchFromProject disclosure', () => {
         setCrustParam('a', 'oversampling', 16);
         setCrustParam('a', 'outputBitDepth', 16);
         hydrateCrustPatchFromProject('a');
-        expect(getCrustState('a').patch).toMatchObject({ gain: 9, oversampling: 16, outputBitDepth: 16 });
+        expect(getCrustState('a').patch).toMatchObject({ gain: 9, oversampling: 2, outputBitDepth: 16 });
+    });
+
+    it.each([
+        [3, 2],
+        [30, 16],
+        [0, 1],
+    ])('shows a stored oversampling of %i as the %i× the engine plays', (stored, heard) => {
+        const current = trackStore.value;
+        if (!current) {
+            throw new Error('Missing track state');
+        }
+        trackStore.set({
+            ...current,
+            tracks: current.tracks.map((track) => ({
+                ...track,
+                devices: track.devices.map((device) => ({ ...device, parameterValues: { oversampling: stored } })),
+            })),
+        });
+        hydrateCrustPatchFromProject('a');
+        expect(getCrustState('a').patch.oversampling).toBe(heard);
     });
 
     it('restores valid persisted presetName and streamingPreset from version 1 deviceState', () => {

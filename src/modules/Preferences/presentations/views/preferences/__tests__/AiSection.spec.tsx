@@ -111,6 +111,7 @@ describe('AiSection', () => {
         expect(apiKey).toHaveAttribute('type', 'password');
         expect(apiKey).toHaveAttribute('autocomplete', 'new-password');
         expect(screen.getByText(/never saved in Preferences or included in later AI requests/u)).toBeInTheDocument();
+        expect(screen.getByText(/Provider settings apply when you press Connect\./u)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
         fireEvent.change(apiKey, { target: { value: 'sk-test-key' } });
         fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
@@ -126,6 +127,16 @@ describe('AiSection', () => {
         });
         expect(apiKey).toHaveValue('');
         expect(screen.queryByRole('option', { name: /native/i })).not.toBeInTheDocument();
+    });
+
+    it('keeps the progress word readable while the provider is connecting', () => {
+        mocks.configureCloudProvider.mockReturnValueOnce(new Promise<never>(() => undefined));
+        render(<AiSection />);
+
+        fireEvent.change(screen.getByLabelText('Hosted AI API key'), { target: { value: 'sk-test-key' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+        expect(screen.getByText('Connecting…')).toHaveClass('text-text-secondary!');
     });
 
     it('preserves an API-key draft when connecting fails', async () => {

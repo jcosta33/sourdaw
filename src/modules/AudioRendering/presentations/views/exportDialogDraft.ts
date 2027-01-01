@@ -152,7 +152,7 @@ const resolveMixdownContributingTrackIds = (tracks: readonly Track[], soloMode: 
     return new Set(contributing.map((track) => track.id));
 };
 
-const resolveProjectRangeTracks = (
+export const resolveProjectRangeTracks = (
     input: Pick<ExportRangeContext, 'honorMuted' | 'soloMode'> & { tracks: readonly Track[] }
 ): readonly Track[] => {
     if (!input.honorMuted) {
@@ -202,6 +202,10 @@ export const resolveExportRange = (
     return { startBeat: 0, durationBeats: resolveProjectEndBeat(input) };
 };
 
+/** The tail an auto-detected export reserves: what was detected, never less than the default. */
+export const resolveAutoTailSeconds = (detected: { seconds: number }): number =>
+    Math.max(DEFAULT_EXPORT_TAIL_SECONDS, detected.seconds);
+
 export const resolveEffectiveTailSeconds = (input: {
     autoTail: boolean;
     tailSeconds: number;
@@ -223,5 +227,5 @@ export const resolveEffectiveTailSeconds = (input: {
         automationLanes: input.snapshot.automationLanes,
         modulatorPlans: input.snapshot.modulatorPlans,
     });
-    return Math.max(DEFAULT_EXPORT_TAIL_SECONDS, detected.seconds);
+    return resolveAutoTailSeconds(detected);
 };

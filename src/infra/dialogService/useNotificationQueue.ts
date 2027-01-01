@@ -1,175 +1,83 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 
+import { useStore } from '#/infra/store/useStore';
+import { isModalSurfaceOpen, subscribeToModalSurfaces } from '#/utils/UI/modalSurfaces';
+
+import {
+    type AppNotification,
+    chooseShownNotification,
+    clearNotifications,
+    dismissToast,
+    EMPTY_NOTIFICATION_STATE,
+    expireNotification,
+    findUnlisted,
+    holdShownNotification,
+    isShownOverDialog,
+    isStayingNotification,
+    notificationStore,
+    receiveNotification,
+} from './notificationStore';
 import { onNotification } from './onNotification';
+import { useModalDialogOpen } from './useModalDialogOpen';
 
-import type { NotificationAction } from '#/utils/Notification/notificationEventBus';
+const EXPIRY_MS = 8000;
 
-const HISTORY_LIMIT = 50;
-
-type NotificationActionStatus = 'idle' | 'running' | 'success' | 'stale' | 'refused' | 'failed';
-
-export type AppNotification = {
-    id: string;
-    message: string;
-    level: 'warning' | 'error' | 'info' | 'success';
-    timestamp: number;
-    read: boolean;
-    action?: NotificationAction;
-    actionStatus: NotificationActionStatus;
-    actionFeedback?: string;
-};
-
-type NotificationState = {
+/** `held` is true while the musician has the focus or the pointer on the toast. */
+export function useNotificationQueue({ held = false }: { held?: boolean } = {}): {
     items: AppNotification[];
-    history: AppNotification[];
-};
-
-function enqueueNotification(state: NotificationState, notification: AppNotification): NotificationState {
-    const queued = state.items.find((existing) => existing.message === notification.message);
-    const history = [notification, ...state.history].slice(0, HISTORY_LIMIT);
-    if (!queued) {
-        return { items: [...state.items, notification], history };
-    }
-    // A repeat that has an action replaces the queued copy, whose action belongs to the earlier notice.
-    if (!notification.action) {
-        return state;
-    }
-    return { items: state.items.map((existing) => (existing === queued ? notification : existing)), history };
-}
-
-function updateHistoryEntry(
-    state: NotificationState,
-    id: string,
-    update: (entry: AppNotification) => AppNotification
-): NotificationState {
-    return {
-        ...state,
-        history: state.history.map((entry) => (entry.id === id ? update(entry) : entry)),
-    };
-}
-
-function updateActionStatus(
-    state: NotificationState,
-    id: string,
-    actionStatus: NotificationActionStatus,
-    actionFeedback: string | undefined
-): NotificationState {
-    return updateHistoryEntry(state, id, (current) => ({ ...current, actionStatus, actionFeedback }));
-}
-
-function dismissCurrentNotification(state: NotificationState): NotificationState {
-    const current = state.items[0];
-    if (!current) {
-        return state;
-    }
-    return {
-        items: state.items.slice(1),
-        history: state.history.map((notification) =>
-            notification.id === current.id ? { ...notification, read: true } : notification
-        ),
-    };
-}
-
-export function useNotificationQueue(): {
-    items: AppNotification[];
-    history: AppNotification[];
-    unreadCount: number;
+    /** The notice the toast shows, among those that may show now. */
+    current: AppNotification | undefined;
+    /** How many queued notices are behind the current one, leaving out those the open history lists. */
+    waitingCount: number;
+    /** Whether another queued notice may show once the current one is gone. */
+    hasNext: boolean;
     dismissCurrent: () => void;
-    dismissNotification: (id: string) => void;
-    markAllRead: () => void;
-    runAction: (id: string) => Promise<void>;
 } {
-    // Queue and history share one atomic state so a deduplicated toast cannot
-    // accidentally append a duplicate history entry. Neither is persisted.
-    const [state, setState] = useState<NotificationState>({ items: [], history: [] });
+    const state = useStore(notificationStore, EMPTY_NOTIFICATION_STATE);
+    const { items, shownId } = state;
+    const dialogOpen = useModalDialogOpen();
+    const modalSurfaceOpen = useSyncExternalStore(subscribeToModalSurfaces, isModalSurfaceOpen);
+    const unlisted = findUnlisted(state);
+    const showable = dialogOpen || modalSurfaceOpen ? unlisted.filter(isShownOverDialog) : unlisted;
+    const current = chooseShownNotification(showable, shownId, held);
 
     useEffect(() => {
-        return onNotification(({ message, level, action }) => {
-            const notification: AppNotification = {
-                id: `notif-${crypto.randomUUID()}`,
-                message,
-                level,
-                timestamp: Date.now(),
-                read: false,
-                action,
-                actionStatus: 'idle',
-            };
-            setState((previous) => enqueueNotification(previous, notification));
-        });
+        const unsubscribe = onNotification(receiveNotification);
+        return () => {
+            unsubscribe();
+            clearNotifications();
+        };
     }, []);
 
-    // Auto-dismiss the head after 8s without restarting when a tail item arrives.
-    // Expiry removes only the lightweight toast; the unread history remains.
-    const headId = state.items[0]?.id;
+    // Recorded before the next paint, so that a later arrival finds this notice on screen.
+    const currentId = current?.id;
+    useLayoutEffect(() => {
+        holdShownNotification(currentId);
+    }, [currentId]);
+
+    // The 8s restart when the shown notice is told again, but not when a later one arrives. They do not run
+    // while the shown one stays or is held.
+    const expiringId = current && !held && !isStayingNotification(current) ? current.id : undefined;
+    const expiringTold = current?.told;
     useEffect(() => {
-        if (headId === undefined) {
+        if (expiringId === undefined) {
             return undefined;
         }
         const timer = setTimeout(() => {
-            setState((previous) => ({ ...previous, items: previous.items.slice(1) }));
-        }, 8000);
+            expireNotification(expiringId);
+        }, EXPIRY_MS);
         return () => clearTimeout(timer);
-    }, [headId]);
-
-    const runAction = async (id: string): Promise<void> => {
-        const notification = state.history.find((candidate) => candidate.id === id);
-        const action = notification?.action;
-        if (!notification || !action || notification.actionStatus === 'running') {
-            return;
-        }
-
-        setState((previous) => updateActionStatus(previous, id, 'running', undefined));
-
-        let valid: boolean;
-        try {
-            valid = action.isValid();
-        } catch {
-            valid = false;
-        }
-        if (!valid) {
-            setState((previous) =>
-                updateActionStatus(previous, id, 'stale', action.staleMessage ?? 'This action is no longer available.')
-            );
-            return;
-        }
-
-        try {
-            const result = await action.execute();
-            if (result === false) {
-                setState((previous) =>
-                    updateActionStatus(previous, id, 'refused', action.refusedMessage ?? 'The action was refused.')
-                );
-                return;
-            }
-            setState((previous) =>
-                updateActionStatus(previous, id, 'success', action.successMessage ?? `${action.label} completed.`)
-            );
-        } catch {
-            setState((previous) =>
-                updateActionStatus(previous, id, 'failed', action.failureMessage ?? 'The action failed. Try again.')
-            );
-        }
-    };
+    }, [expiringId, expiringTold]);
 
     return {
-        items: state.items,
-        history: state.history,
-        unreadCount: state.history.filter((notification) => !notification.read).length,
+        items,
+        current,
+        waitingCount: unlisted.length - 1,
+        hasNext: showable.length > 1,
         dismissCurrent: () => {
-            setState(dismissCurrentNotification);
+            if (current) {
+                dismissToast(current.id);
+            }
         },
-        dismissNotification: (id) => {
-            setState((previous) => ({
-                items: previous.items.filter((notification) => notification.id !== id),
-                history: previous.history.filter((notification) => notification.id !== id),
-            }));
-        },
-        markAllRead: () => {
-            setState((previous) => ({
-                ...previous,
-                history: previous.history.map((notification) => ({ ...notification, read: true })),
-            }));
-        },
-        runAction,
     };
 }

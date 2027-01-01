@@ -122,6 +122,7 @@ describe('createMasterDisplayAnalysers', () => {
         expect(gains).toHaveLength(2);
         const analysisBus = at(gains, 0);
         const displaySink = at(gains, 1);
+        expect(composite.analysisBus).toBe(analysisBus);
         expect(analysisBus.gain.value).toBe(1);
         expect(analysisBus.channelCount).toBe(2);
         expect(analysisBus.channelCountMode).toBe('explicit');

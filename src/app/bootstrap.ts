@@ -10,6 +10,7 @@ import {
     completeMixAnalysis,
     getAgentCapabilityCatalog,
     failMixAnalysis,
+    initDiscardedUndoTracking,
     initializeVoiceInputAvailability,
     recoverInterruptedAgentRuns,
     recoverRetainedSectionRenderEffects,
@@ -510,6 +511,7 @@ function startProjectObservers(): void {
     initTimelineViewReconciliation();
     initElasticEditorSelectionFollow();
     initYeastRackReachability();
+    initDiscardedUndoTracking();
 
     // Registered for the life of the process, so deadline-evidence reading has
     // main-thread long-task coverage from startup regardless of what is mounted.

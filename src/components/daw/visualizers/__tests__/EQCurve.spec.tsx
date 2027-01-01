@@ -97,20 +97,11 @@ describe('EQCurve', () => {
         { width: 220, midGain: 0 },
         { width: 220, midGain: -12 },
         { width: 220, midGain: 0, lowFreq: 30 },
-    ])('backs the zero reference at $width px and $midGain dB', ({ width, midGain, lowFreq = 120 }) => {
+    ])('keeps the curve whole at $width px and $midGain dB', ({ width, midGain, lowFreq = 120 }) => {
         applyTokens(LIGHT_THEME_TOKENS);
 
         const ctx = document.createElement('canvas').getContext('2d')!;
-        const backgrounds: Array<{
-            x: number;
-            y: number;
-            width: number;
-            height: number;
-            color: string | CanvasGradient | CanvasPattern;
-        }> = [];
-        const fillRect = vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, rectWidth, rectHeight) => {
-            backgrounds.push({ x, y, width: rectWidth, height: rectHeight, color: ctx.fillStyle });
-        });
+        const fillRect = vi.spyOn(ctx, 'fillRect');
         const labelColors: Array<string | CanvasGradient | CanvasPattern> = [];
         const fillText = vi.spyOn(ctx, 'fillText').mockImplementation((text) => {
             if (text === '0 dB') {
@@ -123,7 +114,6 @@ describe('EQCurve', () => {
                 curveStrokeOrders.push(stroke.mock.invocationCallOrder.at(-1)!);
             }
         });
-        const arc = vi.spyOn(ctx, 'arc');
         spyOnGetContext(ctx);
 
         render(
@@ -141,22 +131,19 @@ describe('EQCurve', () => {
         expect(labelIndex).toBeGreaterThanOrEqual(0);
         const label = fillText.mock.calls[labelIndex]!;
         const labelOrder = fillText.mock.invocationCallOrder[labelIndex]!;
-        const lastCurveStrokeOrder = Math.max(...curveStrokeOrders);
-        const backingIndex = backgrounds.findIndex(
-            (background) =>
-                background.color === LIGHT_THEME_TOKENS['--color-bg-well'] &&
-                background.width <= 35 &&
-                background.height <= 17 &&
-                background.x <= label[1] &&
-                background.y <= label[2] - 9 &&
-                background.x + background.width >= label[1] + 22 &&
-                background.y + background.height >= label[2] + 2
-        );
-        expect(backingIndex).toBeGreaterThanOrEqual(0);
+        const zeroY = 50;
+        const labelBaseline = label[2];
         expect(labelColors).toEqual([LIGHT_THEME_TOKENS['--color-text-secondary']]);
-        expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeGreaterThan(lastCurveStrokeOrder);
-        expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeLessThan(arc.mock.invocationCallOrder[0]!);
-        expect(fillRect.mock.invocationCallOrder[backingIndex]!).toBeLessThan(labelOrder);
+        expect(labelBaseline).toBeLessThan(zeroY);
+        expect(curveStrokeOrders).toHaveLength(1);
+        expect(labelOrder).toBeLessThan(curveStrokeOrders[0]!);
+        expect(fillRect).not.toHaveBeenCalled();
+
+        // Letters are 8px tall, and the reference spans x 6 to 32 above its baseline.
+        const lettersOnLabel = fillText.mock.calls.filter(
+            ([text, x, y]) => ['L', 'M', 'H'].includes(text) && x < 36 && y > labelBaseline - 8 && y - 8 < labelBaseline
+        );
+        expect(lettersOnLabel).toEqual([]);
         expect(fillText.mock.calls.map(([text]) => text)).toEqual(expect.arrayContaining(['+12', '-12']));
     });
 
@@ -225,7 +212,7 @@ describe('EQCurve', () => {
         expect(renderedTexts).toContain('+12');
         expect(renderedTexts).toContain('0 dB');
         expect(renderedTexts).toContain('-12');
-        expect(renderedTexts).toContain('drag bands');
+        expect(renderedTexts).toContain('Drag bands');
 
         expect(textStyles.find((entry) => entry.text === 'L')?.fillStyle).toBe('#b5560f');
         expect(textStyles.find((entry) => entry.text === 'M')?.fillStyle).toBe('#0f343a');
@@ -256,7 +243,7 @@ describe('EQCurve', () => {
 
             render(<EQCurve {...baseEqProps} width={320} height={140} onParamChange={vi.fn()} />);
             expect(addColorStopCalls[0]).toEqual([0, '#dfd9d0']);
-            expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#4c4540');
+            expect(textStyles.find((entry) => entry.text === 'Drag bands')?.fillStyle).toBe('#4c4540');
 
             addColorStopCalls.length = 0;
             textStyles.length = 0;
@@ -267,7 +254,7 @@ describe('EQCurve', () => {
             await waitFor(() => {
                 expect(addColorStopCalls[0]).toEqual([0, '#0e0c0b']);
                 expect(addColorStopCalls[1]).toEqual([1, '#070503']);
-                expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#a3a3a3');
+                expect(textStyles.find((entry) => entry.text === 'Drag bands')?.fillStyle).toBe('#a3a3a3');
                 expect(textStyles.find((entry) => entry.text === 'L')?.fillStyle).toBe('#f1a54b');
             });
         } finally {
@@ -299,13 +286,13 @@ describe('EQCurve', () => {
 
         fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
         expect(
-            textStyles.some((entry) => entry.text === 'MID · 632 Hz · +12.0 dB' && entry.fillStyle === '#1e1916')
+            textStyles.some((entry) => entry.text === 'Mid · 632 Hz · +12.0 dB' && entry.fillStyle === '#4c4540')
         ).toBe(true);
 
         textStyles.length = 0;
         fireEvent.pointerUp(canvas, { pointerId: 1 });
         expect(onActiveBandChange).toHaveBeenLastCalledWith(null);
-        expect(textStyles.some((entry) => entry.text === 'drag bands' && entry.fillStyle === '#4c4540')).toBe(true);
+        expect(textStyles.some((entry) => entry.text === 'Drag bands' && entry.fillStyle === '#4c4540')).toBe(true);
     });
 
     it('flips band labels below the dot when high boost puts the dot near the top edge', () => {
@@ -389,7 +376,7 @@ describe('EQCurve', () => {
             texts.length = 0;
             fireEvent[eventType](canvas, { pointerId: 1 });
             expect(onActiveBandChange).toHaveBeenLastCalledWith(null);
-            expect(texts).toContain('drag bands');
+            expect(texts).toContain('Drag bands');
         }
     );
 

@@ -1,12 +1,56 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import { type LevainLoadProgress } from '../models/LevainBankSummary';
 import { type MicPositionType } from '../models/LevainPatch';
 import { configuredLevainZoneTableBuilder } from '../ports/configureLevainZoneTableBuilder';
 import { WEB_LOD } from '../repositories/sampleLoader/helpers';
 import { loadInstrumentFromManifest } from '../repositories/sampleLoader/loadInstrumentFromManifest';
 import { resolveSampleBasePath } from '../repositories/sampleLoader/resolveSampleBasePath';
 import { isSharedBankOwnerEndedError } from '../repositories/sampleLoader/sharedBankOwnerEnded';
-import { setSampleLoadError, setSampleLoadProgress } from '../stores/levainStore';
+import { setOfflineLoadError, setSampleLoadError, setSampleLoadProgress } from '../stores/levainStore';
+
+/** Each device's pending clear of a finished load's progress, so that the next load can cancel it. */
+const pendingProgressClears = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** `'none'` for a load the device's panel must not show, such as an offline render's. */
+type LoadBar = 'panel' | 'none';
+
+function startLoadProgress(loadBar: LoadBar, deviceId: string): void {
+    if (loadBar === 'none') {
+        return;
+    }
+    // A finished load was never aborted, so its delayed clear would otherwise wipe this one's progress.
+    clearTimeout(pendingProgressClears.get(deviceId));
+    setSampleLoadProgress(deviceId, 0.01);
+}
+
+function reportLoadSuccess(loadBar: LoadBar, deviceId: string, signal?: AbortSignal): void {
+    // A superseded load must not claim 100% over the newer load's progress.
+    if (signal?.aborted) {
+        return;
+    }
+    if (loadBar === 'none') {
+        setOfflineLoadError(deviceId, null);
+        return;
+    }
+    setSampleLoadProgress(deviceId, 1.0);
+    const pendingClear = setTimeout(() => {
+        if (signal?.aborted) {
+            return;
+        }
+        setSampleLoadProgress(deviceId, null);
+    }, 300);
+    pendingProgressClears.set(deviceId, pendingClear);
+}
+
+function reportLoadFailure(loadBar: LoadBar, deviceId: string, error: unknown): void {
+    const message = error instanceof Error ? error.message : 'Sample load failed';
+    if (loadBar === 'none') {
+        setOfflineLoadError(deviceId, message);
+        return;
+    }
+    setSampleLoadError(deviceId, message);
+}
 
 /**
  * A device that followed another device's upload of the same bank is failed by
@@ -56,13 +100,18 @@ async function loadAgainWhileOrphaned<Bank>(load: () => Promise<Bank>, signal?: 
  * store field, using the return value — recording the commitment for every
  * resolved bank, but writing the store only when its own load was not
  * superseded.
+ *
+ * An offline render passes `loadBar` as `'none'`: its load then leaves the
+ * panel's progress and a live load's error as they are. A failure of its own is
+ * recorded apart from them, and the next offline load that succeeds clears it.
  */
 export async function autoLoadLevainSamples(
     deviceId: string,
     nodePort: MessagePort,
     instrumentId: string,
     signal?: AbortSignal,
-    onDecodedProgress?: (progress: number | { type: 'activity' }) => void
+    onDecodedProgress?: (progress: LevainLoadProgress) => void,
+    loadBar: LoadBar = 'panel'
 ): Promise<readonly (MicPositionType | null)[] | null> {
     // The repository owns the desktop IPC: on desktop it resolves the bundled
     // resource directory (massive sample banks straight from OS resources); on
@@ -77,7 +126,7 @@ export async function autoLoadLevainSamples(
 
     const manifestUrl = `${manifestBase}/manifest.json`;
 
-    setSampleLoadProgress(deviceId, 0.01);
+    startLoadProgress(loadBar, deviceId);
 
     let bank: Awaited<ReturnType<typeof loadInstrumentFromManifest>>;
     try {
@@ -95,11 +144,12 @@ export async function autoLoadLevainSamples(
                         if (signal?.aborted) {
                             return;
                         }
-                        if (typeof progress === 'number') {
+                        if (loadBar === 'panel' && typeof progress === 'number') {
                             setSampleLoadProgress(deviceId, progress);
                         }
                         onDecodedProgress?.(progress);
                     },
+                    onBankSummary: (summary) => onDecodedProgress?.({ type: 'bank', summary }),
                     signal,
                 }),
             signal
@@ -112,24 +162,11 @@ export async function autoLoadLevainSamples(
         logger.warn(`[Levain] Failed to load samples for ${instrumentId}:`, error);
         // Fallback sine tone will continue to work. Surface the failure instead
         // of flashing a synthetic 100% then "Ready".
-        setSampleLoadError(deviceId, error instanceof Error ? error.message : 'Sample load failed');
+        reportLoadFailure(loadBar, deviceId, error);
         throw error;
     }
 
-    // Completed but superseded — don't claim 100%/Ready over the newer load's
-    // progress UI. The bank itself is already committed in the engine (the
-    // handshake above only resolves after `sampleBankLoaded`), so the caller
-    // still needs its names below to restore them if the superseding load
-    // goes on to fail.
-    if (!signal?.aborted) {
-        setSampleLoadProgress(deviceId, 1.0);
-        setTimeout(() => {
-            if (signal?.aborted) {
-                return;
-            }
-            setSampleLoadProgress(deviceId, null);
-        }, 300);
-    }
+    reportLoadSuccess(loadBar, deviceId, signal);
 
     return bank ? bank.micPositions : null;
 }
