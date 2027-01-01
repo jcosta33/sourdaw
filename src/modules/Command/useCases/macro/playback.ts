@@ -136,9 +136,6 @@ function lookupReplayRoute(action: AppAction): MacroReplayRoute {
 function findRefusalReason(actions: readonly AppAction[]): string | null {
     let refusal: { reason: string; precedence: number } | null = null;
     for (const action of actions) {
-        if (SKIPPED_RETIRED_MACRO_ACTION_TYPES.has(action.type)) {
-            continue;
-        }
         const route = lookupReplayRoute(action);
         if (route.kind === 'refuse' && (refusal === null || route.precedence < refusal.precedence)) {
             refusal = route;
@@ -193,7 +190,8 @@ export async function playMacro(macroId: string): Promise<void> {
     if (!macro) {
         return;
     }
-    const refusalReason = findRefusalReason(macro.actions);
+    const playableActions = macro.actions.filter((action) => !SKIPPED_RETIRED_MACRO_ACTION_TYPES.has(action.type));
+    const refusalReason = findRefusalReason(playableActions);
     if (refusalReason !== null) {
         throw new AppActionConflictError('playMacro', refusalReason);
     }
@@ -223,10 +221,7 @@ export async function playMacro(macroId: string): Promise<void> {
 
     const undoSnapshot = captureMacroUndoSnapshot();
 
-    for (const [stepIndex, action] of macro.actions.entries()) {
-        if (SKIPPED_RETIRED_MACRO_ACTION_TYPES.has(action.type)) {
-            continue;
-        }
+    for (const [stepIndex, action] of playableActions.entries()) {
         try {
             // The preceding step records history after its product transaction.
             // Settle that pending truth before the next owner captures its source.
@@ -241,7 +236,7 @@ export async function playMacro(macroId: string): Promise<void> {
                     formatMacroStepRefusal({
                         action,
                         stepIndex,
-                        totalSteps: macro.actions.length,
+                        totalSteps: playableActions.length,
                         error,
                         rollbackFailure,
                     }),

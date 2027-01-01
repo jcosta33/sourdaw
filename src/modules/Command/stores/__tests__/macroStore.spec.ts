@@ -199,6 +199,44 @@ describe('macroStore', () => {
         });
     });
 
+    it('should drop persisted macros mixing skipped retired actions with hard-retired or malformed actions while keeping valid siblings', async () => {
+        const state = await loadHydratedMacroState(
+            JSON.stringify([
+                {
+                    id: 'valid',
+                    name: 'Valid',
+                    createdAt: 42,
+                    actions: [{ type: 'togglePlayback' }],
+                },
+                {
+                    id: 'mixed-hard-retired',
+                    name: 'Mixed hard retired',
+                    createdAt: 43,
+                    actions: [{ type: 'toggleNodeView' }, { type: 'stemSeparate', payload: { clipId: 'clip-1' } }],
+                },
+                {
+                    id: 'mixed-malformed',
+                    name: 'Mixed malformed',
+                    createdAt: 44,
+                    actions: [{ type: 'toggleNodeView' }, null],
+                },
+            ])
+        );
+
+        expect(state).toEqual({
+            macros: [
+                {
+                    id: 'valid',
+                    name: 'Valid',
+                    createdAt: 42,
+                    actions: [{ type: 'togglePlayback' }],
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+    });
+
     it('should hydrate malformed raw storage text to empty runtime state', async () => {
         const state = await loadHydratedMacroState('{not json');
 

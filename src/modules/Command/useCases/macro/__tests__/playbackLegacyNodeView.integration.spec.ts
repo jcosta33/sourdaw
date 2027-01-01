@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { type Macro } from '../../../models/Macro';
+
 const STORAGE_KEY = 'sourdaw:macros';
 
 describe('stored node view macros', () => {
@@ -131,6 +133,54 @@ describe('stored node view macros', () => {
         } finally {
             clearUndoHistory();
             clearHandlerRegistry();
+            configureAutomergeStoragePort(null);
+        }
+    });
+
+    it('skips toggleNodeView when playing an in-memory macro set directly via macroStore', async () => {
+        vi.resetModules();
+
+        const { fillActionDispatchRegisteredPorts } = await import('#/app/__tests__/fillActionDispatchRegisteredPorts');
+        const { configureAutomergeStoragePort } = await import('#/infra/store/storage/createAutomergeStorage');
+        const { getRoutingHandlers } = await import('#/modules/Routing/useCases');
+        const { transportStore } = await import('#/modules/Transport/stores');
+        const { defaultTransportState, getTransportHandlers } = await import('#/modules/Transport/useCases');
+        const { clearHandlerRegistry, registerHandlerMap } = await import('../../../stores/handlerRegistry');
+        const { macroStore } = await import('../../../stores/macroStore');
+        const { undoStore } = await import('../../../stores/undoStore');
+        const { clearUndoHistory } = await import('../../clearUndoHistory');
+        const { playMacro } = await import('../playback');
+
+        fillActionDispatchRegisteredPorts();
+        configureAutomergeStoragePort(null);
+        clearHandlerRegistry();
+        registerHandlerMap(getTransportHandlers());
+        registerHandlerMap(getRoutingHandlers());
+        clearUndoHistory();
+        transportStore.set(defaultTransportState);
+
+        const actions = JSON.parse(
+            '[{"type":"toggleCountIn"},{"type":"toggleNodeView"},{"type":"togglePreRoll"}]'
+        ) as Macro['actions'];
+
+        macroStore.set({
+            macros: [{ id: 'in-memory-legacy-view', name: 'In-memory legacy view', createdAt: 0, actions }],
+            recording: false,
+            currentRecording: [],
+        });
+
+        try {
+            await playMacro('in-memory-legacy-view');
+            expect(transportStore.value?.countInEnabled).toBe(true);
+            expect(transportStore.value?.preRollEnabled).toBe(true);
+            expect(
+                (undoStore.value?.past ?? []).map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+            ).toEqual(['toggleCountIn', 'togglePreRoll']);
+        } finally {
+            macroStore.set({ macros: [], recording: false, currentRecording: [] });
+            clearUndoHistory();
+            clearHandlerRegistry();
+            transportStore.set(defaultTransportState);
             configureAutomergeStoragePort(null);
         }
     });
