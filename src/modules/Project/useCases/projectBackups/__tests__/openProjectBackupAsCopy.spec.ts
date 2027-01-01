@@ -256,4 +256,29 @@ describe('openProjectBackupAsCopy', () => {
         vi.mocked(loadProject).mockResolvedValueOnce(false);
         expect(await openProjectBackupAsCopy('backup-1')).toEqual({ status: 'failed' });
     });
+
+    it('uses custom copyLabel when provided instead of the default Backup timestamp label', async () => {
+        const result = await openProjectBackupAsCopy('backup-1', {
+            copyLabel: 'Before Alice joined',
+            now: () => 1_700_000_010_000,
+        });
+
+        expect(result).toMatchObject({
+            status: 'committed',
+            projectName: 'Night Shift (Before Alice joined)',
+        });
+        expect(packageRootDocumentAsCopy).toHaveBeenCalledWith(
+            expect.any(Uint8Array),
+            expect.objectContaining({
+                name: 'Night Shift (Before Alice joined)',
+            })
+        );
+        expect(loadProject).toHaveBeenCalledWith(
+            expect.objectContaining({
+                directory: expect.objectContaining({
+                    projectName: 'Night Shift (Before Alice joined)',
+                }),
+            })
+        );
+    });
 });

@@ -71,6 +71,7 @@ import { configureCollaborationAssetOwner, configureSharedProjectOpener } from '
 import {
     canExecuteCommandBatch,
     canMutateBranchMetadata,
+    clearRemovedPeerRecoveries,
     configureDurableAssetCommitProof,
     getAssetTransfer,
     leaveSessionForProjectSwitch,
@@ -158,6 +159,7 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { captureCommandBatchPreflightState } from './captureCommandBatchPreflightState';
 import { composeGrandBoule } from './composeGrandBoule';
 import { configureAudioEngineRuntime } from './configureAudioEngineRuntime';
+import { configureCollaborationPreJoinBackupPort } from './configureCollaborationPreJoinBackupPort';
 import { configureDeviceRuntimeSink } from './configureDeviceRuntimeSink';
 import { configureOfflineRenderProjections } from './configureOfflineRenderProjections';
 import { configureProjectOriginalMediaPort } from './configureProjectOriginalMediaPort';
@@ -225,6 +227,7 @@ function registerCorePorts(): void {
         getDisposition: getVersionedCommandBatchCommitDisposition,
     });
     configureSharedProjectOpener({ openSharedProject });
+    configureCollaborationPreJoinBackupPort();
 }
 
 function recoverInterruptedAgentWork(): void {
@@ -486,10 +489,18 @@ function startProjectObservers(): void {
             resetLoopStationForProject();
         }
     });
+    let lastSettledProjectId = getSettledProjectId();
     projectStore.subscribe((state) => {
         const nextPanLawDb = normalizePanLawDb(state?.panLawDb);
         if (nextPanLawDb !== getPanLawValue()) {
             setPanLawValue(nextPanLawDb);
+        }
+        const nextProjectId = getSettledProjectId();
+        if (nextProjectId !== undefined) {
+            if (lastSettledProjectId !== undefined && nextProjectId !== lastSettledProjectId) {
+                clearRemovedPeerRecoveries();
+            }
+            lastSettledProjectId = nextProjectId;
         }
     });
     initStalenessDetection();

@@ -9,6 +9,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { preJoinBackup } from '../../ports/preJoinBackupPort';
 import { collaborationStore } from '../../stores/collaborationStore';
 
 import { joinAttemptAuthority } from './joinAttemptAuthority';
@@ -102,6 +103,15 @@ const sessionState: SessionState = {
     assetOwnershipTask: Promise.resolve(),
 };
 
+function releaseSessionPreJoinBackupPins(owner: InstalledSessionOwner): void {
+    for (const entry of owner.peerPreJoinBackups.values()) {
+        if (entry.status === 'captured') {
+            preJoinBackup.releasePreJoinBackupPin(entry.backupId);
+        }
+    }
+    owner.peerPreJoinBackups.clear();
+}
+
 /** Tear down all subsystems without changing store state. */
 function cleanupSubsystems(
     owner?: InstalledSessionOwner | null,
@@ -118,6 +128,7 @@ function cleanupSubsystems(
     }
     retireSessionOwner(targetOwner);
     targetOwner.receiver = null;
+    releaseSessionPreJoinBackupPins(targetOwner);
     sessionState.openedSharedProject = null;
     sessionState.synchronizeAssetOwner = null;
     sessionState.pendingInviteId = null;

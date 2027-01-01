@@ -37,6 +37,24 @@ export type CollaborationState = {
     quarantinedPeerIds: PeerId[];
 };
 
+/** Host-local recovery entry offered after removing a peer from a session. */
+export type RemovedPeerRecovery =
+    | {
+          peerId: PeerId;
+          peerName: string;
+          removedAt: number;
+          status: 'available';
+          backupId: string;
+          capturedAt: number;
+      }
+    | {
+          peerId: PeerId;
+          peerName: string;
+          removedAt: number;
+          status: 'unavailable';
+          reason: string;
+      };
+
 /** Presence data broadcast ephemerally — NOT persisted in CRDT. */
 export type PresenceData = {
     peerId: PeerId;
