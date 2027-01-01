@@ -1,7 +1,10 @@
+import { type ReactElement, useState } from 'react';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DeviceKnob } from '../DeviceKnob';
+import { formatStepDecimals } from '../knobMath';
 import { type RotaryKnobProps } from '../RotaryKnob';
 
 const knob = (): HTMLElement => screen.getByRole('slider', { name: 'Ratio' });
@@ -205,8 +208,15 @@ describe('DeviceKnob', () => {
         expect(rotaryKnob.mock.lastCall?.[0]).not.toHaveProperty('rotaryKnob');
     });
 
-    it('does not accept styling or a second label', () => {
+    it('does not accept styling, a second label, or mixing formatValue with valueText or spokenText', () => {
         const base = { size: 'panel', name: 'Ratio', valueText: '4.0:1', value: 40, onChange: vi.fn() } as const;
+        const formatted = {
+            size: 'panel',
+            name: 'Ratio',
+            formatValue: (v: number) => `${v}`,
+            value: 40,
+            onChange: vi.fn(),
+        } as const;
         render(
             <>
                 {/* @ts-expect-error className is not a styling door on this component */}
@@ -215,9 +225,204 @@ describe('DeviceKnob', () => {
                 <DeviceKnob {...base} label="Other" />
                 {/* @ts-expect-error only the device sizes take a name and value */}
                 <DeviceKnob {...base} size="md" />
+                {/* @ts-expect-error formatValue cannot be combined with valueText */}
+                <DeviceKnob {...formatted} valueText="4.0:1" />
+                {/* @ts-expect-error formatValue cannot be combined with spokenText */}
+                <DeviceKnob {...formatted} spokenText="4.0:1" />
             </>
         );
 
-        expect(screen.getAllByRole('slider')).toHaveLength(3);
+        expect(screen.getAllByRole('slider')).toHaveLength(5);
+    });
+
+    it('drives visible readout and aria-valuetext identically from formatValue', () => {
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                value={0.3001}
+                min={0.001}
+                max={5}
+                step={0.001}
+                formatValue={(v, fineDecimals) => `${formatStepDecimals(v, 2, fineDecimals)} s`}
+                onChange={vi.fn()}
+            />
+        );
+
+        const valueLine = knob().parentElement?.lastElementChild;
+        expect(knob()).toHaveAttribute('aria-valuetext', '0.3001 s');
+        expect(valueLine).toHaveTextContent('0.3001 s');
+        expect(valueLine?.textContent).toBe('0.3001 s');
+    });
+
+    it.each([
+        {
+            label: 'step 0.01',
+            min: 0,
+            max: 1,
+            step: 0.01,
+            start: 0.3,
+            initialText: '0.30 s',
+            afterArrowText: '0.301 s',
+            afterDragText: '0.302 s',
+            reservedCh: '7ch',
+        },
+        {
+            label: 'step 0.001',
+            min: 0,
+            max: 5,
+            step: 0.001,
+            start: 0.3,
+            initialText: '0.30 s',
+            afterArrowText: '0.3001 s',
+            afterDragText: '0.3034 s',
+            reservedCh: '8ch',
+        },
+    ])(
+        'shows and speaks fine precision for $label across Shift+Arrow and Shift+drag with stable minWidth',
+        ({ min, max, step, start, initialText, afterArrowText, afterDragText, reservedCh }) => {
+            function Controlled(): ReactElement {
+                const [val, setVal] = useState(start);
+                return (
+                    <DeviceKnob
+                        size="panel"
+                        name="Ratio"
+                        value={val}
+                        min={min}
+                        max={max}
+                        step={step}
+                        formatValue={(v, fineDecimals) => `${formatStepDecimals(v, 2, fineDecimals)} s`}
+                        onChange={(next) => setVal(next)}
+                    />
+                );
+            }
+            render(<Controlled />);
+
+            const slider = knob();
+            Object.assign(slider, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+            const valueLine = slider.parentElement?.lastElementChild as HTMLElement;
+
+            expect(slider).toHaveAttribute('aria-valuetext', initialText);
+            expect(valueLine.textContent).toBe(initialText);
+            expect(valueLine.style.minWidth).toBe(reservedCh);
+            expect(valueLine).toHaveClass('text-center');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp', shiftKey: true });
+            fireEvent.keyUp(slider, { key: 'ArrowUp', shiftKey: true });
+
+            expect(slider).toHaveAttribute('aria-valuetext', afterArrowText);
+            expect(valueLine.textContent).toBe(afterArrowText);
+            expect(valueLine.style.minWidth).toBe(reservedCh);
+
+            fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 99, shiftKey: true });
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+
+            expect(slider).toHaveAttribute('aria-valuetext', afterDragText);
+            expect(valueLine.textContent).toBe(afterDragText);
+            expect(valueLine.style.minWidth).toBe(reservedCh);
+        }
+    );
+
+    it('keeps integer knobs free of decimals and fractional steps with tight minWidth', () => {
+        function Controlled(): ReactElement {
+            const [val, setVal] = useState(3);
+            return (
+                <DeviceKnob
+                    size="panel"
+                    name="Ratio"
+                    value={val}
+                    min={1}
+                    max={8}
+                    step={1}
+                    fineStep={1}
+                    formatValue={(v, fineDecimals) => {
+                        expect(fineDecimals).toBe(0);
+                        return String(Math.round(v));
+                    }}
+                    onChange={(next) => setVal(next)}
+                />
+            );
+        }
+        render(<Controlled />);
+
+        const slider = knob();
+        const valueLine = slider.parentElement?.lastElementChild as HTMLElement;
+        expect(valueLine.style.minWidth).toBe('1ch');
+
+        fireEvent.keyDown(slider, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(slider, { key: 'ArrowUp', shiftKey: true });
+
+        expect(slider).toHaveAttribute('aria-valuenow', '4');
+        expect(slider).toHaveAttribute('aria-valuetext', '4');
+        expect(valueLine.textContent).toBe('4');
+    });
+
+    it('keeps large-step knobs free of decimals', () => {
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                value={40}
+                min={0}
+                max={100}
+                step={10}
+                fineStep={1}
+                formatValue={(v, fineDecimals) => {
+                    expect(fineDecimals).toBe(0);
+                    return `${formatStepDecimals(v, 0, fineDecimals)}%`;
+                }}
+                onChange={vi.fn()}
+            />
+        );
+
+        expect(knob()).toHaveAttribute('aria-valuetext', '40%');
+        expect(knob().parentElement?.lastElementChild?.textContent).toBe('40%');
+    });
+
+    it('reserves width from max - fineStep even when starting at a shorter unit-switched value', () => {
+        const formatTime = (v: number, fineDecimals: number) =>
+            v < 0.1
+                ? `${formatStepDecimals(v * 1000, 0, Math.max(0, fineDecimals - 3))} ms`
+                : `${formatStepDecimals(v, 2, fineDecimals)} s`;
+
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                value={0.05}
+                min={0.001}
+                max={5}
+                step={0.001}
+                formatValue={formatTime}
+                onChange={vi.fn()}
+            />
+        );
+
+        const valueLine = knob().parentElement?.lastElementChild as HTMLElement;
+        expect(valueLine.textContent).toBe('50 ms');
+        expect(knob()).toHaveAttribute('aria-valuetext', '50 ms');
+        expect(valueLine.style.minWidth).toBe('8ch');
+    });
+
+    it('renders valueControl without minWidth while still using formatValue for aria-valuetext', () => {
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                value={0.3001}
+                min={0}
+                max={5}
+                step={0.001}
+                formatValue={(v, fineDecimals) => `${formatStepDecimals(v, 2, fineDecimals)} s`}
+                valueControl={<button type="button">Type it</button>}
+                onChange={vi.fn()}
+            />
+        );
+
+        const line = screen.getByRole('button', { name: 'Type it' }).parentElement as HTMLElement;
+        expect(knob()).toHaveAttribute('aria-valuetext', '0.3001 s');
+        expect(line).not.toHaveAttribute('aria-hidden');
+        expect(line.style.minWidth).toBe('');
     });
 });

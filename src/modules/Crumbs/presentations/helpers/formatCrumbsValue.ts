@@ -1,12 +1,4 @@
-/*
- * The `formatSpoken*` texts go down to a knob's Shift step, a tenth of its step, so that a screen
- * reader hears each arrow press. The printed texts stay coarser.
- */
-
-/** `value` to `places` decimals, without the last of them when it is a zero. */
-function toSpokenDecimals(value: number, places: number): string {
-    return value.toFixed(places).replace(/\.?0$/, '');
-}
+import { formatStepDecimals } from '#/components/daw/knobMath';
 
 function signSemitones(rounded: number, size: string): string {
     if (rounded < 0) {
@@ -18,66 +10,38 @@ function signSemitones(rounded: number, size: string): string {
     return `${size} st`;
 }
 
-export function formatSemitones(semitones: number): string {
+export function formatSemitones(semitones: number, fineDecimals = 1): string {
     // Rounded first, so that a value a hair under zero is not printed with a minus sign.
-    const rounded = Number(semitones.toFixed(1));
-    return signSemitones(rounded, Math.abs(rounded).toFixed(1));
+    const rounded = Number(semitones.toFixed(Math.max(1, fineDecimals)));
+    return signSemitones(rounded, formatStepDecimals(Math.abs(rounded), 1, fineDecimals));
 }
 
-export function formatSpokenSemitones(semitones: number): string {
-    const rounded = Number(semitones.toFixed(2));
-    return signSemitones(rounded, toSpokenDecimals(Math.abs(rounded), 2));
+export function formatCents(cents: number, fineDecimals = 1): string {
+    return `${formatStepDecimals(cents, 1, fineDecimals)} ct`;
 }
 
-export function formatCents(cents: number): string {
-    return `${cents.toFixed(1)} ct`;
+/** A share of one as a percentage. */
+export function formatPercent(share: number, fineDecimals = 2): string {
+    return `${formatStepDecimals(share * 100, 0, Math.max(0, fineDecimals - 2))}%`;
 }
 
-export function formatSpokenCents(cents: number): string {
-    return `${toSpokenDecimals(cents, 2)} ct`;
-}
-
-/** A share of one as a whole percentage. */
-export function formatPercent(share: number): string {
-    return `${Math.round(share * 100)}%`;
-}
-
-export function formatSpokenPercent(share: number): string {
-    return `${toSpokenDecimals(share * 100, 1)}%`;
-}
-
-export function formatSeconds(seconds: number): string {
+export function formatSeconds(seconds: number, fineDecimals = 3): string {
     if (seconds < 0.1) {
-        return `${Math.round(seconds * 1000)} ms`;
+        return `${formatStepDecimals(seconds * 1000, 0, Math.max(0, fineDecimals - 3))} ms`;
     }
-    return `${seconds.toFixed(2)} s`;
+    return `${formatStepDecimals(seconds, 2, fineDecimals)} s`;
 }
 
-export function formatSpokenSeconds(seconds: number): string {
-    if (seconds < 0.1) {
-        return `${toSpokenDecimals(seconds * 1000, 1)} ms`;
+export function formatCutoff(hertz: number, fineDecimals = 0): string {
+    const roundedHz = Number(hertz.toFixed(fineDecimals));
+    if (roundedHz >= 1000 && Math.abs(roundedHz - Math.round(roundedHz / 100) * 100) < 1e-9) {
+        return `${(roundedHz / 1000).toFixed(1)} kHz`;
     }
-    return `${toSpokenDecimals(seconds, 4)} s`;
+    return `${formatStepDecimals(hertz, 0, fineDecimals)} Hz`;
 }
 
-export function formatCutoff(hertz: number): string {
-    if (hertz >= 1000) {
-        return `${(hertz / 1000).toFixed(1)} kHz`;
-    }
-    return `${Math.round(hertz)} Hz`;
-}
-
-/** Cutoff for a screen reader, in whole hertz. */
-export function formatSpokenCutoff(hertz: number): string {
-    return `${Math.round(hertz)} Hz`;
-}
-
-export function formatResonance(resonance: number): string {
-    return resonance.toFixed(1);
-}
-
-export function formatSpokenResonance(resonance: number): string {
-    return toSpokenDecimals(resonance, 2);
+export function formatResonance(resonance: number, fineDecimals = 1): string {
+    return formatStepDecimals(resonance, 1, fineDecimals);
 }
 
 function sidePan(percent: number): string {
@@ -90,10 +54,6 @@ function sidePan(percent: number): string {
     return 'C';
 }
 
-export function formatPan(pan: number): string {
-    return sidePan(Math.round(pan * 100));
-}
-
-export function formatSpokenPan(pan: number): string {
-    return sidePan(Number((pan * 100).toFixed(1)));
+export function formatPan(pan: number, fineDecimals = 2): string {
+    return sidePan(Number(formatStepDecimals(pan * 100, 0, Math.max(0, fineDecimals - 2))));
 }

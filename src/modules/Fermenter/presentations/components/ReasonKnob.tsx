@@ -3,7 +3,12 @@ import { type ComponentProps, type ReactElement } from 'react';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 
-type ReasonKnobProps = Omit<ComponentProps<typeof DeviceKnob>, 'size' | 'tone' | 'dimmed' | 'aria-describedby'> & {
+type DistributiveOmit<TObj, TKey extends PropertyKey> = TObj extends unknown ? Omit<TObj, TKey> : never;
+
+type ReasonKnobProps = DistributiveOmit<
+    ComponentProps<typeof DeviceKnob>,
+    'size' | 'tone' | 'dimmed' | 'aria-describedby'
+> & {
     /** Why the knob has no effect now, or null while it has one. */
     reason: string | null;
 };

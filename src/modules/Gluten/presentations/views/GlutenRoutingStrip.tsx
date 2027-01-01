@@ -6,7 +6,7 @@ import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlu
 import { GlutenDividedGroup, GlutenDividedRow } from '../components/GlutenDividedRow';
 import { GlutenKeyPlace, GlutenKnobCell } from '../components/GlutenKnobCell';
 import { GlutenPickOne } from '../components/GlutenPickOne';
-import { formatSpokenStep, formatValue } from '../helpers/formatGlutenValue';
+import { formatGlutenKnobValue } from '../helpers/formatGlutenValue';
 import { gateFor } from '../helpers/glutenPanelGates';
 
 import { GlutenKnob } from './GlutenKnob';
@@ -43,8 +43,7 @@ export const GlutenRoutingStrip = ({ deviceId, patch }: { deviceId: string; patc
                     size="panel-sm"
                     name="Link"
                     value={patch.stereoLink}
-                    valueText={formatValue(patch.stereoLink, 'link')}
-                    spokenText={formatSpokenStep(patch.stereoLink * 100, 0.1, '%')}
+                    formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'link')}
                     min={0}
                     max={1}
                     step={0.01}

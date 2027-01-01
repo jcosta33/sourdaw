@@ -1,17 +1,6 @@
-import { type BacteriaReading } from './bacteriaBandKnobs';
+import { formatStepDecimals } from '#/components/daw/knobMath';
 
-/**
- * A value's digits with `printed` decimals, and more, up to `finest`, only where those would hide a step the
- * knob can take.
- */
-function digits(value: number, printed: number, finest: number): string {
-    const stepped = Number(value.toFixed(finest));
-    let decimals = printed;
-    while (decimals < finest && Number(value.toFixed(decimals)) !== stepped) {
-        decimals += 1;
-    }
-    return value.toFixed(decimals);
-}
+import { type BacteriaReading } from './bacteriaBandKnobs';
 
 /** The digits with a plus or a minus sign, and neither at zero. */
 function signed(text: string): string {
@@ -26,58 +15,53 @@ function signed(text: string): string {
 }
 
 /** The unit follows the number as printed, so 999.6 Hz is not printed as 1000 Hz. */
-function hertz(value: number, finest: number): string {
+function hertz(value: number, fineDecimals: number): string {
     if (value === 0) {
         return '0 Hz';
     }
     const printed = Math.abs(Number(value.toFixed(2))) < 10 ? 2 : 0;
-    const text = digits(value, printed, Math.max(printed, finest));
+    const text = formatStepDecimals(value, printed, fineDecimals);
     if (Math.abs(Number(text)) >= 1000) {
         const kilohertz = Number(text) / 1000;
         const kilohertzPrinted = Math.abs(kilohertz) < 10 ? 1 : 0;
-        return `${digits(kilohertz, kilohertzPrinted, finest + 3)} kHz`;
+        return `${formatStepDecimals(kilohertz, kilohertzPrinted, fineDecimals + 3)} kHz`;
     }
     return `${text} Hz`;
 }
 
-function milliseconds(value: number, finest: number): string {
+function milliseconds(value: number, fineDecimals: number): string {
     const printed = value < 10 ? 1 : 0;
-    const amount = Number(digits(value, printed, Math.max(printed, finest)));
+    const amount = Number(formatStepDecimals(value, printed, fineDecimals));
     if (amount >= 1000) {
-        return `${Number(digits(amount / 1000, 1, finest + 3))} s`;
+        return `${Number(formatStepDecimals(amount / 1000, 1, fineDecimals + 3))} s`;
     }
     return `${amount} ms`;
 }
 
-function signedHertz(value: number, finest: number): string {
-    const text = hertz(value, finest);
+function signedHertz(value: number, fineDecimals: number): string {
+    const text = hertz(value, fineDecimals);
     if (value > 0) {
         return `+${text}`;
     }
     return text.replace('-', '−');
 }
 
-type Format = (value: number, finest: number) => string;
+type Format = (value: number, fineDecimals: number) => string;
 
 const FORMATS: Readonly<Record<BacteriaReading, Format>> = {
-    share: (value, finest) => `${digits(value * 100, 0, Math.max(0, finest - 2))}%`,
-    'signed-share': (value, finest) => `${signed(digits(value * 100, 0, Math.max(0, finest - 2)))}%`,
-    percent: (value, finest) => `${digits(value, 0, finest)}%`,
+    share: (value, fineDecimals) => `${formatStepDecimals(value * 100, 0, Math.max(0, fineDecimals - 2))}%`,
+    'signed-share': (value, fineDecimals) =>
+        `${signed(formatStepDecimals(value * 100, 0, Math.max(0, fineDecimals - 2)))}%`,
+    percent: (value, fineDecimals) => `${formatStepDecimals(value, 0, fineDecimals)}%`,
     hertz,
     'signed-hertz': signedHertz,
     milliseconds,
-    'per-second': (value, finest) => `${digits(value, 0, finest)} /s`,
-    semitones: (value, finest) => `${signed(digits(value, 1, Math.max(1, finest)))} st`,
-    divider: (value, finest) => `${digits(value, 0, finest)}×`,
-    plain: (value, finest) => digits(value, 0, finest),
+    'per-second': (value, fineDecimals) => `${formatStepDecimals(value, 0, fineDecimals)} /s`,
+    semitones: (value, fineDecimals) => `${signed(formatStepDecimals(value, 1, Math.max(1, fineDecimals)))} st`,
+    divider: (value, fineDecimals) => `${formatStepDecimals(value, 0, fineDecimals)}×`,
+    plain: (value, fineDecimals) => formatStepDecimals(value, 0, fineDecimals),
 };
 
-/** The value as printed under its knob. */
-export function formatBacteriaReading(value: number, reading: BacteriaReading): string {
-    return FORMATS[reading](value, 0);
-}
-
-/** The value as a screen reader says it. A fine drag moves a tenth of the knob's step. */
-export function formatSpokenBacteriaReading(value: number, reading: BacteriaReading, step: number): string {
-    return FORMATS[reading](value, Math.ceil(-Math.log10(step / 10)));
+export function formatBacteriaKnobReading(value: number, reading: BacteriaReading, fineDecimals: number): string {
+    return FORMATS[reading](value, fineDecimals);
 }
