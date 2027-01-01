@@ -902,6 +902,138 @@
     margin-bottom: 8px;
 }
 
+/* Dynamics tab */
+.proof-tab-off .proof-dyn-ink {
+    opacity: 0.4;
+}
+
+.proof-dyn-top {
+    display: flex;
+    justify-content: space-between;
+}
+
+.proof-dyn-screen {
+    position: relative;
+    overflow: hidden;
+    width: 894px;
+    flex: none;
+    border-radius: 4px;
+    background-color: var(--color-screen);
+    box-shadow: var(--shadow-recess);
+}
+
+.proof-dyn-screen svg,
+.proof-dyn-timing-screen svg {
+    display: block;
+}
+
+.proof-dyn-screen text,
+.proof-dyn-timing-screen text {
+    font-family: var(--font-sans);
+    font-weight: 500;
+    font-size: 11px;
+    fill: var(--color-text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+.proof-dyn-side {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    width: 250px;
+    min-width: 0;
+}
+
+.proof-dyn-makeup {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 26px;
+    margin: 6px 0 0;
+}
+
+.proof-dyn-makeup-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    line-height: 24px;
+    font-variant-numeric: tabular-nums;
+}
+
+.proof-dyn-makeup-row dt {
+    color: var(--color-text-tertiary);
+}
+
+.proof-dyn-makeup-row dd {
+    margin: 0;
+    color: var(--color-text-primary);
+}
+
+.proof-dyn-makeup-low {
+    margin-top: 2px;
+}
+
+.proof-dyn-makeup-low .proof-dyn-makeup-row {
+    line-height: 19px;
+}
+
+.proof-tab-main .proof-hr.proof-dyn-hr-low {
+    margin: 7px 0;
+}
+
+.proof-dyn-xovers {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin: 0 -4px;
+}
+
+.proof-dyn-cells {
+    display: grid;
+    grid-template-columns: 565px 2px 565px;
+    column-gap: 18px;
+}
+
+.proof-dyn-cell {
+    display: flex;
+    align-items: flex-end;
+    height: 113px;
+}
+
+.proof-dyn-nm2 {
+    width: 92px;
+    height: 113px;
+    display: flex;
+    flex-direction: column;
+}
+
+.proof-dyn-nm2 b {
+    font-size: 26px;
+    line-height: 28px;
+    font-weight: 300;
+    letter-spacing: -0.01em;
+    margin-top: auto;
+    color: var(--color-text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.proof-dyn-nm2 .proof-kn-cap {
+    margin-top: 0;
+}
+
+.proof-dyn-kn {
+    width: 72px;
+}
+
+.proof-dyn-timing-screen {
+    position: relative;
+    overflow: hidden;
+    flex: none;
+    margin-left: auto;
+    border-radius: 4px;
+    background-color: var(--color-screen);
+    box-shadow: var(--shadow-recess);
+}
+
 @media (forced-colors: active) {
     .proof-tab-shell {
         --proof-dev: Highlight;
@@ -913,7 +1045,9 @@
         --proof-quiet: GrayText;
     }
 
-    .proof-eq-screen {
+    .proof-eq-screen,
+    .proof-dyn-screen,
+    .proof-dyn-timing-screen {
         border: 1px solid CanvasText;
     }
 

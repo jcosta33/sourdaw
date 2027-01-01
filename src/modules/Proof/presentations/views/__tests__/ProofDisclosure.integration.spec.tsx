@@ -1071,14 +1071,14 @@ describe('Proof cumulative disclosure in project truth', () => {
             selectSection(module.label);
             const controls = screen.getByRole('region', { name: `${module.label} controls` });
             let toggle: HTMLElement;
-            if (module.label === 'EQ') {
-                toggle = screen.getByRole('button', { name: 'EQ module' });
+            if (module.label === 'EQ' || module.label === 'Dynamics') {
+                toggle = screen.getByRole('button', { name: `${module.label} module` });
             } else {
                 toggle = within(controls).getByRole('button', { name: `${module.label} module` });
             }
             const expectedText = (bypassed: boolean): string => {
-                if (module.label === 'EQ') {
-                    return 'EQ';
+                if (module.label === 'EQ' || module.label === 'Dynamics') {
+                    return module.label;
                 }
                 return bypassed ? 'OFF' : 'ON';
             };

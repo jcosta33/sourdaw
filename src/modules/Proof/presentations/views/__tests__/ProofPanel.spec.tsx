@@ -543,9 +543,8 @@ describe('ProofPanel', () => {
         expect(getProofState(DEVICE_ID).patch.dynBypassed).toBe(true);
         expect(within(sections).getByRole('tab', { name: 'Dynamics' })).toHaveAttribute('aria-selected', 'true');
         expect(within(sections).getAllByRole('tab', { selected: true })).toHaveLength(1);
-        const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
-        expect(ceiling).toBeInTheDocument();
-        expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
+        expect(screen.getByRole('slider', { name: 'Dynamics Sub threshold' })).toBeInTheDocument();
+        expect(screen.getByRole('contentinfo', { name: 'Readings' })).toBeInTheDocument();
         unmount();
     });
 
@@ -599,7 +598,15 @@ describe('ProofPanel', () => {
             ],
         ],
         ['EQ', ['EQ Low-Mid frequency', 'EQ Low-Mid gain', 'EQ Low-Mid Q']],
-        ['Dynamics', ['Dynamics Sub threshold', 'Master limiter ceiling']],
+        [
+            'Dynamics',
+            [
+                'Dynamics Sub threshold',
+                'Dynamics low crossover frequency',
+                'Dynamics mid crossover frequency',
+                'Dynamics high crossover frequency',
+            ],
+        ],
         ['Imager', ['Imager Sub width', 'Master limiter ceiling']],
         ['Exciter', ['Exciter Sub drive', 'Master limiter ceiling']],
         ['Limiter', ['Limiter ceiling', 'Master limiter ceiling']],
@@ -1969,7 +1976,7 @@ describe('ProofPanel', () => {
 
     it('lets the readout grid shrink inside the scroll region', () => {
         renderProofPanel();
-        selectSection('Dynamics');
+        selectSection('Imager');
         const comparison = screen.getByRole('region', { name: 'Listening comparison' });
         const grid = comparison.querySelector<HTMLElement>('.grid');
         expect(grid).toHaveClass('min-w-0');
