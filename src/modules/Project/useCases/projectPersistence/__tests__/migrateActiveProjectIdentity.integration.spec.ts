@@ -17,11 +17,11 @@ import { setlistStore } from '#/modules/Setlist/stores';
 
 import { createDefaultProductionBrief } from '../../../models/ProductionBrief';
 import { isCanonicalProjectId } from '../../../models/ProjectData';
+import { setlistProjection } from '../../../ports/setlistProjection';
 import { projectStore } from '../../../stores/projectStore';
 import { buildProjectData } from '../fileIO/buildProjectData';
 import { cvGateProjection } from '../fileIO/cvGateProjection';
 import { midiLearnProjection } from '../fileIO/midiLearnProjection';
-import { setlistProjection } from '../fileIO/setlistProjection';
 import { migrateActiveProjectIdentity } from '../migrateActiveProjectIdentity';
 
 const mocks = vi.hoisted(() => ({

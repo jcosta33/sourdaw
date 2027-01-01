@@ -24,6 +24,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { installFakeIndexedDb } from '../../../../__tests__/fakeIndexedDb';
 import { captureWrittenPortableBundle } from '../../../../__tests__/portableBundleTestHelper';
 import { NAMED_PROJECT_KEY_PREFIX, type ProjectData } from '../../../../models/ProjectData';
+import { setlistProjection } from '../../../../ports/setlistProjection';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
@@ -35,7 +36,6 @@ import { cvGateProjection } from '../cvGateProjection';
 import { exportProjectFile } from '../exportProjectFile';
 import { hydrateProjectMidi } from '../hydrateProjectMidi';
 import { midiLearnProjection } from '../midiLearnProjection';
-import { setlistProjection } from '../setlistProjection';
 
 // Heavy / side-effecting boundaries — stubbed so the export runs deterministically
 // against the real stores we seed below. vi.mock is hoisted above these imports.

@@ -1,4 +1,4 @@
-import { type ProjectSetlistState } from '../../../models/ProjectData';
+import { type ProjectSetlistState } from '../models/ProjectData';
 
 /** Where a save reads the setlist state it writes into the file. */
 type SetlistProjection = {

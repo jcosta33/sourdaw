@@ -11,13 +11,13 @@ import { captureWrittenPortableBundle } from '../../../../__tests__/portableBund
 import { CANONICAL_PROJECT_ID_VERSION } from '../../../../models/ProjectData';
 import { ProjectFileTooLargeError } from '../../../../models/ProjectFileTooLargeError';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
+import { setlistProjection } from '../../../../ports/setlistProjection';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { pluginStateEditCount } from '../../saveProject/pluginStateEditCount';
 import { cvGateProjection } from '../cvGateProjection';
 import { exportProjectFile } from '../exportProjectFile';
 import { midiLearnProjection } from '../midiLearnProjection';
-import { setlistProjection } from '../setlistProjection';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { DownloadProjectFileOutcome } from '../../../../repositories/project/downloadProjectFile';

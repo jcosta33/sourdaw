@@ -21,13 +21,13 @@ import { kneadClipOperations } from '#/modules/Knead/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { midiLearnRouting } from '#/modules/MIDI/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
-import { committedLoopSlotsPort, yeastGroundingPort, yeastScalarReadPort } from '#/modules/Project/ports';
 import {
-    cvGateProjection,
-    midiLearnProjection,
-    sampleDiscoverySource,
+    committedLoopSlotsPort,
     setlistProjection,
-} from '#/modules/Project/useCases';
+    yeastGroundingPort,
+    yeastScalarReadPort,
+} from '#/modules/Project/ports';
+import { cvGateProjection, midiLearnProjection, sampleDiscoverySource } from '#/modules/Project/useCases';
 import { libraryStore } from '#/modules/SampleLibrary/stores';
 import { searchAgentCatalog } from '#/modules/SampleLibrary/useCases';
 import { committedLoopStationStore, readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';

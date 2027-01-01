@@ -173,7 +173,9 @@ export function sanitizeSetlistState(value: unknown): SetlistState {
     }
 
     if (rejected.length > 0) {
-        logger.warn(`Discarding ${String(rejected.length)} invalid setlist item(s): ${rejected.map(describeItemForLog).join('; ')}`);
+        logger.warn(
+            `Discarding ${String(rejected.length)} invalid setlist item(s): ${rejected.map(describeItemForLog).join('; ')}`
+        );
     }
 
     return {

@@ -130,12 +130,12 @@ import { setlistStore } from '#/modules/Setlist/stores';
 import { readYeastRack } from '#/modules/Yeast/stores';
 
 import { type ProjectClapAuxReturn, type ProjectSidechainRoute } from '../../../../models/ProjectData';
+import { setlistProjection } from '../../../../ports/setlistProjection';
 import { sanitize_arrangement_store_state } from '../../../../stores/arrangementStore';
 import { buildProjectData } from '../buildProjectData';
 import { cvGateProjection } from '../cvGateProjection';
 import { midiLearnProjection } from '../midiLearnProjection';
 import { rackProcessorReader } from '../rackProcessorReader';
-import { setlistProjection } from '../setlistProjection';
 
 // The composition root's rack reader over the doubled Yeast barrel, its MIDI
 // learn projection over the live store, and a CV/gate projection holding no

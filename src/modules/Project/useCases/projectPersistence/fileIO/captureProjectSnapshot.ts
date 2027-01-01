@@ -31,6 +31,7 @@ import {
     isCanonicalProjectId,
     type ProjectData,
 } from '../../../models/ProjectData';
+import { setlistProjection } from '../../../ports/setlistProjection';
 import {
     arrangementStore,
     type ArrangementSnapshot,
@@ -45,7 +46,6 @@ import { rackProcessorReader } from './rackProcessorReader';
 import { serializeArrangementTracks } from './serializeArrangementTracks';
 import { serializeProjectGrooves } from './serializeProjectGrooves';
 import { serializeProjectMidi } from './serializeProjectMidi';
-import { setlistProjection } from './setlistProjection';
 
 /**
  * Yeast device ids on a set of tracks, in track order — one rack per id.
