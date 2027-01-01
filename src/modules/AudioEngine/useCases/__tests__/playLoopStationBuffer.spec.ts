@@ -43,14 +43,14 @@ describe('playLoopStationBuffer', () => {
         isAudioAvailable.mockReturnValue(true);
     });
 
-    it('rounds the lead time up to frame 1481 and routes a repeating buffer through the slot gain and track', async () => {
+    it('rounds the lead time up to frame 1961 and routes a repeating buffer through the slot gain and track', async () => {
         const playback = playLoopStationBuffer(input);
         await playback.ready;
 
         expect(getTrackStrip).toHaveBeenCalledExactlyOnceWith(TRACK_ID);
         expect(context.resume).toHaveBeenCalledExactlyOnceWith();
-        expect(playback).toMatchObject({ startFrame: 1_481, sampleRate: SAMPLE_RATE });
-        expect(source.start).toHaveBeenCalledExactlyOnceWith(1_481 / SAMPLE_RATE, 0);
+        expect(playback).toMatchObject({ startFrame: 1_961, sampleRate: SAMPLE_RATE });
+        expect(source.start).toHaveBeenCalledExactlyOnceWith(1_961 / SAMPLE_RATE, 0);
         expect(source.loop).toBe(true);
         expect(source.buffer).toBe(buffer);
         expect(source.connect).toHaveBeenCalledExactlyOnceWith(slotGain);
@@ -109,7 +109,7 @@ describe('playLoopStationBuffer', () => {
         context.resume.mockReturnValueOnce(resume.promise);
 
         const playback = playLoopStationBuffer(input);
-        expect(source.start).toHaveBeenCalledExactlyOnceWith(1_481 / SAMPLE_RATE, 0);
+        expect(source.start).toHaveBeenCalledExactlyOnceWith(1_961 / SAMPLE_RATE, 0);
         expect(source.stop).not.toHaveBeenCalled();
         resume.reject(failure);
 
@@ -119,4 +119,46 @@ describe('playLoopStationBuffer', () => {
         expect(source.disconnect).toHaveBeenCalledExactlyOnceWith();
         expect(slotGain.disconnect).toHaveBeenCalledExactlyOnceWith();
     });
+
+    it('adds context baseLatency to the launch lead so start stays ahead of the render thread at 48 kHz', async () => {
+        context.currentTime = 524_800 / SAMPLE_RATE;
+        context.baseLatency = 512 / SAMPLE_RATE;
+        context.outputLatency = 1_505 / SAMPLE_RATE;
+
+        const playback = playLoopStationBuffer(input);
+        await playback.ready;
+
+        expect(playback).toMatchObject({ startFrame: 525_792, sampleRate: SAMPLE_RATE });
+        expect(source.start).toHaveBeenCalledExactlyOnceWith(525_792 / SAMPLE_RATE, 0);
+    });
+
+    it('excludes context outputLatency from the launch lead', async () => {
+        context.currentTime = 524_800 / SAMPLE_RATE;
+        context.baseLatency = 512 / SAMPLE_RATE;
+        context.outputLatency = 0.08;
+
+        const playback = playLoopStationBuffer(input);
+        await playback.ready;
+
+        expect(playback).toMatchObject({ startFrame: 525_792, sampleRate: SAMPLE_RATE });
+        expect(source.start).toHaveBeenCalledExactlyOnceWith(525_792 / SAMPLE_RATE, 0);
+    });
+
+    it.each([0, -0.01, Number.NaN, Number.POSITIVE_INFINITY, undefined])(
+        'falls back to LAUNCH_LEAD_SECONDS when context.baseLatency is %s',
+        async (baseLatency) => {
+            context.currentTime = 524_800 / SAMPLE_RATE;
+            Object.defineProperty(context, 'baseLatency', {
+                value: baseLatency,
+                configurable: true,
+                writable: true,
+            });
+
+            const playback = playLoopStationBuffer(input);
+            await playback.ready;
+
+            expect(playback).toMatchObject({ startFrame: 525_280, sampleRate: SAMPLE_RATE });
+            expect(source.start).toHaveBeenCalledExactlyOnceWith(525_280 / SAMPLE_RATE, 0);
+        }
+    );
 });
