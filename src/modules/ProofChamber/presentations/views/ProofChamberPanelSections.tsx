@@ -1,17 +1,12 @@
 import { type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
-import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { logger } from '#/infra/logger/appLogger';
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
 import { type ChamberControlGate } from '../../models/ProofChamberAlgorithmGating';
-import { decodeImpulseResponse } from '../../useCases/proofChamber/decodeImpulseResponse';
 import { formatDecaySeconds, measuredDecaySeconds } from '../components/decayScreenGeometry';
 import { FirstReflectionsPicture } from '../components/FirstReflectionsPicture';
-import { IrBrowser } from '../components/IrBrowser';
-import { SignalFlowDiagram } from '../components/SignalFlowDiagram';
 
 import { ChamberGroup, ChamberKnob, ChamberLampKey, ChamberPickOne } from './ProofChamberControls';
 import {
@@ -365,20 +360,4 @@ export const ProofChamberControlGroups = ({ panel }: SectionProps): ReactElement
             <ProofChamberOutput panel={panel} />
         </div>
     </div>
-);
-
-export const ProofChamberSignalFlow = ({ panel }: SectionProps): ReactElement => (
-    <Stack gap={3} className="min-w-0">
-        <SignalFlowDiagram
-            algorithm={panel.params.algorithm}
-            shimmerEnabled={panel.params.shimmer}
-            freezeEnabled={panel.params.freeze}
-        />
-        <IrBrowser
-            onFileDrop={decodeImpulseResponse}
-            onIrLoaded={(data, channels) => {
-                logger.info(`[ProofChamber] IR loaded: ${data.length} samples, ${channels}ch`);
-            }}
-        />
-    </Stack>
 );
