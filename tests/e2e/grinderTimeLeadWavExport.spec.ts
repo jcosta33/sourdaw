@@ -12,9 +12,9 @@ async function openMixdown(page: Page): Promise<Locator> {
     await page.keyboard.press(isMac ? 'Meta+Shift+E' : 'Control+Shift+E');
     const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
     await expect(dialog.getByRole('button', { name: 'Export mixdown' })).toBeVisible();
-    await dialog.getByRole('button', { name: '44.1k', exact: true }).click();
-    await dialog.getByRole('button', { name: '24-bit', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Off', exact: true }).click();
+    await dialog.getByRole('radio', { name: '44.1k', exact: true }).click();
+    await dialog.getByRole('radio', { name: '24-bit', exact: true }).click();
+    await dialog.getByRole('radio', { name: 'Off', exact: true }).click();
     await dialog.getByLabel('Auto-detect').uncheck();
     await dialog.getByLabel('Tail seconds').fill('0');
     return dialog;
@@ -36,8 +36,7 @@ async function captureMixdown(page: Page, testInfo: TestInfo, name: string): Pro
         expect(capture.writableCount()).toBe(1);
         const bytes = await readFile(capture.path);
         expect(bytes.length).toBe(capture.bytesWritten());
-        await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
-        await dialog.getByRole('button', { name: 'Close' }).click();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
         await testInfo.attach(name, { path: capture.path, contentType: 'audio/wav' });
         await capture.retire();
         return bytes;

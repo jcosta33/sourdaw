@@ -491,6 +491,7 @@ export const grooveTemplateProjectorByActionType: {
     searchSamples: leaveGrooveTemplateStateUnchanged,
     createCompGroup: leaveGrooveTemplateStateUnchanged,
     togglePunchRecording: leaveGrooveTemplateStateUnchanged,
+    editLoopStationSlot: leaveGrooveTemplateStateUnchanged,
     toggleLoopRecord: leaveGrooveTemplateStateUnchanged,
     triggerScene: leaveGrooveTemplateStateUnchanged,
     nextSetlistItem: leaveGrooveTemplateStateUnchanged,

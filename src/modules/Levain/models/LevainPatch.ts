@@ -74,7 +74,7 @@ export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
 export const DEFAULT_LEVAIN_INSTRUMENT_ID: InstrumentId = 'violin-1';
 
 export function isInstrumentId(value: unknown): value is InstrumentId {
-    return typeof value === 'string' && INSTRUMENT_IDS.some((id) => id === value);
+    return typeof value === 'string' && (INSTRUMENT_IDS as readonly string[]).includes(value);
 }
 
 export type ArticulationType =
@@ -151,6 +151,11 @@ export type ArticulationEntry = {
     name: string;
     enabled: boolean;
 };
+
+/** The articulations there are to choose from, of a patch's list. */
+export function offeredArticulations(articulations: readonly ArticulationEntry[]): ArticulationEntry[] {
+    return articulations.filter((articulation) => articulation.enabled);
+}
 
 export type MicPositionType =
     'close' | 'decca-tree' | 'room' | 'outrigger' | 'balcony' | 'leader' | 'spot' | 'surround';

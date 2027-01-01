@@ -1,16 +1,11 @@
 //! Tapped delay line producing the early-reflection portion of a reverb.
 //!
-//! Shared by the FDN engines and the plate so that `early_late` means one
-//! thing across the Dutch Oven rather than one thing per engine. It lived
-//! inside `fdn.rs` while the FDN was its only caller; the plate's `set_param`
-//! had no `early_late` arm at all, so the Early/Late knob — which the panel
-//! drives and which reaches Rust intact — fell through the plate's `_ => {}`
-//! and did nothing on the *default* algorithm.
+//! Shared by the FDN engines and the plate so that `early_late` has the same
+//! meaning across the Dutch Oven.
 //!
 //! RT-safe once constructed: `process` and `update_room_size` index a
 //! preallocated buffer and a fixed tap table, and neither allocates, locks nor
-//! blocks. The allocation happens in `new`, alongside every other delay line
-//! the engines build at construction time.
+//! blocks. The allocation happens in `new`.
 
 /// Number of simulated first reflections.
 ///
@@ -29,9 +24,9 @@ const TAP_TIMES_MS: [f32; 12] = [
 const MAX_DELAY_SECONDS: f32 = 0.1;
 
 /// Delay of tap `index` in samples for a given room size, clamped into the
-/// buffer. Single source of the mapping so `new` and `update_room_size` cannot
-/// disagree about where a tap sits — they did not, but only because the
-/// expression was copied.
+/// buffer. Single source of the mapping so `new` and `update_room_size`
+/// cannot disagree about where a tap sits, since both call this function
+/// rather than copying its expression.
 fn tap_delay(index: usize, sample_rate: f32, room_size: f32, buffer_len: usize) -> usize {
     // First reflection arrives 5–50 ms out depending on room size.
     let base_delay_ms = 5.0 + room_size * 45.0;
@@ -85,28 +80,15 @@ impl EarlyReflections {
 
         let mut sum = 0.0_f32;
         for &(delay, gain) in &self.taps {
-            // Second copy of #1547's expression, fixed with the first. The
-            // write above post-increments, so `write_pos - 1` holds the sample
+            // The write above post-increments, so `write_pos - 1` holds the sample
             // that just arrived and a delay of `delay` counts back from there.
-            // Counting from `write_pos` made every reflection arrive one sample
-            // early: tap 0 requested 156 samples and delivered its first
-            // non-zero at 155, which is where the plate's and the FDNs' shared
-            // "+155 samples" onset figure came from.
+            // Counting from `write_pos` would make every reflection arrive one
+            // sample early.
             //
-            // One sample, not the plate's half-second, because `tap_delay`
-            // never returns 0 — `base_delay_ms * 0.1` puts the shortest
-            // reflection 0.5 ms out at Size 0 — so this copy never met the
-            // 0-aliases-to-`len` case that made the pre-delay render silence.
-            // It is fixed anyway. Leaving one copy of the defective expression
-            // in the crate that just fixed the other is an invitation to the
-            // next caller to copy it, and #1570 is what that looks like when
-            // the invitation is accepted.
-            //
-            // `.min(self.len - 1)` is new and load-bearing. Without it the
-            // subtraction underflows for any `delay >= len`, and this line was
-            // safe only because both writers of `taps` happen to route through
-            // `tap_delay`, which clamps. The clamp belongs where the read is,
-            // not in every producer of a tap position.
+            // `.min(self.len - 1)` is load-bearing: without it the subtraction
+            // underflows for an out-of-range delay. The clamp belongs at the read
+            // because a caller can set a tap directly, and an underflow here
+            // would panic on the audio thread.
             let pos = (self.write_pos + self.len - 1 - delay.min(self.len - 1)) % self.len;
             sum += self.buffer[pos] * gain;
         }
@@ -167,10 +149,10 @@ mod tests {
     /// The tap positions mean sample delays, measured on the line rather than
     /// read off `tap_delay`.
     ///
-    /// #1547's second copy lived here: the read counted back from `write_pos`
-    /// after `process` had already advanced it, so every reflection arrived one
-    /// sample early. A test that asserted `tap_delay` returned the right number
-    /// would have been green throughout — the tap table was never wrong.
+    /// Counting back from `write_pos` after `process` advanced it would make
+    /// every reflection arrive one sample early. A test that asserted
+    /// `tap_delay` returned the right number would stay green — the tap table
+    /// would be right while the read was wrong.
     #[test]
     fn a_tap_reads_the_sample_written_that_many_steps_ago() {
         let mut reflections = EarlyReflections::new(SR, 0.5);
@@ -198,19 +180,19 @@ mod tests {
     /// The clamp in `process`, which is the only thing standing between a tap
     /// at or past the buffer length and a subtraction that underflows.
     ///
-    /// This guard exists because the line was previously safe *by accident*:
-    /// every writer of `taps` happens to route through `tap_delay`, which
-    /// clamps, so nothing here would have noticed the clamp going missing. A
-    /// future caller setting a tap directly — or a `tap_delay` that stops
-    /// clamping — turns that into a panic on the audio thread.
+    /// Before this guard nothing here would have noticed the clamp going
+    /// missing: the production writers of `taps` route through `tap_delay`,
+    /// which clamps. This guard sets taps directly at and past the line to catch
+    /// it. Without the read clamp, a future direct writer — or a `tap_delay`
+    /// that stops clamping — would panic on the audio thread, so the clamp also lives at the read.
     #[test]
     fn a_tap_past_the_end_of_the_line_saturates_instead_of_underflowing() {
         let mut probe = EarlyReflections::new(SR, 0.5);
         let len = probe.len;
 
         // Exactly at the length, one past it, and absurdly past it. Without
-        // `delay.min(self.len - 1)` the first of these already computes
-        // `write_pos + len - len`, and the other two underflow `usize`.
+        // `delay.min(self.len - 1)` these underflow `usize`: the first once
+        // the write position wraps to zero, and the other two immediately.
         for delay in [len, len + 1, len * 10] {
             let mut probe_at = EarlyReflections::new(SR, 0.5);
             single_tap(&mut probe_at, delay);

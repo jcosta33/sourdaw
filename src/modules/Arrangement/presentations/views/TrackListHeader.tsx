@@ -72,11 +72,11 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
                     isOptionsKeyInSight={optionsReveal.isInSight}
                 />
             ) : null}
-            {/* 8px on the right and the column's 1px edge keep the keys 9px in from the column. */}
+            {/* The right padding matches the rows', so the band's keys end in line with theirs. */}
             <Row
                 gap={2}
                 className={cn(
-                    'w-full pl-3 pr-2 @max-[188px]/track-band:gap-1 @max-[188px]/track-band:pl-1 @max-[188px]/track-band:pr-1',
+                    'w-full pl-3 pr-[9px] @max-[188px]/track-band:gap-1 @max-[188px]/track-band:pl-1 @max-[188px]/track-band:pr-[5px]',
                     // Over the master's key, which takes every press that lands on none of these.
                     masterTrack && 'pointer-events-none relative self-stretch [&_button]:pointer-events-auto'
                 )}

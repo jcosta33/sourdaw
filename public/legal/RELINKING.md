@@ -119,5 +119,13 @@ software decoders, while retaining MP3, FLAC, Vorbis and Opus decoders.
    `ffmpeg.dll` on Windows.
 3. Repackage the application. Re-sign macOS and Windows packages after replacement.
 
-Sourdaw adds no integrity check that rejects a compatible replacement. Desktop builds use ad-hoc
-macOS signing by default; rebuilding repacks and re-signs the modified application.
+The stock packaging path verifies the library it ships. Its `afterExtract` hook replaces Electron's
+bundled `libffmpeg` with Electron's pinned non-proprietary build, and its `afterPack` hook rejects a
+packaged library whose SHA-256 differs from the `ffmpegSha256` pinned in
+[ELECTRON-SOURCES.json](./ELECTRON-SOURCES.json) and `scripts/electronRuntimeContract.ts`.
+`pnpm release:proof` checks the packaged macOS `libffmpeg.dylib` against that pinned build, allowing
+for signing changes, and records its digest. A replacement built from modified source therefore
+needs matching pins and hooks: update the pinned digests and packaging hooks so they stage and
+accept your replacement, or replace the library after packaging and re-sign the package. Desktop
+builds use ad-hoc macOS signing by default; rebuilding repacks and re-signs the modified
+application.

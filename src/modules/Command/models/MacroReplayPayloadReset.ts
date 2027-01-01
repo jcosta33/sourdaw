@@ -452,6 +452,7 @@ export const macroReplayPayloadResetByActionType: {
     searchSamples: keepRecordedPayload,
     createCompGroup: keepRecordedPayload,
     togglePunchRecording: keepRecordedPayload,
+    editLoopStationSlot: keepRecordedPayload,
     toggleLoopRecord: keepRecordedPayload,
     triggerScene: keepRecordedPayload,
     nextSetlistItem: keepRecordedPayload,

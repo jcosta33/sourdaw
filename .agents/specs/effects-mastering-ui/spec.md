@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-effects-mastering-ui
 title: Progressive-disclosure UI for effects and mastering plugins
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - research.md

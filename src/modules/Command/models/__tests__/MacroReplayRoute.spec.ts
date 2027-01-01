@@ -43,6 +43,7 @@ describe('macroReplayRouteByActionType', () => {
             'applyMixerSnapshot',
             { kind: 'refuse', reason: 'Mixer snapshots belong to the current project.', precedence: 5 },
         ],
+        ['editLoopStationSlot', { kind: 'refuse', reason: 'Loop slots belong to the open project.', precedence: 5 }],
         [
             'pruneUnreachableYeastRacks',
             {
@@ -72,6 +73,7 @@ describe('macroReplayRouteByActionType', () => {
             'setAuditionOutput',
             'editMixerSnapshot',
             'applyMixerSnapshot',
+            'editLoopStationSlot',
             'pruneUnreachableYeastRacks',
         ]);
         const others = Object.entries(macroReplayRouteByActionType).filter(([type]) => !special.has(type));

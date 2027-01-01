@@ -85,10 +85,6 @@ fn a_bacteria_latency_refresh_runs_under_the_allocation_guard() {
 /// Both bodies carry a patch that makes a landed write audible — the
 /// phaser engaged at full mix with the six stages its constructor
 /// builds — so the refusal is what holds the two renders together.
-/// That the same writes *do* change the render when they land
-/// control-side is
-/// pinned by a test; without
-/// it this spec could pass against a name the engine ignores outright.
 ///
 /// The name is sent bare and `band{digit}_`-prefixed, because the
 /// engine reaches its stages both ways — an unmatched bare name is

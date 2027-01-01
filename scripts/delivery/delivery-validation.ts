@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { type DeliveryReceiptPayload } from '../deliveryReceipt.ts';
+import { type DeliveryReceiptPayload, type ManualTestReport } from '../deliveryReceipt.ts';
 import {
     isOrchestratorUserNodeId,
     isAuthorBotNodeId,
@@ -196,9 +196,11 @@ export function expectedDeliveryReceipt(
     pullRequest: PullRequestSnapshot,
     closingIssue: number | undefined,
     ciAdmissionMode: CiAdmissionMode,
-    checks: CheckEvidencePort
+    checks: CheckEvidencePort,
+    manualTestReport?: ManualTestReport
 ): DeliveryReceiptPayload {
     const receipt: DeliveryReceiptPayload = {
+        manualTestReport,
         pullRequest: pullRequest.number,
         head: pullRequest.headRefOid,
         bodySha256: bodySha256(pullRequest.body),

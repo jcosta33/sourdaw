@@ -33,6 +33,7 @@ import { buildPreparedProjectSaveData } from './buildPreparedProjectSaveData';
 import { captureExternalPluginStates } from './captureExternalPluginStates';
 import { collectProjectDirectoryPcm } from './collectProjectDirectoryPcm';
 import { pluginStateEditCount } from './pluginStateEditCount';
+import { ProjectSnapshotSupersededError } from './ProjectSnapshotSupersededError';
 
 const {
     beginProjectDirectorySelection,
@@ -162,19 +163,6 @@ async function commitLockedProjectSnapshot(input: {
         return true;
     } finally {
         audioDurabilityReceipt?.release();
-    }
-}
-
-/**
- * A later edit moved the project revision while this snapshot was being
- * persisted. The refusal is deliberate: the old snapshot must not certify the
- * newer changes. A background save treats that interruption as expected, while
- * an explicit Save still reports failure.
- */
-class ProjectSnapshotSupersededError extends Error {
-    constructor() {
-        super('[saveProject] Project or audio changed during snapshot persistence: the project revision moved');
-        this.name = 'ProjectSnapshotSupersededError';
     }
 }
 
@@ -499,6 +487,69 @@ async function settlePendingJoinIdentityCleanupForSave(
     return isCurrent();
 }
 
+type IdentityMigrationOutcome = { status: 'fulfilled' } | { status: 'rejected'; error: unknown };
+
+/** Logs a migration rejection without delaying the save's cleanup refusal. */
+function observeAbandonedIdentityMigration(
+    identityMigrationOutcome: Promise<IdentityMigrationOutcome>,
+    warningMessage: string
+): void {
+    void identityMigrationOutcome.then((migrationOutcome) => {
+        if (migrationOutcome.status === 'rejected') {
+            logger.warn(warningMessage, migrationOutcome.error);
+        }
+        return undefined;
+    });
+}
+
+async function prepareProjectSnapshotAuthority(
+    recentKey: string,
+    project: ProjectStoreState,
+    isCurrent: () => boolean
+): Promise<boolean> {
+    // Enter the identity migration in the save's own synchronous turn:
+    // the join cleanup read below yields, and the snapshot must wait for
+    // the migration the save started. Settle its outcome now so a
+    // rejection is observed on every path below.
+    const identityMigrationOutcome = migrateActiveProjectIdentity().then(
+        () => ({ status: 'fulfilled' as const }),
+        (error: unknown) => ({ status: 'rejected' as const, error })
+    );
+
+    let joinCleanupAccepted: boolean;
+    try {
+        joinCleanupAccepted = await settlePendingJoinIdentityCleanupForSave(recentKey, project.projectId, isCurrent);
+    } catch (cleanupError) {
+        observeAbandonedIdentityMigration(
+            identityMigrationOutcome,
+            '[saveProject] Identity migration failed after join identity cleanup threw:'
+        );
+        throw cleanupError;
+    }
+    if (!joinCleanupAccepted) {
+        observeAbandonedIdentityMigration(
+            identityMigrationOutcome,
+            '[saveProject] Identity migration failed after join identity cleanup refused the save:'
+        );
+        return false;
+    }
+    try {
+        assertRecentKeyOwnedByProject(recentKey, project.projectId);
+    } catch (ownershipError) {
+        observeAbandonedIdentityMigration(
+            identityMigrationOutcome,
+            '[saveProject] Identity migration failed after the named snapshot key ownership check refused the save:'
+        );
+        throw ownershipError;
+    }
+
+    const migrationOutcome = await identityMigrationOutcome;
+    if (migrationOutcome.status === 'rejected') {
+        throw migrationOutcome.error;
+    }
+    return isCurrent();
+}
+
 function assertSavedProjectCurrent(
     project: ProjectStoreState,
     isCurrent: () => boolean
@@ -558,13 +609,7 @@ async function persistProjectSnapshot(
     }
 
     try {
-        if (!(await settlePendingJoinIdentityCleanupForSave(recentKey, project.projectId, isCurrent))) {
-            return false;
-        }
-        assertRecentKeyOwnedByProject(recentKey, project.projectId);
-
-        await migrateActiveProjectIdentity();
-        if (!isCurrent()) {
+        if (!(await prepareProjectSnapshotAuthority(recentKey, project, isCurrent))) {
             return false;
         }
 

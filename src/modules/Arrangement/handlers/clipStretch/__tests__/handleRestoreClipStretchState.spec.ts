@@ -50,7 +50,46 @@ describe('handleRestoreClipStretchState', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.restoreClipStretchState).toHaveBeenCalledWith({ clipId: 'clip-1', state: absentState });
+        expect(mocks.restoreClipStretchState).toHaveBeenCalledWith({
+            clipId: 'clip-1',
+            expected: presentState,
+            replacement: absentState,
+        });
+    });
+
+    it('restores core geometry when only a recorded loop field diverged', () => {
+        const expected = { ...presentState, loopLength: 4, loopOriginBeat: 1 };
+        const replacement = { ...absentState, loopLength: 2, loopOriginBeat: 0 };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-1',
+                    clips: [
+                        {
+                            id: 'clip-1',
+                            startBeat: 0,
+                            endBeat: 8,
+                            stretchMode: 'repitch',
+                            stretchRatio: 2,
+                            loopLength: 1,
+                            loopOriginBeat: 1,
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const result = handleRestoreClipStretchState.execute({
+            type: 'restoreClipStretchState',
+            payload: { clipId: 'clip-1', expected, replacement },
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.restoreClipStretchState).toHaveBeenCalledWith({
+            clipId: 'clip-1',
+            expected,
+            replacement,
+        });
     });
 
     it('conflicts when optional-field presence is stale', () => {

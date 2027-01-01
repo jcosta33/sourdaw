@@ -353,6 +353,7 @@ export const undoEntryStoresCommandIdByActionType: { readonly [Type in AppAction
     searchSamples: false,
     createCompGroup: false,
     togglePunchRecording: false,
+    editLoopStationSlot: false,
     toggleLoopRecord: false,
     triggerScene: false,
     nextSetlistItem: false,

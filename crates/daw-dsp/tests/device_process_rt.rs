@@ -317,6 +317,55 @@ fn bacteria_granular_process_does_not_allocate_with_grains_sounding() {
     );
 }
 
+/// The drawn Custom curve rebuilds its lookup table on the render thread, on
+/// the first sample after a handle moves.
+#[test]
+fn bacteria_custom_curve_rebuilds_without_allocating() {
+    use daw_dsp::bacteria::BacteriaInstance;
+
+    let mut instance = BacteriaInstance::new(SAMPLE_RATE);
+    instance.set_param("bandCount", 1.0);
+    instance.set_param("band0_distortionEnabled", 1.0);
+    instance.set_param("band0_distortionMode", 8.0);
+    instance.set_param("band0_drive", 40.0);
+    instance.set_param("band0_driveCurveDrawn", 1.0);
+    instance.set_param("band0_driveCurveY1", 1.0);
+    instance.set_param("mix", 1.0);
+    instance.process(BLOCK as u32);
+
+    let mut outputs = [0.0_f32; 2];
+    assert_no_alloc(|| {
+        for (pass, handle_y) in [1.0_f32, -1.0].into_iter().enumerate() {
+            instance.set_param("band0_driveCurveY1", handle_y);
+            instance.set_param("band0_driveCurveY2", handle_y);
+            for block in 0..GUARDED_BLOCKS {
+                // SAFETY: input buffers are 4096 samples (`BacteriaInstance::new`),
+                // never resized, and `BLOCK` (128) is within them.
+                unsafe {
+                    fill_input(
+                        instance.get_input_left_ptr(),
+                        instance.get_input_right_ptr(),
+                        BLOCK,
+                        block * BLOCK,
+                    );
+                }
+                let out = instance.process(BLOCK as u32);
+                // SAFETY: `out` is the 4096-sample output-left buffer and
+                // `BLOCK - 1` is within it.
+                let last = unsafe { out.add(BLOCK - 1) };
+                // SAFETY: `last` is in bounds of that initialised buffer and
+                // nothing has written the instance since `process` returned.
+                outputs[pass] = unsafe { *last };
+            }
+        }
+    });
+
+    assert!(
+        (outputs[0] - outputs[1]).abs() > 1e-4,
+        "both curves rendered {outputs:?}, so the change of curve never reached the table"
+    );
+}
+
 /// The Smudge distortion mode is the second transform in this engine that runs
 /// over a scratch frame — a 2048-point overlap-add STFT per channel, firing
 /// every 512 samples — and it is not reached by the test above, which leaves
@@ -894,6 +943,7 @@ fn crust_process_does_not_allocate_while_limiting() {
     assert_all_finite(&warmup, "crust");
 
     assert_no_alloc(|| {
+        instance.set_param("reset_loudness", 1.0);
         for block in 0..GUARDED_BLOCKS {
             // SAFETY: input buffers are 4096 samples (`CrustInstance::new`),
             // never resized, and `BLOCK` (128) is within them.

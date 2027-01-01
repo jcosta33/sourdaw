@@ -13,6 +13,7 @@ const FRAME_COUNT = 24_000;
 const HOT_GAIN = 10 ** (4 / 20);
 const PCM24_STEP = 1 / 8_388_608;
 const LOWERED_HINT = 'To keep the original level, export a 32-bit WAV with loudness set to As mixed.';
+const EXPORT_DIALOG_CLOSE_TIMEOUT_MS = 10_000;
 
 type BitDepth = 24 | 32;
 
@@ -70,9 +71,10 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
 async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', decibels: number): Promise<void> {
     await slider.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain`, exact: true });
-    await prompt.getByRole('textbox', { name: `Enter ${title} Gain`, exact: true }).fill(`${decibels} dB`);
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    const promptName = `Enter ${title.toLowerCase()} gain`;
+    const prompt = page.getByRole('dialog', { name: promptName, exact: true });
+    await prompt.getByRole('textbox', { name: promptName, exact: true }).fill(`${decibels} dB`);
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect(prompt).toBeHidden();
     await expect
         .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
@@ -95,13 +97,24 @@ async function prepareMixer(page: Page): Promise<Locator> {
     const masterGain = page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain', exact: true });
     await setFader(page, masterGain, 'Master', 0);
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
-    const masterTrim = page.getByTestId('inspector-track-gain').getByRole('slider');
-    await masterTrim.dblclick();
-    await masterTrim.getByRole('textbox').fill('100');
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
+    const masterTrim = page.getByTestId('inspector-track-gain');
+    await masterTrim.getByRole('spinbutton').dblclick();
+    await masterTrim.getByRole('textbox').fill('0');
     await masterTrim.getByRole('textbox').press('Enter');
-    await expect(masterTrim).toHaveAttribute('aria-valuenow', '100');
+    await expect(masterTrim.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
     return trackGain;
+}
+
+/** A clean export closes the dialog itself after a short delay; only a lowered notice holds it open. */
+async function closeCompletedExportDialog(dialog: Locator, lowered: boolean): Promise<void> {
+    if (lowered) {
+        await dialog
+            .getByRole('button', { name: 'Close', exact: true })
+            .first()
+            .click({ timeout: EXPORT_DIALOG_CLOSE_TIMEOUT_MS });
+    }
+    await expect(dialog).toBeHidden({ timeout: EXPORT_DIALOG_CLOSE_TIMEOUT_MS });
 }
 
 async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: boolean): Promise<void> {
@@ -111,20 +124,17 @@ async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: 
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-            'aria-checked',
-            'false'
-        );
-        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: `${bitDepth}-bit`, exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: `${bitDepth}-bit`, exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         if (bitDepth === 24) {
-            const ditherOff = dialog.getByRole('button', { name: 'Off', exact: true });
+            const ditherOff = dialog.getByRole('radio', { name: 'Off', exact: true });
             await ditherOff.click();
-            await expect(ditherOff).toHaveAttribute('aria-pressed', 'true');
+            await expect(ditherOff).toBeChecked();
         }
         await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
@@ -151,8 +161,7 @@ async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: 
         expect(capture.closeCount()).toBe(1);
         expect(capture.abortCount()).toBe(0);
         expect(capture.bytesWritten()).toBeGreaterThan(0);
-        await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
-        await expect(dialog).toBeHidden();
+        await closeCompletedExportDialog(dialog, lowered);
     } finally {
         await capture.dispose();
     }
@@ -304,14 +313,14 @@ async function exportEndpoints16(page: Page, path: string): Promise<void> {
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '16-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
-        const off = dialog.getByRole('button', { name: 'Off', exact: true });
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '16-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
+        const off = dialog.getByRole('radio', { name: 'Off', exact: true });
         await off.click();
-        await expect(off).toHaveAttribute('aria-pressed', 'true');
+        await expect(off).toBeChecked();
         await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
         await expect(dialog.getByLabel('Tail seconds', { exact: true })).toHaveValue('0');
@@ -329,8 +338,7 @@ async function exportEndpoints16(page: Page, path: string): Promise<void> {
         expect(capture.closeCount()).toBe(1);
         expect(capture.abortCount()).toBe(0);
         expect(capture.bytesWritten()).toBeGreaterThan(0);
-        await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
-        await expect(dialog).toBeHidden();
+        await closeCompletedExportDialog(dialog, false);
     } finally {
         await capture.dispose();
     }

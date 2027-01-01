@@ -277,6 +277,50 @@ describe('mirrorDeviceChainDelta', () => {
         );
     });
 
+    it('applies a later Bacteria band write after the bare gain batch queued during insertion', async () => {
+        const before = track([]);
+        const bacteria = device('bacteria', {
+            type: 'bacteria',
+            parameterValues: { gain: -6, band1_gain: -18 },
+        });
+        const after = track([bacteria]);
+        const previousProject = trackStore.value;
+        const previousCarriers = nativeLiveGraphSession.carriedStripIds;
+        nativeLiveGraphSession.carriedStripIds = new Set([after.id]);
+        nativeLiveGraphSession.nativeChainByStripId = new Map([[after.id, []]]);
+        trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+
+        const entered = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<AudioGraphApplyResult>();
+        apply.mockImplementationOnce(() => {
+            entered.resolve();
+            return reply.promise;
+        });
+        const insert = mirrorDeviceChainDelta({ before, after });
+        try {
+            await entered.promise;
+            updateDeviceParam(after.id, bacteria.id, 'gain', 6);
+            updateDeviceParam(after.id, bacteria.id, 'band0_gain', -12);
+            expect(apply).toHaveBeenCalledTimes(1);
+
+            reply.resolve({ ...APPLIED, reports: [{ kind: 'track', id: after.id, deviceIds: [bacteria.id] }] });
+            await insert;
+            await nativeLiveGraphSession.pending;
+            const writes = apply.mock.calls.flatMap(([batch]) =>
+                batch.commands.filter((command) => command.kind === 'set-device-parameters')
+            );
+            expect(writes.map((write) => write.values)).toEqual([
+                { band0_gain: 6, band2_gain: 6, band3_gain: 6, band4_gain: 6, band5_gain: 6 },
+                { band0_gain: -12 },
+            ]);
+        } finally {
+            reply.resolve(APPLIED);
+            await insert;
+            trackStore.set(previousProject);
+            nativeLiveGraphSession.carriedStripIds = previousCarriers;
+        }
+    });
+
     describe('rolling stock Gain insertion', () => {
         const tone = device('tone', {
             type: 'external-plugin',

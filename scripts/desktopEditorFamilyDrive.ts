@@ -13,6 +13,14 @@ export function devicesNamed(inspector: Locator, name: string): Locator {
     return inspector.getByTestId(ID).filter({ has: inspector.page().getByText(name, { exact: true }) });
 }
 
+/** A device's card shows the device's own name, which for Crumbs is not its window's. */
+function cardName(row: DeviceObservation): string {
+    if (row.device === 'Crumbs') {
+        return 'Sampler';
+    }
+    return row.dialog;
+}
+
 export async function newInstance(cards: Locator, before: string[]): Promise<string> {
     const exclude = before.map((testId) => `:not([data-testid="${testId}"])`).join('');
     let added = cards;
@@ -75,11 +83,11 @@ function renderedControl(body: Locator, row: DeviceObservation): Locator {
         case 'Grand Boule':
             return body.getByRole('region', { name, exact: true });
         case 'Dutch Oven':
+        case 'Bacteria':
             return body.getByRole('slider', { name, exact: true });
         case 'Scoring':
         case 'Toaster':
         case 'Levain':
-        case 'Bacteria':
         case 'Grinder':
         case 'Gluten':
             return body.getByLabel(name, { exact: true });
@@ -94,15 +102,29 @@ function renderedControl(body: Locator, row: DeviceObservation): Locator {
 async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId: string): Promise<void> {
     const body = dialog.getByTestId('floating-device-panel-body');
     if (row.device === 'Levain') {
-        await exactButton(body, 'Browse instruments').click();
+        // The instrument list proves nothing about the editor, so wait for one of the editor's own controls first.
+        await body.getByRole('slider', { name: 'Master', exact: true }).waitFor({ state: 'visible' });
+        await exactButton(dialog, 'Instruments').click();
     } else if (row.device === 'Toaster') {
-        const sections = body.getByRole('group', { name: 'Toaster sections', exact: true });
-        await exactButton(sections, 'Pattern').click();
+        // The view tabs sit in the window's title row, outside the panel body.
+        // Pattern is chosen when the panel opens, so leave it first: only then does choosing it prove anything.
+        await dialog.getByRole('tab', { name: 'Mixer', exact: true }).click();
+        await dialog.getByRole('tab', { name: 'Mixer', exact: true, selected: true }).waitFor({ state: 'visible' });
+        await dialog.getByRole('tab', { name: 'Pattern', exact: true }).click();
+        await dialog.getByRole('tab', { name: 'Pattern', exact: true, selected: true }).waitFor({ state: 'visible' });
     } else if (row.device === 'Gluten') {
-        const sections = body.getByRole('group', { name: 'Gluten editor sections', exact: true });
-        await exactButton(sections, 'Presets').click();
+        // The preset list proves nothing about the editor, so wait for one of the editor's own controls first.
+        await body.getByRole('slider', { name: 'Threshold', exact: true }).waitFor({ state: 'visible' });
+        await exactButton(dialog, 'Presets').click();
     }
-    const control = renderedControl(body, row);
+    // A preset or instrument list opens over the page, outside the editor.
+    let surface = body;
+    if (row.device === 'Gluten') {
+        surface = dialog.page().getByRole('dialog', { name: 'Gluten presets', exact: true });
+    } else if (row.device === 'Levain') {
+        surface = dialog.page().getByRole('dialog', { name: 'Levain instruments', exact: true });
+    }
+    const control = renderedControl(surface, row);
     if (row.device === 'Crumbs') {
         const unavailable = body.getByText('Engine unavailable', { exact: true });
         await control.or(unavailable).waitFor({ state: 'visible' });
@@ -142,7 +164,7 @@ async function openFromBrowser(
 
 export async function observeDevice(browser: Locator, inspector: Locator, row: DeviceObservation): Promise<void> {
     const page = browser.page();
-    const cards = devicesNamed(inspector, row.dialog);
+    const cards = devicesNamed(inspector, cardName(row));
     const dialog = deviceEditor(page, row.dialog);
     const { opener, instanceId } = await openFromBrowser(browser, cards, row);
     row.failure = 'dialog-missing-or-incorrect';

@@ -153,6 +153,8 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             // member's gain lane drives `faderNode` without folding VCA in.
             vcaMultiplier: 1,
             warmupDelaySeconds,
+            withheldPadTrackIds: plan.withheldPadTrackIds,
+            withheldPadHostTrackIds: plan.withheldPadHostTrackIds,
             abortSignal,
         });
 

@@ -107,6 +107,7 @@ fn set_midi_fx_param_applies_the_addressed_value_to_the_chained_instance() {
                 frame_offset: 0,
                 articulation_id: None,
                 message: MidiChannelMessage::Note,
+                voice_id: None,
             },
         ))
         .unwrap();

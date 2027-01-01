@@ -117,6 +117,99 @@ fn every_event_of_a_full_engine_block_reaches_the_plugins_event_list() {
     assert_eq!(*state.notes.lock().expect("notes mutex"), expected);
 }
 
+#[test]
+fn successful_processor_output_notes_reach_the_queue_once_with_exact_fields() {
+    let state = FakeState::new();
+    let expected = [
+        host_note(67, 93, 4, true, 17),
+        host_note(51, 42, 12, false, 31),
+        host_note(72, 1, 0, true, 63),
+    ];
+    *state.output_notes.lock().expect("output notes mutex") = expected.to_vec();
+    state
+        .output_note_results
+        .lock()
+        .expect("output results")
+        .reserve(3);
+    let mut wrapper = load(&state, COMBINED_CID);
+    let queue = wrapper.output_note_queue();
+
+    render(&mut wrapper, 0.5, 64);
+
+    assert_eq!(state.process_calls.load(Ordering::Acquire), 1);
+    assert_eq!(
+        *state.output_note_results.lock().expect("output results"),
+        [kResultOk; 3]
+    );
+    let mut drained = Vec::new();
+    queue.drain(&mut drained);
+    assert_eq!(drained, expected);
+    drained.clear();
+    queue.drain(&mut drained);
+    assert!(drained.is_empty());
+    assert_eq!(queue.take_dropped(), 0);
+}
+
+#[test]
+fn refused_processor_output_preserves_prior_notes_and_does_not_leak_into_recovery() {
+    let _guard = PROCESS_REFUSAL_HINT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = FakeState::new();
+    let prior = host_note(48, 76, 2, true, 9);
+    *state.output_notes.lock().expect("output notes mutex") = vec![prior];
+    state
+        .output_note_results
+        .lock()
+        .expect("output results")
+        .reserve(2);
+    let mut wrapper = load(&state, COMBINED_CID);
+    let queue = wrapper.output_note_queue();
+    take_pending_process_refusal_signal();
+    render(&mut wrapper, 0.5, 64);
+    assert_eq!(
+        *state.output_note_results.lock().expect("output results"),
+        [kResultOk]
+    );
+
+    *state.output_notes.lock().expect("output notes mutex") = vec![
+        host_note(81, 101, 13, true, 27),
+        host_note(48, 19, 2, false, 55),
+    ];
+    state.refuses_process.store(true, Ordering::Release);
+    render(&mut wrapper, 0.5, 64);
+
+    assert_eq!(state.process_calls.load(Ordering::Acquire), 2);
+    assert!(wrapper.process_refused);
+    assert!(take_pending_process_refusal_signal());
+    assert_eq!(
+        *state.output_note_results.lock().expect("output results"),
+        [kResultOk; 2]
+    );
+    let mut drained = Vec::new();
+    queue.drain(&mut drained);
+    assert_eq!(drained, [prior]);
+
+    let recovered = host_note(59, 34, 6, false, 41);
+    *state.output_notes.lock().expect("output notes mutex") = vec![recovered];
+    state.refuses_process.store(false, Ordering::Release);
+    render(&mut wrapper, 0.5, 64);
+
+    assert_eq!(state.process_calls.load(Ordering::Acquire), 3);
+    assert_eq!(
+        *state.output_note_results.lock().expect("output results"),
+        [kResultOk]
+    );
+    drained.clear();
+    queue.drain(&mut drained);
+    assert_eq!(drained, [recovered]);
+    drained.clear();
+    queue.drain(&mut drained);
+    assert!(drained.is_empty());
+    assert_eq!(queue.take_dropped(), 0);
+    assert!(!take_pending_process_refusal_signal());
+}
+
 // ── Transport ───────────────────────────────────────────────────────────
 
 /// A null process context is VST3 for "the host has no timeline". Sending a

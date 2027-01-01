@@ -19,11 +19,11 @@ async function exportWav(page: Page, path: string): Promise<Float32Array[]> {
         await page.keyboard.press(`${modifier}+Shift+E`);
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         await dialog.getByLabel('Auto-detect').setChecked(false);
         await dialog.getByLabel('Tail seconds').fill('0');
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();
@@ -35,8 +35,7 @@ async function exportWav(page: Page, path: string): Promise<Float32Array[]> {
         await expect(failed).toBeHidden();
         await expect(complete).toBeVisible();
         await capture.waitForClose();
-        await dialog.getByRole('button', { name: 'Close' }).first().click();
-        await expect(dialog).toBeHidden();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
     } finally {
         await capture.dispose();
     }
@@ -166,13 +165,13 @@ async function installLiveMonitor(page: Page, trackId: string, deviceId: string)
             };
             monitor.onprocessorerror = () => capture.resolve({ ok: false, message: 'Gluten monitor failed' });
             strip.gainNode.connect(monitor, 0, 0);
-            device.outputNode.connect(monitor, 0, 1);
+            strip.panNode.connect(monitor, 0, 1);
             monitor.connect(context.destination);
             monitorWindow.glutenLiveCapture = capture.promise;
             monitorWindow.glutenLiveCleanup = () => {
                 window.clearTimeout(timeout);
                 strip.gainNode.disconnect(monitor);
-                device.outputNode.disconnect(monitor);
+                strip.panNode.disconnect(monitor);
                 monitor.disconnect();
                 monitor.port.close();
                 delete monitorWindow.glutenLiveCapture;
@@ -216,9 +215,8 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
 
     const { deviceId, trackId } = await page.evaluate(
         async ({ entry, rate }) => {
-            const { arrangement, audio, command, crdt }: typeof import('./persistedHydrationEntry') = await import(
-                entry
-            );
+            const { arrangement, audio, command, crdt, transport }: typeof import('./persistedHydrationEntry') =
+                await import(entry);
             const trackId = crypto.randomUUID();
             const deviceId = crypto.randomUUID();
             await command.executeAppAction({
@@ -277,6 +275,14 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
             }
             await command.executeAppAction({ type: 'bypassDevice', payload: { deviceId, bypassed: true } });
             crdt.settlePendingProjectWritesAndCaptureRevision();
+            const appliedTrack = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+            if (
+                appliedTrack?.gain !== 1 ||
+                appliedTrack.pan !== 0 ||
+                transport.transportStore.value?.masterGain !== 100
+            ) {
+                throw new Error('Expected unity track and master gain with center pan for the live/export comparison');
+            }
             return { deviceId, trackId };
         },
         { entry: ENTRY, rate: SAMPLE_RATE }

@@ -1,11 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Music2 } from 'lucide-react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
-
-import { NavCard, EffectItem, UnimplementedBadge, SoonBadge } from '../effectsTabHelpers';
+import { EffectItem, UnimplementedBadge, SoonBadge } from '../effectsTabHelpers';
 
 import type { PluginDescriptorView as PluginDescriptor } from '../../../../models/PluginDescriptorViewTypes';
 import type { SidebarPanelActions } from '../SidebarTypes';
@@ -52,59 +48,26 @@ const createPlugin = (overrides?: Partial<PluginDescriptor>): PluginDescriptor =
     ...overrides,
 });
 
+// This environment presses no button for a key, so this does what a browser does with the key events: Enter presses
+// on keydown and Space at its release, unless the default was prevented. A Space whose keydown was prevented presses
+// nothing at its release either.
+const pressKey = (button: HTMLElement, key: 'Enter' | ' '): void => {
+    const isPressUnclaimed = fireEvent.keyDown(button, { key });
+    if (isPressUnclaimed && key === 'Enter') {
+        fireEvent.click(button);
+    }
+    const isReleaseUnclaimed = fireEvent.keyUp(button, { key });
+    if (isPressUnclaimed && isReleaseUnclaimed && key === ' ') {
+        fireEvent.click(button);
+    }
+};
+
 describe('effectsTabHelpers components', () => {
     beforeEach(() => {
         mocks.executeAddDeviceAction.mockReset();
         mocks.executeAppAction.mockReset();
         mocks.executeAddDeviceAction.mockResolvedValue({ status: 'applied', deviceId: 'device-1' });
         mocks.executeAppAction.mockResolvedValue(undefined);
-    });
-
-    describe('NavCard', () => {
-        it('should render correctly', () => {
-            render(
-                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
-            );
-            expect(screen.getByText('Test Card')).toBeInTheDocument();
-            expect(screen.getByText('Test Description')).toBeInTheDocument();
-            expect(screen.getByText('5')).toBeInTheDocument();
-        });
-
-        it('keeps the full description as the row title and draws no chevron', () => {
-            const { container } = render(
-                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
-            );
-            expect(screen.getByRole('button')).toHaveAttribute('title', 'Test Description');
-            expect(container.querySelector('.lucide-chevron-right')).toBeNull();
-        });
-
-        it('draws the shared keyboard focus ring on its button', () => {
-            render(
-                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
-            );
-            expect(screen.getByRole('button').className).toContain(FOCUS_ROW_CLASS_NAME);
-        });
-
-        it('keeps a visible edge in forced colours, since the recessed row has no border', () => {
-            render(
-                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
-            );
-            expect(screen.getByRole('button').className).toContain(FORCED_EDGE_CLASS_NAME);
-        });
-
-        it('names the card by its label and count', () => {
-            render(
-                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
-            );
-            expect(screen.getByRole('button', { name: 'Test Card 5' })).toBeInTheDocument();
-        });
-
-        it('describes the card by its description line', () => {
-            render(
-                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
-            );
-            expect(screen.getByRole('button')).toHaveAccessibleDescription('Test Description');
-        });
     });
 
     describe('EffectItem', () => {
@@ -115,7 +78,18 @@ describe('effectsTabHelpers components', () => {
             });
             render(<EffectItem plugin={mockPlugin} selectedTrackId="t1" />);
             expect(screen.getByText('Test Effect')).toBeInTheDocument();
-            expect(screen.getByText('2 params')).toBeInTheDocument();
+            expect(screen.getByRole('button')).toHaveAccessibleDescription(
+                'Effect · 2 params. Add "Test Effect" to selected track'
+            );
+        });
+
+        it('draws its name in the name tone at rest and in the primary tone under the pointer', () => {
+            render(<EffectItem plugin={createPlugin({ name: 'Test Effect' })} selectedTrackId="t1" />);
+            const name = screen.getByText('Test Effect');
+
+            expect(screen.getByRole('button')).toHaveClass('group/browser-row');
+            expect(name).toHaveClass('text-text-name', 'group-hover/browser-row:text-text-primary');
+            expect(name).not.toHaveClass('text-foreground');
         });
 
         // The application compiler carries the catalog id, the key a device is
@@ -133,7 +107,7 @@ describe('effectsTabHelpers components', () => {
             const mockPlugin = createPlugin({ id: 'builtin-stereo-widener', name: 'Stereo Widener' });
 
             render(<EffectItem plugin={mockPlugin} selectedTrackId="t1" />);
-            fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+            pressKey(screen.getByRole('button'), 'Enter');
 
             expect(mocks.executeAddDeviceAction).toHaveBeenCalledWith('t1', 'builtin-stereo-widener');
         });
@@ -154,7 +128,7 @@ describe('effectsTabHelpers components', () => {
             const panelActions = createPanelActions();
 
             render(<EffectItem plugin={createPlugin({ id: 'eq' })} selectedTrackId="t1" panelActions={panelActions} />);
-            fireEvent.keyDown(screen.getByRole('button'), { key: ' ' });
+            pressKey(screen.getByRole('button'), ' ');
 
             await waitFor(() => expect(panelActions.revealDevice).toHaveBeenCalledExactlyOnceWith('device-9'));
         });
@@ -190,7 +164,7 @@ describe('effectsTabHelpers components', () => {
                 <EffectItem plugin={createPlugin({ id: 'eq' })} selectedTrackId={null} panelActions={panelActions} />
             );
             fireEvent.click(screen.getByRole('button'));
-            fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+            pressKey(screen.getByRole('button'), 'Enter');
 
             expect(mocks.executeAddDeviceAction).not.toHaveBeenCalled();
             expect(panelActions.revealDevice).not.toHaveBeenCalled();

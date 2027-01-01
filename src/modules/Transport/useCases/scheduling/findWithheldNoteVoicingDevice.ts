@@ -14,7 +14,7 @@ import { resolvePlaybackNoteReceiver } from './resolvePlaybackNoteReceiver';
  *
  * Effects never answer. A MIDI track whose rack holds only effects is *supposed*
  * to reach the builtin fallback synth, so letting an effect answer would invent
- * a new defect rather than fix one — the same MD-4 shape `acceptsNotes` prevents
+ * a new defect rather than fix one — the same failure `acceptsNotes` prevents
  * offline.
  *
  * A drum kit or built-in synth receiver answers nothing: both are voiced without

@@ -432,7 +432,7 @@ async function exportWav(page: Page): Promise<Buffer> {
         expect(capture.bytesWritten()).toBeGreaterThan(0);
         expect(capture.abortCount()).toBe(0);
         const bytes = await readFile(capture.path);
-        await bakery.getByRole('button', { name: 'Close' }).click();
+        await expect(bakery).toBeHidden({ timeout: 10_000 });
         return bytes;
     } finally {
         await capture.dispose();

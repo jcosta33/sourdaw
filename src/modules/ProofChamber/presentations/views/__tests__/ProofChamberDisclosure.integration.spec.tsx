@@ -23,20 +23,28 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { chamberStore } from '../../../stores/chamberStore';
-import { setChamberPanelUiLevel } from '../../../useCases/proofChamber/setChamberPanelUiLevel';
 import { ProofChamberPanel } from '../ProofChamberPanel';
 
 function deviceState(id: string) {
     return trackStore.value?.tracks.flatMap((track) => track.devices).find((device) => device.id === id)?.deviceState;
 }
 
-function openSection(panel: HTMLElement, name: string): void {
-    const controls = within(panel);
-    const nav = within(controls.getByRole('navigation', { name: 'Dutch Oven sections' }));
-    const button = nav.getByRole('button', { name });
-    fireEvent.click(button);
-    expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(controls.getByRole('region', { name: `${name} controls` })).toBeVisible();
+const EDITOR_GROUPS = [
+    ['Tail view', ['Decay EQ LF', 'Decay EQ LM', 'Decay EQ Mid', 'Decay EQ UM', 'Decay EQ HF', 'Decay EQ Air']],
+    ['First reflections', ['Pre-delay', 'Size', 'Early/Late']],
+    ['Tail', ['Decay', 'Damping', 'Diffusion', 'Density', 'Gravity']],
+    ['Character', ['Amount', 'Mod rate', 'Mod depth']],
+    ['Output', ['Mix', 'Width', 'Low cut', 'High cut']],
+] as const;
+
+function expectCompleteEditor(panel: HTMLElement): void {
+    for (const [region, names] of EDITOR_GROUPS) {
+        const group = within(within(panel).getByRole('region', { name: region }));
+        expect(group.getAllByRole('slider')).toHaveLength(names.length);
+        for (const name of names) {
+            expect(group.getByRole('slider', { name })).toBeVisible();
+        }
+    }
 }
 
 describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
@@ -93,34 +101,26 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         const panel = render(<ProofChamberPanel deviceId="a" />);
         const otherPanel = render(<ProofChamberPanel deviceId="b" />);
         const controls = within(panel.container);
-        const core = controls.getByRole('region', { name: 'Core' });
-        const sliders = within(core).getAllByRole('slider');
-        expect(sliders).toHaveLength(5);
+        expectCompleteEditor(panel.container);
+        const sliders = controls.getAllByRole('slider');
         const before = structuredClone(trackStore.value);
         const history = undoStore.value;
         const heads = getHeads(getCrdtDoc('root')!);
         const otherState = chamberStore.value?.instances.b;
 
-        for (const [section, names] of [
-            ['Tone', ['Hi Cut', 'Lo Cut', 'Damp', 'Diffuse']],
-            ['Decay EQ', ['Decay EQ LF', 'Decay EQ LM', 'Decay EQ Mid', 'Decay EQ UM', 'Decay EQ HF', 'Decay EQ Air']],
-            ['Shimmer', ['Amount', 'Pitch']],
-            ['Routing', ['E/L']],
-            ['Motion', ['Rate', 'Depth']],
-            ['Advanced', ['Gravity', 'Vintage', 'Density']],
-        ] as const) {
-            openSection(panel.container, section);
-            for (const name of names) {
-                expect(controls.getByRole('slider', { name })).toBeVisible();
-            }
-            expect(controls.getByRole('region', { name: 'Core' })).toBe(core);
-            const currentSliders = within(core).getAllByRole('slider');
-            for (const [index, slider] of currentSliders.entries()) {
-                expect(slider).toBe(sliders[index]);
-            }
+        const views = within(controls.getByRole('tablist', { name: 'Dutch Oven sections' }));
+        for (const name of ['Signal flow', 'Reverb']) {
+            fireEvent.click(views.getByRole('tab', { name }));
+        }
+
+        const currentSliders = controls.getAllByRole('slider');
+        expect(currentSliders).toHaveLength(sliders.length);
+        for (const [index, slider] of currentSliders.entries()) {
+            expect(slider).toBe(sliders[index]);
         }
         expect(controls.getByRole('slider', { name: 'Gravity' })).toHaveAttribute('aria-valuenow', '0.23');
-        expect(within(otherPanel.container).getByRole('region', { name: 'Tone controls' })).toBeVisible();
+        const otherViews = within(otherPanel.container).getByRole('tablist', { name: 'Dutch Oven sections' });
+        expect(within(otherViews).getByRole('tab', { name: 'Reverb' })).toHaveAttribute('aria-selected', 'true');
         expect(chamberStore.value?.instances.b).toEqual(otherState);
         flushAutomergeStorageWrites();
         expect(getHeads(getCrdtDoc('root')!)).toEqual(heads);
@@ -133,7 +133,10 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
             trackStore.value?.tracks[0]?.devices.map((device) => device.parameterValues)
         );
         await act(async () => {
-            await setChamberPanelUiLevel('a', 5);
+            await executeAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'a', state: { version: 1, data: { disclosureTier: 'lab' } } },
+            });
             await executeAppAction({
                 type: 'setDeviceState',
                 payload: { deviceId: 'b', state: { version: 1, data: { uiLevel: 2 } } },
@@ -148,12 +151,12 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         const restored = render(<ProofChamberPanel deviceId="a" />);
         expect(chamberStore.value?.instances.a?.uiLevel).toBe(5);
         expect(screen.getByRole('slider', { name: 'Width' })).toHaveAttribute('aria-valuenow', '1.37');
-        openSection(restored.container, 'Advanced');
+        expectCompleteEditor(restored.container);
         restored.unmount();
         const second = render(<ProofChamberPanel deviceId="b" />);
         expect(chamberStore.value?.instances.b?.uiLevel).toBe(2);
         expect(screen.getByRole('slider', { name: 'Width' })).toBeVisible();
-        openSection(second.container, 'Advanced');
+        expectCompleteEditor(second.container);
         expect(trackStore.value?.tracks[0]?.devices.map((device) => device.parameterValues)).toEqual(parameters);
     });
 
@@ -162,7 +165,6 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         const algorithms = within(panel.container).getByRole('group', { name: 'Reverb algorithm' });
         fireEvent.click(within(algorithms).getByRole('button', { name: 'FDN 8' }));
         await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.algorithm).toBe(1));
-        openSection(panel.container, 'Decay EQ');
 
         for (const name of ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air']) {
             const band = within(panel.container).getByRole('slider', { name: `Decay EQ ${name}` });
@@ -173,7 +175,6 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
 
     it('edits and reopens all six FDN decay EQ bands after storing Plate Freeze', async () => {
         const panel = render(<ProofChamberPanel deviceId="a" />);
-        openSection(panel.container, 'Decay EQ');
         const freeze = within(panel.container).getByRole('button', { name: 'Freeze' });
         fireEvent.click(freeze);
         await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.freeze).toBe(1));
@@ -188,6 +189,7 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         fireEvent.click(within(algorithms).getByRole('button', { name: 'FDN 8' }));
         await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.algorithm).toBe(1));
         expect(freeze).toHaveAttribute('aria-disabled', 'true');
+        expect(freeze).toHaveAttribute('aria-pressed', 'false');
 
         const values = [0.75, 1.25, 1.5, 1.75, 2, 2.25];
         for (const [index, name] of names.entries()) {
@@ -214,13 +216,41 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         });
 
         const reopened = render(<ProofChamberPanel deviceId="a" />);
-        openSection(reopened.container, 'Decay EQ');
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.freeze).toBe(1);
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.algorithm).toBe(1);
         for (const [index, name] of names.entries()) {
             const band = within(reopened.container).getByRole('slider', { name: `Decay EQ ${name}` });
             expect(band).toBeEnabled();
             expect(band).toHaveValue(String(values[index]));
+        }
+    });
+
+    it('shows lamp keys off under Spring, keeps their stored values, and shows them on again on Plate', async () => {
+        const panel = render(<ProofChamberPanel deviceId="a" />);
+        const controls = within(panel.container);
+        const algorithms = within(controls.getByRole('group', { name: 'Reverb algorithm' }));
+        const stored = () => trackStore.value?.tracks[0]?.devices[0]?.parameterValues;
+        fireEvent.click(controls.getByRole('button', { name: 'Freeze' }));
+        await waitFor(() => expect(stored()?.freeze).toBe(1));
+        const keys = ['Freeze', 'Shimmer', 'Saturation'].map((name) => controls.getByRole('button', { name }));
+        for (const key of keys) {
+            expect(key).toHaveAttribute('aria-pressed', 'true');
+        }
+
+        fireEvent.click(algorithms.getByRole('button', { name: 'Spring' }));
+        await waitFor(() => expect(stored()?.algorithm).toBe(3));
+        for (const key of keys) {
+            expect(key).toHaveAttribute('aria-pressed', 'false');
+            expect(key).toHaveAttribute('aria-disabled', 'true');
+            fireEvent.click(key);
+        }
+
+        fireEvent.click(algorithms.getByRole('button', { name: 'Plate' }));
+        await waitFor(() => expect(stored()?.algorithm).toBe(0));
+        expect(stored()).toMatchObject({ freeze: 1, shimmer: 1, saturation: 1 });
+        for (const key of keys) {
+            expect(key).toHaveAttribute('aria-pressed', 'true');
+            expect(key).not.toHaveAttribute('aria-disabled');
         }
     });
 
@@ -235,8 +265,7 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
                 payload: { deviceId: 'a', paramId: 'algorithm', value: 6 },
             });
         });
-        const panel = render(<ProofChamberPanel deviceId="a" />);
-        openSection(panel.container, 'Decay EQ');
+        render(<ProofChamberPanel deviceId="a" />);
 
         const band = screen.getByRole('slider', { name: 'Decay EQ Mid' });
         expect(band).toHaveValue('1.75');

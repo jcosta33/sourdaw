@@ -12,7 +12,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../useCases/addTrack', () => ({ addTrack: mocks.addTrack }));
 vi.mock('../../useCases/getTrackStoreState', () => ({ getTrackStoreState: mocks.getTrackStoreState }));
 vi.mock('../../useCases/clip/addClip', () => ({ addClip: mocks.addClip }));
-vi.mock('#/modules/MIDI/useCases', () => ({ serializeMidiStateForClips: mocks.serializeMidiStateForClips }));
+vi.mock('#/modules/MIDI/useCases', () => ({
+    getNotesForClip: vi.fn(() => []),
+    serializeMidiStateForClips: mocks.serializeMidiStateForClips,
+}));
 
 import { handleAddClip } from '../clip/handleAddClip';
 import { handleAddTrack } from '../track/handleAddTrack';

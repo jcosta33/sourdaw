@@ -39,6 +39,7 @@ function play(startFrame: number) {
             sampleRate: 48000,
             ready: Promise.resolve(),
             isSounding: vi.fn(() => true),
+            prepareBufferReplacement: vi.fn(() => ({ commit: vi.fn(), cancel: vi.fn() })),
             replaceBuffer: vi.fn(),
             openOverdubPreview: vi.fn(() => ({
                 prepare: vi.fn().mockResolvedValue(undefined),
@@ -77,20 +78,24 @@ describe('LoopSlotProgressReadout', () => {
         context.currentTime = 12000 / 48000;
         const view = render(<LoopSlotProgressReadout slot={slot} numerator={4} discretePlayheadPosition={10} />);
         const progress = screen.getByTestId('loop-slot-progress');
-        expect(progress).toHaveTextContent('1.1 0 passes');
+        // Position, the count drawn for sight, and the same count in words for a screen reader.
+        const parts = () => Array.from(progress.children, (part) => part.textContent);
+        expect(parts()).toEqual(['1.1', '×0', '0 passes']);
         tick(36000);
-        expect(progress).toHaveTextContent('1.3 0 passes');
+        expect(parts()).toEqual(['1.3', '×0', '0 passes']);
         tick(60000);
-        expect(progress).toHaveTextContent('1.1 1 pass');
+        expect(parts()).toEqual(['1.1', '×1', '1 pass']);
         tick(108000);
-        expect(progress).toHaveTextContent('1.1 2 passes');
+        expect(parts()).toEqual(['1.1', '×2', '2 passes']);
+        expect(screen.getByText('×2')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByText('2 passes')).not.toHaveAttribute('aria-hidden');
         const stopped = { ...slot, state: 'stopped' as const };
         loopSlotAudio.delete(slot.id);
         view.rerender(<LoopSlotProgressReadout slot={stopped} numerator={4} discretePlayheadPosition={10} />);
-        expect(progress).toHaveTextContent('1.3');
+        expect(parts()).toEqual(['1.3']);
         play(120000);
         context.currentTime = 120000 / 48000;
         view.rerender(<LoopSlotProgressReadout slot={slot} numerator={4} discretePlayheadPosition={10} />);
-        expect(progress).toHaveTextContent('1.1 0 passes');
+        expect(parts()).toEqual(['1.1', '×0', '0 passes']);
     });
 });

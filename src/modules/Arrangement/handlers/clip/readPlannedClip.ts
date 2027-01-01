@@ -136,7 +136,7 @@ function planEarlierActions(clip: Clip, context: HandlerValidationContext): Clip
 }
 
 function readPrefixClip(clipId: string, context: HandlerValidationContext): Clip | undefined {
-    return projectClipReplayPrefix(context.actions.slice(0, context.actionIndex))
+    return projectClipReplayPrefix(context.actions.slice(0, context.actionIndex), undefined, context)
         ?.tracks?.flatMap((track) => track.clips)
         .find((candidate) => candidate.id === clipId);
 }

@@ -33,6 +33,7 @@ import { type NativeStripLanePolicy } from './resolveNativeStripLanes';
 import { resolvePrintReachability } from './resolvePrintReachability';
 import { type OfflineRenderContext } from './resolveRenderContext';
 import { type OfflineRenderGateModulator, selectOfflineRenderEngine } from './selectOfflineRenderEngine';
+import { subgraphAudioTracks } from './subgraphAudioTracks';
 import { type OfflineScheduleTally } from './types';
 
 type CapturedSubgraphInput = Awaited<ReturnType<typeof captureSubgraphRenderInput>>['captured'];
@@ -41,6 +42,7 @@ type NativeScheduling = NonNullable<Parameters<typeof renderOfflineWithNativeEng
 type RenderNativeSubgraphOfflineInput = Readonly<{
     targetTrackId: string;
     renderTracks: readonly Track[];
+    midiOnlyTrackIds?: readonly string[];
     printTrackIds: readonly string[];
     includeInserts: boolean;
     includeAutomation: boolean;
@@ -88,21 +90,32 @@ type ExecuteNativeSubgraphInput = Readonly<{
 
 type NativeSubgraphRenderOutput = Readonly<{ rawBuffer: AudioBuffer; tally: OfflineScheduleTally }>;
 
-function buildNativeSubgraphTracks(input: RenderNativeSubgraphOfflineInput): Track[] {
-    return input.renderTracks.map((track) => {
-        const isTarget = track.id === input.targetTrackId;
-        const projected = projectStripTrack({
-            track,
-            isTarget,
-            includeInserts: input.includeInserts,
-            includeAutomation: input.includeAutomation,
-            targetMixer: input.targetMixer,
-        });
-        if (!isTarget || input.includeSends) {
-            return projected;
-        }
-        return { ...projected, sends: [] };
+function projectNativeSubgraphTrack(input: RenderNativeSubgraphOfflineInput, track: Track): Track {
+    const isTarget = track.id === input.targetTrackId;
+    const projected = projectStripTrack({
+        track,
+        isTarget,
+        includeInserts: input.includeInserts,
+        includeAutomation: input.includeAutomation,
+        targetMixer: input.targetMixer,
     });
+    if (!isTarget || input.includeSends) {
+        return projected;
+    }
+    return { ...projected, sends: [] };
+}
+
+function buildNativeSubgraphTracks(input: RenderNativeSubgraphOfflineInput): Track[] {
+    return subgraphAudioTracks(input.renderTracks, input.targetTrackId, input.midiOnlyTrackIds).map((track) =>
+        projectNativeSubgraphTrack(input, track)
+    );
+}
+
+function buildNativeMidiProgrammeTracks(input: RenderNativeSubgraphOfflineInput): Track[] | undefined {
+    if (!input.midiOnlyTrackIds || input.midiOnlyTrackIds.length === 0) {
+        return undefined;
+    }
+    return input.renderTracks.map((track) => projectNativeSubgraphTrack(input, track));
 }
 
 function resolveSubgraphScheduling(input: RenderNativeSubgraphOfflineInput): NativeScheduling {
@@ -110,7 +123,10 @@ function resolveSubgraphScheduling(input: RenderNativeSubgraphOfflineInput): Nat
     if (input.capturedInput === null) {
         const session = input.source?.session ?? captureOfflineRenderSessionSource();
         base = {
-            ...captureOfflineSchedulingInput(input.renderTracks, input.source?.project),
+            ...captureOfflineSchedulingInput(
+                subgraphAudioTracks(input.renderTracks, input.targetTrackId, input.midiOnlyTrackIds),
+                input.source?.project
+            ),
             modulators: session.modulators,
         };
     } else {
@@ -134,7 +150,8 @@ function readSubgraphLoadedInstanceIds(input: RenderNativeSubgraphOfflineInput):
 }
 
 function resolveSubgraphContributors(input: RenderNativeSubgraphOfflineInput): SubgraphContributors {
-    const { latency, renderTracks, targetTrackId, includeSends, projectTracks } = input;
+    const { latency, targetTrackId, includeSends, projectTracks } = input;
+    const renderTracks = subgraphAudioTracks(input.renderTracks, targetTrackId, input.midiOnlyTrackIds);
     const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({ tracks: renderTracks, routes: latency.routes });
     const honorMutedTrackIds = resolveMuteHonoringTrackIds(wiredDetectorRoutes);
     const printedTrackIds = new Set([targetTrackId, ...input.printTrackIds]);
@@ -160,7 +177,7 @@ function resolveSubgraphContributors(input: RenderNativeSubgraphOfflineInput): S
 
 function automatedSubgraphTrackIds(input: RenderNativeSubgraphOfflineInput): Set<string> {
     const ids = new Set<string>();
-    for (const track of input.renderTracks) {
+    for (const track of subgraphAudioTracks(input.renderTracks, input.targetTrackId, input.midiOnlyTrackIds)) {
         if (track.id !== input.targetTrackId || input.includeAutomation) {
             ids.add(track.id);
         }
@@ -197,7 +214,7 @@ function subgraphTrackReceivesLayers(input: RenderNativeSubgraphOfflineInput, tr
 function selectSubgraphGateLayers(input: RenderNativeSubgraphOfflineInput) {
     const layers = input.capturedInput?.adjustmentLayers ?? readOfflineAdjustmentLayerSnapshot();
     const allTrackIds = input.projectTracks.map((track) => track.id);
-    const receivingTrackIds = input.renderTracks
+    const receivingTrackIds = subgraphAudioTracks(input.renderTracks, input.targetTrackId, input.midiOnlyTrackIds)
         .filter((track) => subgraphTrackReceivesLayers(input, track.id))
         .map((track) => track.id);
     return layers.filter(
@@ -321,6 +338,8 @@ async function executeNativeSubgraphRender(
             projectPpqEndpoints,
             resolveTempoAtBeat,
             renderableTracks: nativeTracks,
+            midiProgrammeTracks: buildNativeMidiProgrammeTracks(input),
+            honorMuted: false,
             projectTracks: input.projectTracks,
             scheduledTracks: nativeTracks,
             contributingTrackIds: contributors.contributingTrackIds,
@@ -411,6 +430,7 @@ export async function renderNativeSubgraphOffline(
         frameCount,
         renderableTracks: nativeTracks,
         scheduledTracks: nativeTracks,
+        midiProgrammeTracks: buildNativeMidiProgrammeTracks(input),
         gainEnvelopes: scheduling.gainEnvelopes,
         sidechainRoutes: input.latency.routes,
         modulators: selectSubgraphGateModulators(input, scheduling.modulators),

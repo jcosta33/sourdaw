@@ -148,7 +148,11 @@ describe('TransportControls', () => {
         renderWithTooltip(<TransportControls {...defaultProps} {...props} />);
         const toggle = screen.getByRole('button', { name, pressed: on });
 
-        expect(latchKeyPaint(toggle)).toEqual({ ...expectedLatchKey({ light: 'lit', on }), line: false });
+        // A tall key has room for the dot, so its icon keeps its own colour.
+        expect(latchKeyPaint(toggle)).toEqual({
+            ...expectedLatchKey({ light: 'lit', on }),
+            marks: ['daw-lamp-over'],
+        });
         expect(toggle).toHaveClass('daw-lamp-over', 'h-9', 'w-8');
     });
 
@@ -216,8 +220,8 @@ describe('TransportControls', () => {
             fills: ['bg-primary'],
             lit: false,
             plain: false,
-            line: false,
-            lamps: [],
+            marks: [],
+            label: [],
         });
         expect(play).toHaveClass('daw-brass', 'data-[active=true]:daw-brass-pressed');
         expect(play).toHaveAttribute('data-active', String(isPlaying));
@@ -280,13 +284,16 @@ describe('TransportControls', () => {
             { state: 'recording', anyTrackArmed: true, isRecording: true, drawn: false },
             { state: 'nothing armed', anyTrackArmed: false, isRecording: false, drawn: false },
         ])('is reached by the stylesheet armed edge when $state: $drawn', ({ anyTrackArmed, isRecording, drawn }) => {
-            // The default edge and the forced-colours one.
-            const armedRules = stylesheetRules().filter(({ declarations }) =>
-                declarations.some(
-                    ({ property, value }) =>
-                        (property === 'outline' && value === '1px solid var(--color-record-outline)') ||
-                        (property === 'border' && value === '2px solid CanvasText')
-                )
+            // The transport key's default edge and the forced-colours one.
+            const armedSelector = '.transport-bar__primary > [data-armed]';
+            const armedRules = stylesheetRules().filter(
+                ({ selector, declarations }) =>
+                    selector === armedSelector &&
+                    declarations.some(
+                        ({ property, value }) =>
+                            (property === 'outline' && value === '1px solid var(--color-record-outline)') ||
+                            (property === 'border' && value === '2px solid CanvasText')
+                    )
             );
             expect(armedRules).toHaveLength(2);
 
@@ -452,7 +459,21 @@ describe('TransportControls', () => {
             openPlaybackOptions();
             const slider = screen.getByLabelText('Metronome volume: 50%');
             fireEvent.keyDown(slider, { key: 'ArrowRight' });
-            expect(mocks.setMetronomeVolume).toHaveBeenCalled();
+            expect(mocks.setMetronomeVolume).toHaveBeenCalledWith(0.51);
+        });
+
+        it('opens with the displayed percentage and commits typed percentages as normalized volume', () => {
+            renderWithTooltip(<TransportControls {...defaultProps} />);
+            openPlaybackOptions();
+            const slider = screen.getByRole('slider', { name: 'Metronome volume: 80%' });
+
+            fireEvent.doubleClick(slider);
+            const entry = within(slider).getByRole('textbox');
+            expect(entry).toHaveValue('80');
+            fireEvent.change(entry, { target: { value: '30' } });
+            fireEvent.keyDown(entry, { key: 'Enter' });
+
+            expect(mocks.setMetronomeVolume).toHaveBeenCalledExactlyOnceWith(0.3);
         });
     });
 

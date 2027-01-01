@@ -160,15 +160,15 @@ test('app MP3 save preserves exact decoded length and both edge markers', async 
         await expect(dialog).toBeVisible();
         await dialog.getByLabel('Auto-detect').setChecked(false);
         await dialog.getByLabel('Tail seconds').fill('0');
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
-        await dialog.getByLabel('Output channels').selectOption('2');
-        await dialog.getByRole('button', { name: 'Off', exact: true }).click();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'Stereo', exact: true }).check();
+        await dialog.getByRole('radio', { name: 'Off', exact: true }).click();
         await dialog.getByTestId('export-format-mp3').click();
         await dialog.getByTestId('export-format-wav').click();
-        await dialog.getByRole('button', { name: '192k', exact: true }).click();
-        await expect(dialog.getByTestId('export-format-mp3')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'false');
+        await dialog.getByRole('radio', { name: '192k', exact: true }).click();
+        await expect(dialog.getByTestId('export-format-mp3')).toBeChecked();
+        await expect(dialog.getByTestId('export-format-wav')).not.toBeChecked();
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
         await expect(dialog.getByText(/Export complete/)).toBeVisible({ timeout: 120000 });
         await capture.waitForClose();
@@ -184,7 +184,7 @@ test('app MP3 save preserves exact decoded length and both edge markers', async 
                 expectMarker(samples, marker, channel);
             }
         }
-        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
     } finally {
         await capture.dispose();
     }

@@ -4,6 +4,7 @@ import { Row, Stack } from '#/components/layout';
 import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { getPendingAudioClipPreviewSource } from '#/modules/AiRuntime/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { transportStore, playheadPositionRef, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
@@ -37,10 +38,13 @@ import { ClipContextMenu } from './ClipContextMenu';
 import { PendingGainAutomationOverlay } from './PendingGainAutomationOverlay';
 import { PendingMidiClipOverlay } from './PendingMidiClipOverlay';
 import { PresenceOverlayHost } from './PresenceOverlayHost';
+import { TimelineCanvas } from './TimelineCanvas';
 import { TimelineEmptyMenu } from './TimelineEmptyMenu';
 import { TimelineVScrollbar } from './TimelineVScrollbar';
 
 const GPU_LOSS_FALLBACK_WINDOW_MS = 10_000;
+const pendingAudioClipSource = getPendingAudioClipPreviewSource();
+
 const DIRTY_STORES: readonly { subscribe: (listener: () => void) => () => void }[] = [
     transportStore,
     timelineViewStore,
@@ -289,6 +293,7 @@ export const TimelineSurface = (): ReactElement => {
         markDirtyRef.current = markDirty;
 
         const unsubs = DIRTY_STORES.map((store) => store.subscribe(markDirty));
+        unsubs.push(pendingAudioClipSource.subscribeReact(markDirty));
         unsubs.push(
             automationStore.subscribe(() => {
                 if (timelineEditingStore.value?.automationVisibility === 'overlay') {
@@ -409,7 +414,7 @@ export const TimelineSurface = (): ReactElement => {
                     lastPlayheadBeat = playheadBeat;
                     lastFrameWasPlaying = isPlaying;
 
-                    const model = buildTimelineRenderModel();
+                    const model = buildTimelineRenderModel(undefined, undefined, pendingAudioClipSource.getSnapshot());
                     renderer.render(model);
                 }
             };
@@ -436,7 +441,7 @@ export const TimelineSurface = (): ReactElement => {
             // flag would only trigger a redraw on the NEXT animation frame,
             // leaving the canvas blank for one frame.
             if (rendererRef.current) {
-                const model = buildTimelineRenderModel();
+                const model = buildTimelineRenderModel(undefined, undefined, pendingAudioClipSource.getSnapshot());
                 rendererRef.current.render(model);
                 dirty = false;
             }
@@ -465,6 +470,7 @@ export const TimelineSurface = (): ReactElement => {
             ref={containerRef}
             id={containerId}
             className="relative flex-1 overflow-hidden"
+            data-onboarding="timeline"
             style={{ minHeight: timelineMinimumHeight }}
             onDragOver={(e) => {
                 e.preventDefault();
@@ -507,28 +513,11 @@ export const TimelineSurface = (): ReactElement => {
                     </Row>
                 </Row>
             ) : null}
-            <canvas
+            <TimelineCanvas
                 key={canvasGeneration}
-                ref={canvasRef}
-                // `peer`: while it is pressed, the vertical scrollbar's thumb takes no pointer.
-                className="peer absolute inset-0 touch-none"
-                style={{ cursor: interactions.getCursor() }}
-                aria-label="Timeline editor surface"
-                aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."
-                tabIndex={0}
-                onMouseDown={(e) => {
-                    closeContextMenu();
-                    interactions.handleMouseDown(e);
-                }}
-                onMouseMove={interactions.handleMouseMove}
-                onMouseUp={interactions.handleMouseUp}
-                onMouseLeave={interactions.handleMouseLeave}
-                onDoubleClick={interactions.handleDoubleClick}
-                onContextMenu={interactions.handleContextMenu}
-                onPointerDown={interactions.handlePointerDown}
-                onPointerMove={interactions.handlePointerMove}
-                onPointerUp={interactions.handlePointerUp}
-                onPointerCancel={interactions.handlePointerCancel}
+                canvasRef={canvasRef}
+                interactions={interactions}
+                closeContextMenu={closeContextMenu}
             />
 
             <PresenceOverlayHost

@@ -3,7 +3,14 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { cleanupFailureReason, readCleanupStatusState, runCleanup, type CleanupRecord } from './cleanupLanes.ts';
+import {
+    cleanupFailureReason,
+    readCleanupStatusState,
+    runReconcileCleanupRecord,
+    retryQueuedCleanup,
+    runCleanup,
+    type CleanupRecord,
+} from './cleanupLanes.ts';
 import { readCustomLaneId } from './customLanePath.ts';
 import {
     assertTrustedImportClosure,
@@ -27,7 +34,7 @@ type StatusContext = { root: string; backoff: number; now: number };
 const PRESERVE_CUSTODY = 'preserve and ask the lane owner to reconcile custody';
 
 function retryAction(record: CleanupRecord, lane: Worktree | undefined, context: StatusContext): string {
-    if (record.status === 'removed' || lane === undefined || lane.prunable) {
+    if (record.status === 'removed' || record.status === 'reconciled' || lane === undefined || lane.prunable) {
         return PRESERVE_CUSTODY;
     }
     if (lane.locked && lane.lockReason !== AUTHOR_LOCK_REASON) {
@@ -96,6 +103,8 @@ function reportCleanupStatus(primaryRoot: string): void {
         let action = observedAction;
         if (record.status === 'removed') {
             action = 'saved record removed; preserve any current path and reconcile custody';
+        } else if (record.status === 'reconciled') {
+            action = 'terminal reconciliation retained; preserve any current path and reconcile custody';
         }
         let registration = 'unregistered';
         if (lane !== undefined) {
@@ -118,14 +127,23 @@ async function main(): Promise<number> {
             reportCleanupStatus(primaryRoot);
             return 0;
         }
-        if (args.length > 0) {
-            throw new Error('usage: pnpm lane:cleanup [--status]');
+        const retryQueued = args.length === 1 && args[0] === '--retry-queued';
+        const reconcileKey = args[0] === '--reconcile' && args.length === 2 ? args[1] : undefined;
+        if (args.length > 0 && !retryQueued && reconcileKey === undefined) {
+            throw new Error('usage: pnpm lane:cleanup [--status|--retry-queued|--reconcile <record-key>]');
         }
         // `lane:cleanup` refuses unless its whole relative-import closure matches origin/main. The
         // check runs after the module graph is evaluated, so it guards the modules' behaviour, not
         // their import-time side effects.
         assertTrustedImportClosure(fileURLToPath(import.meta.url), primaryRoot, snapshotImportSpecifiers);
-        await runCleanup(primaryRoot);
+        if (retryQueued) {
+            await retryQueuedCleanup(primaryRoot);
+        } else if (reconcileKey !== undefined) {
+            const outcome = runReconcileCleanupRecord(primaryRoot, reconcileKey);
+            console.log(`${outcome.status} ${quoteStatus(outcome.lane)}: ${quoteStatus(outcome.reason)}`);
+        } else {
+            await runCleanup(primaryRoot);
+        }
         return 0;
     } catch (error) {
         const reason = cleanupFailureReason(error);

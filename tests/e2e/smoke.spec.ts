@@ -15,6 +15,7 @@ import {
     wait_for_workspace_ready,
 } from './e2eUtils';
 import { attach_first_paint_console, first_paint_boot_progress } from './firstPaintDiagnostics';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 import type { FirstPaintBootProgress } from './firstPaintDiagnostics';
 
@@ -24,8 +25,8 @@ const MAX_SCHEDULED_OSCILLATOR_LEAD_SECONDS = 0.1;
 const MANUAL_SAVE_PREFERENCES = superjsonStringify({ autoSave: false });
 const CRDT_MODULE_DOCUMENT = '/src/modules/CrdtDocument/models/CrdtRootLineage.ts';
 const CRDT_DATABASE_NAME = 'sourdaw-crdt-docs';
-// Mirrors the app's private project storage names: the adapter's database and store names, the
-// recent-projects key, and the directory-binding schema.
+// The fresh-realm setup reads the app's recent-project index from localStorage and clears its saved
+// project record and last folder binding from IndexedDB; these names must match that storage.
 const PROJECT_DATABASE_NAME = 'sourdaw-projects';
 const PROJECT_STORE_NAME = 'projects';
 const RECENT_PROJECTS_KEY = 'sourdaw-recent-projects';
@@ -258,10 +259,7 @@ async function createPlayableMidiClip(page: Page): Promise<Locator> {
     await expect(pianoRoll).toBeVisible();
     await openBottomTab(page, 'Editor');
 
-    const paint = page.getByRole('button', { name: 'Toggle paint mode' });
-    if ((await paint.getAttribute('aria-pressed')) !== 'true') {
-        await paint.click();
-    }
+    await pianoRollTool(page, 'Paint').click();
     await pianoRoll.click({ position: { x: 40, y: 130 } });
     await expect(page.getByTestId('selected-clip-note-count')).toHaveText('1 note');
     return pianoRoll;
@@ -618,8 +616,8 @@ async function clearCrdtDatabase(page: Page): Promise<void> {
 async function recentProjectKey(page: Page, name: string): Promise<string> {
     return page.evaluate(
         ({ name, recentProjectsKey }) => {
-            // The project adapter stores the list through superjson, so the entry array is
-            // `{ json: [...] }`; a raw array stays readable for completeness.
+            // The app persists the recent-projects index with superjson, which
+            // wraps the entry array as `{ json: [...] }`.
             const raw = localStorage.getItem(recentProjectsKey);
             const stored: unknown = raw === null ? null : JSON.parse(raw);
             const entries: unknown =

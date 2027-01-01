@@ -355,6 +355,62 @@ describe('syncCrumbsNativeInstances', () => {
         }
     });
 
+    it('cancels a waiting sample when another retirement starts before the successor projects', async () => {
+        const disposeAccess = configureCrumbsSampleProjectAccess(() => 2);
+        try {
+            stop = syncCrumbsNativeInstances();
+            projectWithCrumbs({ modeOnly: true });
+            await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+            retireCrumbsProjectSessions();
+            const request = loadSampleFromPath(DEVICE, '/samples/b.wav');
+            retireCrumbsProjectSessions();
+            await request;
+            expect(loadSampleMock).not.toHaveBeenCalled();
+        } finally {
+            disposeAccess();
+        }
+    });
+
+    it('cancels a waiting sample when the sync is disposed before the successor projects', async () => {
+        const disposeAccess = configureCrumbsSampleProjectAccess(() => 2);
+        try {
+            stop = syncCrumbsNativeInstances();
+            projectWithCrumbs({ modeOnly: true });
+            await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+            retireCrumbsProjectSessions();
+            const request = loadSampleFromPath(DEVICE, '/samples/b.wav');
+            stop();
+            stop = undefined;
+            await request;
+            expect(loadSampleMock).not.toHaveBeenCalled();
+        } finally {
+            disposeAccess();
+        }
+    });
+
+    it('marks the successor session loading while the requested sample decodes', async () => {
+        const decode = Promise.withResolvers<CrumbsLoadResult>();
+        loadSampleMock.mockReturnValueOnce(decode.promise);
+        const disposeAccess = configureCrumbsSampleProjectAccess(() => 2);
+        try {
+            stop = syncCrumbsNativeInstances();
+            projectWithCrumbs({ modeOnly: true });
+            await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+            retireCrumbsProjectSessions();
+            projectWithCrumbs({ modeOnly: true });
+            finishProjectProjection();
+            const request = loadSampleFromPath(DEVICE, '/samples/b.wav');
+            await vi.waitFor(() => expect(loadSampleMock).toHaveBeenCalledExactlyOnceWith(DEVICE, '/samples/b.wav'));
+            expect(crumbsStore.value?.[DEVICE]?.isLoading).toBe(true);
+            decode.resolve(loadedSample());
+            await request;
+            expect(crumbsStore.value?.[DEVICE]?.isLoading).toBe(false);
+        } finally {
+            decode.resolve(loadedSample());
+            disposeAccess();
+        }
+    });
+
     it('only dispatches the latest sample requested while the successor opens', async () => {
         const disposeAccess = configureCrumbsSampleProjectAccess(() => 2);
         const destroy = Promise.withResolvers<void>();

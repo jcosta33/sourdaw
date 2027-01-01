@@ -317,7 +317,7 @@ async function acquire(
         }
         return pair;
     });
-    if (ordinaryPairs.some((pair) => pair === null)) {
+    if (ordinaryPairs.includes(null)) {
         await transactionSettlement;
         return { status: 'superseded' as const };
     }

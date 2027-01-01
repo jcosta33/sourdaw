@@ -10,6 +10,7 @@ import {
     completeMixAnalysis,
     getAgentCapabilityCatalog,
     failMixAnalysis,
+    initDiscardedUndoTracking,
     initializeVoiceInputAvailability,
     recoverInterruptedAgentRuns,
     recoverRetainedSectionRenderEffects,
@@ -124,6 +125,7 @@ import {
     openSharedProject,
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
+import { loopStationProjectRevisionStore } from '#/modules/SessionLauncher/stores';
 import { resetLoopStationForProject, stopLoopsForRemovedTrack } from '#/modules/SessionLauncher/useCases';
 import { setSetlistEventBus } from '#/modules/Setlist/useCases';
 import {
@@ -163,6 +165,7 @@ import { initHostedPluginTouchRecording } from './initHostedPluginTouchRecording
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
 import { initYeastRackReachability } from './initYeastRackReachability';
+import { installExternalFileDropGuard } from './installExternalFileDropGuard';
 import { registerCommandPorts } from './registerCommandPorts';
 import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
@@ -320,6 +323,7 @@ function configureProjectTimeAndIdentity(): void {
 
 function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => void): void {
     const stopWindowVisibility = startWindowVisibilityObservation();
+    const disposeExternalFileDropGuard = installExternalFileDropGuard();
 
     function disposeYeastRealtimeBridge(): void {
         disposeWebMidiRealtimeProcessor();
@@ -343,6 +347,7 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger });
     import.meta.hot?.dispose(() => {
         stopWindowVisibility();
+        disposeExternalFileDropGuard();
         disposeGlobalErrorHandlers();
         window.removeEventListener('beforeunload', handleBeforeUnload);
         disposeYeastRealtimeBridge();
@@ -509,11 +514,12 @@ function startProjectObservers(): void {
     initTimelineViewReconciliation();
     initElasticEditorSelectionFollow();
     initYeastRackReachability();
+    initDiscardedUndoTracking();
 
     // Registered for the life of the process, so deadline-evidence reading has
     // main-thread long-task coverage from startup regardless of what is mounted.
     startMainThreadLongTaskObservation();
-    initProjectDirtyTracking();
+    initProjectDirtyTracking(loopStationProjectRevisionStore.subscribe);
     initMissingMediaTracking();
     initGrooveTemplateDirtyTracking();
     // Edits made inside a hosted plugin's own editor never pass through this app,

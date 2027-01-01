@@ -20,7 +20,7 @@ export function withBriefTrackRoles(
         if (roles.length === 0) {
             return track;
         }
-        const supported = roles.every((role) => CANONICAL_ROLE_OPTIONS.some((option) => option === role));
+        const supported = roles.every((role) => (CANONICAL_ROLE_OPTIONS as readonly string[]).includes(role));
         if (!supported) {
             return {
                 ...track,

@@ -399,6 +399,7 @@ const controllerRestoresByActionType: {
     searchSamples: noControllerRestores,
     createCompGroup: noControllerRestores,
     togglePunchRecording: noControllerRestores,
+    editLoopStationSlot: noControllerRestores,
     toggleLoopRecord: noControllerRestores,
     triggerScene: noControllerRestores,
     nextSetlistItem: noControllerRestores,

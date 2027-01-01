@@ -16,7 +16,6 @@ test.describe('Chord track content', () => {
         test.setTimeout(60000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'Pop Song' }).click();
         await wait_for_workspace_ready(page);
 
@@ -27,7 +26,7 @@ test.describe('Chord track content', () => {
         // Adding is offered by the track's options key.
         await chord_track.hover();
         await page.getByRole('button', { name: 'Chord track options' }).click();
-        await expect(page.getByRole('menuitem', { name: 'Add chord', exact: true })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Add Chord…', exact: true })).toBeVisible();
     });
 });
 

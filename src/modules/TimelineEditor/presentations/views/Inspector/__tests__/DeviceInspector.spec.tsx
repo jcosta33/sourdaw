@@ -59,13 +59,21 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
     InspectorDetailHeader: ({
         title,
         onBack,
+        parentName,
+        kind,
+        color,
         actions,
     }: {
         title: React.ReactNode;
         onBack: () => void;
+        parentName?: string;
+        kind?: string;
+        color?: string;
         actions?: React.ReactNode;
     }) => (
-        <div data-testid="inspector-header">
+        <div data-testid="inspector-header" data-color={color}>
+            <div data-testid="header-parent">{parentName}</div>
+            <div data-testid="header-kind">{kind}</div>
             <div data-testid="header-title">{title}</div>
             <button data-testid="back-btn" onClick={onBack}>
                 Back
@@ -73,6 +81,16 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
             {actions ? <div data-testid="header-actions">{actions}</div> : null}
         </div>
     ),
+}));
+
+vi.mock('../../../hooks/useTracks', () => ({
+    useTracks: () => ({
+        tracks: [
+            { id: 'track-1', name: 'Dub Chords', kind: 'midi', color: '#ff0000' },
+            { id: 'master', name: 'Master', kind: 'master', color: '#0000ff' },
+        ],
+        selectedTrackId: 'track-1',
+    }),
 }));
 
 vi.mock('#/components/daw/MechanicalSwitch', () => ({
@@ -135,11 +153,27 @@ describe('DeviceInspector', () => {
         expect(screen.getByText('Test Device')).toBeInTheDocument();
     });
 
+    it('heads the device with the name of the track it sits on', () => {
+        render(<DeviceInspector device={makeDevice()} trackId="track-1" onBack={mockOnBack} />);
+        expect(screen.getByTestId('header-parent')).toHaveTextContent('Dub Chords');
+    });
+
+    it('hands the track colour to the header of a device on an ordinary track', () => {
+        render(<DeviceInspector device={makeDevice()} trackId="track-1" onBack={mockOnBack} />);
+        expect(screen.getByTestId('inspector-header')).toHaveAttribute('data-color', '#ff0000');
+    });
+
+    it('hands no colour to the header of a device on the master track', () => {
+        render(<DeviceInspector device={makeDevice()} trackId="master" onBack={mockOnBack} />);
+        expect(screen.getByTestId('header-parent')).toHaveTextContent('Master');
+        expect(screen.getByTestId('inspector-header')).not.toHaveAttribute('data-color');
+    });
+
     it('keeps device navigation and bypass visible above scrolling parameters', () => {
         render(<DeviceInspector device={makeDevice()} trackId="track-1" onBack={mockOnBack} />);
         const header = screen.getByTestId('device-inspector-header');
 
-        expect(header).toHaveClass('sticky', 'top-0', 'bg-surface-tray');
+        expect(header).toHaveClass('sticky', 'top-0', 'bg-(--surface-plate-top)', 'border-b', 'border-border-soft');
         expect(header).toContainElement(screen.getByTestId('back-btn'));
         expect(header).toContainElement(screen.getByTestId('mechanical-switch'));
     });
@@ -488,6 +522,12 @@ describe('DeviceInspector external plugin', () => {
         pluginScanStore.set(defaultPluginScanState);
         externalPluginActivationStore.set(defaultExternalPluginActivationState);
         externalPluginParameterStore.set(defaultExternalPluginParameterState);
+    });
+
+    it('titles a scanned plugin with its format', () => {
+        seedPlugin(scannedReverb({ format: 'vst3' }), 'active');
+        render(<DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />);
+        expect(screen.getByTestId('header-kind')).toHaveTextContent('VST3');
     });
 
     it('points at the Open editor control and lists the published parameters when the plugin has an editor and is active', () => {

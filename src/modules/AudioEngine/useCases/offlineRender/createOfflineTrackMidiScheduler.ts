@@ -13,6 +13,7 @@ import {
     type OfflineMidiProbabilitySelector,
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflineYeastMidiProcessor } from '../../repositories/offlineScheduler/offlineYeastMidiProcessorState';
+import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRangeSemitones';
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
 
@@ -68,6 +69,7 @@ type CreateOfflineTrackMidiSchedulerInput = {
     selectMidiEventProbability: OfflineMidiProbabilitySelector;
     projectClipControllers?: OfflineClipControllerProjector | null;
     checkCallerAbort: () => void;
+    withheldPadIndexes: ReadonlySet<number>;
 };
 
 type OfflineTrackMidiSchedulerContext = CreateOfflineTrackMidiSchedulerInput & {
@@ -144,8 +146,12 @@ function projectChannelBendMoves({
     if (!projector) {
         return [];
     }
-    const clipsForBend = clips.flatMap<OfflineChannelBendClip>(({ clip }) => {
-        if (clip.type !== 'midi' || clip.muted) {
+    const clipsForBend = clips.flatMap<OfflineChannelBendClip>(({ clip, sourceTrack }) => {
+        if (
+            clip.type !== 'midi' ||
+            clip.muted ||
+            sourceTrack.devices.some((device) => isMidiTransformDevice(device.type))
+        ) {
             return [];
         }
         const source = clip.midiTakeSource;
@@ -180,23 +186,40 @@ function projectChannelBendMoves({
     });
 }
 
+// Toaster selects a sound by pad: fixed children use their canonical sibling
+// index, while direct parent clips use the supported GM banks. MIDI 60 remains
+// the neutral tuning reference in both live and offline scheduling.
+function resolveInstrumentToasterPad(
+    target: OfflineTrackNoteTargets,
+    withheldPadIndexes: ReadonlySet<number>,
+    note: ScheduledMidiNote
+): number | null {
+    let toasterPadIndex = note.toasterPadIndex;
+    if (!target.isToaster) {
+        return toasterPadIndex;
+    }
+    if (toasterPadIndex < 0) {
+        const resolvedPad = resolveToasterPadIndex(note.pitch);
+        if (resolvedPad === null) {
+            return null;
+        }
+        toasterPadIndex = resolvedPad;
+    }
+    if (withheldPadIndexes.has(toasterPadIndex)) {
+        return null;
+    }
+    return toasterPadIndex;
+}
+
 function scheduleInstrumentNote(
     context: OfflineTrackMidiSchedulerContext,
     note: ScheduledMidiNote,
     { startTime, endTime, duration }: ScheduleNoteTiming
 ): boolean {
     const target = context.target;
-    // Toaster selects a sound by pad: fixed children use their
-    // canonical sibling index, while direct parent clips use the
-    // supported GM banks. MIDI 60 remains the neutral tuning
-    // reference in both live and offline scheduling.
-    let toasterPadIndex = note.toasterPadIndex;
-    if (target.isToaster && toasterPadIndex < 0) {
-        const resolvedPad = resolveToasterPadIndex(note.pitch);
-        if (resolvedPad === null) {
-            return false;
-        }
-        toasterPadIndex = resolvedPad;
+    const toasterPadIndex = resolveInstrumentToasterPad(target, context.withheldPadIndexes, note);
+    if (toasterPadIndex === null) {
+        return false;
     }
     let instrumentPitch = note.pitch;
     if (target.isToaster) {

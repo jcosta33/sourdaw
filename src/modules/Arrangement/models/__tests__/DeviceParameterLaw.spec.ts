@@ -393,12 +393,18 @@ describe('quantiseDeviceParameterValue', () => {
         // the built-in compressor declared its Auto Makeup switch (ADR 0064); 30
         // since the built-in limiter declared its own (ADR 0066); 31 since the
         // built-in stereo widener declared its Steep Mono Bass switch (ADR 0067);
-        // 32 since the Faust stereo widener declared its own (#7693).
-        expect(steppedDevices.length).toBe(32);
+        // 32 since the Faust stereo widener declared its own (#7693); 35 since
+        // the Faust FM synth declared its routing choice (#10166), and the Faust
+        // gain utility and de-esser declared their Invert Phase and Listen
+        // switches (#10213).
+        expect(steppedDevices.length).toBe(35);
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-stereo-widener');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('crust');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('builtin-crumbs');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('grand-boule');
+        expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-fm-synth');
+        expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-gain-utility');
+        expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-de-esser');
     });
 
     it('declares no logarithmic parameter stepped', () => {

@@ -37,7 +37,7 @@ export const AgentRunHistorySection = ({
 }: AgentRunHistorySectionProps): ReactElement => {
     return (
         <Stack as="section" ref={ref} gap={2} aria-label="Agent change history">
-            <h4 className="text-xs font-semibold text-foreground">Agent change history</h4>
+            <h4 className="text-xs font-semibold text-text-name">Agent change history</h4>
             {groups.length === 0 ? <p className="text-xs text-muted-foreground">No agent changes yet</p> : null}
             {groups.map((group) => {
                 const runtimeOnly = group.executionKind === 'runtime';

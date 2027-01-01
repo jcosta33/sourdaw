@@ -135,11 +135,10 @@ export async function createOggCodecWorker(input: CodecWorkerInput) {
         throw error;
     }
     return {
-        encode: (channels: readonly Float32Array[]) => {
-            const owned = channels.map((channel) => new Float32Array(channel));
+        encodeOwned: (channels: Float32Array<ArrayBuffer>[]) => {
             return request(
-                { kind: 'encode', channels: owned },
-                owned.map((channel) => channel.buffer)
+                { kind: 'encode', channels },
+                channels.map((channel) => channel.buffer)
             );
         },
         flush: () => request({ kind: 'flush' }),

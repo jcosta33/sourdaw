@@ -169,6 +169,7 @@ pub(in crate::scheduler) fn pedal(controller: u8, value: u8) -> GraphCommand {
 pub(in crate::scheduler) fn grand_boule_release(note: u8) -> MidiNoteEvent {
     MidiNoteEvent {
         is_note_on: false,
+        voice_id: None,
         ..note_on(note)
     }
 }

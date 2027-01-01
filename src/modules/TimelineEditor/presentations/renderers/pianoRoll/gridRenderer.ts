@@ -1,75 +1,54 @@
-import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-import { RULER_HEIGHT, getScaleIntervals } from '../../helpers/pianoRollConstants';
+import { getPianoRollRowTop, getScaleIntervals } from '../../helpers/pianoRollConstants';
+import { isShadedRow } from '../../helpers/pianoRollPitchKind';
+
+export const BEATS_PER_BAR = 4;
+/** Snap lines nearer to each other than this read as graph paper. */
+const MIN_SNAP_LINE_GAP = 12;
+
+export type PianoRollRowColors = { plain: string; shaded: string };
+
+export function resolveRowColors(): PianoRollRowColors {
+    return {
+        plain: resolveToken('--color-piano-roll-row', '#141210'),
+        shaded: resolveToken('--color-piano-roll-row-shaded', '#060505'),
+    };
+}
 
 export function drawBackground(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-    ctx.fillStyle = resolveToken('--color-bg-overlay', '#151515');
+    ctx.fillStyle = resolveRowColors().plain;
     ctx.fillRect(0, 0, width, height);
 }
 
-/**
- * Draws the ruler across `[startPx, startPx + widthPx)` of content space. The
- * caller has already translated the context to content coordinates, so the
- * loop below runs over the beats in that slice rather than from beat zero —
- * the window may start anywhere in the arrangement.
- */
-export type DrawBeatRulerInput = {
-    ctx: CanvasRenderingContext2D;
-    startPx: number;
-    widthPx: number;
-    beatWidth: number;
-    gridSnap: number;
-};
+type SnapStepsInput = { beatWidth: number; gridSnap: number };
 
-export function drawBeatRuler(input: DrawBeatRulerInput): void {
-    const { ctx, startPx, widthPx, beatWidth, gridSnap } = input;
-    const endPx = startPx + widthPx;
-    ctx.fillStyle = resolveToken('--color-bg-panel', '#111111');
-    ctx.fillRect(startPx, 0, widthPx, RULER_HEIGHT);
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.beginPath();
-    ctx.moveTo(startPx, RULER_HEIGHT);
-    ctx.lineTo(endPx, RULER_HEIGHT);
-    ctx.stroke();
-
-    const firstBeat = Math.max(0, Math.floor(startPx / beatWidth));
-    const lastBeat = Math.ceil(endPx / beatWidth);
-    for (let beat = firstBeat; beat <= lastBeat; beat++) {
-        const x = beat * beatWidth;
-        const isBar = beat % 4 === 0;
-        if (isBar) {
-            const barNum = Math.floor(beat / 4) + 1;
-            ctx.fillStyle = 'rgba(255,255,255,0.55)';
-            ctx.font = canvasFont({ family: 'sans', sizePx: 9 });
-            ctx.fillText(String(barNum), x + 3, 12);
-            ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-            ctx.beginPath();
-            ctx.moveTo(x, 14);
-            ctx.lineTo(x, RULER_HEIGHT);
-            ctx.stroke();
-        } else {
-            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-            ctx.beginPath();
-            ctx.moveTo(x, 16);
-            ctx.lineTo(x, RULER_HEIGHT);
-            ctx.stroke();
-        }
-        if (gridSnap < 1) {
-            const subdivisions = Math.round(1 / gridSnap);
-            for (let sub = 1; sub < subdivisions; sub++) {
-                const sx = x + (sub * beatWidth) / subdivisions;
-                ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-                ctx.beginPath();
-                ctx.moveTo(sx, 19);
-                ctx.lineTo(sx, RULER_HEIGHT);
-                ctx.stroke();
-            }
-        }
+/** How many snap steps of a beat get a line: halved while the lines would crowd, none if it can't be. */
+export function resolveSnapStepsPerBeat({ beatWidth, gridSnap }: SnapStepsInput): number {
+    let steps = 1;
+    if (gridSnap < 1) {
+        steps = Math.round(1 / gridSnap);
     }
+    while (steps > 1 && beatWidth / steps < MIN_SNAP_LINE_GAP) {
+        if (steps % 2 !== 0) {
+            return 1;
+        }
+        steps /= 2;
+    }
+    return steps;
 }
 
-/** Row shading and beat lines across `[startPx, startPx + widthPx)`. */
+/** A grid or ruler line's width: a CSS pixel in whole device pixels. */
+export function resolveTimeLineWidth(dpr: number): number {
+    return Math.max(1, Math.round(dpr)) / dpr;
+}
+
+/** `value` moved onto a whole device pixel, measured from a canvas origin `origin` before it. */
+export function toDevicePixel(value: number, dpr: number, origin = 0): number {
+    return Math.round((value + origin) * dpr) / dpr - origin;
+}
+
+/** Row shading, row lines and time lines across `[startPx, startPx + widthPx)`. */
 export type DrawNoteGridInput = {
     ctx: CanvasRenderingContext2D;
     visiblePitches: readonly number[];
@@ -80,75 +59,54 @@ export type DrawNoteGridInput = {
     scaleType: string;
     scaleRoot: number;
     rowHeight: number;
+    /** Device pixels per CSS pixel, for lines that fall on whole device pixels. */
+    dpr: number;
 };
 
-export function drawNoteGrid(input: DrawNoteGridInput): void {
-    const { ctx, visiblePitches, startPx, widthPx, beatWidth, gridSnap, scaleType, scaleRoot, rowHeight } = input;
+function drawRows(input: DrawNoteGridInput): void {
+    const { ctx, visiblePitches, startPx, widthPx, scaleType, scaleRoot, rowHeight, dpr } = input;
     const scaleIntervals = getScaleIntervals(scaleType);
-    const endPx = startPx + widthPx;
-    const subdivisionInk = resolveToken('--color-piano-roll-grid-subdivision', 'rgba(255,255,255,0.02)');
-    const blackKeyRowFill = resolveToken('--color-piano-roll-grid-black-key', 'rgba(255,255,255,0.02)');
-    const beatInk = resolveToken('--color-piano-roll-grid-beat', 'rgba(255,255,255,0.05)');
-    const rowInk = resolveToken('--color-piano-roll-grid-row', 'rgba(255,255,255,0.06)');
-    const cRowInk = resolveToken('--color-piano-roll-grid-c-row', 'rgba(255,255,255,0.12)');
-    const barInk = resolveToken('--color-piano-roll-grid-bar', 'rgba(255,255,255,0.15)');
+    const shaded = resolveRowColors().shaded;
+    const rowLine = resolveToken('--color-piano-roll-line-row', 'rgba(255, 240, 218, 0.05)');
+    const lineWidth = resolveTimeLineWidth(dpr);
+    // The rows start under the ruler, which counts when finding a whole device pixel.
+    const rowsTop = getPianoRollRowTop(0);
 
-    for (let row = 0; row < visiblePitches.length; row++) {
-        const pitch = visiblePitches[row];
-        if (pitch === undefined) {
-            continue;
-        }
-        const noteIndex = pitch % 12;
-        const isBlack = [1, 3, 6, 8, 10].includes(noteIndex);
+    for (const [row, pitch] of visiblePitches.entries()) {
         const y = row * rowHeight;
-
-        if (isBlack) {
-            ctx.fillStyle = blackKeyRowFill;
+        if (isShadedRow({ pitch, scaleIntervals, scaleRoot })) {
+            ctx.fillStyle = shaded;
             ctx.fillRect(startPx, y, widthPx, rowHeight);
         }
-
-        const relativeNote = (noteIndex - scaleRoot + 12) % 12;
-        if (!scaleIntervals.includes(relativeNote)) {
-            ctx.fillStyle = 'rgba(0,0,0,0.25)';
-            ctx.fillRect(startPx, y, widthPx, rowHeight);
-        }
-
-        ctx.strokeStyle = rowInk;
-        ctx.beginPath();
-        ctx.moveTo(startPx, y + rowHeight);
-        ctx.lineTo(endPx, y + rowHeight);
-        ctx.stroke();
-
-        if (noteIndex === 0) {
-            ctx.strokeStyle = cRowInk;
-            ctx.beginPath();
-            ctx.moveTo(startPx, y + rowHeight);
-            ctx.lineTo(endPx, y + rowHeight);
-            ctx.stroke();
-        }
+        ctx.fillStyle = rowLine;
+        ctx.fillRect(startPx, toDevicePixel(y + rowHeight - lineWidth, dpr, rowsTop), widthPx, lineWidth);
     }
+}
 
-    const noteAreaHeight = visiblePitches.length * rowHeight;
+function drawTimeLines(input: DrawNoteGridInput): void {
+    const { ctx, visiblePitches, startPx, widthPx, beatWidth, gridSnap, rowHeight, dpr } = input;
+    const barLine = resolveToken('--color-piano-roll-line-bar', 'rgba(255, 240, 218, 0.24)');
+    const beatLine = resolveToken('--color-piano-roll-line-beat', 'rgba(255, 240, 218, 0.09)');
+    const snapLine = resolveToken('--color-piano-roll-line-snap', 'rgba(255, 240, 218, 0.03)');
+    const height = visiblePitches.length * rowHeight;
+    const stepsPerBeat = resolveSnapStepsPerBeat({ beatWidth, gridSnap });
+    const lineWidth = resolveTimeLineWidth(dpr);
+
     const firstBeat = Math.max(0, Math.floor(startPx / beatWidth));
-    const lastBeat = Math.ceil(endPx / beatWidth);
+    const lastBeat = Math.ceil((startPx + widthPx) / beatWidth);
     for (let beat = firstBeat; beat <= lastBeat; beat++) {
         const x = beat * beatWidth;
-        ctx.strokeStyle = beat % 4 === 0 ? barInk : beatInk;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, noteAreaHeight);
-        ctx.stroke();
+        ctx.fillStyle = beat % BEATS_PER_BAR === 0 ? barLine : beatLine;
+        ctx.fillRect(toDevicePixel(x, dpr), 0, lineWidth, height);
 
-        if (gridSnap < 1) {
-            const subdivisions = Math.round(1 / gridSnap);
-            for (let sub = 1; sub < subdivisions; sub++) {
-                const sx = x + (sub * beatWidth) / subdivisions;
-                ctx.strokeStyle = subdivisionInk;
-                ctx.beginPath();
-                ctx.moveTo(sx, 0);
-                ctx.lineTo(sx, noteAreaHeight);
-                ctx.stroke();
-            }
+        ctx.fillStyle = snapLine;
+        for (let step = 1; step < stepsPerBeat; step++) {
+            ctx.fillRect(toDevicePixel(x + (step * beatWidth) / stepsPerBeat, dpr), 0, lineWidth, height);
         }
     }
+}
+
+export function drawNoteGrid(input: DrawNoteGridInput): void {
+    drawRows(input);
+    drawTimeLines(input);
 }

@@ -1,4 +1,3 @@
-// Elastic-audio editor + audioWarping use cases moved to ElasticAudio (ADR 0011 W4).
 export { MomentaryLUFS } from './advancedMetering/lufs/MomentaryLUFS';
 export { ShortTermLUFS } from './advancedMetering/lufs/ShortTermLUFS';
 export { IntegratedLUFS } from './advancedMetering/lufs/IntegratedLUFS';
@@ -70,6 +69,8 @@ export { garbageCollectCachedAudioBuffersBySize } from './garbageCollectCachedAu
 export { garbageCollectFreezeAudioBuffers } from './garbageCollectFreezeAudioBuffers';
 export { getCachedAudioBuffer } from './getCachedAudioBuffer';
 export { getCachedAudioBufferWaveformPeaks } from './getCachedAudioBufferWaveformPeaks';
+export { peekCachedAudioBufferWaveformPeaks } from './peekCachedAudioBufferWaveformPeaks';
+export { subscribeToAudioBufferCache } from './subscribeToAudioBufferCache';
 export { holdAudioBufferForSession } from './holdAudioBufferForSession';
 export { importCachedAudioBuffers } from './importCachedAudioBuffers';
 export { prepareCachedAudioBuffersFromIdb } from './prepareCachedAudioBuffersFromIdb';
@@ -105,6 +106,7 @@ export { buildLevainZoneTables } from './buildLevainZoneTables';
 export { engineParameterAdmissionRegistry } from './engineParameterAdmissionRegistry';
 export { getAgentBuiltinDeviceRuntimeManifest } from './getAgentBuiltinDeviceRuntimeManifest';
 export { resolveToasterPadBinding } from './resolveToasterPadBinding';
+export { readSoloWithheldPadIndexes } from './readSoloWithheldPadIndexes';
 
 export { decodeAudioFile } from './decodeAudioFile';
 export { decodeAudioFileBuffer } from './decodeAudioFileBuffer';
@@ -143,12 +145,16 @@ export { isEngineAudioAvailable } from './engineAccess/isEngineAudioAvailable';
 export { refreshEngineRtDiagnostics } from './engineAccess/refreshEngineRtDiagnostics';
 export { readNativeOutputLatency } from './engineAccess/readNativeOutputLatency';
 export { readNativeEngineStatus } from './engineAccess/readNativeEngineStatus';
+export { describeOutputLatency } from './engineAccess/describeOutputLatency';
+export { readOutputFigures } from './engineAccess/readOutputFigures';
 export { resumeEngine } from './engineAccess/resumeEngine';
 export { waitForDevices } from './engineAccess/waitForDevices';
 export { resetAudioGraph } from './engineAccess/resetAudioGraph';
 export { getMasterAnalyser } from './engineAccess/getMasterAnalyser';
 export { getMasterSpectrumAnalyser } from './engineAccess/getMasterSpectrumAnalyser';
+export { isMasterSpectrumWholeMix } from './engineAccess/isMasterSpectrumWholeMix';
 export { getMasterStereoAnalysers } from './engineAccess/getMasterStereoAnalysers';
+export { getMasterStereoPeak } from './engineAccess/getMasterStereoPeak';
 export { getMasterPeakLevel } from './engineAccess/getMasterPeakLevel';
 export { setMasterGainValue } from './engineAccess/setMasterGainValue';
 export { setMasterComparisonTrimDb } from './engineAccess/setMasterComparisonTrimDb';
@@ -194,7 +200,6 @@ export { hasLiveNativeGraphSession } from './livePlayback/hasLiveNativeGraphSess
 // Published because the project-leaving use cases own the commit point the pedal latch is scoped to.
 export { forgetProjectLatchedPedals } from './livePlayback/forgetProjectLatchedPedals';
 export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedByNativeSession';
-export { isNativeCarryingTracks } from './livePlayback/isNativeCarryingTracks';
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
 export { isNativeDeviceTelemetryOwned } from './livePlayback/isNativeDeviceTelemetryOwned';

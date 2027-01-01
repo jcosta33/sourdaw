@@ -47,8 +47,9 @@ import {
     isExecutableAppActionType,
     undo,
     redo,
+    revertAction,
 } from '#/modules/Command/useCases';
-import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import { actionHistoryStore, agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
     clearActionHistory,
@@ -140,6 +141,7 @@ import { handleRestoreAudioClipStartTrim } from '../handleRestoreAudioClipStartT
 import { handleRestoreClipMoves } from '../handleRestoreClipMoves';
 import { handleRestoreClipSplitState } from '../handleRestoreClipSplitState';
 import { handleRestoreDrawnClip } from '../handleRestoreDrawnClip';
+import { handleTrimClipEnd } from '../handleTrimClipEnd';
 import { handleTrimClipStart } from '../handleTrimClipStart';
 import { isRestoreClipSessionPayload, isRestoreClipSplitSessionPayload } from '../validateClipEditSessionEntries';
 
@@ -2440,6 +2442,29 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 ).toHaveLength(1)
             );
 
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(true);
+            expect(clipNotes()).toEqual(SEEDED_NOTES);
+
+            reloadSavedProject();
+            await redo();
+            expect(clipNotes()).toEqual(humanized);
+        });
+
+        it('replays seeded selected humanization across reloads without changing its neighbor', async () => {
+            seedClipNotes();
+            const action: Extract<AppAction, { type: 'humanizeNotes' }> = {
+                type: 'humanizeNotes',
+                payload: { clipId: 'clip-a', amount: 0.5, velocityAmount: 0.5, seed: 17, noteIds: ['n-soft'] },
+            };
+            expect(await runAsBatch([action])).toMatchObject({ status: 'committed' });
+            const humanized = clipNotes();
+            expect(humanized[0]).not.toEqual(SEEDED_NOTES[0]);
+            expect(humanized[1]).toEqual(SEEDED_NOTES[1]);
+
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
             reloadSavedProject();
             expect((await undo()).headConsumed).toBe(true);
             expect(clipNotes()).toEqual(SEEDED_NOTES);
@@ -13028,4 +13053,187 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             }
         }
     );
+
+    it('round-trips a revert-created trim loop removal and replays its exact inverse after reload', async () => {
+        setActionHistoryMetadataPort({
+            record: recordActionHistoryEntry,
+            recordBatch: recordActionHistoryEntries,
+            markReverted: markActionHistoryEntryReverted,
+            clear: clearActionHistory,
+        });
+        clearActionHistory();
+        const loopedClip = { ...createClipFixture('clip-a', 0, 4), loopEnabled: true };
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: trackStore.value!.tracks.map((track) =>
+                track.id === TRACK_ID ? { ...track, clips: [loopedClip] } : track
+            ),
+        });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'trimClipEnd', payload: { clipId: 'clip-a', newEndBeat: 8 } });
+        await vi.waitFor(() => expect(actionHistoryStore.value?.entries).toHaveLength(1));
+        const originalHistory = actionHistoryStore.value!.entries[0]!;
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 4 });
+
+        await expect(revertAction(originalHistory.id)).resolves.toEqual({ status: 'executed' });
+        await vi.waitFor(() =>
+            expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(2)
+        );
+        const revertEntry = undoHistoryStore.value!.past[1]!;
+        expect(revertEntry).toMatchObject({
+            kind: 'action',
+            forwardOrigin: 'revert',
+            action: {
+                type: 'trimClipEnd',
+                payload: {
+                    clipId: 'clip-a',
+                    newEndBeat: 4,
+                    expectedEndBeat: 8,
+                    loopChange: { from: { loopLength: 4 }, to: { loopLength: null } },
+                },
+            },
+            inverseAction: {
+                type: 'trimClipEnd',
+                payload: {
+                    clipId: 'clip-a',
+                    newEndBeat: 8,
+                    expectedEndBeat: 4,
+                    loopChange: { from: { loopLength: null }, to: { loopLength: 4 } },
+                },
+            },
+            redoAction: {
+                type: 'trimClipEnd',
+                payload: {
+                    clipId: 'clip-a',
+                    newEndBeat: 4,
+                    expectedEndBeat: 8,
+                    loopChange: { from: { loopLength: 4 }, to: { loopLength: null } },
+                },
+            },
+        });
+        if (revertEntry.kind !== 'action') {
+            throw new Error('Expected the revert-created action entry');
+        }
+        expect(handleTrimClipEnd.validateSessionEntry?.(revertEntry)).toBe(true);
+        const revertedClip = clipOnTrack(TRACK_ID, 'clip-a');
+        expect(revertedClip).toMatchObject({ endBeat: 4, loopEnabled: true });
+        expect(Object.hasOwn(revertedClip ?? {}, 'loopLength')).toBe(false);
+
+        stampSessionUndoWitness();
+        reloadSavedProject();
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
+        expect(undoHistoryStore.value?.past[1]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 4, loopEnabled: true });
+        expect(Object.hasOwn(clipOnTrack(TRACK_ID, 'clip-a') ?? {}, 'loopLength')).toBe(false);
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 4 });
+        await vi.waitFor(() =>
+            expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).future).toHaveLength(1)
+        );
+        stampSessionUndoWitness();
+        reloadSavedProject();
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+        expect(undoHistoryStore.value?.future[0]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 4 });
+
+        await redo();
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 4, loopEnabled: true });
+        expect(Object.hasOwn(clipOnTrack(TRACK_ID, 'clip-a') ?? {}, 'loopLength')).toBe(false);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+    });
+
+    it('round-trips a revert-created trim after a later loop-length change', async () => {
+        setActionHistoryMetadataPort({
+            record: recordActionHistoryEntry,
+            recordBatch: recordActionHistoryEntries,
+            markReverted: markActionHistoryEntryReverted,
+            clear: clearActionHistory,
+        });
+        clearActionHistory();
+        const loopedClip = { ...createClipFixture('clip-a', 0, 4), loopEnabled: true };
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: trackStore.value!.tracks.map((track) =>
+                track.id === TRACK_ID ? { ...track, clips: [loopedClip] } : track
+            ),
+        });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'trimClipEnd', payload: { clipId: 'clip-a', newEndBeat: 8 } });
+        await vi.waitFor(() => expect(actionHistoryStore.value?.entries).toHaveLength(1));
+        const originalHistory = actionHistoryStore.value!.entries[0]!;
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 4 });
+
+        await executeAppAction({ type: 'setClipLoopLength', payload: { clipId: 'clip-a', loopLength: 2 } });
+        await vi.waitFor(() => expect(actionHistoryStore.value?.entries).toHaveLength(2));
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(2));
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 2 });
+
+        await expect(revertAction(originalHistory.id)).resolves.toEqual({ status: 'executed' });
+        await vi.waitFor(() =>
+            expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(3)
+        );
+        const revertEntry = undoHistoryStore.value!.past[2]!;
+        expect(revertEntry).toMatchObject({
+            kind: 'action',
+            forwardOrigin: 'revert',
+            action: {
+                type: 'trimClipEnd',
+                payload: {
+                    clipId: 'clip-a',
+                    newEndBeat: 4,
+                    expectedEndBeat: 8,
+                    loopChange: { from: { loopLength: 4 }, to: { loopLength: null } },
+                },
+            },
+            inverseAction: {
+                type: 'trimClipEnd',
+                payload: {
+                    clipId: 'clip-a',
+                    newEndBeat: 8,
+                    expectedEndBeat: 4,
+                    loopChange: { from: { loopLength: null }, to: { loopLength: 4 } },
+                },
+            },
+            redoAction: {
+                type: 'trimClipEnd',
+                payload: {
+                    clipId: 'clip-a',
+                    newEndBeat: 4,
+                    expectedEndBeat: 8,
+                    loopChange: { from: { loopLength: 4 }, to: { loopLength: null } },
+                },
+            },
+        });
+        if (revertEntry.kind !== 'action') {
+            throw new Error('Expected the revert-created action entry');
+        }
+        expect(handleTrimClipEnd.validateSessionEntry?.(revertEntry)).toBe(true);
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 4, loopEnabled: true, loopLength: 2 });
+
+        stampSessionUndoWitness();
+        reloadSavedProject();
+        expect(undoHistoryStore.value?.past).toHaveLength(3);
+        expect(undoHistoryStore.value?.past[2]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 4, loopEnabled: true, loopLength: 2 });
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 2 });
+        await vi.waitFor(() =>
+            expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).future).toHaveLength(1)
+        );
+        stampSessionUndoWitness();
+        reloadSavedProject();
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+        expect(undoHistoryStore.value?.future[0]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 2 });
+
+        await redo();
+        expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 4, loopEnabled: true, loopLength: 2 });
+        expect(undoHistoryStore.value?.future).toEqual([]);
+    });
 });

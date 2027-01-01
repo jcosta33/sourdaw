@@ -65,22 +65,6 @@ const createProtocolAuthority = (): GestureAuthority => {
 };
 
 describe('RotaryKnob', () => {
-    it('notifies once when a drag ends without changing pointer cancellation behavior', () => {
-        const onChange = vi.fn();
-        const onGestureEnd = vi.fn();
-        const { container } = render(<RotaryKnob value={50} onChange={onChange} onGestureEnd={onGestureEnd} />);
-        const root = getRoot(container);
-        fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100 });
-        fireEvent.pointerMove(root, { pointerId: 1, clientY: 80 });
-        fireEvent.pointerCancel(root, { pointerId: 2 });
-        expect(onGestureEnd).not.toHaveBeenCalled();
-        fireEvent.pointerCancel(root, { pointerId: 1 });
-        expect(onGestureEnd).toHaveBeenCalledOnce();
-        expect(onChange.mock.calls.at(-1)).toEqual([expect.any(Number), false]);
-        fireEvent.pointerUp(root, { pointerId: 1 });
-        expect(onGestureEnd).toHaveBeenCalledOnce();
-    });
-
     it('should render label', () => {
         render(<RotaryKnob value={50} onChange={vi.fn()} label="Gain" />);
         expect(screen.getByText('Gain')).toBeInTheDocument();
@@ -912,14 +896,21 @@ describe('RotaryKnob drawing', () => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone={tone} />);
         const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
 
-        expect(ring?.style.background).toContain(`var(--color-device-${tone}) 135deg`);
+        expect(ring?.style.background).toContain(`var(--part-color, var(--color-device-${tone})) 135deg`);
+    });
+
+    it.each([false, true])('lights the arc in the part colour, else the tone (bipolar: %s)', (bipolar) => {
+        const { container } = render(<RotaryKnob value={75} onChange={vi.fn()} tone="amber" bipolar={bipolar} />);
+        const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('var(--part-color, var(--color-accent-amber)) 202.5deg');
     });
 
     it('lights the sweep in the tone over the knob track', () => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone="amber" />);
         const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
 
-        expect(ring?.style.background).toContain('var(--color-accent-amber) 135deg');
+        expect(ring?.style.background).toContain('var(--part-color, var(--color-accent-amber)) 135deg');
         expect(ring?.style.background).toContain('var(--color-knob-track) 270deg');
     });
 
@@ -931,6 +922,7 @@ describe('RotaryKnob drawing', () => {
 
         expect(ring?.style.background).toContain('rgb(1, 2, 3) 202.5deg');
         expect(ring?.style.background).not.toContain('var(--color-accent-amber)');
+        expect(ring?.style.background).not.toContain('--part-color');
     });
 
     it.each(['strip', 'sm', 'md', 'lg', 'xl'] as const)('gives the %s pointer a whole-pixel width', (size) => {

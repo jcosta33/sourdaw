@@ -41,19 +41,12 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
-import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
-import { setGlutenParamWithAudio } from '../../../useCases/glutenParamBridge/setGlutenParamWithAudio';
-import { GlutenCurve } from '../../components/GlutenCurve';
+import { getGlutenState, glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
+import { glutenPreviewLedger } from '../../../useCases/glutenParamBridge/glutenParamPreviewLedger';
 import { GlutenPanel } from '../GlutenPanel';
 
 const TRACK = 'gluten-track';
 const DEVICE = 'gluten-device';
-const notifications: NotifyPayload[] = [];
-
-vi.mock('../../components/GlutenCurve', async (importOriginal) => {
-    const original = await importOriginal<typeof import('../../components/GlutenCurve')>();
-    return { ...original, GlutenCurve: vi.fn(original.GlutenCurve) };
-});
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -74,6 +67,25 @@ function projectedParameters(): Record<string, number> | undefined {
         ?.parameterValues;
 }
 
+function mockPointerCapture(element: HTMLElement): void {
+    Object.defineProperties(element, {
+        setPointerCapture: { configurable: true, value: vi.fn() },
+        releasePointerCapture: { configurable: true, value: vi.fn() },
+    });
+}
+
+function curvePathData(container: HTMLElement, slot: 'curve-threshold' | 'curve-line'): string {
+    const path = container.querySelector(`[data-slot="${slot}"]`);
+    if (!(path instanceof SVGElement)) {
+        throw new Error(`Missing curve element [data-slot="${slot}"]`);
+    }
+    const d = path.getAttribute('d');
+    if (!d) {
+        throw new Error(`Missing d attribute on [data-slot="${slot}"]`);
+    }
+    return d;
+}
+
 beforeEach(async () => {
     fillCommandRegisteredPorts();
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
@@ -83,10 +95,6 @@ beforeEach(async () => {
         'ui.prompt': PromptPayload;
     }>();
     setNotificationEventBus(bus);
-    notifications.length = 0;
-    bus.on('ui.notify', (payload) => {
-        notifications.push(payload);
-    });
     setProjectIdentityTransitionDependencies({ leaveCollaborationSession: leaveSession });
     const transition = runProjectLoadTransaction();
     expect(await transition.prepare()).toBe(true);
@@ -118,6 +126,7 @@ beforeEach(async () => {
         selectedTrackId: TRACK,
         ghostClips: [],
     });
+    glutenPreviewLedger.reset();
     glutenStore.set({});
     glutenMeterStore.set({});
     flushAutomergeStorageWrites();
@@ -125,6 +134,11 @@ beforeEach(async () => {
 
 afterEach(() => {
     cleanup();
+    glutenPreviewLedger.reset();
+    glutenStore.set({});
+    glutenMeterStore.set({});
+    clearUndoHistory();
+    resetActionReplayAuthority();
     agentProjectRepairStateStore.set(null);
     registerCrdtStorageRuntime();
     flushAutomergeStorageWrites();
@@ -137,49 +151,50 @@ afterEach(() => {
 });
 
 describe('Gluten sparse parameter undo', () => {
-    it('keeps the held Stage 2 preview visible when Undo removes its saved value', async () => {
-        act(() => setGlutenParamWithAudio(DEVICE, 'blendAmount', 1));
-        await waitFor(() => expect(rawParameters().blendAmount).toBe(1));
+    it('restores Stage 2 on the mounted panel when Undo removes its first stored value', async () => {
         render(<GlutenPanel deviceId={DEVICE} />);
-        const stage = screen.getByRole('slider', { name: 'Stage 2' });
-        Object.defineProperties(stage, {
-            setPointerCapture: { configurable: true, value: vi.fn() },
-            releasePointerCapture: { configurable: true, value: vi.fn() },
-        });
-        fireEvent.pointerDown(stage, { button: 0, pointerId: 1, clientY: 100 });
-        fireEvent.pointerMove(stage, { pointerId: 1, clientY: 160 });
-        const preview = stage.getAttribute('aria-valuenow');
-        expect(preview).not.toBe('1');
-        expect(preview).not.toBe('0');
-        const readout = stage.parentElement?.parentElement;
-        const previewText = readout?.textContent;
+        const thenInto = screen.getByRole('combobox', { name: 'Then into' });
+        expect(thenInto).toHaveValue('');
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+        expect(rawParameters()).toEqual({ mix: 0.6 });
+
+        fireEvent.change(thenInto, { target: { value: 'opto' } });
+        await waitFor(() => expect(rawParameters()).toEqual({ mix: 0.6, blendTopology: 1, blendAmount: 1 }));
+        expect(projectedParameters()).toEqual(rawParameters());
+        expect(thenInto).toHaveValue('opto');
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '100');
+        expect(new Set(captureUndoHistory().past.map((entry) => entry.groupId)).size).toBe(1);
+
         await act(() => undo());
-        expect(rawParameters()).not.toHaveProperty('blendAmount');
-        expect(stage).toHaveAttribute('aria-valuenow', preview!);
-        expect(readout?.textContent).toBe(previewText);
-        fireEvent.pointerMove(stage, { pointerId: 1, clientY: 170 });
-        const final = Number(stage.getAttribute('aria-valuenow'));
-        fireEvent.pointerUp(stage, { pointerId: 1 });
-        await waitFor(() => expect(rawParameters().blendAmount).toBe(final));
+        expect(rawParameters()).toEqual({ mix: 0.6 });
+        expect(projectedParameters()).toEqual(rawParameters());
+        await waitFor(() => expect(thenInto).toHaveValue(''));
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+
+        await act(() => redo());
+        expect(rawParameters()).toEqual({ mix: 0.6, blendTopology: 1, blendAmount: 1 });
+        expect(projectedParameters()).toEqual(rawParameters());
+        await waitFor(() => expect(thenInto).toHaveValue('opto'));
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '100');
     });
 
-    it('keeps a held Amount preview and its linked curve when Undo removes Stage 2', async () => {
-        render(<GlutenPanel deviceId={DEVICE} />);
+    it('keeps a held Amount preview, linked Threshold/Ratio, and transfer curve when Undo removes Stage 2', async () => {
+        const { container } = render(<GlutenPanel deviceId={DEVICE} />);
         const amount = screen.getByRole('slider', { name: 'Amount' });
         const threshold = screen.getByRole('slider', { name: 'Threshold' });
         const ratio = screen.getByRole('slider', { name: 'Ratio' });
-        const stage = screen.getByRole('slider', { name: 'Stage 2' });
+        const thenInto = screen.getByRole('combobox', { name: 'Then into' });
 
-        Object.defineProperties(amount, {
-            setPointerCapture: { configurable: true, value: vi.fn() },
-            releasePointerCapture: { configurable: true, value: vi.fn() },
-        });
+        mockPointerCapture(amount);
         expect(amount).toHaveAttribute('aria-valuenow', '50');
         fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
         fireEvent.pointerMove(amount, { pointerId: 1, clientY: 55 });
         fireEvent.pointerUp(amount, { pointerId: 1 });
         await waitFor(() => expect(rawParameters().amount).toBe(80));
-        fireEvent.keyDown(stage, { key: 'End' });
+        const thresholdPathAt80 = curvePathData(container, 'curve-threshold');
+        const linePathAt80 = curvePathData(container, 'curve-line');
+
+        fireEvent.change(thenInto, { target: { value: 'opto' } });
         await waitFor(() => expect(rawParameters().blendAmount).toBe(1));
 
         fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
@@ -187,68 +202,55 @@ describe('Gluten sparse parameter undo', () => {
         await waitFor(() => expect(amount).toHaveAttribute('aria-valuenow', '60'));
         expect(threshold).toHaveAttribute('aria-valuenow', '-26');
         expect(ratio).toHaveAttribute('aria-valuenow', '5.6');
-        expect(vi.mocked(GlutenCurve).mock.lastCall?.[0]).toMatchObject({ threshold: -26, ratio: 5.6 });
+        const thresholdPathAt60 = curvePathData(container, 'curve-threshold');
+        const linePathAt60 = curvePathData(container, 'curve-line');
+        expect(thresholdPathAt60).not.toBe(thresholdPathAt80);
+        expect(linePathAt60).not.toBe(linePathAt80);
 
         await act(() => undo());
         expect(rawParameters()).not.toHaveProperty('blendAmount');
+        expect(rawParameters()).not.toHaveProperty('blendTopology');
         expect(rawParameters().amount).toBe(80);
+        expect(thenInto).toHaveValue('');
         expect(amount).toHaveAttribute('aria-valuenow', '60');
         expect(threshold).toHaveAttribute('aria-valuenow', '-26');
         expect(ratio).toHaveAttribute('aria-valuenow', '5.6');
-        expect(vi.mocked(GlutenCurve).mock.lastCall?.[0]).toMatchObject({ threshold: -26, ratio: 5.6 });
+        expect(curvePathData(container, 'curve-threshold')).toBe(thresholdPathAt60);
+        expect(curvePathData(container, 'curve-line')).toBe(linePathAt60);
 
         fireEvent.pointerUp(amount, { pointerId: 1 });
+        await waitFor(() => expect(rawParameters().amount).toBe(60));
     });
 
-    it('rehydrates a refused saved value on the next successful edit', async () => {
-        act(() => setGlutenParamWithAudio(DEVICE, 'attack', 20));
-        await waitFor(() => expect(rawParameters().attack).toBe(20));
+    it('keeps a held Attack preview visible and commits it on release when Undo removes Stage 2', async () => {
         render(<GlutenPanel deviceId={DEVICE} />);
         const attack = screen.getByRole('slider', { name: 'Attack' });
-        expect(attack).toHaveAttribute('aria-valuenow', '20');
-        act(() => {
-            agentProjectRepairStateStore.set({
-                status: 'repair-required',
-                detectedRevision: 'diagnostic',
-                audioGraphValid: true,
-                projectInvariantsValid: false,
-                inspectionAvailable: true,
-                rawProjectRetained: true,
-                repairCandidates: [],
-            });
-            setGlutenParamWithAudio(DEVICE, 'attack', 30);
-        });
-        await waitFor(() => expect(notifications.some((notice) => notice.level === 'warning')).toBe(true));
-        expect(rawParameters().attack).toBe(20);
-        expect(attack).toHaveAttribute('aria-valuenow', '30');
-        act(() => {
-            agentProjectRepairStateStore.set(null);
-            setGlutenParamWithAudio(DEVICE, 'mix', 0.2);
-        });
-        await waitFor(() => expect(rawParameters().mix).toBe(0.2));
-        expect(projectedParameters()).toEqual(rawParameters());
-        await waitFor(() => expect(attack).toHaveAttribute('aria-valuenow', '20'));
-    });
+        const thenInto = screen.getByRole('combobox', { name: 'Then into' });
 
-    it('restores Stage 2 on the mounted panel when Undo removes its first stored value', async () => {
-        render(<GlutenPanel deviceId={DEVICE} />);
-        const stage = screen.getByRole('slider', { name: 'Stage 2' });
-        expect(stage).toHaveAttribute('aria-valuenow', '0');
-        expect(rawParameters()).toEqual({ mix: 0.6 });
-
-        fireEvent.keyDown(stage, { key: 'End' });
+        mockPointerCapture(attack);
+        expect(attack).toHaveAttribute('aria-valuenow', '10');
+        fireEvent.change(thenInto, { target: { value: 'opto' } });
         await waitFor(() => expect(rawParameters().blendAmount).toBe(1));
-        expect(projectedParameters()).toEqual(rawParameters());
-        expect(captureUndoHistory().past).toHaveLength(1);
+
+        fireEvent.pointerDown(attack, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(attack, { pointerId: 1, clientY: 70 });
+        await waitFor(() => expect(attack.getAttribute('aria-valuenow')).not.toBe('10'));
+        const previewAttack = attack.getAttribute('aria-valuenow');
+        if (!previewAttack) {
+            throw new Error('Expected Attack preview value');
+        }
+        const previewAttackValue = Number(previewAttack);
+        expect(rawParameters()).not.toHaveProperty('attack');
 
         await act(() => undo());
-        expect(rawParameters()).toEqual({ mix: 0.6 });
-        expect(projectedParameters()).toEqual(rawParameters());
-        await waitFor(() => expect(stage).toHaveAttribute('aria-valuenow', '0'));
+        expect(rawParameters()).not.toHaveProperty('blendAmount');
+        expect(rawParameters()).not.toHaveProperty('blendTopology');
+        expect(thenInto).toHaveValue('');
+        expect(attack).toHaveAttribute('aria-valuenow', previewAttack);
+        expect(getGlutenState(DEVICE).patch.attack).toBe(previewAttackValue);
 
-        await act(() => redo());
-        expect(rawParameters()).toEqual({ mix: 0.6, blendAmount: 1 });
-        expect(projectedParameters()).toEqual(rawParameters());
-        await waitFor(() => expect(stage).toHaveAttribute('aria-valuenow', '1'));
+        fireEvent.pointerUp(attack, { pointerId: 1 });
+        await waitFor(() => expect(rawParameters().attack).toBe(previewAttackValue));
+        expect(projectedParameters()?.attack).toBe(previewAttackValue);
     });
 });

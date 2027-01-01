@@ -257,9 +257,9 @@ export function assertGrandBouleReleasedInWasm(root: string): void {
 
 /**
  * The measured reference project is an eleven-device audio-thread mix, so its
- * render budget is a whole-engine capability gate, never grand-boule-specific
- * (ADR 0038). Kept out of the Grand Boule admission so no surviving assertion
- * there claims provenance over bytes the narrowed census no longer pins.
+ * render budget is a whole-engine capability gate, never grand-boule-specific.
+ * Kept out of the Grand Boule admission so no surviving assertion there claims
+ * provenance over bytes the narrowed census no longer pins.
  */
 export function assertWholeEngineQuantumCapability(root: string): void {
     const result = assessWholeEngineQuantumCapability(root);

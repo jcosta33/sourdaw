@@ -358,6 +358,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     searchSamples: 'none',
     createCompGroup: 'none',
     togglePunchRecording: 'none',
+    editLoopStationSlot: 'none',
     toggleLoopRecord: 'none',
     triggerScene: 'none',
     nextSetlistItem: 'none',

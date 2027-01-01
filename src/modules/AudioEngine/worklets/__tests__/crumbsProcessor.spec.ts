@@ -46,6 +46,22 @@ class CrumbsInstanceMock {
         activeVoices = Math.max(0, activeVoices - 1);
         calls.push({ method: 'note_off', args: [note] });
     }
+    note_on_with_channel(note: number, velocity: number, channel: number): void {
+        activeVoices++;
+        calls.push({ method: 'note_on_with_channel', args: [note, velocity, channel] });
+    }
+    note_off_with_channel(note: number, channel: number): void {
+        activeVoices = Math.max(0, activeVoices - 1);
+        calls.push({ method: 'note_off_with_channel', args: [note, channel] });
+    }
+    note_on_with_voice(note: number, velocity: number, channel: number, voiceId: number): void {
+        activeVoices++;
+        calls.push({ method: 'note_on_with_voice', args: [note, velocity, channel, voiceId] });
+    }
+    note_off_with_voice(note: number, voiceId: number): void {
+        activeVoices = Math.max(0, activeVoices - 1);
+        calls.push({ method: 'note_off_with_voice', args: [note, voiceId] });
+    }
     all_notes_off(): void {
         calls.push({ method: 'all_notes_off', args: [] });
     }
@@ -326,5 +342,20 @@ describe('CrumbsProcessor scheduled note queue', () => {
         expect(calls.filter((c) => c.method === 'note_on').map((c) => c.args[0])).toEqual([64]);
 
         vi.stubGlobal('currentFrame', 0);
+    });
+
+    it('forwards the MIDI channel and source voice identity to the sampler', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        calls.length = 0;
+
+        send(proc, { type: 'noteOn', note: 60, velocity: 100, channel: 4, voiceId: 77 });
+        send(proc, { type: 'noteOff', note: 60, channel: 4, voiceId: 77 });
+        proc.process([], [makeChannels(2, FRAMES)]);
+
+        expect(calls.filter((call) => call.method.startsWith('note_'))).toEqual([
+            { method: 'note_on_with_voice', args: [60, 100, 4, 77] },
+            { method: 'note_off_with_voice', args: [60, 77] },
+        ]);
     });
 });

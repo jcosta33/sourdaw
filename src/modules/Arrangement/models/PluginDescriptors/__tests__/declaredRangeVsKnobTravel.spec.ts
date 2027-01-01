@@ -34,7 +34,7 @@ import { BUILTIN_PLUGINS } from '../../DeviceParameter';
  *     declared range  ==  knob travel  ==  engine clamp
  *
  * Two of those legs are derivable for every parameter this file compares; the
- * third is derivable for 117 of the 191. So the census is **three-way where it
+ * third is derivable for 116 of the 190. So the census is **three-way where it
  * can be and two-way where it cannot**, and it says which is which rather than
  * implying uniform coverage. A two-way row that is honest beats a three-way one
  * that fabricates a clamp from a comment.
@@ -66,7 +66,7 @@ import { BUILTIN_PLUGINS } from '../../DeviceParameter';
  * **Leg 3 — engine clamp.** The two-sided numeric `value.clamp(a, b)` in the
  * Rust `set_param` arm, or in an explicitly mapped one-hop setter whose matching
  * arm passes raw `value` into the clamped parameter. Sources are split per
- * exclusive alternative where a device has one. Covers 117 of 191; every shape
+ * exclusive alternative where a device has one. Covers 116 of 190; every shape
  * it cannot read is named in `ENGINE_CLAMP_COVERAGE`, at the point where the
  * derivation stops.
  *
@@ -384,13 +384,12 @@ function readNumericBound(attribute: string | null, references: ImportedReferenc
  * The parameter id a binding expression names, if it names one literally.
  *
  * Reading the id from a *named attribute* rather than from anywhere in the tag
- * is load-bearing, and an earlier revision got it wrong. Crust's `AutoKnob`
- * carries two writes — `onAutoChange={(auto) => setParam('attackAuto', auto)}`
- * and `onChange={(v) => setParam('attack', v)}` (`CrustControlZone.tsx:302-306`)
- * — and a tag-wide scan attributed the knob's 0..100 travel to `attackAuto`,
- * whose declared range is the 0..1 of a boolean. That reported two disagreements
- * that do not exist. The auto toggle is not a knob and has no travel; only the
- * value binding does.
+ * is load-bearing, and an earlier revision got it wrong. A knob element can
+ * carry two writes — `onAutoChange={(auto) => setParam('attackAuto', auto)}`
+ * and `onChange={(v) => setParam('attack', v)}` — and a tag-wide scan attributed
+ * the knob's 0..100 travel to `attackAuto`, whose declared range is the 0..1 of
+ * a boolean. That reported two disagreements that do not exist. The auto toggle
+ * is not a knob and has no travel; only the value binding does.
  *
  * ## The id is not always the first argument
  *
@@ -412,7 +411,7 @@ function readNumericBound(attribute: string | null, references: ImportedReferenc
  *
  * Gluten and Crust name their ids through imported id tables —
  * `param={GLUTEN_PARAM_IDS.threshold}` (`GlutenPanel.tsx:910`) and
- * `setParam(CRUST_PARAM_IDS.lookahead, v)` (`CrustControlZone.tsx:298`). The
+ * `param={CRUST_PARAM_IDS.lookahead}` (`CrustTimingSection.tsx`). The
  * reference is followed into the table file (`GlutenParamIds.ts`,
  * `CrustParamIds.ts`), the same way a numeric bound is followed into
  * `#/utils/audioSpectrum`. The safety condition carries over unchanged: a call
@@ -546,13 +545,11 @@ function readParenthesised(source: string, openIndex: number): string {
  *   - `param={GLUTEN_PARAM_IDS.threshold}`          Gluten (`GlutenPanel.tsx:910`) —
  *                                                  a table member since the constants
  *                                                  campaign; read through
- *                                                  `readImportedReferences`
- *   - `paramId="distMix"`                          Fermenter (`EffectsSection.tsx:131`)
+ *                                                  `readImportedReferences`. Crust
+ *                                                  spells it the same way
+ *   - `paramId="distMix"`                          Fermenter (`EffectKnobs.tsx`)
  *   - `k="mix"`                                    Bacteria (`BacteriaPanel.tsx:552`)
- *   - `onChange={(v) => setParam(CRUST_PARAM_IDS.lookahead, v)}`
- *                                                  Crumbs, Crust, ProofChamber
- *                                                  (`CrustControlZone.tsx:298`) — Crust's
- *                                                  id is a table member too
+ *   - `onChange={(v) => setParam('damping', v)}`   Crumbs, ProofChamber
  *   - `onChange={panel.actions.setLidPosition}`    Grand Boule
  *                                                  (`GrandBoulePanelSections.tsx:90`) —
  *                                                  the id is the action's explicit
@@ -564,10 +561,9 @@ function readParenthesised(source: string, openIndex: number): string {
  * `id=` and `key=` mean something else on most elements, and accepting them
  * globally bound knobs to the wrong parameter.
  *
- * `onChange` is read last because a control can carry two writes. Crust's
- * `AutoKnob` has `onAutoChange={(auto) => setParam(CRUST_PARAM_IDS.attackAuto, auto)}`
- * alongside `onChange={(v) => setParam(CRUST_PARAM_IDS.attack, v)}`
- * (`CrustControlZone.tsx:308-310`); the toggle is not a knob and has no travel.
+ * `onChange` is read last because a control can carry two writes: an auto
+ * toggle beside its value, as in `onAutoChange={(auto) => …}` alongside
+ * `onChange={(v) => …}`. The toggle is not a knob and has no travel.
  */
 const BINDING_ATTRIBUTES = ['param', 'paramId', 'k', 'onChange'] as const;
 
@@ -593,6 +589,11 @@ type PanelBinding = {
      * than device descriptor parameters, so they remain unbound.
      */
     readonly unboundKnobTableSource?: string;
+    /**
+     * Typed table whose rows are keyed by parameter id and carry the bounds of
+     * knobs drawn through one generic element.
+     */
+    readonly knobTableSource?: string;
     readonly translation:
         | { readonly kind: 'identity' }
         | { readonly kind: 'table'; readonly source: string }
@@ -639,6 +640,7 @@ const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     },
     bacteria: {
         presentationRoot: 'src/modules/Bacteria/presentations',
+        knobTableSource: 'src/modules/Bacteria/presentations/helpers/bacteriaBandKnobs.ts',
         translation: { kind: 'identity' },
     },
     grinder: {
@@ -972,6 +974,30 @@ function readUnboundKnobTableCount(source: string): number {
     return [...text.matchAll(/^[ \t]+knob\(\s*'/gm)].length;
 }
 
+/**
+ * The knobs a typed table declares, one per `id: { min, max, … }` row. A row
+ * whose bounds cannot be read counts as unbound, so it cannot leave unseen.
+ */
+function readKnobTable(table: string): { bound: KnobTravel[]; unbound: number } {
+    const file = join(REPO_ROOT, table);
+    const source = stripComments(readFileSync(file, 'utf8'));
+    const references = readImportedReferences(file);
+    const bound: KnobTravel[] = [];
+    let unbound = 0;
+    for (const row of source.matchAll(/^ {4}(\w+): \{/gm)) {
+        const body = readBraced(source, row.index + row[0].length - 1);
+        const min = readNumericBound(`{${/\bmin: ([\w.-]+)/.exec(body)?.[1] ?? ''}}`, references);
+        const max = readNumericBound(`{${/\bmax: ([\w.-]+)/.exec(body)?.[1] ?? ''}}`, references);
+        if (min === null || max === null) {
+            unbound++;
+            continue;
+        }
+        const line = source.slice(0, row.index).split('\n').length;
+        bound.push({ paramId: row[1]!, min, max, at: `${table}:${line}` });
+    }
+    return { bound, unbound };
+}
+
 function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTravel[]>; unbound: number } {
     const binding = PANEL_BINDINGS[deviceId]!;
     const translate = buildPanelTranslator(binding);
@@ -980,8 +1006,13 @@ function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTr
 
     const byParam = new Map<string, KnobTravel[]>();
     let unbound = 0;
-    for (const file of collectTsx(join(REPO_ROOT, binding.presentationRoot))) {
-        const read = readKnobsFromFile(file, actionParamIds);
+    const reads = collectTsx(join(REPO_ROOT, binding.presentationRoot)).map((file) =>
+        readKnobsFromFile(file, actionParamIds)
+    );
+    if (binding.knobTableSource !== undefined) {
+        reads.push(readKnobTable(binding.knobTableSource));
+    }
+    for (const read of reads) {
         unbound += read.unbound;
         for (const knob of read.bound) {
             const id = translate(knob.paramId);
@@ -1789,7 +1820,7 @@ const KNOWN_RANGE_DISAGREEMENTS: readonly RangeDisagreement[] = [
         reason:
             'The **mirror** of #1474, not a repeat of it. #1474 found three ranges declared *narrower* than the knob, ' +
             'where a clamp against the declaration would truncate the sweep. This one is declared 250× *wider*: the ' +
-            'LFO Rate knob travels 0..20 Hz (`Fermenter/presentations/components/LfoSection.tsx:123`) while ' +
+            'LFO Rate knob travels 0..20 Hz (`Fermenter/presentations/components/LfoSection.tsx`) while ' +
             '`FERMENTER_DESCRIPTOR` declares 0..5000 (`FermenterDescriptor.ts`, `lfoRate`). Nothing truncates — the ' +
             'defect points the other way. An automation lane drawn on LFO Rate offers a curve up to 5000, the lane ' +
             'picker scales its editor to that span, and 99.6% of the drawable range is travel the panel never ' +
@@ -1829,7 +1860,7 @@ const KNOWN_RANGE_DISAGREEMENTS: readonly RangeDisagreement[] = [
  * Written here, at the point the derivation stops, rather than only in a PR
  * description: a future lane reading this file will otherwise assume the third
  * leg is covered everywhere and build on it. It is **not** a population-wide
- * equality. It covers 117 of the 191 compared parameters — the ones whose arm
+ * equality. It covers 116 of the 190 compared parameters — the ones whose arm
  * contains a two-sided numeric `value.clamp(a, b)` (bounds literal or resolved
  * through an imported const) or whose explicitly mapped
  * one-hop provider does. The remaining 74 are not
@@ -2196,6 +2227,30 @@ const KNOWN_CLAMP_DISAGREEMENTS: readonly ClampDisagreement[] = [
         direction: 'engine-wider',
         reason: '`"damping" => self.damping = value.clamp(0.0, 0.9999)` (`proof_chamber.rs:471`). As above.',
     },
+    {
+        deviceId: 'crust',
+        paramId: 'gain',
+        engineId: null,
+        declared: [0, 18],
+        clamp: [0, 24],
+        direction: 'engine-wider',
+        reason:
+            '`self.input_gain_db = value.clamp(0.0, 24.0)` (`crates/daw-dsp/src/crust/engine/crust_engine.rs`). ' +
+            'Not a defect: the engine accepts 6 dB more push than the fader offers. Every position of the fader ' +
+            'reaches the engine unchanged, so no travel is inert.',
+    },
+    {
+        deviceId: 'crust',
+        paramId: 'ceiling',
+        engineId: null,
+        declared: [-6, 0],
+        clamp: [-24, 0],
+        direction: 'engine-wider',
+        reason:
+            '`self.ceiling_db = value.clamp(-24.0, 0.0)` (`crust/engine/crust_engine.rs`). Not a defect: the engine ' +
+            'accepts a lower ceiling than the fader offers. Every position of the fader reaches the engine ' +
+            'unchanged, so no travel is inert.',
+    },
 ];
 
 describe('declared parameter range agrees with the knob that drives it', () => {
@@ -2216,7 +2271,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         expect(gluten.get('ratio')?.[0]?.max).toBe(20);
 
         const bacteria = readPanelKnobs('bacteria').byParam;
-        expect(bacteria.get('mix')?.[0]?.max).toBe(1); // k= binding
+        expect(bacteria.get('mix')?.[0]?.max).toBe(1); // paramId= binding
+        expect(bacteria.get('drive')?.[0]?.max).toBe(100); // typed knob table
+        expect(bacteria.get('filterCutoff')?.[0]?.max).toBe(20_000); // imported bound in that table
 
         const chamber = readPanelKnobs('dutch-oven').byParam;
         // Reached only through the PARAM_MAP translation: the panel spells this
@@ -2340,24 +2397,29 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // scanner bound to exactly one knob with two numeric bounds. Two fewer
         // since #2076: the XY morph position is UI-resolved and no longer a
         // descriptor parameter with a knob. Retiring inert breakdown depth removes one more.
-        expect(CENSUS.compared.length).toBe(191);
-        expect(CENSUS.agree.length).toBe(190);
+        // Fermenter's Modulation tab adds four knobs: chaos amount and speed, drift and glide time.
+        // Its Karplus controls add two: brightness and damping. Its Layers tab names two that were
+        // already there: level and pan. Its Effects tab adds one: voice drive.
+        // Dutch Oven's vintage mode and shimmer pitch are keys rather than knobs, which removes two.
+        // Crust's two Link controls are knobs that name their parameters, adding two. Its push and
+        // ceiling faders name theirs too, adding two more.
+        expect(CENSUS.compared.length).toBe(201);
+        expect(CENSUS.agree.length).toBe(200);
         expect(CENSUS.disagree.length).toBe(1);
         expect(CENSUS.ambiguous).toStrictEqual([]);
 
         // threeWay = the subset of `compared` that ALSO has a derivable engine
-        // clamp. 117 of 191 is the honest size of the three-way census; the
-        // other 74 are two-way only, for the shapes named in
+        // clamp. 125 of 201 is the honest size of the three-way census; the
+        // other 76 are two-way only, for the shapes named in
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
         //
-        // One higher than the pre-constants-campaign 116, and the rise is
-        // named: following imported const references also resolves same-file
+        // Following imported const references also resolves same-file
         // literal consts, which made bacteria's `sampleRateReduce` derivable
         // (`(value as u32).clamp(1, MAX_SR_DIVIDER)`, `MAX_SR_DIVIDER = 64`
-        // authored in both `distortion.rs` and `lofi.rs`). Coverage grew by
-        // resolving a real bound; no leg moved down.
-        expect(CENSUS.threeWay.length).toBe(117);
+        // authored in both `distortion.rs` and `lofi.rs`). The Gluten
+        // second-stage amount is no longer a knob, removing one row.
+        expect(CENSUS.threeWay.length).toBe(125);
 
         // The findings themselves, **by identity**. This was a bare count, which
         // is the wrong shape for a list of named defects: one row leaving while
@@ -2382,6 +2444,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             'bacteria.phaserFeedback@shared',
             'bacteria.grainSize@shared',
             'bacteria.grainDensity@shared',
+            'crust.gain@shared',
+            'crust.ceiling@shared',
         ]);
 
         // `legalSet` selectors: oversampling factors and the like. A set of legal
@@ -2400,7 +2464,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
 
     it('pins compared coverage per device, so a device at zero is stated not implied', () => {
         // **The most important assertion in this file**, and the one it shipped
-        // without. A total of 193 says nothing about distribution: the first
+        // without. A total of 201 says nothing about distribution: the first
         // revision reported "184 across 13 devices" while six of the thirteen
         // were at zero, and #1474's exact defect could be re-created on
         // `masterGain` in Toaster, Levain and GrandBoule simultaneously — three
@@ -2409,14 +2473,14 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // prevent, applied to itself.
         expect(Object.fromEntries(CENSUS.comparedPerDevice)).toStrictEqual({
             'builtin-crumbs': 13,
-            'dutch-oven': 17,
-            fermenter: 57,
-            gluten: 24,
+            'dutch-oven': 15,
+            fermenter: 66,
+            gluten: 23,
             // Two fewer since #2076: the XY morph position is UI-resolved and
             // no longer a descriptor parameter with a knob.
             bacteria: 39,
             grinder: 25,
-            crust: 6,
+            crust: 10,
             // Reached only because `readBoundParamId` takes the id from any
             // argument position: `setToasterKitParam(deviceId, 'swing', value)`.
             toaster: 4,
@@ -2454,8 +2518,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // edits, so a low total reads as one more expected change. Per device it
         // is a named zero that has to be justified.
         expect(Object.fromEntries(CENSUS.threeWayPerDevice)).toStrictEqual({
-            fermenter: 53,
-            gluten: 21,
+            fermenter: 60,
+            gluten: 20,
             // One higher than before const references resolved:
             // `sampleRateReduce` clamps to a file-local literal const
             // (`MAX_SR_DIVIDER = 64`, authored identically in
@@ -2468,7 +2532,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // (`grinder/pedals.rs:36-38`), deliberately unreadable.
             grinder: 4,
             toaster: 3,
-            crust: 2,
+            crust: 4,
             levain: 1,
             // `lim_ceiling` calls `clamped_param(value, MIN_CEILING_DB,
             // MAX_CEILING_DB, …)`, a helper/named-constant shape this scanner
@@ -2748,9 +2812,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // — it is the device #1474's three defects were on, so the mutation
             // that re-creates one of them cannot slip through a coverage hole.
             'builtin-crumbs': [],
-            // The booleans, the `saturation_type` selector and the six Decay EQ
-            // bands. Everything else on Dutch Oven resolves through the
-            // PARAM_MAP translation.
+            // The booleans, the `saturation_type`, `shimmer_pitch` and `vintage`
+            // selectors and the six Decay EQ bands. Everything else on Dutch Oven
+            // resolves through the PARAM_MAP translation.
             //
             // The `decay_eq_*` six are the one entry here that *does* have
             // travel — they are not booleans or selectors. Their control is a
@@ -2771,18 +2835,19 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'saturation',
                 'saturation_type',
                 'shimmer',
+                'shimmer_pitch',
+                'vintage',
             ],
             // The Tuner panel drives `a4_hz` through a numeric field rather than
             // a knob, and `mute`/`tone` are toggles.
             'native-scoring': ['a4_hz', 'mute', 'tone'],
-            // Fermenter is the largest gap by far, and the reason is a single
-            // shape rather than 48 unrelated omissions: several sections drive
-            // knobs from a config array — `{ label: 'A', key: 'Attack',
-            // min: 0.001, max: 5 }` mapped over at `EnvelopeSection.tsx:101-114`
-            // — and compose the id at runtime as `${activeEnv}${key}` (`:60`), so
-            // the id `ampAttack` exists in no literal the scanner can read.
-            // Travel IS derivable there; the binding is not. Making these
-            // comparable means either binding the config rows to full ids in the
+            // Fermenter is the largest gap by far. Of these 39, 14 are choices
+            // rather than knobs. The other 25 are knobs that take their id at
+            // runtime: the envelope stages from a key table in
+            // `EnvelopeKnobs.tsx`, the EQ bands from the band table through
+            // `EffectKnobs.tsx`, the FM operators from a template. So the id
+            // `ampAttack` exists in no literal the scanner can read. Making
+            // these comparable means either binding them to full ids in the
             // panel, or driving the panel under jsdom and reading `aria-valuemin`
             // off the rendered `role="slider"` (`RotaryKnob.tsx:373-377`) — a
             // real option, and the obvious next census.
@@ -2793,8 +2858,6 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'ampRelease',
                 'ampSustain',
                 'audioModTarget',
-                'chaosAmount',
-                'chaosSpeed',
                 'eqHighFreq',
                 'eqHighGain',
                 'eqHighQ',
@@ -2819,21 +2882,14 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'fmRatio2',
                 'fmRatio3',
                 'fmRatio4',
-                'ksBrightness',
-                'ksDamping',
-                'layerLevel',
-                'layerPan',
                 'lfoShape',
                 'noiseColor',
                 'numLayers',
-                'oscDrift',
                 'oscEngine',
                 'oscWaveform',
                 'portamentoMode',
-                'portamentoTime',
                 'reverbType',
                 'samplerMode',
-                'voiceDrive',
                 'warpMode',
             ],
             // All four kit parameters are covered. **The comment that used to sit
@@ -2854,6 +2910,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'allButtons',
                 'autoMakeup',
                 'autoRelease',
+                'blendAmount',
                 'blendTopology',
                 'deltaListen',
                 'detection',
@@ -2917,17 +2974,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // the descriptor now declares nothing and the empty list is the
             // honest pin rather than a cleared debt.
             yeast: [],
-            crust: [
-                'attackAuto',
-                'ceiling',
-                'channelLinkRelease',
-                'channelLinkTransient',
-                'deltaListen',
-                'gain',
-                'releaseAuto',
-                'satEnabled',
-                'truePeak',
-            ],
+            crust: ['attackAuto', 'deltaListen', 'releaseAuto', 'satEnabled', 'truePeak'],
             // Including a `masterGain` on a shipped `max={2}` knob — #1474's
             // exact shape, uncovered, because the id is only in the action name.
             'grand-boule': ['masterGain', 'micPosition', 'soundboardSend', 'sympatheticSend'],
@@ -2951,12 +2998,12 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // function name (`setA4Reference`), the same deliberately-unread
             // shape as GrandBoule's, so it stays unbound rather than guessed.
             'native-scoring': 1,
-            fermenter: 8,
-            // The morph position in ToasterPanel is persisted kit state, not a
-            // DSP descriptor parameter, so its range input has no parameter id.
-            toaster: 1,
+            fermenter: 3,
+            // The two Euclidean fill-tool fields are UI-only pattern drafts, not
+            // DSP descriptor parameters, and carry numeric bounds without ids.
+            toaster: 2,
             levain: 1,
-            gluten: 0,
+            gluten: 1,
             // The one pre-existing blind knob, plus the two XY morph crosshair
             // knobs (#2076): the morph position is deliberately not a
             // descriptor parameter — morphing resolves in the UI — so their
@@ -2970,7 +3017,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // render through a generic element and carry bounds only in data.
             // None names a descriptor parameter, so this remains 48 unbound.
             yeast: 48,
-            crust: 2,
+            // The ceiling field, whose id arrives through the panel's own handler.
+            crust: 1,
             'grand-boule': 9,
         });
 

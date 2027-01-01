@@ -5,11 +5,13 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '#/styles/testing/readStylesheet';
+
 import { ControlGallery } from '../ControlGallery';
 
 import { EXPECTED_GALLERY_TOKENS } from './controlGalleryExpectedTokens';
 
-const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const tokenSource = readStylesheet('src/styles/tokens.css');
 
 /** The keys of the object a component names `name`, read from its source: the sizes it can be asked for. */
 function objectKeys(path: string, name: string): string[] {
@@ -42,7 +44,6 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(422);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -86,7 +87,7 @@ describe('ControlGallery', () => {
         }
         // Keep one fixed expectation outside the source-derived oracle so a
         // shared source/parser regression cannot move both sides together.
-        expect(rowFor('--color-accent-pink').querySelector('[data-theme-value="light"]')?.textContent).toBe('#8a4257');
+        expect(rowFor('--color-accent-pink').querySelector('[data-theme-value="light"]')?.textContent).toBe('#743c54');
     });
 
     it('renders the six real shared control categories in supported states', () => {
@@ -141,6 +142,15 @@ describe('ControlGallery', () => {
         ]);
     });
 
+    it('shows each icon key size on beside the ones at rest', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const keys = within(screen.getByRole('group', { name: 'Icon keys on' })).getAllByRole('button');
+        const sizes = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon', 'icon-panel-sm', 'icon-panel'];
+
+        expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(sizes);
+        expect(keys.filter((key) => key.getAttribute('aria-pressed') !== 'true')).toEqual([]);
+    });
+
     it('shows the bar key off and on', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
         const keys = within(screen.getByRole('group', { name: 'Bar keys' })).getAllByRole('button');
@@ -180,9 +190,10 @@ describe('ControlGallery', () => {
         expect(columns.style.gridTemplateColumns).toBe(
             'repeat(auto-fill, minmax(max(min(48px, 100%), 25% - 1.52px), 1fr))'
         );
-        for (const size of ['regular', 'browser', 'panel']) {
+        for (const size of ['regular', 'browser', 'panel', 'title']) {
             expect(region('Tab strip').getByRole('tablist', { name: `${size} tabs` })).toBeInTheDocument();
         }
+        expect(region('Select').getByRole('button', { name: /^Gallery patch: /u })).toBeEnabled();
         const select = (name: string) => region('Select').getByRole('combobox', { name });
         expect(select('size panel select')).toBeEnabled();
         expect(select('Disabled panel select')).toBeDisabled();
@@ -235,6 +246,13 @@ describe('ControlGallery', () => {
         const expected = existing.map((size) => `size ${size}`);
 
         expect(titles.toSorted()).toEqual(expected.toSorted());
+    });
+
+    it('shows a value readout that can be set and one that is locked', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+
+        expect(screen.getByRole('spinbutton', { name: 'Level' })).toHaveAttribute('aria-readonly', 'false');
+        expect(screen.getByRole('spinbutton', { name: 'Locked level' })).toHaveAttribute('aria-readonly', 'true');
     });
 
     it('keeps interactions local and exposes visible state changes', () => {

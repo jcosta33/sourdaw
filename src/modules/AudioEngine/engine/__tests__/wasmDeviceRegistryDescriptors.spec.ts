@@ -1497,9 +1497,9 @@ describe('wasmDeviceRegistry descriptors', () => {
             expect(result.destroy).toHaveBeenCalledTimes(1);
             expect(externalLatencyRegistry.has('bac-fault')).toBe(false);
             expect(updateBacteriaMeters).toHaveBeenCalledWith('bac-fault', {
-                inputDb: 0,
-                outputDb: 0,
-                bandLevels: [0, 0, 0, 0, 0, 0],
+                inputDb: -100,
+                outputDb: -100,
+                bandLevels: [-100, -100, -100, -100, -100, -100],
                 latency: 0,
             });
             expect(onRuntimeRecovery).not.toHaveBeenCalled();

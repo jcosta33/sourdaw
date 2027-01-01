@@ -67,6 +67,7 @@ pub(in crate::commands::graph) fn create_track_strip(
             InitialStripGates {
                 muted: initial_muted,
                 solo_gated: state.solo_gated,
+                solo_gate_authoritative: state.solo_gate_authoritative,
             },
         ),
     ));
@@ -214,6 +215,7 @@ pub(in crate::commands::graph) fn create_bus_strip(
         InitialStripGates {
             muted: initial_muted,
             solo_gated: state.solo_gated,
+            solo_gate_authoritative: state.solo_gate_authoritative,
         },
     )));
     if let Some(vca_native_id) = vca_native_id {

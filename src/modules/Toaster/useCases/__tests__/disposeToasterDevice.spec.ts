@@ -8,9 +8,9 @@ import { toasterStore, defaultToasterState, registerToasterDevice } from '../../
 import { disposeEveryToasterDevice } from '../disposeEveryToasterDevice';
 import { disposeToasterDevice } from '../disposeToasterDevice';
 import { enter16Levels } from '../enter16Levels';
-import { is16LevelsActive } from '../is16LevelsActive';
-import { isNoteRepeating } from '../isNoteRepeating';
+import { activeNoteRepeatSessions } from '../noteRepeatState';
 import { resetToasterForProject } from '../resetToasterForProject';
+import { activeSessions } from '../sixteenLevels';
 import { startNoteRepeat } from '../startNoteRepeat';
 import { startSequencer } from '../startSequencer';
 import { setToasterKitParam } from '../toasterParamBridge/setToasterKitParam';
@@ -29,9 +29,12 @@ const allNotesOff = vi.fn();
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        resolveToasterPadBinding: actual.resolveToasterPadBinding,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         builtinSynthVoice: { read: vi.fn() },
@@ -205,11 +208,11 @@ describe('disposeToasterDevice', () => {
     // so a held note-repeat kept retriggering after the device was gone.
     it('clears an active note-repeat session so it fires no more triggers', () => {
         startNoteRepeat(DEVICE, 0, 100, 120, '1/16');
-        expect(isNoteRepeating(DEVICE)).toBe(true);
+        expect(activeNoteRepeatSessions.has(DEVICE)).toBe(true);
         const callsAtTeardown = vi.mocked(triggerToasterPad).mock.calls.length;
 
         disposeToasterDevice(DEVICE);
-        expect(isNoteRepeating(DEVICE)).toBe(false);
+        expect(activeNoteRepeatSessions.has(DEVICE)).toBe(false);
 
         vi.advanceTimersByTime(5000);
         expect(vi.mocked(triggerToasterPad).mock.calls.length).toBe(callsAtTeardown);
@@ -220,10 +223,10 @@ describe('disposeToasterDevice', () => {
     it('clears an active 16-Levels session so a later grid hit is inert', () => {
         seedDevice(DEVICE, activeStep());
         enter16Levels(DEVICE, 0, 'velocity');
-        expect(is16LevelsActive(DEVICE)).toBe(true);
+        expect(activeSessions.has(DEVICE)).toBe(true);
 
         disposeToasterDevice(DEVICE);
-        expect(is16LevelsActive(DEVICE)).toBe(false);
+        expect(activeSessions.has(DEVICE)).toBe(false);
 
         vi.mocked(triggerToasterPad).mockClear();
         trigger16Level(8, DEVICE); // a stale session would fire here
@@ -292,8 +295,8 @@ describe('disposeEveryToasterDevice', () => {
         disposeEveryToasterDevice();
 
         expect(toasterStore.value).toEqual({});
-        expect(isNoteRepeating('repeat-device')).toBe(false);
-        expect(is16LevelsActive('levels-device')).toBe(false);
+        expect(activeNoteRepeatSessions.has('repeat-device')).toBe(false);
+        expect(activeSessions.has('levels-device')).toBe(false);
         seedDevice(DEVICE, activeStep());
         scheduleHit.mockClear();
         vi.advanceTimersByTime(5000);

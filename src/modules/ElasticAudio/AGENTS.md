@@ -8,7 +8,7 @@ Owns transient marker detection, warp marker editing/quantization, warp algorith
 
 ## Public Contract Surface
 
-Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/index.ts`. Elastic marker project handlers live in Arrangement; other elastic audio/warping handlers live in `AudioEngine/handlers/finalFeature`. `quantizeTransients` is Arrangement's executable command (it cuts and moves clips); `useCases/quantizeTransients.ts` only dispatches it with the editor's snap grid and sensitivity.
+Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/index.ts`. Elastic marker project handlers live in Arrangement; elastic editor and warp setting handlers live in ElasticAudio. `quantizeTransients` is Arrangement's executable command (it cuts and moves clips); `useCases/quantizeTransients.ts` only dispatches it with the editor's snap grid and sensitivity.
 
 ## Key Subsystems
 

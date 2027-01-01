@@ -533,6 +533,7 @@ export const macroReplayCreateByActionType: {
     searchSamples: notAGeneratedCreate,
     createCompGroup: notAGeneratedCreate,
     togglePunchRecording: notAGeneratedCreate,
+    editLoopStationSlot: notAGeneratedCreate,
     toggleLoopRecord: notAGeneratedCreate,
     triggerScene: notAGeneratedCreate,
     nextSetlistItem: notAGeneratedCreate,

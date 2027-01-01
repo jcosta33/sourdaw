@@ -519,6 +519,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     searchSamples: describeFromRegistry,
     createCompGroup: describeFromRegistry,
     togglePunchRecording: describeFromRegistry,
+    editLoopStationSlot: describeFromRegistry,
     toggleLoopRecord: describeFromRegistry,
     triggerScene: describeFromRegistry,
     nextSetlistItem: describeFromRegistry,

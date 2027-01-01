@@ -1,11 +1,13 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
-import { getGlutenState, glutenMeterStore, glutenStore, setGlutenParam } from '../../../stores/glutenStore';
+import { getGlutenState, glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
+import { glutenPreviewLedger } from '../../../useCases/glutenParamBridge/glutenParamPreviewLedger';
 import { hydrateGlutenPatchFromProject } from '../../../useCases/glutenParamBridge/hydrateGlutenPatchFromProject';
+import { setGlutenParamWithAudio } from '../../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { GlutenPanel } from '../GlutenPanel';
 
 const DEVICE_ID = 'gluten-project-device';
@@ -32,6 +34,7 @@ function glutenTrack(parameterValues: Record<string, number>, presetName?: strin
 
 describe('GlutenPanel project hydration', () => {
     beforeEach(() => {
+        glutenPreviewLedger.reset();
         glutenStore.set({});
         glutenMeterStore.set({});
         trackStore.set({
@@ -49,6 +52,13 @@ describe('GlutenPanel project hydration', () => {
             selectedTrackId: 'track-1',
             ghostClips: [],
         });
+    });
+
+    afterEach(() => {
+        cleanup();
+        glutenPreviewLedger.reset();
+        glutenStore.set({});
+        glutenMeterStore.set({});
     });
 
     it('derives topology-specific travel from the project value replayed by the engine', async () => {
@@ -96,9 +106,12 @@ describe('GlutenPanel project hydration', () => {
         });
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         await waitFor(() => expect(getGlutenState(DEVICE_ID).patch.blendAmount).toBe(1));
+        expect(getGlutenState(DEVICE_ID).patch.name).toBe('Drum Glue');
+        expect(screen.getByRole('combobox', { name: 'Then into' })).toHaveValue('opto');
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '100');
+
         act(() => {
-            setGlutenParam(DEVICE_ID, 'name', 'Drum Glue');
-            setGlutenParam(DEVICE_ID, 'attack', 30);
+            setGlutenParamWithAudio(DEVICE_ID, 'attack', 30, true);
             trackStore.set({
                 tracks: [glutenTrack({ mix: 0.6 }, 'Drum Glue')],
                 selectedTrackId: 'track-1',
@@ -113,7 +126,8 @@ describe('GlutenPanel project hydration', () => {
             mix: 0.6,
             name: 'Drum Glue',
         });
-        expect(screen.getByRole('slider', { name: 'Stage 2' })).toHaveAttribute('aria-valuenow', '0');
+        expect(screen.getByRole('combobox', { name: 'Then into' })).toHaveValue('');
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
 
         act(() => {
             trackStore.set({
@@ -122,9 +136,8 @@ describe('GlutenPanel project hydration', () => {
                 ghostClips: [],
             });
         });
-        await waitFor(() =>
-            expect(screen.getByRole('slider', { name: 'Stage 2' })).toHaveAttribute('aria-valuenow', '1')
-        );
+        await waitFor(() => expect(screen.getByRole('combobox', { name: 'Then into' })).toHaveValue('opto'));
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '100');
         expect(getGlutenState(DEVICE_ID).patch.attack).toBe(30);
     });
 

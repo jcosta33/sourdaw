@@ -150,16 +150,21 @@ impl MomentaryLufs {
 
     #[inline]
     pub fn process_sample(&mut self, l: f32, r: f32) {
+        self.push_sample(l, r, true);
+    }
+
+    #[inline]
+    pub(super) fn push_sample(&mut self, l: f32, r: f32, remove_old: bool) {
         let wl = self.k_l.process(l as f64);
         let wr = self.k_r.process(r as f64);
 
-        // Remove oldest sample's contribution
-        let old_l = self.buffer_l[self.write_pos];
-        let old_r = self.buffer_r[self.write_pos];
-        self.sum_sq_l -= old_l * old_l;
-        self.sum_sq_r -= old_r * old_r;
+        if remove_old {
+            let old_l = self.buffer_l[self.write_pos];
+            let old_r = self.buffer_r[self.write_pos];
+            self.sum_sq_l -= old_l * old_l;
+            self.sum_sq_r -= old_r * old_r;
+        }
 
-        // Add new sample
         self.buffer_l[self.write_pos] = wl;
         self.buffer_r[self.write_pos] = wr;
         self.sum_sq_l += wl * wl;
@@ -196,10 +201,15 @@ impl MomentaryLufs {
     /// thread once per event — but not once per sample. A caller reacting to
     /// non-finite input must latch.
     pub fn reset(&mut self) {
-        self.k_l.reset();
-        self.k_r.reset();
         self.buffer_l.iter_mut().for_each(|s| *s = 0.0);
         self.buffer_r.iter_mut().for_each(|s| *s = 0.0);
+        self.restart_window();
+    }
+
+    /// Gated callers overwrite every stale slot during warm-up before subtracting old samples.
+    pub(super) fn restart_window(&mut self) {
+        self.k_l.reset();
+        self.k_r.reset();
         self.sum_sq_l = 0.0;
         self.sum_sq_r = 0.0;
         self.write_pos = 0;
@@ -235,12 +245,21 @@ impl ShortTermLufs {
 
     #[inline]
     pub fn process_sample(&mut self, l: f32, r: f32) {
+        self.push_sample(l, r, true);
+    }
+
+    #[inline]
+    pub(super) fn push_sample(&mut self, l: f32, r: f32, remove_old: bool) {
         let wl = self.k_l.process(l as f64);
         let wr = self.k_r.process(r as f64);
-        let old_l = self.buffer_l[self.write_pos];
-        let old_r = self.buffer_r[self.write_pos];
-        self.sum_sq_l -= old_l * old_l;
-        self.sum_sq_r -= old_r * old_r;
+
+        if remove_old {
+            let old_l = self.buffer_l[self.write_pos];
+            let old_r = self.buffer_r[self.write_pos];
+            self.sum_sq_l -= old_l * old_l;
+            self.sum_sq_r -= old_r * old_r;
+        }
+
         self.buffer_l[self.write_pos] = wl;
         self.buffer_r[self.write_pos] = wr;
         self.sum_sq_l += wl * wl;
@@ -263,10 +282,15 @@ impl ShortTermLufs {
     /// sums — the short-term twin of [`MomentaryLufs::reset`], and the more
     /// expensive one, since its window is three seconds rather than 400 ms.
     pub fn reset(&mut self) {
-        self.k_l.reset();
-        self.k_r.reset();
         self.buffer_l.iter_mut().for_each(|s| *s = 0.0);
         self.buffer_r.iter_mut().for_each(|s| *s = 0.0);
+        self.restart_window();
+    }
+
+    /// Gated callers overwrite every stale slot during warm-up before subtracting old samples.
+    pub(super) fn restart_window(&mut self) {
+        self.k_l.reset();
+        self.k_r.reset();
         self.sum_sq_l = 0.0;
         self.sum_sq_r = 0.0;
         self.write_pos = 0;
@@ -636,7 +660,7 @@ impl IntegratedLufs {
     /// anchored to sample zero and the first block lands on the 400 ms
     /// boundary rather than 400 ms after it.
     pub fn process_sample(&mut self, l: f32, r: f32) {
-        self.momentary.process_sample(l, r);
+        self.momentary.push_sample(l, r, self.warmup_remaining == 0);
         self.hop_counter += 1;
         self.warmup_remaining = self.warmup_remaining.saturating_sub(1);
         if self.hop_counter >= self.hop_size {
@@ -654,7 +678,7 @@ impl IntegratedLufs {
     }
 
     pub fn reset(&mut self) {
-        self.momentary.reset();
+        self.momentary.restart_window();
         self.blocks.clear();
         self.cached_lufs = SILENCE_DB;
         self.hop_counter = 0;

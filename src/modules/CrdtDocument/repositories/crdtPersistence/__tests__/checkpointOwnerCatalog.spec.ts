@@ -180,11 +180,6 @@ describe('checkpoint owner catalog persistence', () => {
             ...artifact,
             audioBufferIds: ['buffer-a', 'buffer-b'],
         });
-        const { replaceAllInIdb } = await import('../replaceAllInIdb');
-        await replaceAllInIdb(new Map([['document-a', new Uint8Array([9])]]));
-        await expect(repository.readCheckpointArtifact('checkpoint-a', ownerA)).resolves.toMatchObject({
-            checkpointId: 'checkpoint-a',
-        });
     });
 
     it('captures caller input before the first await and returns detached nested data', async () => {

@@ -6,6 +6,7 @@ import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { captureTrackClipStates } from '../../useCases/captureTrackClipStates';
 import { removeTakesForClips } from '../../useCases/comping/removeTakesForClips';
+import { captureFlattenMidiRouteClearing } from '../../useCases/freezeBounce/captureFlattenMidiRouteClearing';
 import { flattenTrack } from '../../useCases/freezeBounce/flattenTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -77,8 +78,10 @@ export const handleFlattenTrack = createHandler<'flattenTrack'>({
             return { label: 'Flatten track', inverseAction: null };
         }
 
-        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
+        const tracks = getTrackStoreState()?.tracks ?? [];
+        const track = tracks.find((candidate) => candidate.id === trackId);
         const retiringClipIds = track ? heldClipIds(track) : [];
+        const routingPatches = captureFlattenMidiRouteClearing(tracks, trackId);
         // Naming the replaced ids makes the capture carry the take lanes the
         // forward retires, so undo puts them back with the pre-flatten clips.
         const preFlattenState = captureTrackClipStates([trackId], retiringClipIds);
@@ -92,7 +95,7 @@ export const handleFlattenTrack = createHandler<'flattenTrack'>({
             label: 'Flatten track',
             inverseAction: {
                 type: 'restoreTrackClipStates',
-                payload: { expected: postFlattenState, replacement: preFlattenState },
+                payload: { expected: postFlattenState, replacement: preFlattenState, routingPatches },
             },
             // Redo re-applies the exact flattened collection this run produced,
             // rather than replaying `flattenTrack` — re-running it would render
@@ -100,7 +103,15 @@ export const handleFlattenTrack = createHandler<'flattenTrack'>({
             // necessarily the frozen source this run actually flattened.
             redoAction: {
                 type: 'restoreTrackClipStates',
-                payload: { expected: preFlattenState, replacement: postFlattenState },
+                payload: {
+                    expected: preFlattenState,
+                    replacement: postFlattenState,
+                    routingPatches: routingPatches.map((patch) => ({
+                        trackId: patch.trackId,
+                        expected: patch.replacement,
+                        replacement: patch.expected,
+                    })),
+                },
             },
         };
     },

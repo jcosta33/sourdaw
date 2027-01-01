@@ -173,7 +173,7 @@ function previewStretchMove(dragState: DragState, rawBeat: number): void {
     }
 
     const preview = clipDragPreviewRef.current;
-    if (preview && previewTimelineClipStretch({ preview, drag: dragState, newEnd })) {
+    if (preview && previewTimelineClipStretch({ preview, drag: dragState, clip: trimmedClip, newEnd })) {
         previewDirtyFlag.value = true;
     }
 }

@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
+import { defaultLibraryState, libraryStore } from '#/modules/SampleLibrary/stores';
+import { searchSamples } from '#/modules/SampleLibrary/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { Sidebar } from '../Sidebar';
@@ -81,19 +83,42 @@ vi.mock('../Sidebar/InstrumentsTab', () => ({
 }));
 
 vi.mock('../Sidebar/EffectsTab', () => ({
-    EffectsTab: ({ plugins }: { plugins: { name: string }[] }) => (
-        <div data-testid="effects-tab" data-plugin-names={plugins.map((plugin) => plugin.name).join('|')}>
+    EffectsTab: ({
+        plugins,
+        currentRoute,
+        pushRoute,
+    }: {
+        plugins: { name: string }[];
+        currentRoute: { title: string };
+        pushRoute: (route: { id: string; title: string }) => void;
+    }) => (
+        <div
+            data-testid="effects-tab"
+            data-plugin-names={plugins.map((plugin) => plugin.name).join('|')}
+            data-route-title={currentRoute.title}
+        >
             Effects
+            <button type="button" onClick={() => pushRoute({ id: 'effects-midifx', title: 'MIDI Effects' })}>
+                open category
+            </button>
         </div>
     ),
 }));
 
 vi.mock('../Sidebar/SamplesTab', () => ({
-    SamplesTab: () => <div data-testid="samples-tab">Samples</div>,
+    SamplesTab: ({ samples }: { samples: unknown[] }) => (
+        <div data-testid="samples-tab">
+            {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
+        </div>
+    ),
 }));
 
 vi.mock('../Sidebar/MacrosPanel', () => ({
     MacrosPanel: () => <div data-testid="macros-panel">Macros</div>,
+}));
+
+vi.mock('../Sidebar/ProjectTab', () => ({
+    ProjectTab: () => <div data-testid="project-tab">Project</div>,
 }));
 
 vi.mock('#/modules/SampleLibrary/presentations/views', () => ({
@@ -137,6 +162,81 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     openCachedAudioBufferHold: audioEngineMocks.openCachedAudioBufferHold,
 }));
 
+describe('Sidebar panel search on the Library Folders view', () => {
+    const panelField = (): HTMLElement => screen.getByPlaceholderText(/Search/);
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        act(() => {
+            searchSamples('');
+        });
+    });
+
+    it('sends what is typed in the one field to the library search', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        expect(libraryStore.value?.searchQuery).toBe('kick');
+        expect(panelField()).toHaveValue('kick');
+    });
+
+    it('shows a query the library search receives from elsewhere in the field', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+        act(() => {
+            searchSamples('loop');
+        });
+
+        expect(panelField()).toHaveValue('loop');
+    });
+
+    it('clears the library search when the field is cleared with Escape', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        fireEvent.keyDown(panelField(), { key: 'Escape' });
+
+        expect(libraryStore.value?.searchQuery).toBe('');
+        expect(panelField()).toHaveValue('');
+    });
+
+    it('keeps the other tabs search separate from the library search', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        expect(panelField()).toHaveValue('');
+        expect(screen.getByTestId('effects-tab')).toHaveAttribute(
+            'data-plugin-names',
+            'Reverb Hall|Delay Line|Grain Synth'
+        );
+
+        fireEvent.change(panelField(), { target: { value: 'DELAY' } });
+        expect(screen.getByTestId('effects-tab')).toHaveAttribute('data-plugin-names', 'Delay Line');
+        expect(libraryStore.value?.searchQuery).toBe('kick');
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        expect(panelField()).toHaveValue('kick');
+    });
+
+    it('leaves the library search alone while a view is open over the Library tab', () => {
+        const { rerender } = render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        rerender(<Sidebar requestedTab="macros" />);
+        expect(panelField()).toHaveValue('');
+        fireEvent.change(panelField(), { target: { value: 'snare' } });
+
+        expect(libraryStore.value?.searchQuery).toBe('kick');
+    });
+});
+
 describe('Sidebar', () => {
     const importedOpusFile = (name: string): File =>
         new File([new Uint8Array([0])], name, { type: 'application/octet-stream' });
@@ -160,11 +260,9 @@ describe('Sidebar', () => {
 
     it('stops the active or preparing preview through the actual main-tab handler', () => {
         render(<Sidebar />);
-        for (const name of ['Effects', 'Library', 'Macros', 'Project', 'Instruments']) {
+        for (const name of ['Effects', 'Library', 'Instruments']) {
             fireEvent.click(screen.getByRole('tab', { name }));
-            expect(previewStop).toHaveBeenCalledTimes(
-                ['Effects', 'Library', 'Macros', 'Project', 'Instruments'].indexOf(name) + 1
-            );
+            expect(previewStop).toHaveBeenCalledTimes(['Effects', 'Library', 'Instruments'].indexOf(name) + 1);
         }
     });
 
@@ -174,17 +272,66 @@ describe('Sidebar', () => {
     });
 
     it.each([
-        { requestedTab: 'project' as const, name: 'Project' },
-        { requestedTab: 'macros' as const, name: 'Macros' },
-    ])('shows the $name tab asked for from outside, stops the preview and reports it shown', (request) => {
+        { requestedTab: 'project' as const, title: 'Project Settings', contentTestId: 'project-tab' },
+        { requestedTab: 'macros' as const, title: 'Macros', contentTestId: 'macros-panel' },
+    ])('shows the $title view asked for from outside, stops the preview and reports it shown', (request) => {
         const onRequestedTabShown = vi.fn();
         const { rerender } = render(<Sidebar />);
 
         rerender(<Sidebar requestedTab={request.requestedTab} onRequestedTabShown={onRequestedTabShown} />);
 
-        expect(screen.getByRole('tab', { name: request.name })).toHaveAttribute('aria-selected', 'true');
+        const panel = screen.getByRole('tabpanel', { name: request.title });
+        expect(within(panel).getByTestId(request.contentTestId)).toBeInTheDocument();
+        expect(screen.queryByTestId('instruments-tab')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: `${request.title}, back` })).toBeInTheDocument();
         expect(previewStop).toHaveBeenCalled();
         expect(onRequestedTabShown).toHaveBeenCalled();
+    });
+
+    it('returns from a view to the tab the user was on, shows its content and focuses that tab', () => {
+        const { rerender } = render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        rerender(<Sidebar requestedTab="macros" />);
+        expect(screen.queryByTestId('effects-tab')).not.toBeInTheDocument();
+
+        const back = screen.getByRole('button', { name: 'Macros, back' });
+        back.focus();
+        fireEvent.click(back);
+
+        const panel = screen.getByRole('tabpanel', { name: 'Effects' });
+        expect(within(panel).getByTestId('effects-tab')).toBeInTheDocument();
+        expect(screen.queryByTestId('macros-panel')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /back$/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Effects' })).toHaveFocus();
+    });
+
+    it('keeps the open category when Back closes a view asked for over it', () => {
+        const { rerender } = render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        fireEvent.click(screen.getByRole('button', { name: 'open category' }));
+
+        rerender(<Sidebar requestedTab="macros" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Macros, back' }));
+
+        expect(screen.queryByTestId('macros-panel')).not.toBeInTheDocument();
+        expect(screen.getByTestId('effects-tab')).toHaveAttribute('data-route-title', 'MIDI Effects');
+        expect(screen.getByRole('button', { name: 'MIDI Effects, back' })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Effects' })).toHaveFocus();
+    });
+
+    it.each([
+        { name: 'Instruments', contentTestId: 'instruments-tab' },
+        { name: 'Effects', contentTestId: 'effects-tab' },
+    ])('closes an open view when the $name tab is pressed', (tab) => {
+        const { rerender } = render(<Sidebar />);
+        rerender(<Sidebar requestedTab="macros" />);
+
+        fireEvent.click(screen.getByRole('tab', { name: tab.name }));
+
+        const panel = screen.getByRole('tabpanel', { name: tab.name });
+        expect(within(panel).getByTestId(tab.contentTestId)).toBeInTheDocument();
+        expect(screen.queryByTestId('macros-panel')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /back$/i })).not.toBeInTheDocument();
     });
 
     it('should expose the sections as tabs that control a panel labelled by the selected tab', () => {
@@ -195,7 +342,7 @@ describe('Sidebar', () => {
             within(tablist)
                 .getAllByRole('tab')
                 .map((tab) => tab.textContent)
-        ).toEqual(['Instruments', 'Effects', 'Library', 'Macros', 'Project']);
+        ).toEqual(['Instruments', 'Effects', 'Library']);
         const instruments = screen.getByRole('tab', { name: 'Instruments' });
         expect(instruments).toHaveAttribute('aria-selected', 'true');
         expect(instruments).toHaveAttribute('tabindex', '0');
@@ -217,6 +364,12 @@ describe('Sidebar', () => {
         expect(screen.getByRole('tab', { name: 'Effects' })).toHaveFocus();
         expect(screen.getByRole('tab', { name: 'Instruments' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.queryByTestId('effects-tab')).not.toBeInTheDocument();
+
+        fireEvent.keyDown(screen.getByRole('tab', { name: 'Effects' }), { key: 'ArrowRight' });
+        expect(screen.getByRole('tab', { name: 'Library' })).toHaveFocus();
+
+        fireEvent.keyDown(screen.getByRole('tab', { name: 'Library' }), { key: 'ArrowRight' });
+        expect(screen.getByRole('tab', { name: 'Instruments' })).toHaveFocus();
     });
 
     it('should expose the Library sub-sections as their own named tablist', () => {
@@ -229,6 +382,57 @@ describe('Sidebar', () => {
 
         fireEvent.click(screen.getByRole('tab', { name: 'Imported' }));
         expect(screen.getByRole('tab', { name: 'Imported' })).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('keeps the selected nested Library tab focused across fill and non-fill layouts', () => {
+        const previousState = libraryStore.value;
+        try {
+            libraryStore.set({
+                ...defaultLibraryState,
+                roots: [
+                    {
+                        id: 'sidebar-root',
+                        name: 'Samples',
+                        provider: 'desktop',
+                        rootRef: '/Users/jose/Samples',
+                        connectedAt: 0,
+                        status: 'ready',
+                        fileCount: 1,
+                        settings: { recursive: true },
+                    },
+                ],
+            });
+            render(<Sidebar />);
+            fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+            const importedTab = screen.getByRole('tab', { name: 'Imported' });
+            importedTab.focus();
+            fireEvent.click(importedTab);
+
+            expect(screen.getByRole('tab', { name: 'Imported' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByRole('tab', { name: 'Imported' })).toHaveFocus();
+
+            const foldersTab = screen.getByRole('tab', { name: 'Folders' });
+            foldersTab.focus();
+            fireEvent.click(foldersTab);
+
+            expect(screen.getByRole('tab', { name: 'Folders' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByRole('tab', { name: 'Folders' })).toHaveFocus();
+            // A connected folder still fills the panel, which keeps the player at its bottom.
+            const fillsPanel = screen.getByRole('tabpanel', { name: 'Library' });
+            expect(fillsPanel).toHaveClass('flex', 'h-full', 'min-h-0', 'flex-col');
+
+            const findTab = screen.getByRole('tab', { name: 'Find' });
+            findTab.focus();
+            fireEvent.click(findTab);
+
+            expect(screen.getByRole('tab', { name: 'Find' })).toHaveFocus();
+            expect(screen.getByRole('tabpanel', { name: 'Library' })).not.toHaveClass('flex-col');
+        } finally {
+            act(() => {
+                libraryStore.set(previousState);
+            });
+        }
     });
 
     it('should drop malformed stored favorite entries before tab props receive favorites', () => {
@@ -256,26 +460,16 @@ describe('Sidebar', () => {
         expect(screen.getByTestId('library-browser')).toBeInTheDocument();
     });
 
-    it('should switch to Macros tab when clicked', () => {
-        render(<Sidebar />);
-        const macrosButton = screen.getByText('Macros');
-        fireEvent.click(macrosButton);
-        expect(screen.getByTestId('macros-panel')).toBeInTheDocument();
-    });
-
     it('should show search input', () => {
         render(<Sidebar />);
         expect(screen.getByPlaceholderText(/Search/)).toBeInTheDocument();
     });
 
-    it('closes the browser from its own header through the injected handler', () => {
-        const onClose = vi.fn();
-        render(<Sidebar onClose={onClose} />);
+    it('offers the search field with no close key beside it', () => {
+        render(<Sidebar />);
 
-        const closeButton = screen.getByRole('button', { name: 'Close browser' });
-        expect(closeButton).toBeInTheDocument();
-        fireEvent.click(closeButton);
-        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('button', { name: 'Close browser' })).not.toBeInTheDocument();
+        expect(screen.getByRole('searchbox', { name: 'Search browser' })).toBeInTheDocument();
     });
 
     it('should filter effects tab plugins by the search query, case-insensitively against the plugin name', () => {
@@ -354,6 +548,31 @@ describe('Sidebar', () => {
             expect.anything()
         );
         await waitFor(() => expect(screen.getByText('2 samples')).toBeInTheDocument());
+    });
+
+    it('imports audio dropped on the Imported content and skips non-audio files', async () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByText('Library'));
+        fireEvent.click(screen.getByText('Imported'));
+        const content = screen.getByTestId('browser-imported-content');
+        const opus = importedOpusFile('dropped.opus');
+        const rejected = new File([new Uint8Array([0])], 'notes.txt', { type: 'text/plain' });
+
+        await act(async () => {
+            expect(fireEvent.dragOver(content)).toBe(false);
+            expect(fireEvent.drop(content, { dataTransfer: { files: [opus, rejected] } })).toBe(false);
+        });
+
+        expect(decodeAudioFile).toHaveBeenCalledTimes(1);
+        expect(decodeAudioFile).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'dropped.opus' }),
+            audioEngineMocks.hold
+        );
+        expect(decodeAudioFile).not.toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'notes.txt' }),
+            expect.anything()
+        );
+        await waitFor(() => expect(screen.getByText('1 sample')).toBeInTheDocument());
     });
 
     it('does not decode the files after the one in flight when the sidebar unmounts', async () => {

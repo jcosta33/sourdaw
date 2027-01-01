@@ -171,18 +171,18 @@ function readCompensatedBeat({ currentBeat, now, compensation }: CompensatedBeat
     // by `currentBeat`: this clock only ever looks backward from the playhead.
     //
     // On a landing (play/resume, seek while playing, follow-action jump) the
-    // window's own first beat is what `scheduleAudioClips.ts` starts, one
+    // window's own first beat is what `scheduleAudioClips` starts, one
     // compensation D after the landing — so the audio entering the devices from
     // that instant onward is the window advancing on the compensated clock,
     // which is this read. Across a loop wrap the first D feeds the dying pass's
-    // tail instead (#4784): the fence spares it past the seam, and the mapped
+    // tail instead: the fence spares it past the seam, and the mapped
     // read below follows it back across the region rather than naming the
     // pre-loop beats nothing plays.
     //
     // The region gate below reads the UNCLAMPED compensated read: the clamp's
     // floor is beat 0, so a region that begins at the arrangement origin
     // (loopStart 0) would never see a clamped beat below loopStart and the
-    // wrap-back could not engage (#4784 review). Above zero the clamp only
+    // wrap-back could not engage. Above zero the clamp only
     // moves negative reads to the same side of the gate, so the unclamped
     // comparison admits exactly the set the clamped one did, plus the origin
     // region.
@@ -196,9 +196,9 @@ function readCompensatedBeat({ currentBeat, now, compensation }: CompensatedBeat
 }
 
 function createAutomationClock(currentBeat: number, now: number): AutomationReadClock {
-    // RT-5: gain/pan automation must land on the same PDC-delayed clock as the
-    // clips it shapes. Read the engine clock once per tick and memoize each
-    // track's compensation so every lane schedules at `now + compensation`.
+    // Gain/pan automation must land on the same PDC-delayed clock as the clips
+    // it shapes. Read the engine clock once per tick and memoize each track's
+    // compensation so every lane schedules at `now + compensation`.
     const compensationByTrack = new Map<string, number>();
     const livePass = { livePass: true } as const;
     function compensationFor(trackId: string): number {
@@ -211,10 +211,10 @@ function createAutomationClock(currentBeat: number, now: number): AutomationRead
         return compensation;
     }
 
-    // #4684: the musical position whose audio is entering this track's
-    // devices right now, for every lane family that writes immediately
-    // instead of being scheduled ahead (see the RT-5/#4684 param-family split
-    // in runAutomationTickLanes) — the playhead's beat minus
+    // The musical position whose audio is entering this track's devices right
+    // now, for every lane family that writes immediately instead of being
+    // scheduled ahead (see the param-family split in runAutomationTickLanes) —
+    // the playhead's beat minus
     // `compensationFor(trackId)` seconds, converted back to a beat through the
     // project's tempo map.
     // `secondsBetweenBeats`/`samplesToBeat` are the map's own forward/inverse
@@ -307,7 +307,7 @@ function prepareAutomationTracks(clock: AutomationReadClock): readonly Track[] |
         for (const time of tracks) {
             automationState.trackIndex.set(time.id, time);
         }
-        // #4790: seed every track whose device chain sits behind a PDC delay,
+        // Seed every track whose device chain sits behind a PDC delay,
         // lane or no lane. The lane loop in runAutomationTickLanes records read
         // beats only for tracks that own a device-family lane, so a lane-less
         // compensated track had no entry and `applyModulationToEngine`
@@ -341,8 +341,7 @@ export function beginAutomationTick({
     clearAppliedAutomationBases();
     // This tick's device-family read beat per track, handed to
     // applyModulationToEngine so indexAutomatedBases gates and reads on the
-    // same compensated clock this pass does (#4684) instead of the raw
-    // playhead beat.
+    // same compensated clock this pass does instead of the raw playhead beat.
     clearDeviceReadBeatByTrack();
     // Store snapshots also change for ordinary edits. Only an installed root
     // or scheduler lifetime change retires the previous runtime owner, even

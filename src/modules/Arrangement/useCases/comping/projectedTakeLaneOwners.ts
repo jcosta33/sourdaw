@@ -484,6 +484,7 @@ const projectTakeLaneOwnersByActionType: {
     searchSamples: keepOwners,
     createCompGroup: keepOwners,
     togglePunchRecording: keepOwners,
+    editLoopStationSlot: keepOwners,
     toggleLoopRecord: keepOwners,
     triggerScene: keepOwners,
     nextSetlistItem: keepOwners,

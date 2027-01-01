@@ -90,7 +90,9 @@ describe('createCrumbsNode', () => {
 
         node.noteOn(62, 96, 480, 3);
 
-        expect(messagesOfType('noteOn')).toEqual([{ type: 'noteOn', note: 62, velocity: 96, sampleFrame: 480 }]);
+        expect(messagesOfType('noteOn')).toEqual([
+            { type: 'noteOn', note: 62, velocity: 96, sampleFrame: 480, channel: 3 },
+        ]);
     });
 
     it('releases at the frame it is given', async () => {
@@ -99,6 +101,20 @@ describe('createCrumbsNode', () => {
         node.noteOff(62, 960);
 
         expect(messagesOfType('noteOff')).toEqual([{ type: 'noteOff', note: 62, sampleFrame: 960 }]);
+    });
+
+    it('sends the channel and source voice identity when a live voice owns the note', async () => {
+        const node = await createCrumbsNode(makeCtx());
+
+        node.noteOn(62, 96, 480, { channel: 3, voiceId: 41 });
+        node.noteOff(62, 960, 3, 41);
+
+        expect(messagesOfType('noteOn')).toEqual([
+            { type: 'noteOn', note: 62, velocity: 96, sampleFrame: 480, channel: 3, voiceId: 41 },
+        ]);
+        expect(messagesOfType('noteOff')).toEqual([
+            { type: 'noteOff', note: 62, sampleFrame: 960, channel: 3, voiceId: 41 },
+        ]);
     });
 
     // Bypass gates new notes but not releases, so a voice held when bypass

@@ -9,14 +9,16 @@ import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } fro
 import { serializeProjectMidiNote } from './serializeProjectMidiNote';
 
 /**
- * This module is the authority for track, clip, and automation field names on
- * the wire. Its hydration inverse must move with it.
+ * This module is the authority for track and clip field names on the wire,
+ * including the track's `automationMode`. Its hydration inverse must move with
+ * it. Project automation lanes belong to the separate `ProjectAutomation`
+ * project-data shape.
  *
- * The Rust side deliberately does not mirror these names: the native schema
- * owns the root document's keys only. A second definition of the same shape in
- * another language is not checked against this one, so a rename there would
- * keep compiling and only surface when a user opens a shared project and finds
- * fields missing.
+ * `daw-collab`'s `DocumentStore` deliberately does not mirror these names: its
+ * `schema` module owns the root document's keys only. Adding a Rust copy of
+ * these names would create a second definition that no compiler or test checks
+ * against this one: a rename on either side would keep compiling and surface
+ * only when a user opens a shared project and finds fields missing.
  */
 
 type NotesByClipId = MidiStoreState['notesByClipId'];

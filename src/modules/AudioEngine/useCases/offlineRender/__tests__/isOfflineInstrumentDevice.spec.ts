@@ -63,9 +63,6 @@ describe('isOfflineInstrumentDevice', () => {
         expect(isOfflineInstrumentDevice('faust-x')).toBe(false);
     });
 
-    // MD-4 review — matching the `faust-` prefix kept every Faust *effect* on a
-    // dry bounce, so the take came back wet. registerFaustDSP records a real
-    // isInstrument flag; that is the authority.
     it('asks whether a Faust module is an instrument rather than reading its id prefix', () => {
         mocks.isFaustInstrumentModule.mockImplementation((moduleId) => moduleId === 'faust-additive-synth');
 

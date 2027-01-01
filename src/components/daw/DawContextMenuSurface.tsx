@@ -2,8 +2,10 @@ import {
     type ComponentPropsWithRef,
     type CSSProperties,
     type FocusEvent,
+    type KeyboardEvent,
     type ReactElement,
     type ReactNode,
+    type RefObject,
     useEffect,
     useRef,
 } from 'react';
@@ -11,7 +13,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { cn } from '#/utils/Styles/cn';
-import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 type DawContextMenuSurfaceProps = ComponentPropsWithRef<'div'> & {
     x: number;
@@ -33,6 +35,17 @@ type MenuPositionInput = {
     yClampOffset: number;
     anchorY: 'down' | 'up' | 'auto';
 };
+
+type TypeaheadState = {
+    prefix: string;
+    lastCharacter: string;
+    timeoutId: number | null;
+};
+
+const MENU_ENTRY_SELECTOR = 'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
+const MENU_MARGIN_SLOT_CLASS_NAMES = MENU_MARGIN_SLOT_CLASS_NAME.split(' ');
+const IME_COMPOSITION_KEY_CODE = 229;
+const TYPEAHEAD_TIMEOUT_MS = 500;
 
 // Keeps the menu inside the viewport: it opens below the pointer unless there is not room, and then flips above it.
 export const menuPositionStyle = ({ x, y, xClampOffset, yClampOffset, anchorY }: MenuPositionInput): CSSProperties => {
@@ -61,6 +74,208 @@ export const menuPositionStyle = ({ x, y, xClampOffset, yClampOffset, anchorY }:
     };
 };
 
+const isMenuMarginSlot = (element: Element): boolean =>
+    MENU_MARGIN_SLOT_CLASS_NAMES.every((className) => element.classList.contains(className));
+
+const readVisibleText = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) {
+        return node.textContent ?? '';
+    }
+    if (!(node instanceof Element)) {
+        return '';
+    }
+    if (node.getAttribute('aria-hidden') === 'true' || isMenuMarginSlot(node)) {
+        return '';
+    }
+
+    let text = '';
+    for (const child of node.childNodes) {
+        text += readVisibleText(child);
+    }
+    return text;
+};
+
+const getEntryLabel = (entry: HTMLElement): string => {
+    const visibleText = readVisibleText(entry).replaceAll(/\s+/g, ' ').trim();
+    if (visibleText.length > 0) {
+        return visibleText;
+    }
+
+    const ariaLabel = entry.getAttribute('aria-label')?.trim();
+    if (ariaLabel) {
+        return ariaLabel;
+    }
+    return entry.getAttribute('title')?.trim() ?? '';
+};
+
+const getEnabledMenuEntries = (surface: HTMLElement): HTMLElement[] => {
+    const entries = Array.from(surface.querySelectorAll<HTMLElement>(MENU_ENTRY_SELECTOR));
+    return entries.filter((entry) => !entry.matches(':disabled') && entry.getAttribute('aria-disabled') !== 'true');
+};
+
+const isPrintableKeyCharacter = (key: string): boolean => {
+    if (key.length !== 1) {
+        return false;
+    }
+    const characterCode = key.charCodeAt(0);
+    return characterCode > 0x1f && characterCode !== 0x7f;
+};
+
+const isTypeaheadCharacter = (event: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (event.key === ' ' || event.ctrlKey || event.metaKey || event.altKey) {
+        return false;
+    }
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === IME_COMPOSITION_KEY_CODE) {
+        return false;
+    }
+    return isPrintableKeyCharacter(event.key);
+};
+
+const clearTypeaheadTimeout = (state: TypeaheadState): void => {
+    if (state.timeoutId === null) {
+        return;
+    }
+    window.clearTimeout(state.timeoutId);
+    state.timeoutId = null;
+};
+
+const resetTypeahead = (state: TypeaheadState): void => {
+    clearTypeaheadTimeout(state);
+    state.prefix = '';
+    state.lastCharacter = '';
+};
+
+const isNavigationPress = ({ key, ctrlKey, metaKey, altKey }: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (ctrlKey || metaKey || altKey) {
+        return false;
+    }
+    return key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End';
+};
+
+const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>, entries: HTMLElement[], currentIndex: number): void => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (entries.length === 0) {
+        return;
+    }
+
+    let nextIndex: number;
+    if (event.key === 'Home') {
+        nextIndex = 0;
+    } else if (event.key === 'End') {
+        nextIndex = entries.length - 1;
+    } else if (currentIndex < 0) {
+        nextIndex = event.key === 'ArrowDown' ? 0 : entries.length - 1;
+    } else {
+        const direction = event.key === 'ArrowDown' ? 1 : -1;
+        nextIndex = (currentIndex + direction + entries.length) % entries.length;
+    }
+
+    entries[nextIndex]?.focus({ preventScroll: true });
+};
+
+const handleTypeaheadKey = (
+    event: KeyboardEvent<HTMLDivElement>,
+    entries: HTMLElement[],
+    currentIndex: number,
+    typeahead: TypeaheadState
+): void => {
+    if (!isTypeaheadCharacter(event)) {
+        return;
+    }
+
+    clearTypeaheadTimeout(typeahead);
+
+    // Repeating a character cycles matches; other characters refine the prefix.
+    const character = event.key.toLowerCase();
+    const prefix = character === typeahead.lastCharacter ? character : `${typeahead.prefix}${character}`;
+    const startIndex = currentIndex < 0 ? 0 : currentIndex + 1;
+    const wrappingEntries = entries.slice(startIndex).concat(entries.slice(0, startIndex));
+    const match = wrappingEntries.find((entry) => getEntryLabel(entry).toLowerCase().startsWith(prefix));
+
+    if (!match) {
+        resetTypeahead(typeahead);
+        return;
+    }
+
+    typeahead.prefix = prefix;
+    typeahead.lastCharacter = character;
+    typeahead.timeoutId = window.setTimeout(() => {
+        resetTypeahead(typeahead);
+    }, TYPEAHEAD_TIMEOUT_MS);
+
+    event.preventDefault();
+    event.stopPropagation();
+    match.focus({ preventScroll: true });
+};
+
+const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>, typeahead: TypeaheadState): void => {
+    const surface = event.currentTarget;
+    const activeElement = document.activeElement;
+    const entries = getEnabledMenuEntries(surface);
+    const currentIndex = entries.findIndex((entry) => entry === activeElement);
+    const surfaceIsFocused = activeElement === surface;
+
+    if (!surfaceIsFocused && currentIndex < 0) {
+        return;
+    }
+
+    if (isNavigationPress(event)) {
+        resetTypeahead(typeahead);
+        moveMenuFocus(event, entries, currentIndex);
+        return;
+    }
+
+    handleTypeaheadKey(event, entries, currentIndex, typeahead);
+};
+
+/** Whether the focus is still the closing menu's to hand back: on nothing, on the page, or in the menu itself. */
+const isFocusUnclaimed = (surface: HTMLElement | null): boolean => {
+    const focused = document.activeElement;
+    return focused === null || focused === document.body || surface?.contains(focused) === true;
+};
+
+const useMenuFocus = (
+    surfaceRef: RefObject<HTMLDivElement | null>,
+    typeaheadRef: RefObject<TypeaheadState>,
+    hasCustomKeyDown: boolean
+): void => {
+    const hasCustomKeyDownRef = useRef(hasCustomKeyDown);
+    const returnFocusRef = useRef<HTMLElement | null>(null);
+
+    // Focus has to move into the menu, or the keydown never originates inside
+    // the gated surface: the global shortcut layer classifies keydowns by their
+    // target's closest `role="menu"` ancestor
+    // (`CommandInterface/.../keyboardShortcutsContract.ts`), so an unfocused
+    // menu leaves Delete free to delete the selected clips behind it (#3831).
+    // On close focus returns where it came from, the same dismiss-restore
+    // contract as the shortcut cheat sheet. A control that has taken the focus
+    // meanwhile keeps it: pressing it is what closed the menu, and pulling the
+    // focus back would end its drag and send its keys elsewhere.
+    useEffect(() => {
+        const activeElement = document.activeElement;
+        returnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
+
+        const surface = surfaceRef.current;
+        if (surface) {
+            // A consumer with its own key handler owns initial entry focus; otherwise start on the first enabled entry.
+            const firstEntry = hasCustomKeyDownRef.current ? undefined : getEnabledMenuEntries(surface)[0];
+            const focusTarget = firstEntry ?? surface;
+            focusTarget.focus({ preventScroll: true });
+        }
+
+        const typeahead = typeaheadRef.current;
+        return () => {
+            resetTypeahead(typeahead);
+            if (isFocusUnclaimed(surface)) {
+                returnFocusRef.current?.focus({ preventScroll: true });
+            }
+            returnFocusRef.current = null;
+        };
+    }, [surfaceRef, typeaheadRef]);
+};
+
 export const DawContextMenuSurface = ({
     x,
     y,
@@ -70,32 +285,19 @@ export const DawContextMenuSurface = ({
     anchorY = 'down',
     backdrop = false,
     portal = true,
+    role = 'menu',
     onClose,
+    onBlur,
+    onKeyDown,
     className,
     style,
     ref,
     ...props
 }: DawContextMenuSurfaceProps): ReactElement => {
     const surfaceRef = useRef<HTMLDivElement | null>(null);
-    const returnFocusRef = useRef<HTMLElement | null>(null);
+    const typeaheadRef = useRef<TypeaheadState>({ prefix: '', lastCharacter: '', timeoutId: null });
 
-    // Focus has to move into the menu, or the keydown never originates inside
-    // the gated surface: the global shortcut layer classifies keydowns by their
-    // target's closest `role="menu"` ancestor
-    // (`CommandInterface/.../keyboardShortcutsContract.ts`), so an unfocused
-    // menu leaves Delete free to delete the selected clips behind it (#3831).
-    // On close focus returns where it came from, the same dismiss-restore
-    // contract as the shortcut cheat sheet.
-    useEffect(() => {
-        const activeElement = document.activeElement;
-        returnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
-        surfaceRef.current?.focus();
-
-        return () => {
-            returnFocusRef.current?.focus();
-            returnFocusRef.current = null;
-        };
-    }, []);
+    useMenuFocus(surfaceRef, typeaheadRef, onKeyDown !== undefined);
 
     const setSurfaceRef = (node: HTMLDivElement | null): void => {
         surfaceRef.current = node;
@@ -113,6 +315,16 @@ export const DawContextMenuSurface = ({
         if (!event.currentTarget.contains(event.relatedTarget)) {
             onClose?.();
         }
+        onBlur?.(event);
+    };
+
+    const handleSurfaceKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        onKeyDown?.(event);
+        if (event.defaultPrevented) {
+            return;
+        }
+
+        handleMenuKeyDown(event, typeaheadRef.current);
     };
 
     const positionStyle = menuPositionStyle({ x, y, xClampOffset, yClampOffset, anchorY });
@@ -129,8 +341,10 @@ export const DawContextMenuSurface = ({
             ) : null}
             <div
                 ref={setSurfaceRef}
+                role={role}
                 tabIndex={-1}
                 onBlur={handleSurfaceBlur}
+                onKeyDown={handleSurfaceKeyDown}
                 className={cn(
                     // The focused surface draws its own keyboard ring; a focused entry still draws its own.
                     'daw-floating-surface fixed z-50 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring',

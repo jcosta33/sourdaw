@@ -202,6 +202,7 @@ fn sparse_pending_midi_cleanup_visits_only_its_work_set() {
                 frame_offset: 0,
                 articulation_id: None,
                 message: MidiChannelMessage::Note,
+                voice_id: None,
             },
         ))
         .unwrap();

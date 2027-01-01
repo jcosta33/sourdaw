@@ -42,6 +42,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { type ActionHistoryEntry } from '../../models/ActionHistoryState';
+import { type DocumentBundle } from '../../models/CrdtDocumentTypes';
 import {
     type ProspectiveMutationWorkerRequest,
     type ProspectiveMutationWorkerResult,
@@ -52,7 +53,7 @@ import { commandSourcePublicationContains } from '../../useCases/commandSourcePu
 import { recordActionHistoryEntry } from '../../useCases/recordActionHistoryEntry';
 import { registerCrdtStorageRuntime } from '../../useCases/registerCrdtStorageRuntime';
 import { automergeRepository as repository } from '../automergeRepository';
-import { loadAllFromIdb } from '../crdtPersistence/loadAllFromIdb';
+import { loadPersistenceSnapshotFromIdb } from '../crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { saveIncrementalsToIdb } from '../crdtPersistence/saveIncrementalsToIdb';
 import { readChangesSinceHeads } from '../readChangesSinceHeads';
 
@@ -78,6 +79,10 @@ vi.mock('@automerge/automerge', async (importOriginal) => {
         save: vi.fn(actual.save),
     };
 });
+
+async function loadStoredBundle(): Promise<DocumentBundle | null> {
+    return (await loadPersistenceSnapshotFromIdb())?.bundle ?? null;
+}
 
 type Document = {
     slot: { count: number; rows?: { id: string; value: number }[] };
@@ -585,7 +590,7 @@ describe('repository canonical Worker candidate adoption', () => {
         const saving = saveIncrementalsToIdb([{ id: 'root', chunk }]);
         (await persistence.waitForTransaction('readwrite', 1)).complete();
         expect(await saving).toMatchObject({ status: 'committed' });
-        const reading = loadAllFromIdb();
+        const reading = loadStoredBundle();
         (await persistence.waitForTransaction('readonly', 1)).complete();
         const bundle = await reading;
         if (!bundle) {
@@ -623,7 +628,7 @@ describe('repository canonical Worker candidate adoption', () => {
         const laterSave = saveIncrementalsToIdb([{ id: 'root', chunk: laterChunk }]);
         (await persistence.waitForTransaction('readwrite', 2)).complete();
         expect(await laterSave).toMatchObject({ status: 'committed' });
-        const laterRead = loadAllFromIdb();
+        const laterRead = loadStoredBundle();
         (await persistence.waitForTransaction('readonly', 2)).complete();
         const laterBundle = await laterRead;
         if (!laterBundle) {
@@ -694,7 +699,7 @@ describe('repository canonical Worker candidate adoption', () => {
         const persisted = saveIncrementalsToIdb([{ id: 'root', chunk }]);
         (await persistence.waitForTransaction('readwrite', 1)).complete();
         expect(await persisted).toMatchObject({ status: 'committed' });
-        const reading = loadAllFromIdb();
+        const reading = loadStoredBundle();
         (await persistence.waitForTransaction('readonly', 1)).complete();
         const bundle = await reading;
         if (!bundle) {

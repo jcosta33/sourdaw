@@ -2,6 +2,7 @@ import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateClip } from '../../repositories/track/updateClip';
 
 import { clampRatio } from './helpers';
+import { planStretchLoopFields } from './planStretchLoopFields';
 
 export function fitClipToBeats(clipId: string, targetBeats: number): boolean {
     if (!Number.isFinite(targetBeats)) {
@@ -39,10 +40,13 @@ export function fitClipToBeats(clipId: string, targetBeats: number): boolean {
         return false;
     }
 
-    return updateClip(clipId, (context) => ({
-        ...context,
-        stretchRatio: newRatio,
-        stretchMode: context.stretchMode === 'off' ? ('repitch' as const) : context.stretchMode,
-        endBeat: context.startBeat + targetBeats,
-    }));
+    return updateClip(clipId, (context) => {
+        const fitted = {
+            ...context,
+            stretchRatio: newRatio,
+            stretchMode: context.stretchMode === 'off' ? ('repitch' as const) : context.stretchMode,
+            endBeat: context.startBeat + targetBeats,
+        };
+        return { ...fitted, ...planStretchLoopFields(context, fitted) };
+    });
 }

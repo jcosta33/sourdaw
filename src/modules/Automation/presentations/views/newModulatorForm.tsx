@@ -13,6 +13,7 @@ import { modulationStore } from '../../stores/modulationStore';
 import { useModulationSubmission } from '../hooks/useModulationSubmission';
 
 import { type TrackRef } from './AddMappingPicker';
+import { OFFERED_MODULATOR_KINDS } from './offeredModulatorKinds';
 
 export type FormState = {
     name: string;
@@ -108,7 +109,7 @@ type NewModulatorFormProps = {
 function ModulatorFormHeader({ onClose }: { onClose: () => void }): ReactElement {
     return (
         <Row justify="between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground">New Modulator</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-text-name">New Modulator</span>
             <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close new modulator form">
                 <X className="size-3.5" />
             </Button>
@@ -167,8 +168,11 @@ function ModulatorKindField({
                     modulation evaluator does not carry, so the card's ADSR
                     inputs drove nothing (computeModulatorValue returns 0 for
                     'envelope'). Restore the option once a trigger model exists. */}
-                <option value="lfo">LFO</option>
-                <option value="step">Step</option>
+                {OFFERED_MODULATOR_KINDS.map(({ kind, label }) => (
+                    <option key={kind} value={kind}>
+                        {label}
+                    </option>
+                ))}
             </DawCompactSelect>
         </>
     );

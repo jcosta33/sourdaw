@@ -293,12 +293,12 @@ async function exportContinuousGainWav(page: Page, path: string) {
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
-        await dialog.getByLabel('Output channels').selectOption('2');
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'Stereo', exact: true }).check();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         await dialog.getByLabel('Auto-detect').setChecked(false);
         await dialog.getByLabel('Tail seconds').fill('0');
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();
@@ -316,8 +316,7 @@ async function exportContinuousGainWav(page: Page, path: string) {
         expect(capture.closeCount()).toBe(1);
         expect(capture.abortCount()).toBe(0);
         expect(capture.bytesWritten()).toBeGreaterThan(0);
-        await dialog.getByRole('button', { name: 'Close' }).first().click();
-        await expect(dialog).toBeHidden();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
     } finally {
         await capture.dispose();
     }
@@ -360,6 +359,18 @@ test('whole-project WAV follows continuous track gain automation on both stereo 
             type: 'setTrackGain',
             payload: { trackId, gain: 1, expectedGain: track.gain },
         });
+        const master = trackStore.value?.tracks.find((candidate) => candidate.kind === 'master');
+        if (!master) {
+            throw new Error('The new project has no Master track');
+        }
+        await command.executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: master.id, gain: 1, expectedGain: master.gain },
+        });
+        const committedMaster = trackStore.value?.tracks.find((candidate) => candidate.id === master.id);
+        if (committedMaster?.gain !== 1) {
+            throw new Error('Master track unity gain was not committed');
+        }
         await command.executeAppAction({ type: 'setMasterGain', payload: { gain: 1 } });
         return trackId;
     });

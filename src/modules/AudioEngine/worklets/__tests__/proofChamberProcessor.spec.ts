@@ -37,10 +37,6 @@ vi.mock('../../worklets/proofChamberProcessor.ts?worker&url', () => ({ default: 
 /** Ordinals the shared table declares, ascending — never a list written here. */
 const declaredProofChamberOrdinals = Object.values(PROOF_CHAMBER_AUTOMATION_PARAM_IDS).sort((a, b) => a - b);
 
-// ProofChamberProcessor message handling, automation scheduling, and process
-// passthrough/guard paths. The existing proofChamberProcessorWasmViews spec
-// covers only the RT-1/RT-7 WASM-view growth; this drives the state machine.
-
 type ProofChamberProcessorLike = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
@@ -254,7 +250,7 @@ describe('ProofChamberProcessor message handling', () => {
         expect(paramByIdCalls).toEqual([]);
     });
 
-    // ── onmessage catch arms (proofChamberProcessor.ts:71, 74) ────────────────
+    // ── onmessage catch arms ──────────────────────────────────────────────────
 
     it('reports String(error) when init throws a non-Error value', async () => {
         initShouldThrow = 'chamber-boom';
@@ -545,7 +541,7 @@ describe('ProofChamberProcessor param automation', () => {
         expect(paramByIdCalls).toEqual([{ id: 0, value: 2 }]);
     });
 
-    // ── automation value math (lines 113, 120, 122) ──────────────────────────
+    // ── automation value math ─────────────────────────────────────────────────
 
     it('interpolates mid-segment, snaps to endValue at/after endFrame, and advances segments', async () => {
         const proc = await loadProcessor();
@@ -570,7 +566,7 @@ describe('ProofChamberProcessor param automation', () => {
         vi.stubGlobal('currentFrame', 0);
 
         // Frame 300 ⇒ past endFrame of the last segment ⇒ endValue 0. The
-        // segment-advance while-loop (line 113) runs because frame >= endFrame(128).
+        // segment-advance while-loop runs because frame >= endFrame(128).
         paramByIdCalls.length = 0;
         vi.stubGlobal('currentFrame', 300);
         proc.process([stereo(FRAMES, 0)], [makeChannels(2, FRAMES, () => 0)]);

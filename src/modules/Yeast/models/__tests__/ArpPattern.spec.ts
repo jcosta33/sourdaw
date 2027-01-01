@@ -109,6 +109,22 @@ describe('arp pattern param codec', () => {
         expect(encodeArpPatternParams(createDefaultPattern(4))).toEqual({ [ARP_PATTERN_LENGTH_PARAM]: 4 });
     });
 
+    it('encodes the exact default pattern as no pattern keys', () => {
+        const pattern = createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH);
+        expect(encodeArpPatternParams(pattern)).toEqual({});
+        expect(withArpPatternParams({ mode: 7 }, pattern)).toEqual({ mode: 7 });
+        expect(decodeArpPatternParams(encodeArpPatternParams(pattern))).toEqual(pattern);
+    });
+
+    it('keeps pattern_len for a non-default step at the default length', () => {
+        const pattern = createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH);
+        pattern[0] = { ...pattern[0]!, velocity: 40 };
+        expect(encodeArpPatternParams(pattern)).toEqual({
+            [ARP_PATTERN_LENGTH_PARAM]: DEFAULT_ARP_PATTERN_LENGTH,
+            pattern_0_velocity: 40,
+        });
+    });
+
     it('decodes a projection with no stored pattern to the default pattern', () => {
         // The forward-compatibility contract: a project saved before the pattern
         // channel existed carries arpeggiator params but no `pattern_len`.
@@ -116,6 +132,35 @@ describe('arp pattern param codec', () => {
         expect(decodeArpPatternParams(legacyParams)).toEqual(createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH));
         expect(decodeArpPatternParams(undefined)).toEqual(createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH));
         expect(decodeArpPatternParams({})).toEqual(createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH));
+    });
+
+    it('applies carried step fields when the length header is absent', () => {
+        // Per-key merges can remove `pattern_len` while a peer's step edit survives.
+        const steps = decodeArpPatternParams({ pattern_0_velocity: 40 });
+        expect(steps).toHaveLength(DEFAULT_ARP_PATTERN_LENGTH);
+        expect(steps[0]).toEqual({ ...defaultStep(), velocity: 40 });
+        expect(steps.slice(1)).toEqual(createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH - 1));
+    });
+
+    it('extends the fallback length to carry steps at or beyond the default', () => {
+        // A per-key merge can also keep a peer's edit in a step past the default
+        // eight while the pattern header is removed or left non-finite.
+        const expected = createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH + 2);
+        expected[9] = { ...expected[9]!, velocity: 40 };
+
+        expect(decodeArpPatternParams({ pattern_9_velocity: 40 })).toEqual(expected);
+        expect(decodeArpPatternParams({ [ARP_PATTERN_LENGTH_PARAM]: Number.NaN, pattern_9_velocity: 40 })).toEqual(
+            expected
+        );
+    });
+
+    it('does not let unknown or malformed step keys extend the fallback length', () => {
+        const defaults = createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH);
+        expect(decodeArpPatternParams({ pattern_9_volume: 40 })).toEqual(defaults);
+        expect(decodeArpPatternParams({ pattern_9_velocity_extra: 40 })).toEqual(defaults);
+        expect(decodeArpPatternParams({ pattern_negative_velocity: 40 })).toEqual(defaults);
+        expect(decodeArpPatternParams({ 'pattern_-1_velocity': 40 })).toEqual(defaults);
+        expect(decodeArpPatternParams({ pattern_09_velocity: 40 })).toEqual(defaults);
     });
 
     it('restores per-field defaults for step fields a stored pattern omits', () => {

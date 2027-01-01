@@ -6,7 +6,6 @@ import { createHmrPersistentState } from '#/utils/HMR/createHmrPersistentState';
 
 import { type DocumentBundle } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
-import { loadAllFromIdb } from '../../repositories/crdtPersistence/loadAllFromIdb';
 import { loadPersistenceSnapshotFromIdb } from '../../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import {
     EMPTY_PERSISTENCE_AUTHORITY,
@@ -88,8 +87,8 @@ vi.stubGlobal(
 async function readBundle(
     persistence: TransactionalPersistence,
     occurrence: number
-): Promise<Awaited<ReturnType<typeof loadAllFromIdb>>> {
-    const load = loadAllFromIdb();
+): Promise<NonNullable<Awaited<ReturnType<typeof loadPersistenceSnapshotFromIdb>>>['bundle']> {
+    const load = loadPersistenceSnapshotFromIdb().then((snapshot) => snapshot?.bundle ?? null);
     const transaction = await persistence.waitForTransaction('readonly', occurrence);
     transaction.complete();
     return load;
@@ -101,7 +100,7 @@ function getPersistedDocumentKeys(persistence: TransactionalPersistence): string
 
 async function readCurrentBundle(
     persistence: TransactionalPersistence
-): Promise<Awaited<ReturnType<typeof loadAllFromIdb>>> {
+): Promise<NonNullable<Awaited<ReturnType<typeof loadPersistenceSnapshotFromIdb>>>['bundle']> {
     return readBundle(persistence, persistence.getTransactions('readonly').length + 1);
 }
 

@@ -405,6 +405,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     searchSamples: ruleDrivenArguments,
     createCompGroup: ruleDrivenArguments,
     togglePunchRecording: ruleDrivenArguments,
+    editLoopStationSlot: ruleDrivenArguments,
     toggleLoopRecord: ruleDrivenArguments,
     triggerScene: ruleDrivenArguments,
     nextSetlistItem: ruleDrivenArguments,

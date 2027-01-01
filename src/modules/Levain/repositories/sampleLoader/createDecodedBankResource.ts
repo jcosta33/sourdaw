@@ -12,6 +12,7 @@ import {
 } from './decodedBankResourceState';
 import { fetchAndDecode } from './fetchAndDecode';
 import { parseSampleManifest } from './sampleManifest';
+import { summarizeManifestBank } from './summarizeManifestBank';
 
 import type { SampleManifest } from './sampleManifest';
 
@@ -89,6 +90,7 @@ export function createDecodedBankResource({
             ) {
                 throw createAbortError();
             }
+            input.onBankSummary?.(summarizeManifestBank(loadedManifest, input.lod));
 
             const key = createCacheKey(baseKey, loadedManifest);
             // Waiting cohorts own admission requests, never cached PCM that a predecessor must evict.

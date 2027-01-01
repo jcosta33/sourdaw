@@ -482,7 +482,10 @@ export function budgetLimitReasons(affectedSpecs: readonly string[]): AffectedUn
     return reasons;
 }
 
-export function boundAffectedUnitSelection(affectedSpecs: readonly string[]): {
+export function boundAffectedUnitSelection(
+    affectedSpecs: readonly string[],
+    changedSpecs: readonly string[] = []
+): {
     selectedSpecs: string[];
     affectedCount: number;
     reasons: AffectedUnitReason[];
@@ -493,9 +496,15 @@ export function boundAffectedUnitSelection(affectedSpecs: readonly string[]): {
         return { selectedSpecs: complete, affectedCount: complete.length, reasons };
     }
 
+    const changed = new Set(changedSpecs);
+    const prioritized = [
+        ...complete.filter((spec) => changed.has(spec)),
+        ...complete.filter((spec) => !changed.has(spec)),
+    ];
+
     const selectedSpecs: string[] = [];
     let estimatedMs = 0;
-    for (const spec of complete) {
+    for (const spec of prioritized) {
         const specCost = estimateAffectedUnitCostMs([spec]);
         if (
             selectedSpecs.length + 1 > MAX_SELECTED_UNIT_SPECS ||
@@ -506,5 +515,5 @@ export function boundAffectedUnitSelection(affectedSpecs: readonly string[]): {
         selectedSpecs.push(spec);
         estimatedMs += specCost;
     }
-    return { selectedSpecs, affectedCount: complete.length, reasons };
+    return { selectedSpecs: selectedSpecs.sort(compareText), affectedCount: complete.length, reasons };
 }

@@ -17,7 +17,7 @@ import {
     type PlannedToasterNote,
     type PlannedWorkletSynthNote,
 } from './midiWindowTrackPlanTypes';
-import { type SchedulerTrack, type SchedulerTrackStrip } from './resolveMidiTrackPlayback';
+import { type SchedulerTrack, type SchedulerTrackStrip, type ToasterControls } from './resolveMidiTrackPlayback';
 import { type SameFramePostQueue } from './sameFramePostQueue';
 
 type BuiltinSynthVoicePort = ReturnType<typeof builtinSynthVoice.read>;
@@ -29,6 +29,7 @@ export type EmitMidiWindowEventInput = {
     voice: BuiltinSynthVoicePort;
     synthAutomation: SynthAutomationWindow;
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     expression: MidiNoteExpressionWindow;
     strip: SchedulerTrackStrip;
 };
@@ -40,9 +41,21 @@ function resolveToasterPad(event: PlannedToasterNote): number | null {
     return resolveToasterPadIndex(event.pitch);
 }
 
+function toasterPadIsReady(pad: number | null, controls: ToasterControls): pad is number {
+    return pad !== null && controls.ready;
+}
+
+function canPlayToasterPad(
+    pad: number | null,
+    controls: ToasterControls,
+    withheldPadIndexes: ReadonlySet<number>
+): pad is number {
+    return toasterPadIsReady(pad, controls) && !withheldPadIndexes.has(pad);
+}
+
 function emitToasterNote(event: PlannedToasterNote): boolean {
     const pad = resolveToasterPad(event);
-    if (pad === null || !event.toaster.controls.ready) {
+    if (!canPlayToasterPad(pad, event.toaster.controls, event.toaster.withheldPadIndexes)) {
         return false;
     }
     event.toaster.controls.noteOn(pad, event.velocity, TOASTER_NEUTRAL_MIDI_NOTE, event.sampleFrame);
@@ -97,13 +110,10 @@ function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEv
     if (worklet.entry.controlsKey === 'levainControls' && worklet.node.levainControls) {
         const levainControls = worklet.node.levainControls;
         posts.add('on', event.sampleFrame, () =>
-            levainControls.noteOn(
-                event.pitch,
-                event.scaledVelocity,
-                event.sampleFrame,
-                event.noteChannel,
-                event.articulationId ?? undefined
-            )
+            levainControls.noteOn(event.pitch, event.scaledVelocity, event.sampleFrame, {
+                channel: event.noteChannel,
+                articulationId: event.articulationId ?? undefined,
+            })
         );
     } else {
         posts.add('on', event.sampleFrame, () =>
@@ -115,7 +125,7 @@ function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEv
     // the voice this noteOn just started.
     input.expression.postNoteExpression({
         posts,
-        trackId: input.track.id,
+        trackId: input.instrumentTrack.id,
         pitch: event.pitch,
         channel: event.noteChannel,
         sampleFrame: event.sampleFrame,
@@ -167,7 +177,7 @@ function emitFaustNote(event: PlannedFaustNote, track: SchedulerTrack): boolean 
 
 function emitBuiltinNote(event: PlannedBuiltinNote, input: EmitMidiWindowEventInput): boolean {
     const synthVoice = input.synthAutomation.startNote({
-        track: input.track,
+        track: input.instrumentTrack,
         startBeat: event.noteStartBeat,
         endBeat: event.noteEndBeat,
         ctx: getAudioContext(),
@@ -204,7 +214,7 @@ export function emitMidiWindowEvent(input: EmitMidiWindowEventInput): boolean {
         case 'workletSynth':
             return emitWorkletNote(event, input);
         case 'faust':
-            return emitFaustNote(event, input.track);
+            return emitFaustNote(event, input.instrumentTrack);
         case 'builtin':
             return emitBuiltinNote(event, input);
     }

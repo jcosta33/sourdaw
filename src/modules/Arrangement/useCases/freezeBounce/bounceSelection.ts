@@ -24,6 +24,7 @@ import { captureSelectionBounceSource } from './captureSelectionBounceSource';
 import { detectSilentBake } from './detectSilentBake';
 import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
 import { partitionSelectionBounceClips, type PartitionedSelectionClips } from './partitionSelectionBounceClips';
+import { refuseRoutedMidiBake } from './refuseRoutedMidiBake';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipMicroFadeFlags } from './resolveBouncedClipMicroFadeFlags';
 import { runBounceAutomergeTransaction } from './runBounceAutomergeTransaction';
@@ -374,6 +375,25 @@ function applySelectionBounceWrite(input: {
     return true;
 }
 
+function resolveInitialBounceTrack(trackId: string, startBeat: number, endBeat: number): Track | null {
+    const tracks = trackStore.value?.tracks ?? [];
+    const initialTrack = tracks.find((time) => time.id === trackId);
+    if (!initialTrack) {
+        return null;
+    }
+    if (isDrumPadTrack(tracks, trackId)) {
+        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+        return null;
+    }
+    if (refuseRoutedMidiBake(initialTrack, tracks)) {
+        return null;
+    }
+    if (!initialTrack.clips.some((context) => context.endBeat > startBeat && context.startBeat < endBeat)) {
+        return null;
+    }
+    return initialTrack;
+}
+
 export async function bounceSelection(
     trackId: string,
     startBeat: number,
@@ -381,15 +401,8 @@ export async function bounceSelection(
     options: SelectionBounceOptions = {}
 ): Promise<boolean> {
     const scope = captureAutomergeStorageTransactionScope();
-    const initialTrack = trackStore.value?.tracks.find((time) => time.id === trackId);
+    const initialTrack = resolveInitialBounceTrack(trackId, startBeat, endBeat);
     if (!initialTrack) {
-        return false;
-    }
-    if (isDrumPadTrack(trackStore.value?.tracks ?? [], trackId)) {
-        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
-        return false;
-    }
-    if (!initialTrack.clips.some((context) => context.endBeat > startBeat && context.startBeat < endBeat)) {
         return false;
     }
 

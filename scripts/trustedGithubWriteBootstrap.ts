@@ -185,7 +185,14 @@ async function main(): Promise<number> {
     const commit = fetchOriginMain(binding).commit;
     const readOriginSource = verifiedObjectReader(binding.primaryRoot, binding.gitPath);
     if (readFileSync(executingFile, 'utf8') !== readOriginSource(commit, BOOTSTRAP_PATH)) {
-        throw new Error('protected primary launcher does not match its pinned origin/main snapshot');
+        throw new Error(
+            [
+                'protected primary launcher does not match its pinned origin/main snapshot',
+                `Pinned GitHub main: ${commit}`,
+                `Trusted ${command} command has not started.`,
+                'Ask the designated protected-primary operator to compare the launcher with live GitHub main and follow Recovering prerequisites in .agents/skills/delivery-orchestration/references/trust-boundary.md before resuming this protected command.',
+            ].join('\n')
+        );
     }
 
     const manifestText = readOriginSource(commit, TRUSTED_COMMAND_CLOSURES_PATH);

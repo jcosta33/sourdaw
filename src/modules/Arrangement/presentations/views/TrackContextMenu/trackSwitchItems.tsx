@@ -1,6 +1,6 @@
-/** The track menu's items that switch something on and off. */
+/** The track menu's items that switch something on and off, and how its entries are marked. */
 
-import { Check } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 
 import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 
@@ -16,17 +16,26 @@ export type MenuItem = {
     destructive?: boolean;
     testId?: string;
     checked?: boolean;
+    /** The item replaces the menu's entries with a second view. */
+    opensView?: boolean;
 };
 
-export function getSwitchProps({ checked }: MenuItem) {
-    if (checked === undefined) {
-        return { role: 'menuitem' };
-    }
+export function getTickProps(role: 'menuitemcheckbox' | 'menuitemradio', checked: boolean) {
     return {
-        role: 'menuitemcheckbox',
+        role,
         'aria-checked': checked,
         leadingContent: checked ? <Check className="size-3" aria-hidden="true" /> : undefined,
     };
+}
+
+export function getItemProps({ checked, opensView }: MenuItem) {
+    if (opensView) {
+        return { role: 'menuitem', trailingContent: <ChevronRight className="size-3" aria-hidden="true" /> };
+    }
+    if (checked === undefined) {
+        return { role: 'menuitem' };
+    }
+    return getTickProps('menuitemcheckbox', checked);
 }
 
 export function getVariationLanesItems(track: Track, close: () => void): MenuItem[] {

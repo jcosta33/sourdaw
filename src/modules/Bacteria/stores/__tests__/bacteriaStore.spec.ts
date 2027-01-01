@@ -34,12 +34,12 @@ beforeEach(() => {
 });
 
 describe('DEFAULT_BACTERIA_STATE', () => {
-    it('seeds meters at silence, six zeroed band levels, and the default patch/module', () => {
+    it('seeds every meter at silence, with the default patch and module', () => {
         expect(DEFAULT_BACTERIA_STATE).toEqual({
             patch: DEFAULT_PATCH,
             inputDb: -100,
             outputDb: -100,
-            bandLevels: [0, 0, 0, 0, 0, 0],
+            bandLevels: [-100, -100, -100, -100, -100, -100],
             latency: 0,
             activeBand: 0,
             uiLevel: 1,

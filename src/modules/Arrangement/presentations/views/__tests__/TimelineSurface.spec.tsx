@@ -354,6 +354,13 @@ describe('TimelineSurface', () => {
         expect(container.firstChild).toBeTruthy();
     });
 
+    it('marks the surface and its canvas for the tour', () => {
+        const { container } = renderWithTooltip(<TimelineSurface />);
+
+        const marked = container.querySelector('[data-onboarding="timeline"]');
+        expect(marked).toContainElement(container.querySelector('canvas'));
+    });
+
     it('should render canvas element', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
         const canvas = container.querySelector('canvas');
@@ -364,6 +371,47 @@ describe('TimelineSurface', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
         const canvas = container.querySelector('canvas');
         expect(canvas).toHaveAttribute('aria-label', 'Timeline editor surface');
+    });
+
+    it('shows keyboard focus and clears the indicator for pointer interaction without blurring', () => {
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const canvas = container.querySelector('canvas')!;
+
+        act(() => canvas.focus());
+        expect(canvas).toHaveClass('focus-visible:outline-ring', 'forced-colors:focus-visible:daw-forced-focus');
+
+        fireEvent.pointerDown(canvas, { pointerType: 'mouse' });
+        expect(canvas).toHaveFocus();
+        expect(canvas).not.toHaveClass('focus-visible:outline-ring');
+
+        fireEvent.keyDown(canvas, { key: 'ArrowRight' });
+        expect(canvas).toHaveFocus();
+        expect(canvas).toHaveClass('focus-visible:outline-ring');
+
+        fireEvent.pointerDown(canvas, { pointerType: 'touch' });
+        act(() => canvas.blur());
+        act(() => canvas.focus());
+        expect(canvas).toHaveClass('focus-visible:outline-ring');
+    });
+
+    it('restores focus styling when a pointer interaction did not focus the canvas', () => {
+        const { container } = renderWithTooltip(
+            <>
+                <button>Other control</button>
+                <TimelineSurface />
+            </>
+        );
+        const canvas = container.querySelector('canvas')!;
+        const button = screen.getByRole('button', { name: 'Other control' });
+
+        act(() => button.focus());
+        fireEvent.pointerDown(canvas, { pointerType: 'touch' });
+        expect(button).toHaveFocus();
+        expect(canvas).not.toHaveClass('focus-visible:outline-ring');
+
+        act(() => canvas.focus());
+        expect(canvas).toHaveFocus();
+        expect(canvas).toHaveClass('focus-visible:outline-ring', 'forced-colors:focus-visible:daw-forced-focus');
     });
 
     it('keeps the measured canvas viewport free of the Browse control', () => {

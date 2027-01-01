@@ -20,23 +20,23 @@ describe('GranularSection', () => {
     describe('readout formatting', () => {
         it('rounds the grain density to whole grains/sec', () => {
             render(<GranularSection {...defaultProps({ density: 23.4 })} />);
-            expect(screen.getByText('23g/s')).toBeInTheDocument();
+            expect(screen.getByText('23 /s')).toBeInTheDocument();
         });
 
         it('rounds the grain size to whole milliseconds', () => {
             render(<GranularSection {...defaultProps({ size: 137.8 })} />);
-            expect(screen.getByText('138ms')).toBeInTheDocument();
+            expect(screen.getByText('138 ms')).toBeInTheDocument();
         });
 
         it('formats the pitch variation as semitones with one decimal', () => {
             render(<GranularSection {...defaultProps({ pitchVar: 3.25 })} />);
-            expect(screen.getByText('3.3st')).toBeInTheDocument();
+            expect(screen.getByText('±3.3 st')).toBeInTheDocument();
         });
 
         it('shows zero density and zero pitch at minimum values', () => {
             render(<GranularSection {...defaultProps({ density: 0, pitchVar: 0 })} />);
-            expect(screen.getByText('0g/s')).toBeInTheDocument();
-            expect(screen.getByText('0.0st')).toBeInTheDocument();
+            expect(screen.getByText('0 /s')).toBeInTheDocument();
+            expect(screen.getByText('±0.0 st')).toBeInTheDocument();
         });
     });
 
@@ -47,13 +47,13 @@ describe('GranularSection', () => {
             expect(screen.getByText('Size')).toBeInTheDocument();
             expect(screen.getByText('Position')).toBeInTheDocument();
             expect(screen.getByText('Spray')).toBeInTheDocument();
-            expect(screen.getByText('Pitch ±')).toBeInTheDocument();
+            expect(screen.getByText('Pitch')).toBeInTheDocument();
             expect(screen.getByText('Spread')).toBeInTheDocument();
         });
 
         it('renders the section header', () => {
             render(<GranularSection {...defaultProps()} />);
-            expect(screen.getByText('Grain Cloud')).toBeInTheDocument();
+            expect(screen.getByRole('group', { name: 'Grains' })).toHaveTextContent('Grains');
         });
     });
 

@@ -31,7 +31,8 @@ export function saveTrackAsTemplate(trackId: string, name: string, category?: st
         // Saved templates carry each plugin's state chunk (the sound) but not the live
         // instance id — a persisted instance id would dangle or collide on load (PH-3).
         devices: track.devices.map((device) => ({ ...device, externalInstanceId: undefined })),
-        sends: track.sends.map((send) => ({ ...send })),
+        midiFx: structuredClone(track.midiFx),
+        sends: structuredClone(track.sends),
         gain: track.gain,
         pan: track.pan,
         color: track.color,

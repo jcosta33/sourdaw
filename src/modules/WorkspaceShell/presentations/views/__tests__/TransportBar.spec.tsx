@@ -125,6 +125,8 @@ const windowChromeMocks = vi.hoisted(() => ({
     close: vi.fn<() => Promise<void>>(),
     isMaximized: vi.fn<() => Promise<boolean>>(),
     listenMaximized: vi.fn<(callback: (maximized: boolean) => void) => () => void>(),
+    isFullScreen: vi.fn<() => Promise<boolean>>(),
+    listenFullScreen: vi.fn<(callback: (fullScreen: boolean) => void) => () => void>(),
 }));
 
 vi.mock('#/modules/WorkspaceShell/useCases/windowChrome', () => ({
@@ -136,6 +138,8 @@ vi.mock('#/modules/WorkspaceShell/useCases/windowChrome', () => ({
         close: windowChromeMocks.close,
         isMaximized: windowChromeMocks.isMaximized,
         listenMaximized: windowChromeMocks.listenMaximized,
+        isFullScreen: windowChromeMocks.isFullScreen,
+        listenFullScreen: windowChromeMocks.listenFullScreen,
     }),
 }));
 
@@ -176,8 +180,7 @@ vi.mock('#/modules/TimelineEditor/presentations/views', async () => {
 
 // Spread `importOriginal` first: an exhaustive factory resolves any export added
 // to the barrel later to `undefined`, and the transport bar renders these, so the
-// whole file reds. That is exactly what #1392 did to this spec when Project
-// gained `MissingMediaPanel` — a WorkspaceShell red for a Project-only diff.
+// whole file fails.
 vi.mock('#/modules/Project/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/presentations/views')>()),
     RecentProjectsMenu: ({ name }: { name: string }) => (
@@ -208,18 +211,18 @@ vi.mock('#/components/daw/DawInlineHint', () => ({
 let voiceStatus = { isListening: false, transcribing: false };
 let voiceInputAvailable = false;
 
-/*
- * Taken from `main.css` rather than written out here: the modifier class the row
- * renders is inert in jsdom, so only the shipped selector can say whether the
- * window still hands that row to the drag region and insets it past the
- * platform's own controls.
- */
-const DRAG_REGION_SELECTOR = selectorDeclaring('app-region', 'drag');
-// The env values count from the window's edge and the row starts 6px in, so both declarations take that off.
-const TITLEBAR_INSET_SELECTOR = selectorDeclaring('margin-left', 'max(0px, env(titlebar-area-x, 0px) - 6px)');
-const TITLEBAR_WIDTH_SELECTOR = selectorDeclaring(
+// jsdom applies no CSS, so a rendered class name proves nothing about the drag
+// region; match the element against the selector declared for the property.
+const STYLESHEET_DRAG_REGION_SELECTOR = selectorDeclaring('app-region', 'drag');
+// The window buttons keep their size when the page is zoomed, so the room left for them is divided by the zoom.
+const STYLESHEET_TITLEBAR_BUTTONS_SELECTOR = selectorDeclaring(
+    '--window-buttons-inset',
+    'calc(80px / var(--display-scale, 1))'
+);
+const STYLESHEET_TITLEBAR_INSET_SELECTOR = selectorDeclaring('margin-left', 'var(--window-buttons-inset)');
+const STYLESHEET_TITLEBAR_WIDTH_SELECTOR = selectorDeclaring(
     'width',
-    'min(env(titlebar-area-width, 100%), 100% - max(0px, env(titlebar-area-x, 0px) - 6px))'
+    'calc(min(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100%), 100%) - var(--window-buttons-inset))'
 );
 const VIEWPORT_FULL_WIDTH = 1440;
 const VIEWPORT_COMPACT_WIDTH = 1024;
@@ -300,6 +303,10 @@ describe('TransportBar', () => {
         windowChromeMocks.windowControlsOverlay = false;
         windowChromeMocks.toggleMaximize.mockClear();
         windowChromeMocks.toggleMaximize.mockResolvedValue(true);
+        windowChromeMocks.isFullScreen.mockReset();
+        windowChromeMocks.isFullScreen.mockResolvedValue(false);
+        windowChromeMocks.listenFullScreen.mockReset();
+        windowChromeMocks.listenFullScreen.mockReturnValue(() => undefined);
         // Reset the hoisted hook return-values to defaults after clearAllMocks.
         transportState.isRecording = false;
         transportState.isPlaying = false;
@@ -622,8 +629,8 @@ describe('TransportBar', () => {
         renderTransportBar();
 
         const region = screen.getByTestId('window-titlebar-region');
-        expect(region.matches(DRAG_REGION_SELECTOR)).toBe(false);
-        expect(region.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        expect(region.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(false);
+        expect(region.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(false);
     });
 
     it('marks the titlebar row as the frameless drag region and mounts the window controls', () => {
@@ -632,9 +639,9 @@ describe('TransportBar', () => {
 
         const region = screen.getByTestId('window-titlebar-region');
         expect(region).toHaveClass('desktop-titlebar-region--frameless');
-        expect(region.matches(DRAG_REGION_SELECTOR)).toBe(true);
+        expect(region.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(true);
         // Linux draws its own controls inside the row, so nothing insets it.
-        expect(region.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        expect(region.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(false);
         expect(screen.getByTestId('window-controls')).toBeInTheDocument();
     });
 
@@ -643,11 +650,62 @@ describe('TransportBar', () => {
         renderTransportBar();
 
         const region = screen.getByTestId('window-titlebar-region');
-        expect(region.matches(TITLEBAR_INSET_SELECTOR)).toBe(true);
-        expect(region.matches(TITLEBAR_WIDTH_SELECTOR)).toBe(true);
-        expect(region.matches(DRAG_REGION_SELECTOR)).toBe(true);
+        expect(region.matches(STYLESHEET_TITLEBAR_BUTTONS_SELECTOR)).toBe(true);
+        expect(region.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(true);
+        expect(region.matches(STYLESHEET_TITLEBAR_WIDTH_SELECTOR)).toBe(true);
+        expect(region.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(true);
         // The traffic lights are the platform's own; the app draws none.
         expect(screen.queryByTestId('window-controls')).not.toBeInTheDocument();
+    });
+
+    it('leaves no room for the window buttons in a window that is already in full screen', async () => {
+        windowChromeMocks.windowControlsOverlay = true;
+        windowChromeMocks.isFullScreen.mockResolvedValue(true);
+        renderTransportBar();
+
+        const region = screen.getByTestId('window-titlebar-region');
+        await waitFor(() => expect(region).not.toHaveClass('desktop-titlebar-region--overlay'));
+        expect(region.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(false);
+    });
+
+    it('gives the room up on entering full screen and takes it back on leaving', async () => {
+        const unsubscribe = vi.fn<() => void>();
+        let report: ((fullScreen: boolean) => void) | undefined;
+        windowChromeMocks.windowControlsOverlay = true;
+        windowChromeMocks.listenFullScreen.mockImplementation((callback) => {
+            report = callback;
+            return unsubscribe;
+        });
+        const { unmount } = renderTransportBar();
+        await act(async () => {});
+        const region = screen.getByTestId('window-titlebar-region');
+        expect(region).toHaveClass('desktop-titlebar-region--overlay');
+
+        act(() => report?.(true));
+        expect(region).not.toHaveClass('desktop-titlebar-region--overlay');
+
+        act(() => report?.(false));
+        expect(region).toHaveClass('desktop-titlebar-region--overlay');
+
+        expect(unsubscribe).not.toHaveBeenCalled();
+        unmount();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks the shell nothing about full screen where no window buttons overlay the page', () => {
+        renderTransportBar();
+
+        expect(windowChromeMocks.isFullScreen).not.toHaveBeenCalled();
+        expect(windowChromeMocks.listenFullScreen).not.toHaveBeenCalled();
+    });
+
+    it('asks the tooltips of the transport row, and not of the project bar, to hang below it', () => {
+        renderTransportBar();
+
+        const askingBar = screen.getByTestId('transport-stop').closest('[data-tooltips-below]');
+
+        expect(askingBar).toHaveClass('transport-bar__action-row');
+        expect(screen.getByTestId('window-titlebar-region').closest('[data-tooltips-below]')).toBeNull();
     });
 
     it('draws no window margin strip when the shell runs neither desktop chrome', () => {
@@ -661,8 +719,8 @@ describe('TransportBar', () => {
         renderTransportBar();
 
         const strip = screen.getByTestId('window-titlebar-strip');
-        expect(strip.matches(DRAG_REGION_SELECTOR)).toBe(true);
-        expect(strip.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        expect(strip.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(true);
+        expect(strip.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(false);
         fireEvent.doubleClick(strip);
         expect(windowChromeMocks.toggleMaximize).toHaveBeenCalledTimes(1);
     });
@@ -672,8 +730,8 @@ describe('TransportBar', () => {
         renderTransportBar();
 
         const strip = screen.getByTestId('window-titlebar-strip');
-        expect(strip.matches(DRAG_REGION_SELECTOR)).toBe(true);
-        expect(strip.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        expect(strip.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(true);
+        expect(strip.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(false);
         fireEvent.doubleClick(strip);
         expect(windowChromeMocks.toggleMaximize).not.toHaveBeenCalled();
     });

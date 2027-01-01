@@ -1,7 +1,7 @@
 import { type Locator } from '@playwright/test';
 
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_browser_macros, open_browser_project_settings, setupWorkspace } from './e2eUtils';
 
 const GEOMETRY_TOLERANCE = 0.5;
 
@@ -63,10 +63,8 @@ test.describe('Browser Panel', () => {
         await searchInput.fill('Synth');
         await expect(searchInput).toHaveValue('Synth');
 
-        // Close from the in-panel control, then reopen and close from the top bar toggle.
-        const closeButton = browserPanel.getByRole('button', { name: /Close browser/i });
-        await expect(closeButton).toBeVisible();
-        await closeButton.click();
+        // Close from the top bar toggle, then reopen and close it again.
+        await toggleButton.click();
         await expect(browserPanel).not.toBeVisible();
 
         await toggleButton.click();
@@ -88,36 +86,77 @@ test.describe('Browser Panel', () => {
         });
         expect(Math.abs(panel.width - 222), 'default sidebar width').toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
 
-        // Base content boxes: tabpanel 215px at x=4, Folders 207px at x=8, Imported/Find 199px at x=12.
+        // Every Library box is 201px at x=10, the box the Instruments and Effects rows have.
         await browserPanel.getByRole('tab', { name: 'Library', exact: true }).click();
         const libraryTab = browserPanel.getByRole('tabpanel', { name: 'Library' });
         const folders = browserPanel.getByTestId('browser-folders-content');
         await expect(libraryTab).toBeVisible();
         await expect(folders).toBeVisible();
-        expectContentBox(await contentBoxOf(libraryTab, panel.left), { left: 4, width: 215 }, 'Library tab content');
-        expectContentBox(await contentBoxOf(folders, panel.left), { left: 8, width: 207 }, 'Folders content');
+        expectContentBox(await contentBoxOf(libraryTab, panel.left), { left: 10, width: 201 }, 'Library tab content');
+        expectContentBox(await contentBoxOf(folders, panel.left), { left: 10, width: 201 }, 'Folders content');
 
         await browserPanel.getByRole('tab', { name: 'Imported', exact: true }).click();
         const imported = browserPanel.getByTestId('browser-imported-content');
         await expect(imported).toBeVisible();
-        expectContentBox(await contentBoxOf(imported, panel.left), { left: 12, width: 199 }, 'Imported content');
+        expectContentBox(await contentBoxOf(imported, panel.left), { left: 10, width: 201 }, 'Imported content');
 
         await browserPanel.getByRole('tab', { name: 'Find', exact: true }).click();
         const find = browserPanel.getByTestId('browser-find-content');
         await expect(find).toBeVisible();
-        expectContentBox(await contentBoxOf(find, panel.left), { left: 12, width: 199 }, 'Find content');
+        expectContentBox(await contentBoxOf(find, panel.left), { left: 10, width: 201 }, 'Find content');
 
-        await browserPanel.getByRole('tab', { name: 'Macros', exact: true }).click();
-        const macrosTab = browserPanel.getByRole('tabpanel', { name: 'Macros' });
-        await expect(macrosTab).toBeVisible();
+        await open_browser_macros(page);
+        const macrosView = browserPanel.getByRole('tabpanel', { name: 'Macros' });
+        await expect(macrosView).toBeVisible();
         await expect(browserPanel.getByRole('button', { name: 'Start macro recording' })).toBeVisible();
-        expectContentBox(await contentBoxOf(macrosTab, panel.left), { left: 4, width: 215 }, 'Macros tab content');
+        expectContentBox(await contentBoxOf(macrosView, panel.left), { left: 4, width: 215 }, 'Macros view content');
 
-        await browserPanel.getByRole('tab', { name: 'Project', exact: true }).click();
-        const projectTab = browserPanel.getByRole('tabpanel', { name: 'Project' });
-        await expect(projectTab).toBeVisible();
+        await open_browser_project_settings(page);
+        const projectView = browserPanel.getByRole('tabpanel', { name: 'Project Settings' });
+        await expect(projectView).toBeVisible();
         await expect(browserPanel.getByText('Project Meta', { exact: true })).toBeVisible();
-        expectContentBox(await contentBoxOf(projectTab, panel.left), { left: 4, width: 215 }, 'Project tab content');
+        expectContentBox(await contentBoxOf(projectView, panel.left), { left: 4, width: 215 }, 'Project view content');
+    });
+
+    test('shows a Library folder name in full, on a row like the Instruments rows that Enter and Space open', async ({
+        page,
+    }) => {
+        const browserPanel = page.getByRole('complementary', { name: 'Browser panel' });
+        if (!(await browserPanel.isVisible())) {
+            await page.getByRole('button', { name: /Toggle browser/i }).click();
+        }
+        await expect(browserPanel).toBeVisible();
+
+        const presetsRow = browserPanel.getByRole('button', { name: /^My Presets/ });
+        await expect(presetsRow).toBeVisible();
+        const presetsBox = await presetsRow.boundingBox();
+
+        // The first launch seeds the factory folder and opens it, so the folder list is one step back.
+        await browserPanel.getByRole('tab', { name: 'Library', exact: true }).click();
+        const back = browserPanel.getByRole('button', { name: 'Back to Folders from Factory Samples' });
+        await expect(back).toBeVisible({ timeout: 20_000 });
+        expect(await back.locator('span').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
+        await back.click();
+
+        const folderRow = browserPanel.getByRole('button', { name: /^Library folder Factory Samples,/ });
+        await expect(folderRow).toBeVisible();
+        const folderBox = await folderRow.boundingBox();
+        if (presetsBox === null || folderBox === null) {
+            throw new Error('Expected both rows to have a box');
+        }
+        expectContentBox(
+            { left: folderBox.x, width: folderBox.width },
+            { left: presetsBox.x, width: presetsBox.width },
+            'Library folder row'
+        );
+        expect(Math.abs(folderBox.height - presetsBox.height), 'row height').toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+
+        for (const key of ['Enter', 'Space']) {
+            await folderRow.focus();
+            await page.keyboard.press(key);
+            await expect(back).toBeVisible();
+            await back.click();
+        }
     });
 
     test('restores classic search cards and PluginBrowser footer geometry at the default sidebar width', async ({
@@ -214,7 +253,7 @@ test.describe('Browser Panel', () => {
         await expect(synthRow).toBeVisible();
         await synthRow.click();
 
-        const backButton = browserPanel.getByRole('button', { name: 'Back' });
+        const backButton = browserPanel.getByRole('button', { name: /, back$/ });
         await expect(backButton).toBeVisible();
 
         const query = 'zzzz-no-matching-instrument';

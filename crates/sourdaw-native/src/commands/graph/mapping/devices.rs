@@ -506,10 +506,9 @@ pub(in crate::commands::graph) fn set_device_mod_assignments(
     }
     // Validated whole before any op is pushed, the same law
     // `map_device`'s construction-time check enforces: an out-of-range
-    // row here would otherwise reach `BacteriaEngine::add_mod_assignment`
-    // (`crates/daw-dsp/src/bacteria/engine.rs`), which drops it with a
-    // bare `return`, leaving the engine holding a partial table under
-    // an admitted batch.
+    // row here would otherwise reach `BacteriaEngine::add_mod_assignment`,
+    // which drops it with a bare `return`, leaving the engine holding a
+    // partial table under an admitted batch.
     for row in assignments {
         if let Some(reason) = bacteria_mod_assignment_route_refusal(row.source_id, row.target_param)
         {

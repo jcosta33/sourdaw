@@ -15,6 +15,7 @@ import { createMidiWindowClock } from './createMidiWindowClock';
 import { createSynthAutomationWindow } from './createSynthAutomationWindow';
 import { detachSoundingNoteExpression } from './detachSoundingNoteExpression';
 import { createMidiTrackPlayback, type SchedulerTrack } from './resolveMidiTrackPlayback';
+import { resolveScheduledMidiInstrument } from './resolveScheduledMidiInstrument';
 import { scheduleMidiTrackWindow, type MidiTrackWindowContext } from './scheduleMidiTrackWindow';
 import { trackMidiFxWindow } from './trackMidiFxPassCache';
 
@@ -67,8 +68,13 @@ function createMidiWindowServices(input: CreateMidiWindowServicesInput): {
     synthAutomation: MidiTrackWindowContext['synthAutomation'];
 } {
     function readTrackPlaybackFacts(track: SchedulerTrack): MidiTrackPlaybackReceiverFacts {
+        const route = resolveScheduledMidiInstrument(input.tracks, track);
+        if (!route) {
+            return { playbackReceiverId: undefined, instrumentTrackId: track.id, frozenBufferId: undefined };
+        }
         return createMidiTrackPlayback({
             track,
+            instrumentTrack: route.instrumentTrack,
             tracks: input.tracks,
             voice: input.voice,
             automationLanes: input.automationLanes,
@@ -87,6 +93,7 @@ function createMidiWindowServices(input: CreateMidiWindowServicesInput): {
     });
     const storedControllers = createMidiStoredControllerWindow({
         midiState: input.midiState,
+        tracks: input.tracks,
         fromBeat: input.fromBeat,
         toBeat: input.toBeat,
         busTrackIds: input.busTrackIds,

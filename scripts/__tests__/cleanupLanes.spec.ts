@@ -27,6 +27,7 @@ import {
     cleanupDirectory,
     cleanupLanes,
     readCleanupRecords,
+    retryQueuedLanes,
     withCleanupLock,
     type CleanupPort,
 } from '../cleanupLanes.ts';
@@ -538,6 +539,29 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
         }
     });
 
+    it('retries only an existing queued lane after activity clears', () => {
+        const f = fixture();
+        try {
+            cleanupLanes(f.port, undefined, true);
+            const sibling = join(f.root, '.agents/worktrees/unqueued');
+            f.git(['worktree', 'add', '-b', 'fix/unqueued', sibling]);
+            let active = true;
+            const port = { ...f.port, removal: { ...f.port.removal, active: () => active } };
+
+            expect(retryQueuedLanes(port)[0]?.status).toBe('protected');
+            expect(existsSync(f.lane)).toBe(true);
+            active = false;
+            f.advance();
+            expect(retryQueuedLanes(port)[0]?.status).toBe('removed');
+            expect(existsSync(f.lane)).toBe(false);
+            expect(existsSync(sibling)).toBe(true);
+            expect(f.git(['worktree', 'list', '--porcelain'])).toContain(sibling);
+            expect(readCleanupRecords(f.root).some((record) => record.identity.path === sibling)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
     it('does not spend a stale request on a replacement directory holding the same branch/head', () => {
         const f = fixture();
         try {
@@ -864,6 +888,103 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
             expect(cleanupLanes(fresh)[0]?.status).toBe('removed');
             expect(readCleanupRecords(f.root)[0]?.status).toBe('removed');
             expect(existsSync(guardFailureReceiptPath(f.root, 'author'))).toBe(false);
+        } finally {
+            clear.mockRestore();
+            f.dispose();
+        }
+    });
+
+    it('retires interrupted bookkeeping when a registered replacement cannot be identified', () => {
+        const f = fixture();
+        const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
+        try {
+            const registered = f.port.removal.worktrees().find((lane) => lane.path === f.lane);
+            if (registered === undefined) {
+                throw new Error('fixture lane missing');
+            }
+            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+            const receiptPath = guardFailureReceiptPath(f.root, 'author');
+            const receiptBytes = readFileSync(receiptPath);
+            clear.mockImplementationOnce(() => {
+                throw new Error('interrupted housekeeping');
+            });
+            expect(cleanupLanes(f.port)[0]?.status).toBe('pending');
+            expect(readCleanupRecords(f.root)[0]?.removal?.guardFailure).toEqual(
+                expect.objectContaining({ hash: createHash('sha256').update(receiptBytes).digest('hex') })
+            );
+            expect(existsSync(f.lane)).toBe(false);
+
+            const replacement = join(f.root, 'replacement');
+            mkdirSync(replacement);
+            symlinkSync(replacement, f.lane, 'dir');
+            const port = {
+                ...f.port,
+                removal: {
+                    ...f.port.removal,
+                    worktrees: () => [...f.port.removal.worktrees(), registered],
+                },
+            };
+            f.advance();
+            expect(retryQueuedLanes(port)[0]?.status).toBe('protected');
+            expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+
+            rmSync(f.lane);
+            f.advance();
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('removed');
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+        } finally {
+            clear.mockRestore();
+            f.dispose();
+        }
+    });
+
+    it('preserves the receipt when an unregistered replacement appears during backoff', () => {
+        const f = fixture();
+        const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
+        try {
+            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+            const receiptPath = guardFailureReceiptPath(f.root, 'author');
+            const receiptBytes = readFileSync(receiptPath);
+            clear.mockImplementationOnce(() => {
+                throw new Error('interrupted housekeeping');
+            });
+            expect(cleanupLanes(f.port)[0]?.status).toBe('pending');
+            expect(readCleanupRecords(f.root)[0]?.removal?.guardFailure).toEqual(
+                expect.objectContaining({ hash: createHash('sha256').update(receiptBytes).digest('hex') })
+            );
+            expect(existsSync(f.lane)).toBe(false);
+            mkdirSync(f.lane);
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('protected');
+            expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+            rmSync(f.lane, { recursive: true });
+            f.advance();
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('removed');
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+        } finally {
+            clear.mockRestore();
+            f.dispose();
+        }
+    });
+
+    it('clears the original receipt when the queued path stays absent', () => {
+        const f = fixture();
+        const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
+        try {
+            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+            const receiptPath = guardFailureReceiptPath(f.root, 'author');
+            const receiptBytes = readFileSync(receiptPath);
+            clear.mockImplementationOnce(() => {
+                throw new Error('interrupted housekeeping');
+            });
+            expect(cleanupLanes(f.port)[0]?.status).toBe('pending');
+            expect(readCleanupRecords(f.root)[0]?.removal?.guardFailure).toEqual(
+                expect.objectContaining({ hash: createHash('sha256').update(receiptBytes).digest('hex') })
+            );
+            expect(existsSync(f.lane)).toBe(false);
+            f.advance();
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('removed');
+            expect(existsSync(receiptPath)).toBe(false);
         } finally {
             clear.mockRestore();
             f.dispose();
@@ -2006,9 +2127,11 @@ describe('complete lane activity proof', () => {
                 );
                 expect(census.lsofCalls()).toBe(CENSUS_ATTEMPTS);
             });
-            it('throws the incomplete-catalog refusal unchanged after the bound', () => {
+            it('reports the malformed catalog after the retry bound', () => {
                 const census = replay(['p1']);
-                expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(/^open-file inspection was incomplete$/);
+                expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(
+                    /^open-file inspection was incomplete: malformed lsof catalog;/
+                );
                 expect(census.lsofCalls()).toBe(CENSUS_ATTEMPTS);
             });
             it('throws the uncovered-successor refusal unchanged after the bound', () => {
@@ -2189,7 +2312,11 @@ describe('complete lane activity proof', () => {
                         output: '',
                         reason: /^open-file inspection omitted a live process$/,
                     },
-                    { name: 'is incomplete', output: 'p1', reason: /^open-file inspection was incomplete$/ },
+                    {
+                        name: 'is incomplete',
+                        output: 'p1',
+                        reason: /^open-file inspection was incomplete: malformed lsof catalog;/,
+                    },
                 ])('refuses after the bound when the direct catalog $name', ({ output, reason }) => {
                     const census = replay([self], newborn, answer(output));
                     expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(reason);
@@ -2433,6 +2560,36 @@ describe('Darwin cohort lane activity proof', () => {
         withDarwinPlatform(() => {
             const partial = `p${process.pid}\0\nfcwd\0tDIR\0n/repo/lane/held\0\nf8\0nmissing-type\0\n`;
             expect(laneIsActive('/repo/lane', platformShell(partial))).toBe(true);
+        });
+    });
+
+    it.each([
+        { descriptor: 'fNOFD\0', cause: 'unreadable lsof descriptor' },
+        { descriptor: 'ferr\0', cause: 'unreadable lsof descriptor' },
+        { descriptor: 'fcwd\0tDIR\0nPermission denied\0', cause: 'unreadable lsof descriptor' },
+        { descriptor: 'f7\0tREG\0nOperation not permitted\0', cause: 'unreadable lsof descriptor' },
+        {
+            descriptor: 'f7\0tREG\0n/proc/private (readlink: Permission denied)\0',
+            cause: 'unreadable lsof descriptor',
+        },
+        { descriptor: 'f8\0nmissing-type\0', cause: 'malformed lsof catalog' },
+        { descriptor: 'f8\0tREG\0tREG\0n/private/file\0', cause: 'malformed lsof catalog' },
+    ])('distinguishes $cause without exposing descriptor data', ({ descriptor, cause }) => {
+        withDarwinPlatform(() => {
+            const output = `p${process.pid}\0\n${descriptor}\n`;
+            const expected = new RegExp(
+                `^open-file inspection was incomplete: ${cause}; preserve the lane ` +
+                    '(until same-user visibility is complete|and inspect lsof compatibility)$'
+            );
+            expect(() => laneIsActive('/repo/lane', platformShell(output))).toThrow(expected);
+            const busy = `${catalog}f7\0tREG\0n/repo/lane/held\0\n${descriptor}\n`;
+            expect(laneIsActive('/repo/lane', platformShell(busy))).toBe(true);
+        });
+    });
+
+    it('preserves admission of a typed NOFD record without a refusal marker', () => {
+        withDarwinPlatform(() => {
+            expect(laneIsActive('/repo/lane', platformShell(`${catalog}fNOFD\0tNOFD\0\n`))).toBe(false);
         });
     });
 
@@ -2927,7 +3084,7 @@ describe('Darwin cohort lane activity proof', () => {
         {
             name: 'returns an incomplete catalog',
             targetedOutput: () => 'p1',
-            reason: /^open-file inspection was incomplete$/,
+            reason: /^open-file inspection was incomplete: malformed lsof catalog;/,
         },
     ])('refuses when the targeted scan $name for a live cohort holder', ({ targetedOutput, reason }) => {
         withDarwinPlatform(() => {

@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
+import { trackPanPayloadValidators } from '#/modules/Arrangement/useCases';
 import { getExecutableAppActionToolSchemas } from '#/modules/Command/useCases';
 import { getSupportedGrooveSubdivisions } from '#/modules/MIDI/useCases';
 import { transportTimelinePayloadValidators } from '#/modules/Transport/useCases';
@@ -110,12 +111,17 @@ const guardedPayloadContractCases = [
         validPayload: { trackId: 'track-1', pan: -50 },
         invalidPayloads: [
             { trackId: '', pan: 0 },
+            { trackId: '  ', pan: 0 },
+            { pan: 0 },
+            { trackId: 'track-1' },
             { trackId: 'track-1', pan: -50.01 },
             { trackId: 'track-1', pan: 50.01 },
             { trackId: 'track-1', pan: Number.NaN },
             { trackId: 'track-1', pan: Number.NEGATIVE_INFINITY },
             { trackId: 'track-1', pan: Number.POSITIVE_INFINITY },
             { trackId: 'track-1', pan: 0, expectedPan: 12 },
+            { trackId: 'track-1', pan: 0, automationRecordingPolicy: 'suppressed' },
+            Object.assign({ trackId: 'track-1', pan: 0 }, { [Symbol('extra')]: true }),
             { trackId: 'track-1', pan: 0, extra: true },
         ],
     }),
@@ -462,6 +468,11 @@ const guardedPayloadContractCases = [
             { clipId: 'clip-1', newEndBeat: Number.NaN },
             { clipId: 'clip-1', newEndBeat: Number.NEGATIVE_INFINITY },
             { clipId: 'clip-1', newEndBeat: 2, extra: true },
+            {
+                clipId: 'clip-1',
+                newEndBeat: 2,
+                loopChange: { from: { loopLength: null }, to: { loopLength: 1 } },
+            },
         ],
     }),
     guardedPayloadCase({
@@ -2278,5 +2289,14 @@ describe('transport timeline payload validator ownership', () => {
             expect(validator).toBeTypeOf('function');
             expect(validator).toBe(PAYLOAD_VALIDATORS[actionType]);
         }
+    });
+});
+
+describe('track pan payload validator ownership', () => {
+    it('publishes the Arrangement owner validator', () => {
+        expect(Object.keys(trackPanPayloadValidators)).toEqual(['setTrackPan']);
+        expect(PAYLOAD_VALIDATORS.setTrackPan).toBe(trackPanPayloadValidators.setTrackPan);
+        expect(trackPanPayloadValidators.setTrackPan({ trackId: 'track-1', pan: 0 })).toBe(true);
+        expect(trackPanPayloadValidators.setTrackPan({ trackId: 'track-1', pan: 12.5 })).toBe(true);
     });
 });

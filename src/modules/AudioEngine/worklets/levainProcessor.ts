@@ -2,14 +2,11 @@
  * AudioWorkletProcessor for the Levain suite engine: the processor state
  * machine and coordinator.
  *
- * Uses the generated wasm-bindgen JS bindings (daw_dsp.js) via initSync so all
- * WASM memory management is handled by the generated glue — no manual malloc/free.
+ * Uses the generated wasm-bindgen JS bindings via initSync so all WASM memory
+ * management is handled by the generated glue — no manual malloc/free.
  *
- * The wire protocol lives in levainProcessorMessages.ts, the scheduled event
- * queue in levainEventQueue.ts, chunk copy+commit in levainUploadWindow.ts and
- * inbound dispatch in levainMessageDispatch.ts. This coordinator owns the bank
- * ownership/lifecycle state machine, its disposal drain, and the fault/dispose
- * lifecycle. ADR 0052's Message contract tables every answer by state.
+ * This coordinator owns the bank ownership/lifecycle state machine, its
+ * disposal drain, and the fault/dispose lifecycle.
  */
 
 import {
@@ -368,7 +365,7 @@ class LevainProcessor extends AudioWorkletProcessor {
      * host that registered its port listener after the fault posted `error`
      * never saw it. A load that begins, or a release loop that asks, gets the
      * fault posted again: that is the only way either sees that no answer will
-     * come. Once disposed it posts no `error`; see ADR 0052's Message contract.
+     * come. Once disposed it posts no `error`.
      */
     _answerAfterFault(): void {
         this.port.postMessage({ type: 'error', message: this._faultMessage });

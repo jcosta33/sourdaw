@@ -1,36 +1,34 @@
 /**
- * Issue #2898 positive control: opening a saved project from the workspace
- * Recent Projects menu after a fresh renderer auto-restored a blank project.
+ * Positive control: opening a saved project from the workspace Recent Projects
+ * menu after a fresh renderer auto-restored a blank project.
  *
- * Models the observed E2E flow (hosted run 33027864525, job 98373414234,
- * tests/e2e/smoke.spec.ts at PR #2870 head f20fd33): session 1 saves project
- * A and then starts blank project B; a fresh renderer boot-restores B through
- * the real `loadProject`; the real `RecentProjectsMenu.handleLoad` then runs
- * its save-before-switch against B followed by `loadRecentProject(A)`. The
- * oracle is the active project truth (`projectStore`), not use-case return
- * values.
+ * Models the observed E2E flow: session 1 saves project A and then starts blank
+ * project B; a fresh renderer boot-restores B through the real `loadProject`;
+ * the real `RecentProjectsMenu.handleLoad` then runs its save-before-switch
+ * against B followed by `loadRecentProject(A)`. The oracle is the active
+ * project truth (`projectStore`), not use-case return values.
  *
  * The committed case passes against the current tree and witnesses the whole
  * switch: the pre-switch save's snapshot of the blank project on disk (it
  * carries a post-restore rename session 1 never saved, and is read back
  * through the real load path), the blank project's recent-projects entry, and
- * the loaded project's durable identity. The #2898 silent stall is REPRODUCED
- * here by the characterization case: a null audio-buffer candidate drives the
- * real replaceProjectData into its abort path, loadRecentProject returns
- * 'aborted', and handleLoad silently does nothing — the active project stays
- * on the blank one with no surfaced error. The E2E-only suspects that survive
- * are any other stubbed seam plus the CRDT worker boundary (real
- * worker-backed persistence and revision epochs racing the pre-switch save),
- * which a Project-module spec cannot drive without deep-importing
- * CrdtDocument's test harness — forbidden by the tests boundary cruise.
+ * the loaded project's durable identity. The silent stall is REPRODUCED here
+ * by the characterization case: a null audio-buffer candidate drives the real
+ * replaceProjectData into its abort path, loadRecentProject returns 'aborted',
+ * and handleLoad silently does nothing — the active project stays on the blank
+ * one with no surfaced error. The E2E-only suspects that survive are any other
+ * stubbed seam plus the CRDT worker boundary (real worker-backed persistence
+ * and revision epochs racing the pre-switch save), which a Project-module test
+ * cannot drive without deep-importing CrdtDocument internals — forbidden
+ * by the test boundary.
  *
  * Declaration order is load-bearing. The transition machinery keeps
- * module-global ordering counters, so after the committed case's explicit
- * load activates, a later yielding boot restore correctly stands down
+ * module-global ordering counters, so after the committed case's explicit load
+ * activates, a later yielding boot restore correctly stands down
  * (`runProjectLoadTransaction`) — one module registry admits exactly one
  * boot-restore-then-switch scenario. The characterization case therefore
- * models the restored-blank workspace directly instead of re-running the
- * boot `loadProject`; the stall mechanism it pins — the load's audio-buffer
+ * models the restored-blank workspace directly instead of re-running the boot
+ * `loadProject`; the stall mechanism it pins — the load's audio-buffer
  * candidate aborting — does not read the boot transition.
  */
 
@@ -134,7 +132,6 @@ vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
     openExportDialog: vi.fn(),
 }));
 
-// Shared UI chrome — mocked exactly as the component-level menu spec mocks it.
 vi.mock('#/components/daw/DawKeycap', () => ({
     DawKeycap: ({ children }: { children: React.ReactNode }) => <kbd data-testid="keycap">{children}</kbd>,
 }));

@@ -1,5 +1,4 @@
 import { logger } from '#/infra/logger/appLogger';
-import { isDrumDevice, isToasterDevice, resolveToasterPadBinding } from '#/modules/AudioEngine/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { type Preferences } from '#/modules/Preferences/stores';
 import { TRACK_HEIGHT_VALUES } from '#/modules/Preferences/useCases';
@@ -35,10 +34,12 @@ import { getVisibleTimelineTracks } from '../transformers/getVisibleTimelineTrac
 import { applyInlineMidiNotePreview } from './applyInlineMidiNotePreview';
 import { audioProgrammePart } from './audioProgrammePart';
 import { captureWaveformTimeline } from './captureWaveformTimeline';
+import { type readAudioClipDuplicatePreview } from './clip/readAudioClipDuplicatePreview';
 import { relocateAudioSourceTimeFields } from './clip/relocateAudioSourceTimeFields';
 import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
 import { hasAudibleCompProgramme } from './comping/hasAudibleCompProgramme';
 import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
+import { playsDrumNotes } from './playsDrumNotes';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
 import { projectMidiNotes } from './projectMidiNotes';
 import { readInlineAutomationSnapshot } from './readInlineAutomationSnapshot';
@@ -152,6 +153,7 @@ const renderCache: {
     automationSubLanes: unknown;
     showHiddenTracks: boolean | null;
     silentTrackIds: ReadonlySet<string> | null;
+    pendingAudioClip: ReturnType<typeof readAudioClipDuplicatePreview>;
 } = {
     model: null,
     track: null,
@@ -168,6 +170,7 @@ const renderCache: {
     automationSubLanes: null,
     showHiddenTracks: null,
     silentTrackIds: null,
+    pendingAudioClip: null,
 };
 
 // The cached render model consumes one render-affecting transport field
@@ -213,7 +216,8 @@ function updateRenderInputCache(
 
 export function buildTimelineRenderModel(
     inlineAutomation?: InlineAutomationSnapshot,
-    trackHeightMode = getTimelineTrackHeightMode()
+    trackHeightMode = getTimelineTrackHeightMode(),
+    pendingAudioClip: ReturnType<typeof readAudioClipDuplicatePreview> = null
 ): TimelineRenderModel {
     const trackState = trackStore.value;
     const viewState = timelineViewStore.value;
@@ -239,6 +243,7 @@ export function buildTimelineRenderModel(
         transportTempo !== renderCache.transport ||
         timeSigState !== renderCache.timeSig ||
         tempoMapState !== renderCache.tempoMap ||
+        pendingAudioClip !== renderCache.pendingAudioClip ||
         inputsChanged;
 
     if (dataChanged) {
@@ -249,6 +254,7 @@ export function buildTimelineRenderModel(
         renderCache.transport = transportTempo;
         renderCache.timeSig = timeSigState;
         renderCache.tempoMap = tempoMapState;
+        renderCache.pendingAudioClip = pendingAudioClip;
 
         const timeline = captureWaveformTimeline(
             transportState?.tempo ?? DEFAULT_TEMPO_BPM,
@@ -263,6 +269,7 @@ export function buildTimelineRenderModel(
         const trackHeightScale = getTimelineTrackHeightScale(trackHeightMode);
         const automationRows = projectInlineAutomationLanes(visibleTracks, automation);
         const trackHeightPreview = viewState?.trackHeightPreview;
+        const ghosts = (trackState?.ghostClips ?? []).concat(pendingAudioClip?.clip ?? []);
 
         const mappedTracks: TrackRenderModel[] = visibleTracks.map((track, index) => {
             const baseHeight = getTimelineTrackHeight(track, trackHeightScale, trackHeightPreview);
@@ -280,11 +287,7 @@ export function buildTimelineRenderModel(
                 }
             }
 
-            // A pad child's notes play on its parent's Toaster, whatever it holds itself.
-            const playsAPad =
-                track.parentId !== null && resolveToasterPadBinding(trackState?.tracks ?? [], track.id) !== undefined;
-            const drumNotes =
-                playsAPad || track.devices.some((device) => isDrumDevice(device.type) || isToasterDevice(device.type));
+            const drumNotes = playsDrumNotes(trackState?.tracks ?? [], track);
             const mappedClips: ClipRenderModel[] = track.clips.map((clip) => {
                 const notes = midiState?.notesByClipId[clip.id] ?? [];
                 return {
@@ -326,9 +329,8 @@ export function buildTimelineRenderModel(
                 };
             });
 
-            // E1: Add ghost clips for this track
-            const ghosts = (trackState?.ghostClips ?? []).filter((gain) => gain.trackId === track.id);
-            for (const ghost of ghosts) {
+            for (const ghost of ghosts.filter((clip) => clip.trackId === track.id)) {
+                const warpClipId = ghost.id === pendingAudioClip?.clip.id ? pendingAudioClip.sourceClipId : ghost.id;
                 mappedClips.push({
                     id: ghost.id,
                     startBeat: ghost.startBeat,
@@ -352,7 +354,7 @@ export function buildTimelineRenderModel(
                     midiOffsetBeats: ghost.midiOffsetBeats,
                     stretchRatio: ghost.stretchRatio,
                     stretchMode: ghost.stretchMode,
-                    warp: ghost.type === 'audio' ? warpStatesState?.states[ghost.id] : undefined,
+                    warp: ghost.type === 'audio' ? warpStatesState?.states[warpClipId] : undefined,
                     fadeInBeats: ghost.fadeInBeats,
                     fadeOutBeats: ghost.fadeOutBeats,
                     fadeInStartGain: ghost.fadeInStartGain,

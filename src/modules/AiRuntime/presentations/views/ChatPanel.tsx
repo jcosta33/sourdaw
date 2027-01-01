@@ -17,11 +17,11 @@ import { useChatPanelController } from './chatPanel/useChatPanelController';
 
 type ChatPanelProps = {
     style?: CSSProperties;
-    /** Names the model answering the current turn; the shell supplies it, since it owns the badge. */
-    routeBadge?: ReactNode;
+    /** The composer's model field; the shell supplies it, since it owns the model menu. */
+    modelSlot?: ReactNode;
 };
 
-export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement => {
+export const ChatPanel = ({ style, modelSlot }: ChatPanelProps): ReactElement => {
     // Backend availability reads the subscribed BrowserAi runtime state.
     'use no memo';
 
@@ -45,7 +45,7 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
     return (
         <ChatPanelView
             style={style}
-            routeBadge={routeBadge}
+            modelSlot={modelSlot}
             chatState={chatState}
             controller={controller}
             decisionRuns={decisionRuns}

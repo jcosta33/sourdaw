@@ -36,6 +36,7 @@ const CRUST_RUNTIME_PARAMETER_IDS = [
     'outputBitDepth',
     'bypass',
     'resetTruePeak',
+    'resetLoudness',
 ] as const;
 
 const crustRuntimeParameterIdSet = new Set<string>(CRUST_RUNTIME_PARAMETER_IDS);

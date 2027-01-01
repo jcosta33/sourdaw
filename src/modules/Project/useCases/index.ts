@@ -9,6 +9,7 @@ export { captureArrangementMediaAuthority } from './captureArrangementMediaAutho
 export { prepareProjectSaveSnapshot } from './projectPersistence/saveProject/prepareProjectSaveSnapshot';
 export { saveProject } from './projectPersistence/saveProject/saveProject';
 export { saveProjectBeforeReplacement } from './projectPersistence/saveProject/saveProjectBeforeReplacement';
+export { settleOutgoingProject } from './projectPersistence/saveProject/settleOutgoingProject';
 export { confirmBranchLoss } from './projectPersistence/saveProject/confirmBranchLoss';
 export { pendingProjectReplacements } from './projectPersistence/pendingProjectReplacements';
 export { markDirty } from './projectPersistence/saveProject/markDirty';
@@ -76,6 +77,7 @@ export { initMissingMediaTracking } from './projectPersistence/helpers/initMissi
 export { reportMissingMediaAfterReplay } from './reportMissingMediaAfterReplay';
 
 export { getRecentProjects, recentProjectChanges } from './recentProjects/helpers';
+export { SAVED_PROJECT_NAVIGATION_LABELS } from './savedProjectNavigationLabels';
 export { isOpenProjectKey } from './recentProjects/isOpenProjectKey';
 export { listStoredProjects } from './recentProjects/listStoredProjects';
 export { loadRecentProject } from './recentProjects/loadRecentProject';
