@@ -399,7 +399,12 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             render(<ProofPanel deviceId="a" />);
             selectSection(section);
             let toggle: HTMLElement;
-            if (section === 'EQ' || section === 'Dynamics') {
+            if (
+                section === 'EQ' ||
+                section === 'Dynamics' ||
+                section === 'Imager' ||
+                section === 'Exciter'
+            ) {
                 toggle = screen.getByRole('button', { name: buttonName });
             } else {
                 const controls = screen.getByRole('region', { name: `${section} controls` });
@@ -719,14 +724,14 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
 
         selectSection('Exciter');
         const subToggle = screen.getByRole('button', { name: 'Sub exciter band' });
-        const subType = screen.getByRole('combobox', { name: 'Exciter Sub saturation type' });
+        const subTypeGroup = screen.getByRole('radiogroup', { name: 'Exciter Sub saturation type' });
         const subDrive = screen.getByRole('slider', { name: 'Exciter Sub drive' });
 
         fireEvent.click(subToggle);
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
         expect(rawParameter('a', 'exc_band0_enabled')).toBe(0);
 
-        fireEvent.change(subType, { target: { value: '2' } });
+        fireEvent.click(within(subTypeGroup).getByRole('radio', { name: 'Transistor' }));
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
         expect(rawParameter('a', 'exc_band0_type')).toBe(2);
 

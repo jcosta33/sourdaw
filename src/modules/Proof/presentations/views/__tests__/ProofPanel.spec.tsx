@@ -607,8 +607,17 @@ describe('ProofPanel', () => {
                 'Dynamics high crossover frequency',
             ],
         ],
-        ['Imager', ['Imager Sub width', 'Master limiter ceiling']],
-        ['Exciter', ['Exciter Sub drive', 'Master limiter ceiling']],
+        [
+            'Imager',
+            [
+                'Imager auto mono bass frequency',
+                'Imager Sub width',
+                'Imager Low-Mid width',
+                'Imager Hi-Mid width',
+                'Imager High width',
+            ],
+        ],
+        ['Exciter', ['Exciter Sub drive', 'Exciter Sub blend', 'Exciter High drive', 'Exciter High blend']],
         ['Limiter', ['Limiter ceiling', 'Master limiter ceiling']],
     ])('exposes named %s controls', (section, names) => {
         renderProofPanel();
@@ -1976,7 +1985,7 @@ describe('ProofPanel', () => {
 
     it('lets the readout grid shrink inside the scroll region', () => {
         renderProofPanel();
-        selectSection('Imager');
+        selectSection('Limiter');
         const comparison = screen.getByRole('region', { name: 'Listening comparison' });
         const grid = comparison.querySelector<HTMLElement>('.grid');
         expect(grid).toHaveClass('min-w-0');

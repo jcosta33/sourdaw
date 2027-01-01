@@ -6,8 +6,8 @@ import { type ProofPatch } from '../../models/ProofPatch';
 import { getProofLoudnessAlert } from '../../stores/proofLoudnessAlert';
 import { ProofDynTab } from '../components/ProofDynTab';
 import { ProofEqTab } from '../components/ProofEqTab';
-import { ProofExciterSection } from '../components/ProofExciterSection';
-import { ProofImagerSection } from '../components/ProofImagerSection';
+import { ProofExciterTab } from '../components/ProofExciterTab';
+import { ProofImagerTab } from '../components/ProofImagerTab';
 import { ProofLimiterSection } from '../components/ProofLimiterSection';
 import { useProofMeter } from '../hooks/useProofMeter';
 
@@ -75,7 +75,7 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
     }
     if (section === 'Imager') {
         return (
-            <ProofImagerSectionWithMeters
+            <ProofImagerTabWithMeters
                 patch={patch}
                 deviceId={deviceId}
                 gestureOwner={gestureOwner}
@@ -86,8 +86,9 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
     }
     if (section === 'Exciter') {
         return (
-            <ProofExciterSection
+            <ProofExciterTabWithAlert
                 patch={patch}
+                deviceId={deviceId}
                 gestureOwner={gestureOwner}
                 gestureAuthority={gestureAuthority}
                 onPatchChange={onPatchChange}
@@ -118,7 +119,12 @@ export const ProofSectionContent = (props: ProofSectionContentProps): ReactEleme
         );
     }
 
-    if (props.section === 'EQ' || props.section === 'Dynamics') {
+    if (
+        props.section === 'EQ' ||
+        props.section === 'Dynamics' ||
+        props.section === 'Imager' ||
+        props.section === 'Exciter'
+    ) {
         return (
             <section aria-label={`${props.section} controls`} className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {renderSectionBody(props)}
@@ -141,14 +147,8 @@ type SectionWithMetersProps = {
     onPatchChange: ProofPatchChange;
 };
 
-const ProofEqTabWithAlert = ({
-    patch,
-    deviceId,
-    gestureOwner,
-    gestureAuthority,
-    onPatchChange,
-}: SectionWithMetersProps): ReactElement => {
-    const hasAlert = useProofMeter(
+function useProofHasAlert(deviceId: string, patch: ProofPatch): boolean {
+    return useProofMeter(
         deviceId,
         (state) =>
             getProofLoudnessAlert({
@@ -157,6 +157,16 @@ const ProofEqTabWithAlert = ({
                 integratedLufs: state.integratedLufs,
             }) !== null
     );
+}
+
+const ProofEqTabWithAlert = ({
+    patch,
+    deviceId,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+}: SectionWithMetersProps): ReactElement => {
+    const hasAlert = useProofHasAlert(deviceId, patch);
 
     return (
         <ProofEqTab
@@ -180,15 +190,7 @@ const ProofDynSectionWithMeters = ({
     // per frame, so identity alone would re-render the whole dynamics section
     // ~62 times a second while the numbers sit still.
     const dynGr = useProofMeter(deviceId, (state) => state.dynGr, areDynGrEqual);
-    const hasAlert = useProofMeter(
-        deviceId,
-        (state) =>
-            getProofLoudnessAlert({
-                target: patch.target,
-                targetLufs: patch.targetLufs,
-                integratedLufs: state.integratedLufs,
-            }) !== null
-    );
+    const hasAlert = useProofHasAlert(deviceId, patch);
 
     return (
         <ProofDynTab
@@ -202,7 +204,7 @@ const ProofDynSectionWithMeters = ({
     );
 };
 
-const ProofImagerSectionWithMeters = ({
+const ProofImagerTabWithMeters = ({
     patch,
     deviceId,
     gestureOwner,
@@ -210,11 +212,34 @@ const ProofImagerSectionWithMeters = ({
     onPatchChange,
 }: SectionWithMetersProps): ReactElement => {
     const correlation = useProofMeter(deviceId, (state) => state.correlation);
+    const hasAlert = useProofHasAlert(deviceId, patch);
 
     return (
-        <ProofImagerSection
+        <ProofImagerTab
+            deviceId={deviceId}
             patch={patch}
             correlation={correlation}
+            hasAlert={hasAlert}
+            gestureOwner={gestureOwner}
+            gestureAuthority={gestureAuthority}
+            onPatchChange={onPatchChange}
+        />
+    );
+};
+
+const ProofExciterTabWithAlert = ({
+    patch,
+    deviceId,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+}: SectionWithMetersProps): ReactElement => {
+    const hasAlert = useProofHasAlert(deviceId, patch);
+
+    return (
+        <ProofExciterTab
+            patch={patch}
+            hasAlert={hasAlert}
             gestureOwner={gestureOwner}
             gestureAuthority={gestureAuthority}
             onPatchChange={onPatchChange}

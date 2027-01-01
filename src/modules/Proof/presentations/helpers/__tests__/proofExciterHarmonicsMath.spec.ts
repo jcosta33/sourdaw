@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
     PROOF_EXCITER_HARMONICS,
+    PROOF_EXCITER_TAB_HARMONICS,
+    blendProofExciterSample,
+    computeProofExciterBandHarmonicsDb,
     computeProofExciterHarmonicDb,
     computeProofExciterHarmonics,
+    computeProofExciterSineCycle,
+    computeProofExciterTransferCurve,
     saturateProofExciterSample,
 } from '../proofExciterHarmonicsMath';
 
@@ -116,5 +121,57 @@ describe('proofExciterHarmonicsMath', () => {
         for (const band of active) {
             expect(band.harmonicsDb).toHaveLength(PROOF_EXCITER_HARMONICS.length);
         }
+    });
+
+    it('blends dry and saturated samples linearly for transfer curve and sine cycle', () => {
+        const sat = saturateProofExciterSample({ satType: 0, sample: 0.5, drive: 0.6 });
+        expect(blendProofExciterSample({ satType: 0, sample: 0.5, drive: 0.6, blend: 0 })).toBeCloseTo(0.5, 12);
+        expect(blendProofExciterSample({ satType: 0, sample: 0.5, drive: 0.6, blend: 1 })).toBeCloseTo(sat, 12);
+        expect(blendProofExciterSample({ satType: 0, sample: 0.5, drive: 0.6, blend: 0.4 })).toBeCloseTo(
+            0.6 * 0.5 + 0.4 * sat,
+            12
+        );
+
+        const curve = computeProofExciterTransferCurve({ satType: 1, drive: 0.5, blend: 0.5 });
+        expect(curve).toHaveLength(61);
+        expect(curve[0]?.[0]).toBeCloseTo(-1, 12);
+        expect(curve[30]?.[0]).toBeCloseTo(0, 12);
+        expect(curve[30]?.[1]).toBeCloseTo(0, 12);
+        expect(curve[60]?.[0]).toBeCloseTo(1, 12);
+
+        const cycle = computeProofExciterSineCycle({ satType: 0, drive: 0.4, blend: 0.5 });
+        expect(cycle).toHaveLength(113);
+        expect(cycle[0]?.phaseRatio).toBe(0);
+        expect(cycle[0]?.before).toBeCloseTo(0, 12);
+        expect(cycle[28]?.before).toBeCloseTo(0.5, 12);
+        expect(cycle[28]?.after).toBeCloseTo(
+            blendProofExciterSample({ satType: 0, sample: 0.5, drive: 0.4, blend: 0.5 }),
+            12
+        );
+    });
+
+    it('computes 2nd through 11th harmonic levels via 512-sample DFT with linear blend scaling', () => {
+        const transistorHarmonics = computeProofExciterBandHarmonicsDb({
+            satType: 2,
+            drive: 0.8,
+            blend: 1,
+        });
+        expect(transistorHarmonics).toHaveLength(PROOF_EXCITER_TAB_HARMONICS.length);
+        // 2nd, 4th, 6th, 8th, 10th are even (indices 0, 2, 4, 6, 8)
+        expect(transistorHarmonics[0]).toBeLessThan(-150);
+        expect(transistorHarmonics[2]).toBeLessThan(-150);
+        expect(transistorHarmonics[4]).toBeLessThan(-150);
+        // 3rd harmonic (index 1) is strong
+        expect(transistorHarmonics[1]).toBeGreaterThan(-30);
+
+        const tapeFull = computeProofExciterBandHarmonicsDb({ satType: 0, drive: 0.4, blend: 1 });
+        const tapeHalf = computeProofExciterBandHarmonicsDb({ satType: 0, drive: 0.4, blend: 0.5 });
+        expect(tapeFull[0]).toBeGreaterThan(-45);
+        expect(tapeFull[1]).toBeGreaterThan(-45);
+        expect((tapeFull[0] ?? 0) - (tapeHalf[0] ?? 0)).toBeCloseTo(20 * Math.log10(2), 4);
+
+        const warmHarmonics = computeProofExciterBandHarmonicsDb({ satType: 3, drive: 0.7, blend: 0.6 });
+        expect(warmHarmonics[0]).toBeGreaterThan(-60);
+        expect(warmHarmonics[1]).toBeGreaterThan(-60);
     });
 });
