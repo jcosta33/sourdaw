@@ -1,4 +1,4 @@
-import { type SetlistDocumentActionSnapshot } from '../../events/setlistAppActions';
+import { type SetlistDocumentActionSnapshot, type SetlistItemActionSnapshot } from '../../events/setlistAppActions';
 import { type SetlistItem } from '../../stores/setlistStore';
 
 type DurableSetlistSnapshot = {
@@ -7,6 +7,20 @@ type DurableSetlistSnapshot = {
     autoAdvance: boolean;
     countInBars: number;
 };
+
+function cloneTimeSignature(timeSignature: SetlistItemActionSnapshot['timeSignature']): SetlistItem['timeSignature'] {
+    if (!timeSignature) {
+        return null;
+    }
+    return { numerator: timeSignature.numerator, denominator: timeSignature.denominator };
+}
+
+function cloneProgramChange(programChange: SetlistItemActionSnapshot['programChange']): SetlistItem['programChange'] {
+    if (!programChange) {
+        return null;
+    }
+    return { channel: programChange.channel, program: programChange.program };
+}
 
 /**
  * Extract and deep-clone the durable document slice of a setlist state or action
@@ -20,14 +34,10 @@ export function snapshotSetlistDocument(state: SetlistDocumentActionSnapshot): D
             name: item.name,
             projectPath: item.projectPath,
             bpm: item.bpm,
-            timeSignature: item.timeSignature
-                ? { numerator: item.timeSignature.numerator, denominator: item.timeSignature.denominator }
-                : null,
+            timeSignature: cloneTimeSignature(item.timeSignature),
             estimatedDuration: item.estimatedDuration,
             notes: item.notes,
-            programChange: item.programChange
-                ? { channel: item.programChange.channel, program: item.programChange.program }
-                : null,
+            programChange: cloneProgramChange(item.programChange),
             color: item.color,
             autoStop: item.autoStop,
             gapSeconds: item.gapSeconds,

@@ -602,14 +602,6 @@ function readEdits<Type extends AppActionType>(
     return editsByActionType[action.type](action, actions, context, effect);
 }
 
-function readActionEdits(action: AppAction, actions: readonly AppAction[], context: ProjectContext): Edit[] {
-    const effect = getExecutableAppActionEffect(action.type);
-    if (effect === null) {
-        return [];
-    }
-    return readEdits(action, actions, context, effect);
-}
-
 /**
  * The first command that edits a dimension a constraint excludes on its scope, as the refusal the
  * user sees, or `null`. It reads the batch before any preview renders it, so a batch that would
@@ -632,7 +624,11 @@ export function findExcludedDimensionEdit(input: {
         exclusions.map((constraint) => [constraint, readConstraintReach(constraint, input.actions, input.context)])
     );
     for (const [index, action] of input.actions.entries()) {
-        for (const edit of readActionEdits(action, input.actions, input.context)) {
+        const effect = getExecutableAppActionEffect(action.type);
+        if (effect === null) {
+            continue;
+        }
+        for (const edit of readEdits(action, input.actions, input.context, effect)) {
             const constraint = exclusions.find(
                 (candidate) =>
                     (edit.dimension === 'unclassified' || candidate.protection.dimension === edit.dimension) &&

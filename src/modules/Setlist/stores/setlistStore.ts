@@ -126,20 +126,30 @@ function isValidSetlistItem(value: unknown): value is SetlistItem {
     );
 }
 
+function cloneTimeSignature(timeSignature: SetlistItem['timeSignature']): SetlistItem['timeSignature'] {
+    if (!timeSignature) {
+        return null;
+    }
+    return { numerator: timeSignature.numerator, denominator: timeSignature.denominator };
+}
+
+function cloneProgramChange(programChange: SetlistItem['programChange']): SetlistItem['programChange'] {
+    if (!programChange) {
+        return null;
+    }
+    return { channel: programChange.channel, program: programChange.program };
+}
+
 function cloneSetlistItem(item: SetlistItem): SetlistItem {
     return {
         id: item.id,
         name: item.name,
         projectPath: item.projectPath,
         bpm: item.bpm,
-        timeSignature: item.timeSignature
-            ? { numerator: item.timeSignature.numerator, denominator: item.timeSignature.denominator }
-            : null,
+        timeSignature: cloneTimeSignature(item.timeSignature),
         estimatedDuration: item.estimatedDuration,
         notes: item.notes,
-        programChange: item.programChange
-            ? { channel: item.programChange.channel, program: item.programChange.program }
-            : null,
+        programChange: cloneProgramChange(item.programChange),
         color: item.color,
         autoStop: item.autoStop,
         gapSeconds: item.gapSeconds,

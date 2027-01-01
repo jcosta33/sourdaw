@@ -948,11 +948,6 @@
             "count": 1
         }
     },
-    "src/app/registerProjectLifecycle.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/components/daw/DawGridHeaderCell.tsx": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1

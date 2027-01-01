@@ -22,13 +22,13 @@ import { arrangementStore, hasLiveTrackReference, projectStore } from '#/modules
 import { clapAuxReturnStore, sidechainStore } from '#/modules/Routing/stores';
 import { hydrateSidechainRoutes } from '#/modules/Routing/useCases';
 import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
-import { setlistStore } from '#/modules/Setlist/stores';
 import {
     projectCommittedLoopSlots,
     readCommittedTrackLoopSlots,
     stageTrackLoopRemoval,
     stageTrackLoopRestore,
 } from '#/modules/SessionLauncher/useCases';
+import { setlistStore } from '#/modules/Setlist/stores';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { yeastStore } from '#/modules/Yeast/stores';
 import { hydrateYeastCrdtProjection } from '#/modules/Yeast/useCases';
