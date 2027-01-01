@@ -29,10 +29,13 @@ import { handleRemoveMapping } from '../handleRemoveMapping';
 import { handleRemoveModulator } from '../handleRemoveModulator';
 import { handleUpdateModulator } from '../handleUpdateModulator';
 
+import { registerModulationDisplayTestDependencies } from './registerModulationDisplayTestDependencies';
+
 // The handlers read `modulationStore.value` for their describe-time captures.
 let mockState: { modulators: unknown[] } = { modulators: [] };
 
 beforeEach(() => {
+    registerModulationDisplayTestDependencies();
     vi.clearAllMocks();
     mockState = { modulators: [] };
 });
