@@ -41,7 +41,7 @@ function readSetlistState(): SetlistState {
     return state;
 }
 
-async function executeSetSetlist(action: AppAction | undefined): Promise<HandlerExecutionResult> {
+async function executeSetSetlist(action: AppAction | null | undefined): Promise<HandlerExecutionResult> {
     if (action?.type !== 'setSetlist') {
         throw new Error('expected setSetlist action');
     }
