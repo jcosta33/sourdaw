@@ -283,7 +283,7 @@ export const ExternalPluginRow = ({
                     {valueText}
                 </span>
             </div>
-            {followingAnnounced && (
+            {followed.following && (
                 <span className="block text-xs leading-4 text-text-tertiary">{FOLLOWING_VALUE_TEXT}</span>
             )}
             {refused && <span className="block text-xs leading-4 text-destructive">{REFUSED_MESSAGE}</span>}

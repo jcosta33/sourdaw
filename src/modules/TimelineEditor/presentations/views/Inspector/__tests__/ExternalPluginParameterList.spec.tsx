@@ -776,6 +776,47 @@ describe('ExternalPluginParameterList', () => {
         expect(document.activeElement).toBe(screen.getByRole(control, { name: 'Param 51' }));
     });
 
+    it('moves focus to the enclosing group when the last Show more reveals only read-only rows', () => {
+        seed(
+            Array.from({ length: 52 }, (_unused, index) =>
+                parameter({ id: index, name: `Param ${String(index)}`, isReadOnly: index >= 50 })
+            )
+        );
+        render(
+            <div role="group" tabIndex={-1}>
+                <ExternalPluginParameterList trackId="track-1" device={device} />
+            </div>
+        );
+        const showMore = screen.getByRole('button', { name: 'Show 2 more' });
+        showMore.focus();
+
+        fireEvent.click(showMore);
+        runFrame(0);
+
+        expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(screen.getByRole('group'));
+    });
+
+    it('keeps focus on Show more when a non-last page reveals only read-only rows', () => {
+        seed(
+            Array.from({ length: 120 }, (_unused, index) =>
+                parameter({ id: index, name: `Param ${String(index)}`, isReadOnly: index >= 50 && index < 100 })
+            )
+        );
+        render(
+            <div role="group" tabIndex={-1}>
+                <ExternalPluginParameterList trackId="track-1" device={device} />
+            </div>
+        );
+        const showMore = screen.getByRole('button', { name: 'Show 50 more' });
+        showMore.focus();
+
+        fireEvent.click(showMore);
+        runFrame(0);
+
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show 20 more' }));
+    });
+
     it('shows an inline error on the row when the plugin refuses the change', async () => {
         mockEdit.mockRejectedValue(new Error('refused'));
         seed([parameter({ id: 7, name: 'Decay' }), parameter({ id: 8, name: 'Mix' })]);
@@ -1218,6 +1259,35 @@ describe('ExternalPluginParameterList', () => {
             });
             expect(slider).toHaveAttribute('aria-valuenow', '0.5');
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
+        });
+
+        it('keeps the visible Following automation line mounted while a user edit is pending', async () => {
+            let resolveSend: () => void = () => {};
+            let sent: Promise<void> = Promise.resolve();
+            mockEdit.mockImplementation(() => {
+                sent = new Promise<void>((resolve) => {
+                    resolveSend = resolve;
+                });
+                return sent;
+            });
+            seedAutomated();
+            setPlaying(true);
+            mockReadApplied.mockReturnValue(0.5);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+            runFrame(0);
+            const row = screen.getByTestId('external-parameter-7');
+            const slider = screen.getByRole('slider', { name: 'Decay' });
+            const line = within(row).getByText('Following automation');
+
+            pressKey('Decay', 'PageUp');
+
+            expect(slider).toHaveAttribute('aria-valuetext', '0.510');
+            expect(within(row).getByText('Following automation')).toBe(line);
+
+            await act(async () => {
+                resolveSend();
+                await sent;
+            });
         });
 
         it('shows the real value once a lane stops delivering, keeping the last delivered number', () => {

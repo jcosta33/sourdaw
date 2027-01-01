@@ -79,7 +79,10 @@ function describeCount({ shown, matched, total }: ParameterCounts): string {
     return `${String(matched)} of ${pluralParameters(total)}`;
 }
 
-/** Focuses the first control that can take focus, in the row at `index` or a later one. */
+/**
+ * Focuses the first control that can take focus, in the row at `index` or a later one, or the enclosing view
+ * group if no revealed row has one and focus is no longer inside it.
+ */
 function focusEnabledControlFrom(list: HTMLUListElement | null, index: number): void {
     const rows = Array.from(list?.children ?? []).slice(index);
     for (const row of rows) {
@@ -88,6 +91,10 @@ function focusEnabledControlFrom(list: HTMLUListElement | null, index: number): 
             control.focus();
             return;
         }
+    }
+    const view = list?.closest<HTMLElement>('[role="group"]');
+    if (view && !view.contains(document.activeElement)) {
+        view.focus({ preventScroll: true });
     }
 }
 

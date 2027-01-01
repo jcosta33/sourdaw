@@ -54,7 +54,15 @@ export const ExternalPluginWaysOut = ({ trackId, device }: ExternalPluginWaysOut
                 </Button>
             )}
             {canReplaceState && (
-                <Button type="button" size="bar" lamp={false} onClick={() => requestReplacement(device.id)}>
+                <Button
+                    type="button"
+                    size="bar"
+                    lamp={false}
+                    onClick={(event) => {
+                        focusView(event.currentTarget);
+                        requestReplacement(device.id);
+                    }}
+                >
                     Replace saved state…
                 </Button>
             )}

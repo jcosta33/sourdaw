@@ -735,6 +735,93 @@ describe('DeviceInspector external plugin', () => {
         window.removeEventListener('keydown', appKeys);
     });
 
+    it('moves focus to the view on a read-only bar or stepped slider press without stealing internal focus', () => {
+        seedPlugin(scannedReverb({ has_custom_ui: true }), 'active');
+        const base = {
+            id: 7,
+            name: 'Pre Gain',
+            value: 0.25,
+            defaultValue: 0.5,
+            minValue: 0,
+            maxValue: 1,
+            unit: '',
+            isAutomatable: true,
+            displayText: null,
+            stepCount: 0,
+            isList: false,
+            isReadOnly: false,
+        };
+        externalPluginParameterStore.set({
+            byInstanceId: {
+                [INSTANCE_ID]: {
+                    engineAttached: true,
+                    parameters: [
+                        base,
+                        { ...base, id: 8, name: 'Meter', isReadOnly: true },
+                        { ...base, id: 9, name: 'Mode', maxValue: 7, stepCount: 7, isList: true },
+                    ],
+                },
+            },
+        });
+        render(
+            <>
+                <button type="button">Outside</button>
+                <DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />
+            </>
+        );
+        const appKeys = vi.fn();
+        window.addEventListener('keydown', appKeys);
+        const outside = screen.getByRole('button', { name: 'Outside' });
+        const view = screen.getByRole('group', { name: 'Reverb plugin' });
+        const meterBar = screen.getByRole('slider', { name: 'Meter' }).closest('[data-slot="slider"]');
+        const modeSlider = screen.getByRole('slider', { name: 'Mode' });
+        expect(meterBar).not.toBeNull();
+
+        try {
+            outside.focus();
+            fireEvent.pointerDown(meterBar!);
+            expect(view).toHaveFocus();
+            expect(fireEvent.keyDown(document.activeElement!, { key: 'Delete' })).toBe(false);
+            expect(appKeys).not.toHaveBeenCalled();
+
+            outside.focus();
+            fireEvent.pointerDown(modeSlider);
+            expect(view).toHaveFocus();
+            expect(fireEvent.keyDown(document.activeElement!, { key: 'Delete' })).toBe(false);
+            expect(appKeys).not.toHaveBeenCalled();
+
+            const preGain = screen.getByRole('slider', { name: 'Pre Gain' });
+            preGain.focus();
+            fireEvent.pointerDown(meterBar!);
+            expect(preGain).toHaveFocus();
+        } finally {
+            window.removeEventListener('keydown', appKeys);
+        }
+    });
+
+    it('moves focus to the plugin view when Retry is clicked', () => {
+        seedPlugin(scannedReverb({}), 'error');
+        renderPlugin();
+        const retry = screen.getByRole('button', { name: 'Retry' });
+        retry.focus();
+
+        fireEvent.click(retry);
+
+        expect(screen.getByRole('group', { name: 'Reverb plugin' })).toHaveFocus();
+    });
+
+    it('moves focus to the plugin view when Replace saved state… is clicked', () => {
+        mockHasRestoreFailure.mockReturnValue(true);
+        seedPlugin(scannedReverb({}), 'error');
+        renderPlugin();
+        const replace = screen.getByRole('button', { name: 'Replace saved state…' });
+        replace.focus();
+
+        fireEvent.click(replace);
+
+        expect(screen.getByRole('group', { name: 'Reverb plugin' })).toHaveFocus();
+    });
+
     it('resets the parameter list state when the inspector switches to another plugin instance', async () => {
         mockEditExternalPluginParameter.mockRejectedValueOnce(new Error('refused'));
         const instanceB = 'plugin-reverb-instance-b';
