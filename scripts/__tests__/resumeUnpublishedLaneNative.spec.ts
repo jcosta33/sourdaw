@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+    copyFileSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -453,8 +454,12 @@ describe('native missing unpublished lane admission', () => {
                 const old = `${f.destination}.preserved`;
                 renameSync(f.destination, old);
                 mkdirSync(f.destination);
+                for (const file of ['.git', '.gitignore', 'work.txt']) {
+                    copyFileSync(join(old, file), join(f.destination, file));
+                }
                 const result = f.invoke();
                 expect(result.status).toBe(1);
+                expect(result.stderr).toContain('receipt conflicts with current custody');
                 expect(readFileSync(path, 'utf8')).toBe(bytes);
             });
         }
@@ -497,6 +502,18 @@ describe('native missing unpublished lane admission', () => {
             });
         }
     );
+
+    it('refuses a content filter subsection containing =', { timeout: caseTimeout(1) }, () => {
+        fixture((f) => {
+            f.git(['config', '--worktree', 'filter.a=b.clean', 'false'], f.destination);
+            const before = f.preserved();
+            const result = f.invoke();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain('malformed content filter configuration');
+            expect(existsSync(f.receipts)).toBe(false);
+            expect(f.preserved()).toEqual(before);
+        });
+    });
 
     it.each(['unknown-command', '__proto__', 'constructor', 'toString'])(
         'rejects %s before primary binding or tool resolution',

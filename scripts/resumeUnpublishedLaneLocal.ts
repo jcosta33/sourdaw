@@ -109,7 +109,7 @@ function readOnlyGit(runtime: ResumeRuntime) {
         const names = capture(baseOptions, ['config', '--null', '--name-only', '--list'], configuredCwd).split('\0');
         for (const name of names) {
             if (/^filter\..+\.(clean|smudge|process|required)$/i.test(name)) {
-                if (/[\r\n]/.test(name)) {
+                if (/[\r\n=]/.test(name)) {
                     fail('lane:resume refuses malformed content filter configuration');
                 }
                 options.push('-c', `${name}=${name.toLowerCase().endsWith('.required') ? 'false' : ''}`);
