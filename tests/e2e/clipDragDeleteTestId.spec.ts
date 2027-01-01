@@ -99,12 +99,8 @@ test.describe('Clip delete', () => {
 
             const canvas = page.getByLabel('Timeline editor surface');
             await canvas.click({ position: { x: 300, y: 30 } });
-            await open_inspector_row(page, 'Clips');
             const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-            const clip = inspector.getByRole('button', {
-                name: 'Select or drag New midi clip as groove source',
-                exact: true,
-            });
+            const clip = inspector.getByRole('heading', { name: 'New midi clip', exact: true });
             await expect(clip).toBeVisible();
 
             const category = browser.getByRole('button', { name: 'EQ & Filter' });
@@ -121,9 +117,9 @@ test.describe('Clip delete', () => {
 
             await canvas.click({ position: { x: 300, y: 30 } });
             expect(await pressAndObserveKeydown(page, key)).toEqual({ key, defaultPrevented: true });
-            await expect(clip).toHaveCount(0);
+            await expect(inspector.getByRole('button', { name: 'Clips 0', exact: true })).toBeVisible();
             await page.keyboard.press(`${MOD}+z`);
-            await expect(clip).toBeVisible();
+            await expectNewMidiClip(page, 'MIDI 1');
         });
     }
 });
