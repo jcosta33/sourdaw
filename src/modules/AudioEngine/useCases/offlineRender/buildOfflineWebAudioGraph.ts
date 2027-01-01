@@ -267,7 +267,7 @@ function scheduleMovingAdjustmentCurves({
             composition,
             trackGainNode: strip.faderNode,
             trackPanNode: strip.panNode,
-            trackPanLawGain: strip.panLawGain,
+            trackPanLawGain: track.kind === 'master' ? undefined : strip.panLawGain,
             panLawDb: panLawState.panLawDb,
             baseGain: track.gain,
             basePan: track.pan,
@@ -376,6 +376,9 @@ function buildRenderableStripCommand(input: {
     };
     if (track.kind === 'bus') {
         return { ...common, kind: 'create-bus-strip', busId: track.id };
+    }
+    if (track.kind === 'master') {
+        return { ...common, kind: 'create-track-strip', trackId: track.id, bypassPanLaw: true };
     }
     return { ...common, kind: 'create-track-strip', trackId: track.id };
 }

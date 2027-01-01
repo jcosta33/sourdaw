@@ -133,6 +133,9 @@ function buildNativeStripCommands({
         if (track.kind === 'bus') {
             return { kind: 'create-bus-strip', busId: track.id, ...shared };
         }
+        if (track.kind === 'master') {
+            return { kind: 'create-track-strip', trackId: track.id, ...shared, bypassPanLaw: true };
+        }
         return { kind: 'create-track-strip', trackId: track.id, ...shared };
     });
     return [

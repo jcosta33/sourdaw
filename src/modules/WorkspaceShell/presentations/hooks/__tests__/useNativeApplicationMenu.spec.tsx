@@ -586,7 +586,7 @@ describe('useNativeApplicationMenu', () => {
             keyRoot: 0,
             scaleName: 'chromatic',
             tuning: { name: 'Equal Temperament', frequencies: [] },
-            panLawDb: -3,
+            panLawDb: -3 as const,
             productionBrief: {} as never,
             initialized: true,
         });

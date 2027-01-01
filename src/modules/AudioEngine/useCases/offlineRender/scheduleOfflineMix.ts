@@ -135,7 +135,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             trackGainNode: strip.faderNode,
             trackPreFaderTap: strip.preFaderTap,
             trackPanNode: strip.panNode,
-            trackPanLawGain: strip.panLawGain,
+            trackPanLawGain: track.kind === 'master' ? undefined : strip.panLawGain,
             panLawDb: panLawState.panLawDb,
             sendAutomationParams: sendAutomationParamsByTrack.get(track.id),
             destination: masterGain,

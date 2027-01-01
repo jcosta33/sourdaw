@@ -508,18 +508,21 @@ fn set_pan_law_maps_supported_values_with_optional_smoothing_and_charges_no_queu
         (-4.5, PanLaw::Minus4Point5Db),
         (-6.0, PanLaw::Minus6Db),
     ] {
-        for (smoothed_field, expected_smoothing) in [
-            (None, None),
-            (Some(false), None),
-            (Some(true), Some(0.005)),
-        ] {
+        for (smoothed_field, expected_smoothing) in
+            [(None, None), (Some(false), None), (Some(true), Some(0.005))]
+        {
             let mut command = json!({ "kind": "set-pan-law", "panLawDb": db });
             if let Some(smoothed) = smoothed_field {
                 command["smoothed"] = json!(smoothed);
             }
             let mut registry = GraphRegistry::default();
-            let mapped = map_unbound_batch(&batch(json!([command])), &mut registry, &sample_pool(), 48_000.0)
-                .expect("supported pan law should map");
+            let mapped = map_unbound_batch(
+                &batch(json!([command])),
+                &mut registry,
+                &sample_pool(),
+                48_000.0,
+            )
+            .expect("supported pan law should map");
             assert_eq!(mapped.ops.len(), 1);
             assert!(
                 matches!(
@@ -558,10 +561,12 @@ fn set_pan_law_refuses_unsupported_or_non_finite_values() {
             timeline_lease: None,
             correlation: None,
             replace_topology: false,
-            commands: vec![crate::commands::graph::wire::GraphCommandPayload::SetPanLaw {
-                pan_law_db: non_finite,
-                smoothed: true,
-            }],
+            commands: vec![
+                crate::commands::graph::wire::GraphCommandPayload::SetPanLaw {
+                    pan_law_db: non_finite,
+                    smoothed: true,
+                },
+            ],
         };
         let mut registry = GraphRegistry::default();
         let err = map_unbound_batch(&payload, &mut registry, &sample_pool(), 48_000.0)

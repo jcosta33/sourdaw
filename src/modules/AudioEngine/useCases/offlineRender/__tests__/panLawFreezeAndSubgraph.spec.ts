@@ -4,6 +4,7 @@ import { type Track } from '#/modules/Arrangement/stores';
 
 import { serializeAudioGraphCommand } from '../../../repositories/nativeGraph/serializeAudioGraphCommand';
 import { panLawState } from '../../engineAccess/panLawState';
+import { buildNativeOfflineGraphCommands } from '../buildNativeOfflineGraphCommands';
 import { buildNativeSubgraphGraphCommands } from '../buildNativeSubgraphGraphCommands';
 
 function makeTrack(overrides?: Partial<Track>): Track {
@@ -111,6 +112,31 @@ describe('buildNativeSubgraphGraphCommands pan law & freeze bypass', () => {
         expect(stripCommands.find((cmd) => cmd.kind === 'set-pan-law')).toEqual({
             kind: 'set-pan-law',
             panLawDb: 0,
+            smoothed: false,
+        });
+    });
+
+    it('bypasses pan law on the master strip in buildNativeOfflineGraphCommands', () => {
+        panLawState.panLawDb = -6;
+        const master = makeTrack({ id: 'master', kind: 'master' });
+        const audio = makeTrack({ id: 'audio-1', kind: 'audio' });
+
+        const { stripCommands } = buildNativeOfflineGraphCommands({
+            renderableTracks: [master, audio],
+            projectTracks: [master, audio],
+            contributingTrackIds: new Set(['master', 'audio-1']),
+            soloGatedByTrackId: new Map(),
+            vcaMultiplierByTrackId: new Map(),
+        });
+
+        const masterCreate = stripCommands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'master');
+        const audioCreate = stripCommands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'audio-1');
+
+        expect(masterCreate).toMatchObject({ kind: 'create-track-strip', trackId: 'master', bypassPanLaw: true });
+        expect(audioCreate).not.toHaveProperty('bypassPanLaw');
+        expect(stripCommands.find((cmd) => cmd.kind === 'set-pan-law')).toEqual({
+            kind: 'set-pan-law',
+            panLawDb: -6,
             smoothed: false,
         });
     });

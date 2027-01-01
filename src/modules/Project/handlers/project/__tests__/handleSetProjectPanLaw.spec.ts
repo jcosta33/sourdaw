@@ -53,7 +53,7 @@ describe('handleSetProjectPanLaw', () => {
     it('normalizes -0 to +0 when writing', () => {
         const result = handleSetProjectPanLaw.execute({
             type: 'setProjectPanLaw',
-            payload: { panLawDb: -0 as 0 },
+            payload: { panLawDb: -0 },
         });
 
         expect(result).toEqual({

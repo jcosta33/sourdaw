@@ -209,14 +209,19 @@ function createStripCommand(input: {
     // Live playback always honours a mute the engineer pressed; only an
     // export chooses otherwise, and only for stems.
     const shared = { name: track.name, state, devices, honorMuted: true } as const;
-    return track.kind === 'bus'
-        ? { kind: 'create-bus-strip', busId: track.id, ...shared, contributesAudio: false }
-        : {
-              kind: 'create-track-strip',
-              trackId: track.id,
-              ...shared,
-              contributesAudio: carriers.get(track.id)?.carrier === 'native',
-          };
+    if (track.kind === 'bus') {
+        return { kind: 'create-bus-strip', busId: track.id, ...shared, contributesAudio: false };
+    }
+    const baseCommand = {
+        kind: 'create-track-strip' as const,
+        trackId: track.id,
+        ...shared,
+        contributesAudio: carriers.get(track.id)?.carrier === 'native',
+    };
+    if (track.kind === 'master') {
+        return { ...baseCommand, bypassPanLaw: true };
+    }
+    return baseCommand;
 }
 
 /**

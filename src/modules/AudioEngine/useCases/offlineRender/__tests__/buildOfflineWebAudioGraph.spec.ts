@@ -4,12 +4,14 @@ import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDevic
 import { adjustmentLayerStore, type AdjustmentLayer, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState } from '#/modules/Transport/stores';
 import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
+import { dbToGain } from '#/utils/audioLevelLaw';
 
 import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { configureOfflineYeastMidiProcessing } from '../../configureOfflineYeastMidiProcessing';
+import { panLawState } from '../../engineAccess/panLawState';
 import { buildOfflineWebAudioGraph } from '../buildOfflineWebAudioGraph';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { createWebAudioOfflineBackend } from '../createWebAudioOfflineBackend';
@@ -547,4 +549,29 @@ describe('buildOfflineWebAudioGraph master solo-safe', () => {
             }
         }
     );
+
+    it('bypasses pan law on the master strip while applying it once to tracks routed to master', async () => {
+        const previousPanLaw = panLawState.panLawDb;
+        panLawState.panLawDb = -6;
+        const masterTrack: Track = { ...track, id: 'master', name: 'Master', kind: 'master', pan: 0 };
+        const audioTrack: Track = { ...track, id: 'audio-1', name: 'Audio 1', kind: 'audio', pan: 0 };
+        const input = captureOfflineRenderInput(
+            { durationBeats: 4 },
+            { project: { ...project, tracks: { tracks: [masterTrack, audioTrack], selectedTrackId: null } } }
+        );
+        const plan = resolveOfflineMixPlan(input);
+        const offlineCtx = context() as unknown as OfflineAudioContext;
+        const masterNode = node() as unknown as AudioNode;
+        const backend = createWebAudioOfflineBackend({ context: offlineCtx, masterNode });
+        try {
+            const graph = await buildOfflineWebAudioGraph({ input, plan, offlineCtx, backend, masterNode });
+            const masterStrip = graph.trackStripsById.get('master');
+            const audioStrip = graph.trackStripsById.get('audio-1');
+            expect(masterStrip?.panLawGain.gain.value).toBe(1);
+            expect(audioStrip?.panLawGain.gain.value).toBeCloseTo(dbToGain(-3), 12);
+        } finally {
+            backend.dispose();
+            panLawState.panLawDb = previousPanLaw;
+        }
+    });
 });

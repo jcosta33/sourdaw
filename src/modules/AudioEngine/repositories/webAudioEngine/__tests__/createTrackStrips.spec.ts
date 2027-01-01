@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_PAN_LAW_DB, type PanLawDb } from '#/utils/audioLevelLaw';
+
 import { TrackNode } from '../../../engine/TrackNode';
 import { createRuntimeGraphRevision } from '../createRuntimeGraphRevision';
 import { createTrackStrips, type TrackStripsPorts } from '../createTrackStrips';
@@ -8,12 +10,15 @@ vi.mock('../../../engine/TrackNode', async (importActual) => {
     const actual = await importActual<typeof import('../../../engine/TrackNode')>();
     class FakeTrackNode {
         readonly strip: { outputId: string | undefined; deviceNodes: Array<{ deviceId: string }>; gainNode: object };
+        readonly initialPanLawDb: PanLawDb | undefined;
         nativeCarried = false;
         readonly dispose = vi.fn();
         readonly disposeLeavingProject = vi.fn();
         readonly setMute = vi.fn();
         readonly setSoloGate = vi.fn();
-        constructor(readonly trackId: string) {
+        readonly setPanLaw = vi.fn();
+        constructor(readonly trackId: string, deps?: { initialPanLawDb?: PanLawDb }) {
+            this.initialPanLawDb = deps?.initialPanLawDb;
             this.strip = { outputId: undefined, deviceNodes: [], gainNode: { trackId } };
         }
         setNativeCarried(carried: boolean): void {
@@ -40,11 +45,13 @@ vi.mock('../../../engine/BusNode', () => ({
 
 type FakeNode = {
     strip: { outputId: string | undefined; deviceNodes: Array<{ deviceId: string }> };
+    initialPanLawDb: PanLawDb | undefined;
     nativeCarried: boolean;
     dispose: ReturnType<typeof vi.fn>;
     disposeLeavingProject: ReturnType<typeof vi.fn>;
     setMute: ReturnType<typeof vi.fn>;
     setSoloGate: ReturnType<typeof vi.fn>;
+    setPanLaw: ReturnType<typeof vi.fn>;
 };
 
 function createStrips(overrides: Partial<TrackStripsPorts> = {}) {
@@ -410,5 +417,21 @@ describe('createTrackStrips', () => {
         expect(busTrack.disposeLeavingProject).not.toHaveBeenCalled();
         expect(busNode.dispose).not.toHaveBeenCalled();
         expect(runtimeGraph.current()).toBe(revisionBefore);
+    });
+
+    it('bypasses pan law updates and initialization on the master strip', () => {
+        const { strips, node } = createStrips();
+        strips.setPanLaw(-6);
+
+        strips.ensureTrackStrip('master');
+        strips.ensureTrackStrip('audio-1');
+
+        expect(node('master').initialPanLawDb).toBe(DEFAULT_PAN_LAW_DB);
+        expect(node('audio-1').initialPanLawDb).toBe(-6);
+
+        strips.setPanLaw(0);
+
+        expect(node('master').setPanLaw).not.toHaveBeenCalled();
+        expect(node('audio-1').setPanLaw).toHaveBeenCalledWith(0);
     });
 });

@@ -1027,4 +1027,16 @@ describe('projectLiveGraphTopology', () => {
 
         expect(commands[0]).toEqual({ kind: 'set-monitor-shadow', shadowed: false });
     });
+
+    it('marks the master track strip bypassPanLaw while regular tracks apply the project pan law', () => {
+        const master = createTrack({ id: 'master', kind: 'master' });
+        const audio = createTrack({ id: 'audio-1', kind: 'audio' });
+        const commands = project({ stripTracks: [master, audio], projectTracks: [master, audio] });
+
+        const masterCreate = commands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'master');
+        const audioCreate = commands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'audio-1');
+
+        expect(masterCreate).toMatchObject({ kind: 'create-track-strip', trackId: 'master', bypassPanLaw: true });
+        expect(audioCreate).not.toHaveProperty('bypassPanLaw');
+    });
 });

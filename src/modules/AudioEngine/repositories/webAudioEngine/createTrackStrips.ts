@@ -132,7 +132,7 @@ function createTrackNode(state: StripState, trackId: string): TrackNode {
             readinessDiagnostics: state.deviceReadinessDiagnostics,
             collaborators: state.deviceCollaborators,
             getAdjustmentBusForTrack: state.getAdjustmentBusForTrack,
-            initialPanLawDb: state.panLawDb.value,
+            initialPanLawDb: trackId === 'master' ? DEFAULT_PAN_LAW_DB : state.panLawDb.value,
         });
     }
     return new TrackNode(trackId, {
@@ -150,7 +150,7 @@ function createTrackNode(state: StripState, trackId: string): TrackNode {
         onDeviceLoaded: (id) => toasterPads.reconcileParent(id),
         onDeviceRemoved: (id, device) => toasterPads.handleDeviceRemoved(id, device),
         onAsyncRuntimeGraphMutation: (mutation) => runtimeGraph.recordMutation(mutation),
-        initialPanLawDb: state.panLawDb.value,
+        initialPanLawDb: trackId === 'master' ? DEFAULT_PAN_LAW_DB : state.panLawDb.value,
     });
 }
 
@@ -437,7 +437,10 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         setTrackPan: (trackId, pan) => trackNodes.get(trackId)?.setPan(pan),
         setPanLaw: (panLawDb) => {
             state.panLawDb.value = panLawDb;
-            for (const trackNode of trackNodes.values()) {
+            for (const [trackId, trackNode] of trackNodes.entries()) {
+                if (trackId === 'master') {
+                    continue;
+                }
                 trackNode.setPanLaw(panLawDb);
             }
         },
