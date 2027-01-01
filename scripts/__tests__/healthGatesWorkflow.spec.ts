@@ -1922,13 +1922,20 @@ print('fixture passed')
                 'src/app/bootstrap.ts',
                 'tests/unit/example.spec.ts',
                 'scripts/__tests__/healthGatesWorkflow.spec.ts',
+                'scripts/prValidationScope.ts',
                 'scripts/check-dependency-boundaries.mjs',
                 'scripts/boundaries/dependency-cruiser.types.cjs',
+                'electron/channels.ts',
+                'public/wasm/daw-dsp/daw_dsp.js',
+                'crates/daw-dsp/benches/wasm/server.mjs',
+                'crates/proof-chamber/tests/fixtures/infinite_space_patch.json',
                 '.dependency-cruiser.cjs',
                 '.dependency-cruiser-known-violations-contract-reexports.json',
                 '.dependency-cruiser-warning-census.json',
                 'tsconfig.json',
                 'tsconfig.test.json',
+                'vite.config.ts',
+                'playwright.config.ts',
                 'package.json',
                 'pnpm-lock.yaml',
                 '.github/workflows/validation.yml',
@@ -1993,9 +2000,11 @@ print('fixture passed')
             });
 
             const installStep = steps.find((step) => step.name === 'Install dependencies');
+            expect(installStep?.if).toBeUndefined();
             expect(installStep?.run).toBe('pnpm install --frozen-lockfile');
 
             const validateStep = steps.find((step) => step.name === 'Validate the dependency graph');
+            expect(validateStep?.if).toBeUndefined();
             expect(validateStep?.run).toBe('pnpm deps:validate');
 
             const gate = getJob(workflows, 'validation.yml', 'validation-gate');
@@ -2063,11 +2072,17 @@ print('fixture passed')
                 expect(broadBoundariesOutput).toContain('boundaries=true\n');
                 expect(broadBoundariesOutput).toContain('code=true\n');
 
-                for (const profile of ['docs', 'tooling'] as const) {
-                    const narrowRun = runScope({ PROFILE: profile, BOUNDARIES: 'true' });
-                    expect(narrowRun.status, narrowRun.stderr).toBe(0);
-                    expect(readFileSync(output, 'utf8'), profile).toContain('boundaries=false\n');
-                }
+                const docsRun = runScope({ PROFILE: 'docs', BOUNDARIES: 'true' });
+                expect(docsRun.status, docsRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('boundaries=false\n');
+
+                const toolingSelectedRun = runScope({ PROFILE: 'tooling', BOUNDARIES: 'true' });
+                expect(toolingSelectedRun.status, toolingSelectedRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('boundaries=true\n');
+
+                const toolingUnselectedRun = runScope({ PROFILE: 'tooling', BOUNDARIES: 'false' });
+                expect(toolingUnselectedRun.status, toolingUnselectedRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('boundaries=false\n');
 
                 const unclassifiedRun = runScope({ UNCLASSIFIED: 'true', BOUNDARIES: 'false' });
                 expect(unclassifiedRun.status, unclassifiedRun.stderr).toBe(0);

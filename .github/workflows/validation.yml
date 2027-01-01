@@ -184,13 +184,22 @@ jobs:
             boundaries:
               - 'src/**'
               - 'tests/**'
-              - 'scripts/__tests__/**'
-              - 'scripts/check-dependency-boundaries.mjs'
-              - 'scripts/boundaries/**'
+              - 'scripts/**'
+              - 'electron/**'
+              - 'public/**/*.js'
+              - 'public/**/*.mjs'
+              - 'public/**/*.d.ts'
+              - 'crates/**/*.js'
+              - 'crates/**/*.mjs'
+              - 'crates/**/*.cjs'
+              - 'crates/**/*.ts'
+              - 'crates/**/*.json'
               - '.dependency-cruiser.cjs'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
               - '.dependency-cruiser-warning-census.json'
               - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - 'playwright.config.ts'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - '.github/workflows/validation.yml'
@@ -357,13 +366,22 @@ jobs:
             boundaries:
               - 'src/**'
               - 'tests/**'
-              - 'scripts/__tests__/**'
-              - 'scripts/check-dependency-boundaries.mjs'
-              - 'scripts/boundaries/**'
+              - 'scripts/**'
+              - 'electron/**'
+              - 'public/**/*.js'
+              - 'public/**/*.mjs'
+              - 'public/**/*.d.ts'
+              - 'crates/**/*.js'
+              - 'crates/**/*.mjs'
+              - 'crates/**/*.cjs'
+              - 'crates/**/*.ts'
+              - 'crates/**/*.json'
               - '.dependency-cruiser.cjs'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
               - '.dependency-cruiser-warning-census.json'
               - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - 'playwright.config.ts'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - '.github/workflows/validation.yml'
@@ -452,14 +470,21 @@ jobs:
           tooling=false
           if [ "$EVENT" = "pull_request" ]; then
             case "$PROFILE" in
-              docs|tooling)
+              docs)
                 rust=false
                 native_linux=false
                 e2e=false
                 web=false
                 wasm=false
                 boundaries=false
-                if [ "$PROFILE" = "tooling" ]; then tooling=true; fi
+                ;;
+              tooling)
+                rust=false
+                native_linux=false
+                e2e=false
+                web=false
+                wasm=false
+                tooling=true
                 ;;
             esac
           fi
