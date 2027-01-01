@@ -128,7 +128,8 @@ const SongName = ({ itemId, name, isEditing, onEdit, onClose, className }: SongN
     if (isEditing) {
         return (
             <DawCompactInput
-                size="micro"
+                size="inherit"
+                className="-mx-1 h-6 w-auto min-w-0 flex-1 px-1"
                 autoFocus
                 defaultValue={name}
                 onClick={(event) => event.stopPropagation()}
@@ -304,7 +305,7 @@ export const SetlistSongRow = ({
         >
             <DropLine edge={drag.dropEdgeAt(index)} />
             <SongLead color={item.color} position={index + 1} place={place} />
-            <span className="flex min-w-0 flex-1 items-center">
+            <span className="flex min-w-0 flex-1 items-center leading-5">
                 <SongName
                     itemId={item.id}
                     name={item.name}
