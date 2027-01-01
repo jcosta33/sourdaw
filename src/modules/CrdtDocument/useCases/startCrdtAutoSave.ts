@@ -7,6 +7,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { automergeRepository } from '../repositories/automergeRepository';
 import { type AutoSaveFailureReason, autoSaveHealthStore } from '../stores/autoSaveHealthStore';
+import { crdtAutoSavePendingStore } from '../stores/crdtAutoSavePendingStore';
 
 import { compactProject } from './compactProject';
 import { persistCrdtProject } from './persistCrdtProject';
@@ -26,6 +27,8 @@ const FAILURE_NOTICE_THRESHOLD = 4;
  * now+DEBOUNCE.
  */
 const MAX_WAIT_MS = 10_000;
+
+let activeGeneration = 0;
 
 function isQuotaError(error: unknown): boolean {
     const visited = new Set<unknown>();
@@ -64,6 +67,7 @@ function extractFailureMessage(error: unknown): string {
 }
 
 export function startCrdtAutoSave(): () => void {
+    const generation = ++activeGeneration;
     let incrementalTimer: ReturnType<typeof setTimeout> | null = null;
     let incrementalRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let incrementalPersistRunning = false;
@@ -79,6 +83,23 @@ export function startCrdtAutoSave(): () => void {
 
     function isStopped(): boolean {
         return stopped;
+    }
+
+    function syncPendingState(): void {
+        if (generation !== activeGeneration) {
+            return;
+        }
+        const pending =
+            !isStopped() &&
+            (incrementalTimer !== null ||
+                incrementalRetryTimer !== null ||
+                incrementalPersistRunning ||
+                incrementalPersistQueued ||
+                durabilityTimer !== null ||
+                durabilityAttemptRunning);
+        if (crdtAutoSavePendingStore.value !== pending) {
+            crdtAutoSavePendingStore.set(pending);
+        }
     }
 
     function resetHealthStoreIfNeeded(): void {
@@ -124,7 +145,9 @@ export function startCrdtAutoSave(): () => void {
         durabilityTimer = setTimeout(() => {
             durabilityTimer = null;
             void establishProjectDurability();
+            syncPendingState();
         }, delay);
+        syncPendingState();
     }
 
     async function attemptDurabilityCompact(onFailure: (error: unknown) => void): Promise<boolean> {
@@ -146,6 +169,7 @@ export function startCrdtAutoSave(): () => void {
             return;
         }
         durabilityAttemptRunning = true;
+        syncPendingState();
         let retryRequired = false;
         try {
             const firstCompleted = await attemptDurabilityCompact((error) => {
@@ -186,6 +210,7 @@ export function startCrdtAutoSave(): () => void {
                 durabilityRetryMs = Math.min(durabilityRetryMs * 2, MAX_DURABILITY_RETRY_MS);
                 scheduleDurabilityAttempt(delay);
             }
+            syncPendingState();
         }
     }
 
@@ -193,6 +218,7 @@ export function startCrdtAutoSave(): () => void {
         if (incrementalRetryTimer !== null) {
             clearTimeout(incrementalRetryTimer);
             incrementalRetryTimer = null;
+            syncPendingState();
         }
     }
 
@@ -203,7 +229,9 @@ export function startCrdtAutoSave(): () => void {
         incrementalRetryTimer = setTimeout(() => {
             incrementalRetryTimer = null;
             runIncrementalPersist('retry');
+            syncPendingState();
         }, incrementalRetryMs);
+        syncPendingState();
     }
 
     function runIncrementalPersist(attempt: 'edit' | 'retry' = 'edit'): void {
@@ -212,10 +240,18 @@ export function startCrdtAutoSave(): () => void {
         }
         if (incrementalPersistRunning) {
             incrementalPersistQueued = true;
+            syncPendingState();
             return;
         }
         incrementalPersistRunning = true;
-        persistCrdtProject()
+        syncPendingState();
+        let persistPromise: Promise<void>;
+        try {
+            persistPromise = persistCrdtProject();
+        } catch (error) {
+            persistPromise = Promise.reject(error instanceof Error ? error : new Error(String(error)));
+        }
+        persistPromise
             .then(() => {
                 if (isStopped()) {
                     return null;
@@ -253,16 +289,20 @@ export function startCrdtAutoSave(): () => void {
                 incrementalPersistRunning = false;
                 if (isStopped()) {
                     incrementalPersistQueued = false;
+                    syncPendingState();
                     return;
                 }
                 if (!incrementalPersistQueued) {
+                    syncPendingState();
                     return;
                 }
                 incrementalPersistQueued = false;
                 if (incrementalTimer !== null || incrementalRetryTimer !== null) {
+                    syncPendingState();
                     return;
                 }
                 runIncrementalPersist();
+                syncPendingState();
             })
             .catch((error: unknown) => {
                 logger.error(new Error('[CrdtAutoSave] Incremental persist settlement failed', { cause: error }));
@@ -290,9 +330,11 @@ export function startCrdtAutoSave(): () => void {
                 incrementalTimer = null;
                 burstStartMs = null;
                 runIncrementalPersist();
+                syncPendingState();
             },
             Math.max(0, delay)
         );
+        syncPendingState();
     }
 
     /**
@@ -315,6 +357,7 @@ export function startCrdtAutoSave(): () => void {
         }
         cancelIncrementalRetry();
         runIncrementalPersist();
+        syncPendingState();
     }
 
     function onPageHide(): void {
@@ -366,6 +409,7 @@ export function startCrdtAutoSave(): () => void {
                 clearTimeout(durabilityTimer);
                 durabilityTimer = null;
             }
+            syncPendingState();
         }
     };
 }

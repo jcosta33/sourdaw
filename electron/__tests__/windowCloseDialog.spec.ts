@@ -30,4 +30,28 @@ describe('native window close dialog', () => {
         ).resolves.toBe('cancel');
         expect(dialog.showMessageBox).not.toHaveBeenCalled();
     });
+
+    it.each([
+        [0, 'save'],
+        [1, 'discard'],
+        [2, 'cancel'],
+    ] as const)(
+        'displays the recording-in-progress warning when recording is active and maps response %s to %s',
+        async (response, decision) => {
+            const window = { isDestroyed: () => false };
+            const dialog = { showMessageBox: vi.fn(async () => ({ response })) };
+
+            await expect(askToSaveBeforeClose({ window, dialog, title: 'Song', recording: true })).resolves.toBe(
+                decision
+            );
+            expect(dialog.showMessageBox).toHaveBeenCalledWith(window, {
+                type: 'warning',
+                buttons: ['Save', 'Don’t Save', 'Cancel'],
+                defaultId: 0,
+                cancelId: 2,
+                message: 'A recording is in progress in “Song”. Do you want to stop and save it before closing?',
+                detail: 'If you do not save, the recording in progress and any unsaved changes will be lost.',
+            });
+        }
+    );
 });

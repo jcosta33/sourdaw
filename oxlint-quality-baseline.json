@@ -903,11 +903,6 @@
             "count": 1
         }
     },
-    "src/app/bootstrap.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/app/browserDisplayScaleHost.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1

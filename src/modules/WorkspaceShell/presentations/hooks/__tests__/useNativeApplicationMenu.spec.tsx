@@ -1,9 +1,13 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createStore } from '#/infra/store/createStore';
 import { projectStore } from '#/modules/Project/stores';
 
 import { useNativeApplicationMenu } from '../useNativeApplicationMenu';
+
+import type { LoopSlot, LoopStationState } from '#/modules/SessionLauncher/stores';
+import type { TransportState } from '#/modules/Transport/stores';
 
 type NativeMenuIntent = Parameters<Parameters<SourdawDesktopBridge['nativeMenu']['listen']>[0]>[0];
 type ProjectUseCases = typeof import('#/modules/Project/useCases');
@@ -233,6 +237,106 @@ const onboarding = vi.hoisted(() => ({ startOnboardingTour: vi.fn() }));
 vi.mock('#/modules/Onboarding/useCases', () => ({
     startOnboardingTour: onboarding.startOnboardingTour,
 }));
+const recordingStores = vi.hoisted(
+    (): {
+        transportStore: ReturnType<typeof createStore<Pick<TransportState, 'isRecording'>>> | undefined;
+        recordingStartStore: ReturnType<typeof createStore<boolean>> | undefined;
+        loopStationStore: ReturnType<typeof createStore<Pick<LoopStationState, 'slots'>>> | undefined;
+    } => ({
+        transportStore: undefined,
+        recordingStartStore: undefined,
+        loopStationStore: undefined,
+    })
+);
+
+function getRecordingStores() {
+    if (!recordingStores.transportStore || !recordingStores.recordingStartStore || !recordingStores.loopStationStore) {
+        throw new Error('Recording test stores were not initialized');
+    }
+    return {
+        transportStore: recordingStores.transportStore,
+        recordingStartStore: recordingStores.recordingStartStore,
+        loopStationStore: recordingStores.loopStationStore,
+    };
+}
+
+const createRecordingLoopSlot = (): LoopSlot => ({
+    id: 'slot-1',
+    trackId: 'track-1',
+    row: 0,
+    column: 0,
+    state: 'recording',
+    lengthBeats: 0,
+    layers: [],
+    loopCount: 0,
+    volume: 1,
+    quantize: true,
+    fadeBeats: 0,
+});
+
+const emptyProductionBrief: Parameters<typeof useNativeApplicationMenu>[0]['productionBrief'] = {
+    schemaVersion: 1,
+    id: 'brief-1',
+    revision: 0,
+    vision: null,
+    references: [],
+    hardConstraints: [],
+    preferences: [],
+    sectionGoals: [],
+    trackRoles: [],
+    locks: [],
+    decisions: [],
+    unresolvedQuestions: [],
+    sourceRunLinks: [],
+    supersedesBriefId: null,
+    supersededByBriefId: null,
+    createdAt: 1,
+    updatedAt: 1,
+};
+const transportActions = vi.hoisted(() => ({
+    stopPlayback: vi.fn<() => Promise<void>>(async () => undefined),
+}));
+const notifications = vi.hoisted(() => ({
+    notifyUser: vi.fn<(message: string, level?: 'info' | 'success' | 'warning' | 'error') => void>(),
+}));
+vi.mock('#/modules/Transport/stores', () => {
+    const transportStore = createStore<Pick<TransportState, 'isRecording'>>({
+        initialData: { isRecording: false },
+    });
+    const recordingStartStore = createStore<boolean>({ initialData: false });
+    recordingStores.transportStore = transportStore;
+    recordingStores.recordingStartStore = recordingStartStore;
+    return {
+        transportStore,
+        recordingStartStore,
+        readRecordingEngaged: () => transportStore.value?.isRecording === true || recordingStartStore.value === true,
+    };
+});
+vi.mock('#/modules/Transport/useCases', () => ({
+    stopPlayback: transportActions.stopPlayback,
+}));
+vi.mock('#/modules/SessionLauncher/stores', () => {
+    const loopStationStore = createStore<Pick<LoopStationState, 'slots'>>({
+        initialData: { slots: [] },
+    });
+    recordingStores.loopStationStore = loopStationStore;
+    return {
+        loopStationStore,
+        readLoopStationRecordingEngaged: () =>
+            loopStationStore.value?.slots.some(
+                (slot) =>
+                    slot.state === 'waiting' ||
+                    slot.state === 'queuedRecord' ||
+                    slot.state === 'recording' ||
+                    slot.state === 'queuedFinish' ||
+                    slot.state === 'finishing' ||
+                    slot.state === 'overdubbing'
+            ) ?? false,
+    };
+});
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: notifications.notifyUser,
+}));
 
 describe('useNativeApplicationMenu', () => {
     beforeEach(() => {
@@ -287,6 +391,12 @@ describe('useNativeApplicationMenu', () => {
         command.executeUserRedo.mockClear();
         commandInterface.dispatchCanvasEditorCommand.mockClear();
         onboarding.startOnboardingTour.mockClear();
+        const stores = getRecordingStores();
+        stores.transportStore.set({ isRecording: false });
+        stores.recordingStartStore.set(false);
+        stores.loopStationStore.set({ slots: [] });
+        transportActions.stopPlayback.mockReset().mockResolvedValue(undefined);
+        notifications.notifyUser.mockReset();
         for (const action of Object.values(workspace)) {
             action.mockClear();
         }
@@ -501,6 +611,7 @@ describe('useNativeApplicationMenu', () => {
             title: 'Song',
             dirty: true,
             durabilityPending: false,
+            recording: false,
             projectKey: 'sourdaw:project:1',
             revision: 'revision-1',
             rendererReady: true,
@@ -678,6 +789,7 @@ describe('useNativeApplicationMenu', () => {
             title: 'Live Song',
             dirty: true,
             durabilityPending: true,
+            recording: false,
             projectKey: 'sourdaw:project:42',
             revision: 'revision-2',
             rendererReady: false,
@@ -710,6 +822,7 @@ describe('useNativeApplicationMenu', () => {
             title: 'Sourdaw',
             dirty: true,
             durabilityPending: true,
+            recording: false,
             projectKey: 'sourdaw:project:unavailable',
             revision: 'revision-1',
             rendererReady: false,
@@ -1120,13 +1233,15 @@ describe('useNativeApplicationMenu', () => {
         });
 
         await vi.waitFor(() => expect(projectActions.discardProjectChanges).toHaveBeenCalledTimes(1));
-        expect(desktop.saveResult).toHaveBeenCalledWith({
-            requestId: 7,
-            saved: true,
-            dirty: false,
-            projectKey: 'sourdaw:project:1',
-            revision: 'revision-1',
-        });
+        await vi.waitFor(() =>
+            expect(desktop.saveResult).toHaveBeenCalledWith({
+                requestId: 7,
+                saved: true,
+                dirty: false,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-1',
+            })
+        );
     });
 
     it('rejects a discard request whose renderer revision has changed before it begins', async () => {
@@ -1756,6 +1871,7 @@ describe('useNativeApplicationMenu', () => {
             title: 'Song',
             dirty: false,
             durabilityPending: false,
+            recording: false,
             projectKey: 'sourdaw:project:1',
             revision: 'revision-1',
             rendererReady: true,
@@ -1765,5 +1881,248 @@ describe('useNativeApplicationMenu', () => {
         unmount();
         expect(desktop.listener).toBeUndefined();
         expect(refreshRecentProjects).toBeUndefined();
+    });
+
+    it('publishes recording state transitions from transport, recording-start, and loop-station stores', () => {
+        const stores = getRecordingStores();
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'project',
+                name: 'Song',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: false,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: emptyProductionBrief,
+                initialized: true,
+            })
+        );
+
+        expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: false }));
+
+        stores.transportStore.set({ isRecording: true });
+        expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: true }));
+
+        stores.transportStore.set({ isRecording: false });
+        expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: false }));
+
+        stores.recordingStartStore.set(true);
+        expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: true }));
+
+        stores.recordingStartStore.set(false);
+        expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: false }));
+
+        stores.loopStationStore.set({
+            slots: [createRecordingLoopSlot()],
+        });
+        expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: true }));
+    });
+
+    it('stops an active recording before saving on a close-triggered project:save and reports post-commit revision', async () => {
+        const stores = getRecordingStores();
+        stores.transportStore.set({ isRecording: true });
+        const callOrder: string[] = [];
+        transportActions.stopPlayback.mockImplementationOnce(async () => {
+            callOrder.push('stopPlayback');
+            stores.transportStore.set({ isRecording: false });
+            crdt.captureProjectRevision.mockReturnValue('revision-2');
+        });
+        projectActions.saveProject.mockImplementationOnce(async () => {
+            callOrder.push('saveProject');
+            return true;
+        });
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'project',
+                name: 'Song',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: false,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: emptyProductionBrief,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({
+            action: 'project:save',
+            requestId: 12,
+            projectKey: 'sourdaw:project:1',
+            revision: 'revision-1',
+        });
+
+        await vi.waitFor(() =>
+            expect(desktop.saveResult).toHaveBeenCalledWith({
+                requestId: 12,
+                saved: true,
+                dirty: false,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-2',
+            })
+        );
+        expect(desktop.projectState).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                recording: false,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-2',
+            })
+        );
+        const lastProjectStateOrder = desktop.projectState.mock.invocationCallOrder.at(-1) ?? 0;
+        const saveResultOrder = desktop.saveResult.mock.invocationCallOrder.at(-1) ?? 0;
+        expect(lastProjectStateOrder).toBeLessThan(saveResultOrder);
+        expect(callOrder).toEqual(['stopPlayback', 'saveProject']);
+        expect(projectActions.saveProject).toHaveBeenCalledWith({ requestFolderSelection: true });
+    });
+
+    it('refuses close-save and keeps close blocked when stopPlayback fails or recording remains engaged', async () => {
+        getRecordingStores().transportStore.set({ isRecording: true });
+        transportActions.stopPlayback.mockRejectedValueOnce(new Error('stop failed'));
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'project',
+                name: 'Song',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: false,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: emptyProductionBrief,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({
+            action: 'project:save',
+            requestId: 13,
+            projectKey: 'sourdaw:project:1',
+            revision: 'revision-1',
+        });
+
+        await vi.waitFor(() =>
+            expect(desktop.saveResult).toHaveBeenCalledWith({
+                requestId: 13,
+                saved: false,
+                dirty: true,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-1',
+            })
+        );
+        expect(projectActions.saveProject).not.toHaveBeenCalled();
+
+        desktop.saveResult.mockClear();
+        transportActions.stopPlayback.mockResolvedValueOnce(undefined);
+
+        desktop.listener?.({
+            action: 'project:save',
+            requestId: 14,
+            projectKey: 'sourdaw:project:1',
+            revision: 'revision-1',
+        });
+
+        await vi.waitFor(() =>
+            expect(desktop.saveResult).toHaveBeenCalledWith({
+                requestId: 14,
+                saved: false,
+                dirty: true,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-1',
+            })
+        );
+        expect(projectActions.saveProject).not.toHaveBeenCalled();
+    });
+
+    it('refuses close-save with warning when Loop Station recording is engaged', async () => {
+        getRecordingStores().loopStationStore.set({
+            slots: [createRecordingLoopSlot()],
+        });
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'project',
+                name: 'Song',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: false,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: emptyProductionBrief,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({
+            action: 'project:save',
+            requestId: 15,
+            projectKey: 'sourdaw:project:1',
+            revision: 'revision-1',
+        });
+
+        await vi.waitFor(() =>
+            expect(desktop.saveResult).toHaveBeenCalledWith({
+                requestId: 15,
+                saved: false,
+                dirty: true,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-1',
+            })
+        );
+        expect(notifications.notifyUser).toHaveBeenCalledWith(
+            'Stop Loop Station recording before saving and closing.',
+            'warning'
+        );
+        expect(transportActions.stopPlayback).not.toHaveBeenCalled();
+        expect(projectActions.saveProject).not.toHaveBeenCalled();
+    });
+
+    it('reports dirty: true on close-save if recording starts while saveProject is running', async () => {
+        projectActions.saveProject.mockImplementationOnce(async () => {
+            getRecordingStores().transportStore.set({ isRecording: true });
+            return true;
+        });
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'project',
+                name: 'Song',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: true,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: emptyProductionBrief,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({
+            action: 'project:save',
+            requestId: 16,
+            projectKey: 'sourdaw:project:1',
+            revision: 'revision-1',
+        });
+
+        await vi.waitFor(() =>
+            expect(desktop.saveResult).toHaveBeenCalledWith({
+                requestId: 16,
+                saved: true,
+                dirty: true,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-1',
+            })
+        );
     });
 });
