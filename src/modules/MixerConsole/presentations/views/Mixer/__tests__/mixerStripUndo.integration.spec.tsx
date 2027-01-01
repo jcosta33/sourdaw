@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
@@ -565,6 +565,16 @@ const stubArrangementEventBus: Parameters<typeof setArrangementEventBus>[0] = {
     emit: () => Promise.resolve(),
 };
 
+const unexpectedNotifications: Array<{ event: string; payload: unknown }> = [];
+const recordUnexpectedNotification = async (event: string, payload: unknown): Promise<void> => {
+    unexpectedNotifications.push({ event, payload });
+};
+let activeNotificationEmit: (event: string, payload: unknown) => Promise<void> = recordUnexpectedNotification;
+const delegatingNotificationEventBus: Parameters<typeof setNotificationEventBus>[0] = {
+    emit: (event, payload) => activeNotificationEmit(event, payload),
+    on: () => () => undefined,
+};
+
 /**
  * Stands in for `actionHistoryStore`, which is an Automerge slot of the *root*
  * document — shared with every peer, capped at 200 entries, evicting oldest
@@ -811,6 +821,7 @@ function armGainAutomation(mode: 'write' | 'touch'): void {
         ),
     });
     transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 0 });
+    flushAutomergeStorageWrites();
 }
 
 /**
@@ -876,6 +887,9 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         sharedHistoryLabels.length = 0;
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
         setArrangementEventBus(stubArrangementEventBus);
+        unexpectedNotifications.length = 0;
+        activeNotificationEmit = recordUnexpectedNotification;
+        setNotificationEventBus(delegatingNotificationEventBus);
         vi.mocked(confirmUser).mockResolvedValue(true);
         seedProject();
     });
@@ -890,6 +904,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         transportStore.set({ ...defaultTransportState });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+        expect(unexpectedNotifications).toEqual([]);
     });
 
     it('puts the track back with its clip and its device when the strip delete is undone', async () => {
@@ -1322,7 +1337,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         const notify = vi.fn<(event: string, payload: unknown) => Promise<undefined>>(async () => undefined);
 
         beforeEach(() => {
-            setNotificationEventBus({ emit: notify, on: () => () => undefined });
+            activeNotificationEmit = notify;
             // A chain edit reads the mirror's promise. With no native session it settles as skipped.
             vi.mocked(mirrorDeviceChainDelta).mockResolvedValue({ outcome: 'skipped', reason: 'no session' });
             const devices = ['Delay', 'Chorus'].map((name) => ({

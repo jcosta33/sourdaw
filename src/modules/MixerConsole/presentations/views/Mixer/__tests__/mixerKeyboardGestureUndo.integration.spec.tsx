@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { setTrackGain as engineSetTrackGain, setTrackPan as engineSetTrackPan } from '#/modules/AudioEngine/useCases';
@@ -33,6 +33,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { useTracks } from '../../../hooks/useTracks';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
@@ -485,6 +486,14 @@ const stubArrangementEventBus: Parameters<typeof setArrangementEventBus>[0] = {
     emit: () => Promise.resolve(),
 };
 
+const unexpectedNotifications: Array<{ event: string; payload: unknown }> = [];
+const recordingUnexpectedNotificationBus: Parameters<typeof setNotificationEventBus>[0] = {
+    emit: async (event, payload) => {
+        unexpectedNotifications.push({ event, payload });
+    },
+    on: () => () => undefined,
+};
+
 const noActionHistoryMetadataPort = {
     record: () => [],
     markReverted: () => ({ status: 'unavailable' as const }),
@@ -604,6 +613,7 @@ function armGainAutomation(mode: 'write' | 'latch' | 'touch'): void {
         ),
     });
     transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 0 });
+    flushAutomergeStorageWrites();
 }
 
 describe('mixer keyboard gesture coalescing and undo', () => {
@@ -628,6 +638,8 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
         setArrangementEventBus(stubArrangementEventBus);
+        unexpectedNotifications.length = 0;
+        setNotificationEventBus(recordingUnexpectedNotificationBus);
         seedProject();
     });
 
@@ -643,6 +655,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         transportStore.set(defaultTransportState);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+        expect(unexpectedNotifications).toEqual([]);
     });
 
     it('records 1 undo step for a held fader key (press + 10 repeats) and restores gain on undo', async () => {
