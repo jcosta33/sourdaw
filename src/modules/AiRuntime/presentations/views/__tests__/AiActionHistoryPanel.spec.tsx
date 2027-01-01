@@ -245,6 +245,7 @@ describe('AiActionHistoryPanel', () => {
 
         expect(screen.getByText('undone')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Undo all changes from this AI action' })).not.toBeInTheDocument();
+        expect(screen.getByText('Create tracks').closest('.border-b')).toHaveClass('opacity-40');
     });
 
     it('renders Undo button and no "undone" when group is in past even when group.reverted is true', () => {
@@ -264,9 +265,10 @@ describe('AiActionHistoryPanel', () => {
 
         expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
         expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Create tracks').closest('.border-b')).not.toHaveClass('opacity-40');
     });
 
-    it('renders neither Undo button nor "undone" when group is absent from both past and future', () => {
+    it('renders neither Undo button nor "undone" and is not dimmed when group is absent from both past and future', () => {
         mock_ai_state.groups = [
             {
                 id: 'g1',
@@ -276,11 +278,22 @@ describe('AiActionHistoryPanel', () => {
                 timestamp: Date.now(),
                 reverted: false,
             },
+            {
+                id: 'g2',
+                prompt: 'Reverted group evicted from history',
+                actions: [{ kind: 'appAction', actionType: 'track.add', label: 'Action 2' }],
+                groupId: 'group-2',
+                timestamp: Date.now(),
+                reverted: true,
+            },
         ];
 
         render(<AiActionHistoryPanel />);
 
-        expect(screen.getByText('Saved group after reload')).toBeInTheDocument();
+        expect(screen.getByText('Saved group after reload').closest('.border-b')).not.toHaveClass('opacity-40');
+        expect(screen.getByText('Reverted group evicted from history').closest('.border-b')).not.toHaveClass(
+            'opacity-40'
+        );
         expect(screen.queryByRole('button', { name: 'Undo all changes from this AI action' })).not.toBeInTheDocument();
         expect(screen.queryByText('undone')).not.toBeInTheDocument();
     });
@@ -303,6 +316,7 @@ describe('AiActionHistoryPanel', () => {
 
         expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
         expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Auditioned AI group').closest('.border-b')).not.toHaveClass('opacity-40');
     });
 
     it('should render user actions', () => {

@@ -17,7 +17,7 @@ import {
     beginAgentChangeComparison,
     endAgentChangeComparison,
 } from '../../../stores/agentChangeComparisonStore';
-import { aiActionHistoryStore, clearAiHistory } from '../../../stores/aiActionHistoryStore';
+import { aiActionHistoryStore } from '../../../stores/aiActionHistoryStore';
 import { recordAiActionGroup } from '../../../useCases/recordAiActionGroup';
 import { AiActionHistoryPanel } from '../AiActionHistoryPanel';
 
@@ -39,7 +39,6 @@ describe('AiActionHistoryPanel undo sync integration', () => {
             resetActionReplayAuthority();
         });
         clearUndoHistory();
-        clearAiHistory();
         agentChangeComparisonStore.set({ active: null, lastEnded: null });
         aiActionHistoryStore.set({ groups: [], panelOpen: true });
         registerHandlerMap({
@@ -62,7 +61,7 @@ describe('AiActionHistoryPanel undo sync integration', () => {
             resetActionReplayAuthority();
         });
         clearUndoHistory();
-        clearAiHistory();
+        aiActionHistoryStore.set({ groups: [], panelOpen: false });
         agentChangeComparisonStore.set({ active: null, lastEnded: null });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
@@ -86,10 +85,12 @@ describe('AiActionHistoryPanel undo sync integration', () => {
         render(<AiActionHistoryPanel />);
 
         const undoButton = screen.getByRole('button', { name: 'Undo all changes from this AI action' });
+        expect(screen.getByText('Set snap via AI').closest('.border-b')).not.toHaveClass('opacity-40');
         fireEvent.click(undoButton);
 
         await waitFor(() => expect(screen.getByText('undone')).toBeInTheDocument());
         expect(screen.queryByRole('button', { name: 'Undo all changes from this AI action' })).not.toBeInTheDocument();
+        expect(screen.getByText('Set snap via AI').closest('.border-b')).toHaveClass('opacity-40');
         expect(aiActionHistoryStore.value?.groups[0]?.reverted).toBe(true);
         expect(undoHistoryStore.value?.future.some((entry) => entry.groupId === 'ai-group-1')).toBe(true);
 
@@ -101,6 +102,7 @@ describe('AiActionHistoryPanel undo sync integration', () => {
             expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument()
         );
         expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Set snap via AI').closest('.border-b')).not.toHaveClass('opacity-40');
         expect(aiActionHistoryStore.value?.groups[0]?.reverted).toBe(true);
         expect(currentSnapValue).toBe(1);
     });
@@ -110,6 +112,7 @@ describe('AiActionHistoryPanel undo sync integration', () => {
         render(<AiActionHistoryPanel />);
 
         expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
+        expect(screen.getByText('Set snap via AI').closest('.border-b')).not.toHaveClass('opacity-40');
 
         await act(async () => {
             await undo();
@@ -117,6 +120,7 @@ describe('AiActionHistoryPanel undo sync integration', () => {
 
         expect(screen.getByText('undone')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Undo all changes from this AI action' })).not.toBeInTheDocument();
+        expect(screen.getByText('Set snap via AI').closest('.border-b')).toHaveClass('opacity-40');
         expect(currentSnapValue).toBe(0);
 
         await act(async () => {
@@ -125,6 +129,7 @@ describe('AiActionHistoryPanel undo sync integration', () => {
 
         expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
         expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Set snap via AI').closest('.border-b')).not.toHaveClass('opacity-40');
         expect(currentSnapValue).toBe(2);
     });
 
@@ -206,6 +211,7 @@ describe('AiActionHistoryPanel undo sync integration', () => {
         expect(undoHistoryStore.value?.future.some((entry) => entry.groupId === 'ai-group-1')).toBe(true);
         expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
         expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Compared AI edit').closest('.border-b')).not.toHaveClass('opacity-40');
 
         await act(async () => {
             await redo();
@@ -214,6 +220,7 @@ describe('AiActionHistoryPanel undo sync integration', () => {
         expect(undoHistoryStore.value?.past.some((entry) => entry.groupId === 'ai-group-1')).toBe(true);
         expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
         expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Compared AI edit').closest('.border-b')).not.toHaveClass('opacity-40');
 
         act(() => {
             endAgentChangeComparison('user-ended');
@@ -221,5 +228,32 @@ describe('AiActionHistoryPanel undo sync integration', () => {
 
         expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
         expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Compared AI edit').closest('.border-b')).not.toHaveClass('opacity-40');
+    });
+
+    it('updates row immediately from Undo button to dimmed "undone" if A/B comparison ends while group stays in future', async () => {
+        await recordAndApplyAiGroup('ai-group-1', 'Left-on-A AI edit', 7);
+        render(<AiActionHistoryPanel />);
+
+        act(() => {
+            beginAgentChangeComparison({ groupId: 'ai-group-1', measurement: 'web-master' });
+        });
+
+        await act(async () => {
+            await undo();
+        });
+
+        expect(undoHistoryStore.value?.future.some((entry) => entry.groupId === 'ai-group-1')).toBe(true);
+        expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
+        expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Left-on-A AI edit').closest('.border-b')).not.toHaveClass('opacity-40');
+
+        act(() => {
+            endAgentChangeComparison('left-on-a');
+        });
+
+        expect(screen.getByText('undone')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Undo all changes from this AI action' })).not.toBeInTheDocument();
+        expect(screen.getByText('Left-on-A AI edit').closest('.border-b')).toHaveClass('opacity-40');
     });
 });
