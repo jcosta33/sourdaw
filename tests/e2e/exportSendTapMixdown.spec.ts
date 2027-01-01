@@ -117,7 +117,7 @@ async function prepareMixer(page: Page): Promise<{
     await expect(trim.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
 
     const audioRow = tracks.getByRole('row').filter({ has: page.getByText('Audio 1', { exact: true }) });
-    await audioRow.getByText('Audio 1', { exact: true }).click();
+    await audioRow.getByText('Audio 1', { exact: true }).click({ position: { x: 8, y: 8 } });
     await expect(audioRow).toHaveAttribute('aria-selected', 'true');
     const committedSend = inspector.getByRole('slider', { name: 'Send to Bus 1', exact: true });
     // The Inspector lists the send once the mixer strip has made it.
