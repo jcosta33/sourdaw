@@ -13,7 +13,7 @@ type ScheduleLoopStationBufferInput = {
 type PreviewOwner = ReturnType<typeof ownLoopStationPlaybackPreviews>;
 type ScheduledSource = { source: AudioBufferSourceNode; frame: number };
 
-// Leave time for the graph connection and start command to reach the rendering thread.
+// Headroom past baseLatency for graph connection and start command dispatch to the render thread.
 const LAUNCH_LEAD_SECONDS = 0.01;
 
 type LoopStationEngine = Pick<AudioEngine, 'context' | 'getTrackStrip' | 'isAudioAvailable'>;
@@ -40,7 +40,9 @@ export function scheduleLoopStationBuffer(
     const startFrame = current.frame;
 
     function frameWithLead(): number {
-        return Math.ceil((context.currentTime + LAUNCH_LEAD_SECONDS) * sampleRate);
+        // Exclude outputLatency: it sits downstream of the render clock.
+        const leadSeconds = readContextBaseLatency(context) + LAUNCH_LEAD_SECONDS;
+        return Math.ceil((context.currentTime + leadSeconds) * sampleRate);
     }
 
     function isSounding(): boolean {
@@ -309,6 +311,11 @@ function stageReplacement({
     }
     previews.releaseOnEnd(outgoing);
     return replacement;
+}
+
+function readContextBaseLatency(context: Pick<AudioContext, 'baseLatency'>): number {
+    const { baseLatency } = context;
+    return typeof baseLatency === 'number' && Number.isFinite(baseLatency) && baseLatency > 0 ? baseLatency : 0;
 }
 
 function requireLoopRoute(trackId: string, engine: LoopStationEngine) {
