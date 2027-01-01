@@ -40,7 +40,7 @@ export const ProjectTab = (): ReactElement => {
             <div>
                 <SectionHeader title="Tuning & Scale" />
                 <Stack gap={3}>
-                    <ChoiceCard className="flex flex-col gap-2 p-2.5">
+                    <ChoiceCard className="flex flex-col gap-2 p-2.5 hover:bg-[color-mix(in_srgb,var(--color-surface-raised)_60%,var(--color-surface-base))]">
                         <Row justify="between">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-accent-orange)]">
                                 Global Tuning

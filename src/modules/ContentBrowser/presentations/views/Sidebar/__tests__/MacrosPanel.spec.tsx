@@ -33,8 +33,9 @@ describe('MacrosPanel', () => {
     });
 
     it('should render without crashing', () => {
-        render(<MacrosPanel />);
+        const { container } = render(<MacrosPanel />);
         expect(document.body).toBeTruthy();
+        expect(container.firstChild).toHaveClass('bg-transparent');
     });
 
     it('should render the recorded macros from the store', () => {
@@ -107,5 +108,21 @@ describe('MacrosPanel', () => {
             type: 'renameMacro',
             payload: { macroId: 'macro-1', name: 'Renamed' },
         });
+    });
+
+    it('uses browser row hover fill on the record button, macro row, and rename button', () => {
+        render(<MacrosPanel />);
+
+        const hoverClass = 'hover:bg-[var(--color-browser-row-hover)]';
+        const controls = [
+            screen.getByRole('button', { name: 'Start macro recording' }),
+            screen.getByText('Macro One').parentElement,
+            screen.getByRole('button', { name: 'Rename macro Macro One' }),
+        ];
+
+        for (const control of controls) {
+            expect(control).toHaveClass(hoverClass);
+            expect(control).not.toHaveClass('hover:bg-white/5');
+        }
     });
 });

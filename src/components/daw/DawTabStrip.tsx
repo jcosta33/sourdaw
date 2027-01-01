@@ -404,7 +404,7 @@ const ScrollEdgeButton = ({ direction, visible, scrollRef, fadePx }: ScrollEdgeB
             size="bare"
             type="button"
             className={cn(
-                'absolute inset-y-0 z-10 flex w-6 items-center justify-center bg-surface-base transition-opacity',
+                'absolute inset-y-0 z-10 flex w-6 items-center justify-center bg-[var(--daw-tab-strip-arrow-ground,var(--color-surface-base))] transition-opacity',
                 // A frame whose edge lies over the strip's right end says by how much.
                 direction === 'left' ? 'left-0' : 'right-[var(--daw-tab-strip-end-inset,0px)]',
                 visible ? 'opacity-100' : 'pointer-events-none opacity-0'
