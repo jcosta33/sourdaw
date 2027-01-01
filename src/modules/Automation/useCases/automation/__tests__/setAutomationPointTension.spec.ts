@@ -56,7 +56,7 @@ describe('setAutomationPointTension', () => {
         expect(setAutomationPointTension('lane', high, { expectedTension: -0.6, tension: -0.3 })).toBe(true);
 
         expect(read()).toEqual([near, low, { ...high, tension: -0.3 }]);
-        expect(mocks.state.value?.lanes[1]?.points).toEqual([high]);
+        expect(mocks.state.value.lanes[1]?.points).toEqual([high]);
     });
 
     it('admits a uniquely designated legacy point without assigning an id', () => {
