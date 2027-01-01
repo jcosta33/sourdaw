@@ -350,7 +350,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // one patch, so a natively carried Proof's module order matches a panel
         // drag instead of hearing only the worklet-bridge reorder message.
         'src/modules/Proof/useCases/proofParamBridge/sendProofChainOrder.ts': 2,
-        'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts': 3,
         // Count provenance: measured 2 in code — the `updateDeviceParam`
         // import plus the single canonical call on the tick path (#746/#760
         // slew snap + a-rate gain/pan scheduling restructured around it); the
@@ -1654,7 +1653,6 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts',
     'src/modules/Proof/useCases/readProofPatchSelectionOwner.ts',
     'src/modules/Proof/useCases/proofParamBridge/helpers.ts',
-    'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts',
     'src/modules/Proof/useCases/proofParamBridge/syncFullPatch.ts',
     'src/modules/Toaster/useCases/loadToasterKit.ts',
     'src/modules/Toaster/useCases/toasterSubscriber.ts',

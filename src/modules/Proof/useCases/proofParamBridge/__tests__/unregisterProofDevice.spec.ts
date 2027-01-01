@@ -10,7 +10,8 @@ import { bridges, type ProofAudioBridge } from '../helpers';
 import { registerProofDevice } from '../registerProofDevice';
 import { unregisterProofDevice } from '../unregisterProofDevice';
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: vi.fn(),
     updateDevicePatch: vi.fn(),
 }));
