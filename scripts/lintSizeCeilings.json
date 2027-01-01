@@ -201,7 +201,6 @@
     "src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx": 600,
     "src/modules/BrowserAi/repositories/ddspGenerationStorageSupport.ts": 600,
     "src/modules/BrowserAi/repositories/modelDownloadManager.ts": 600,
-    "src/modules/BrowserAi/services/phonemizer.ts": 1195,
     "src/modules/BrowserAi/useCases/initBrowserAi.ts": 600,
     "src/modules/BrowserAi/useCases/renderDdspInstrument.ts": 600,
     "src/modules/BrowserAi/useCases/renderKokoroTts.ts": 600,
