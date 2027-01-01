@@ -1,10 +1,7 @@
 import { type ReactElement } from 'react';
 
-import { Power } from 'lucide-react';
-
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { Grid, Row, Stack } from '#/components/layout';
 
@@ -14,35 +11,11 @@ import { MorphPanel } from '../components/MorphPanel';
 import { PerNoteEditor } from '../components/PerNoteEditor';
 import { GRAND_BOULE_PER_NOTE_AVAILABLE } from '../helpers/perNoteAvailability';
 
-import { EDITOR_SECTIONS, MICROPHONE_POSITIONS, TEMPERAMENT_OPTIONS } from './grandBoulePanelModel';
+import { MICROPHONE_POSITIONS, TEMPERAMENT_OPTIONS } from './grandBoulePanelModel';
 import { Knob, SectionCard } from './GrandBouleSectionPrimitives';
 import { type GrandBoulePanelModel } from './useGrandBoulePanel';
 
 type SectionProps = { panel: GrandBoulePanelModel };
-
-export const GrandBoulePresetBar = ({ panel }: SectionProps): ReactElement => (
-    <div className="grand-boule-window grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-2.5 py-1.5">
-        <Row wrap gap={1.5} role="group" aria-label="Grand Boule presets" className="min-w-0">
-            <span className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">Presets</span>
-            {panel.presets.map((preset) => (
-                <DawPluginChip
-                    key={preset.id}
-                    choice
-                    active={panel.matchingPresetId === preset.id}
-                    className="min-w-0 whitespace-normal wrap-anywhere text-left"
-                    title={preset.description}
-                    onClick={() => panel.actions.loadPreset(preset.id)}
-                >
-                    {preset.name}
-                </DawPluginChip>
-            ))}
-        </Row>
-        <DawPluginChip tone="danger" size="sm" className="shrink-0 gap-1" onClick={panel.actions.panic}>
-            <Power aria-hidden="true" className="size-3.5" />
-            Panic
-        </DawPluginChip>
-    </div>
-);
 
 export const GrandBouleMixCard = ({ panel }: SectionProps): ReactElement => (
     <SectionCard title="Mix" detail="Master, soundboard, sympathetic.">
@@ -150,129 +123,106 @@ export const GrandBouleVoicingCard = ({ panel }: SectionProps): ReactElement => 
     </SectionCard>
 );
 
-export const GrandBouleEditorTabs = ({ panel }: SectionProps): ReactElement => (
-    <Row as="nav" wrap gap={1.5} aria-label="Grand Boule sections">
-        {EDITOR_SECTIONS.map(({ id, label }) => (
-            <DawPluginChip
-                key={id}
-                active={panel.editorSection === id}
-                aria-controls={`${panel.editorSectionId}-${id}`}
-                onClick={() => panel.setEditorSection(id)}
-            >
-                {label}
-            </DawPluginChip>
-        ))}
-    </Row>
-);
-
 export const GrandBoulePerformanceSection = ({ panel }: SectionProps): ReactElement => (
-    <div id={`${panel.editorSectionId}-performance`} hidden={panel.editorSection !== 'performance'}>
-        <SectionCard title="Pedals and tuning">
-            <Row wrap gap={3}>
-                <Knob
-                    value={panel.pedals.sustain}
-                    onChange={panel.actions.setSustain}
-                    label="Sustain"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0}
-                    readout={`${Math.round(panel.pedals.sustain * 100)}%`}
-                />
-                <Stack gap={2}>
-                    <Row gap={2}>
-                        <span className="text-caption uppercase tracking-[0.18em] text-foreground">Una corda</span>
-                        <DawPluginToggle
-                            aria-label="Una corda"
-                            pressed={panel.pedals.unaCorda}
-                            tone="neutral"
-                            onClick={() => panel.actions.setUnaCorda(!panel.pedals.unaCorda)}
-                        />
-                    </Row>
-                    <Row gap={2}>
-                        <span className="text-caption uppercase tracking-[0.18em] text-foreground">Sostenuto</span>
-                        <DawPluginToggle
-                            aria-label="Sostenuto"
-                            pressed={panel.pedals.sostenuto}
-                            tone="neutral"
-                            onClick={() => panel.actions.setSostenuto(!panel.pedals.sostenuto)}
-                        />
-                    </Row>
-                </Stack>
-            </Row>
-            <Row as="label" wrap gap={2} className="text-caption text-muted-foreground">
-                <span>Temperament</span>
-                <DawCompactSelect
-                    className="max-w-full"
-                    value={panel.temperament}
-                    onChange={(event) => {
-                        const value = Number(event.currentTarget.value);
-                        const option = TEMPERAMENT_OPTIONS.find((candidate) => candidate.value === value);
-                        if (option) {
-                            panel.actions.setTemperament(option.value);
-                        }
-                    }}
-                >
-                    {TEMPERAMENT_OPTIONS.map(({ value, label }) => (
-                        <option key={value} value={value}>
-                            {label}
-                        </option>
-                    ))}
-                </DawCompactSelect>
-            </Row>
-        </SectionCard>
-    </div>
+    <SectionCard title="Pedals and tuning">
+        <Row wrap gap={3}>
+            <Knob
+                value={panel.pedals.sustain}
+                onChange={panel.actions.setSustain}
+                label="Sustain"
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={0}
+                readout={`${Math.round(panel.pedals.sustain * 100)}%`}
+            />
+            <Stack gap={2}>
+                <Row gap={2}>
+                    <span className="text-caption uppercase tracking-[0.18em] text-foreground">Una corda</span>
+                    <DawPluginToggle
+                        aria-label="Una corda"
+                        pressed={panel.pedals.unaCorda}
+                        tone="neutral"
+                        onClick={() => panel.actions.setUnaCorda(!panel.pedals.unaCorda)}
+                    />
+                </Row>
+                <Row gap={2}>
+                    <span className="text-caption uppercase tracking-[0.18em] text-foreground">Sostenuto</span>
+                    <DawPluginToggle
+                        aria-label="Sostenuto"
+                        pressed={panel.pedals.sostenuto}
+                        tone="neutral"
+                        onClick={() => panel.actions.setSostenuto(!panel.pedals.sostenuto)}
+                    />
+                </Row>
+            </Stack>
+        </Row>
+        <Row as="label" wrap gap={2} className="text-caption text-muted-foreground">
+            <span>Temperament</span>
+            <DawCompactSelect
+                className="max-w-full"
+                value={panel.temperament}
+                onChange={(event) => {
+                    const value = Number(event.currentTarget.value);
+                    const option = TEMPERAMENT_OPTIONS.find((candidate) => candidate.value === value);
+                    if (option) {
+                        panel.actions.setTemperament(option.value);
+                    }
+                }}
+            >
+                {TEMPERAMENT_OPTIONS.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                        {label}
+                    </option>
+                ))}
+            </DawCompactSelect>
+        </Row>
+    </SectionCard>
 );
 
 export const GrandBouleMorphSection = ({ panel }: SectionProps): ReactElement => (
-    <div id={`${panel.editorSectionId}-morph`} hidden={panel.editorSection !== 'morph'}>
-        <MorphPanel
-            morph={panel.morph}
-            onMorphPositionChange={panel.actions.setMorphPosition}
-            onLayerBalanceChange={panel.actions.setMorphBalance}
-            onModelAChange={(modelId) => panel.actions.setMorphModel('modelA', modelId)}
-            onModelBChange={(modelId) => panel.actions.setMorphModel('modelB', modelId)}
-            onEnabledChange={panel.actions.setMorphEnabled}
-        />
-    </div>
+    <MorphPanel
+        morph={panel.morph}
+        onMorphPositionChange={panel.actions.setMorphPosition}
+        onLayerBalanceChange={panel.actions.setMorphBalance}
+        onModelAChange={(modelId) => panel.actions.setMorphModel('modelA', modelId)}
+        onModelBChange={(modelId) => panel.actions.setMorphModel('modelB', modelId)}
+        onEnabledChange={panel.actions.setMorphEnabled}
+    />
 );
 
 export const GrandBouleCalibrationSection = ({ panel }: SectionProps): ReactElement => (
-    <div id={`${panel.editorSectionId}-calibration`} hidden={panel.editorSection !== 'calibration'}>
-        <MidiCalibrationPanel
-            calibration={panel.midiCalibration}
-            showHistogram={panel.editorSection === 'calibration'}
-            lastVelocity={panel.lastVelocity}
-            onVelocityCurveExponentChange={panel.actions.setVelocityCurveExponent}
-            onVelocityFloorChange={panel.actions.setVelocityFloor}
-            onVelocityCeilingChange={panel.actions.setVelocityCeiling}
-            onCcSmoothingMsChange={panel.actions.setCcSmoothingMs}
-            onSustainThresholdChange={panel.actions.setSustainThreshold}
-            onReset={panel.actions.resetMidiCalibration}
-        />
-    </div>
+    <MidiCalibrationPanel
+        calibration={panel.midiCalibration}
+        showHistogram={panel.editorSection === 'controller'}
+        lastVelocity={panel.lastVelocity}
+        onVelocityCurveExponentChange={panel.actions.setVelocityCurveExponent}
+        onVelocityFloorChange={panel.actions.setVelocityFloor}
+        onVelocityCeilingChange={panel.actions.setVelocityCeiling}
+        onCcSmoothingMsChange={panel.actions.setCcSmoothingMs}
+        onSustainThresholdChange={panel.actions.setSustainThreshold}
+        onReset={panel.actions.resetMidiCalibration}
+    />
 );
 
 export const GrandBoulePerNoteSection = ({ panel }: SectionProps): ReactElement => (
-    <div id={`${panel.editorSectionId}-per-note`} hidden={panel.editorSection !== 'per-note'}>
-        <SectionCard title="Per-note" detail="Key-specific parameter editing.">
-            {GRAND_BOULE_PER_NOTE_AVAILABLE ? (
-                <PerNoteEditor
-                    perNoteOverrides={panel.perNoteOverrides}
-                    onParamChange={panel.actions.setPerNoteParam}
-                    onReset={panel.actions.resetPerNote}
-                />
-            ) : (
-                <DawBlockedState
-                    compact
-                    eyebrow="Per-Note Voicing"
-                    title="Per-note voicing not yet active"
-                    description="Per-key overrides are captured but the piano engine does not apply them yet."
-                    summary="These controls return once the per-note engine path lands."
-                />
-            )}
-        </SectionCard>
-    </div>
+    <SectionCard title="Per-note" detail="Key-specific parameter editing.">
+        {GRAND_BOULE_PER_NOTE_AVAILABLE ? (
+            <PerNoteEditor
+                perNoteOverrides={panel.perNoteOverrides}
+                onParamChange={panel.actions.setPerNoteParam}
+                onReset={panel.actions.resetPerNote}
+            />
+        ) : (
+            <DawBlockedState
+                compact
+                eyebrow="Per-Note Voicing"
+                title="Per-note voicing not yet active"
+                description="Per-key overrides are captured but the piano engine does not apply them yet."
+                summary="These controls return once the per-note engine path lands."
+            />
+        )}
+    </SectionCard>
 );
 
 export const GrandBouleVisualizationArea = ({ panel }: SectionProps): ReactElement => (
@@ -295,11 +245,9 @@ export const GrandBouleVisualizationArea = ({ panel }: SectionProps): ReactEleme
             onPreviewHoldChange={panel.setPianoPreviewHeld}
             onPreviewNote={panel.handlePreviewNote}
         />
-        <div className="min-w-0">
+        <div className="grid min-w-0 gap-2">
             <GrandBoulePerformanceSection panel={panel} />
             <GrandBouleMorphSection panel={panel} />
-            <GrandBouleCalibrationSection panel={panel} />
-            <GrandBoulePerNoteSection panel={panel} />
         </div>
     </div>
 );

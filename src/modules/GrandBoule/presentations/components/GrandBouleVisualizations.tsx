@@ -3,7 +3,6 @@ import { type ReactElement } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { Row, Stack } from '#/components/layout';
 
 import { PianoModel3D } from './PianoModel3D';
@@ -20,7 +19,6 @@ export type GrandBouleVisualization = (typeof VISUALIZATIONS)[number]['id'];
 
 type GrandBouleVisualizationControlsProps = {
     visualizationId: string;
-    engineReady: boolean;
     openVisualizations: readonly GrandBouleVisualization[];
     pianoPreviewHeld: boolean;
     onToggleVisualization: (visualization: GrandBouleVisualization) => void;
@@ -113,44 +111,35 @@ function createVisualizations({
 
 export const GrandBouleVisualizationControls = ({
     visualizationId,
-    engineReady,
     openVisualizations,
     pianoPreviewHeld,
     onToggleVisualization,
 }: GrandBouleVisualizationControlsProps): ReactElement => (
-    <Row justify="between" wrap gap={1.5}>
-        <Row wrap gap={2} role="group" aria-label="Grand Boule visualizations">
-            <span className="text-caption font-semibold text-foreground">Visualizations</span>
-            {VISUALIZATIONS.map(({ id, label }) => {
-                const expanded = openVisualizations.includes(id);
-                const collapseDisabled = id === 'piano' && pianoPreviewHeld;
-                return (
-                    <DawPluginChip
-                        key={id}
-                        size="sm"
-                        className="gap-1"
-                        aria-disabled={collapseDisabled || undefined}
-                        aria-expanded={expanded}
-                        aria-controls={`${visualizationId}-${id}`}
-                        onClick={() => {
-                            if (collapseDisabled) {
-                                return;
-                            }
-                            onToggleVisualization(id);
-                        }}
-                    >
-                        {label}
-                        <ChevronDown aria-hidden="true" className={expanded ? 'size-3 rotate-180' : 'size-3'} />
-                    </DawPluginChip>
-                );
-            })}
-        </Row>
-        <DawPluginMetricTile
-            compact
-            className="grand-boule-window"
-            label="WASM engine"
-            value={engineReady ? 'ready' : 'idle'}
-        />
+    <Row wrap gap={2} role="group" aria-label="Grand Boule visualizations">
+        <span className="text-caption font-semibold text-foreground">Visualizations</span>
+        {VISUALIZATIONS.map(({ id, label }) => {
+            const expanded = openVisualizations.includes(id);
+            const collapseDisabled = id === 'piano' && pianoPreviewHeld;
+            return (
+                <DawPluginChip
+                    key={id}
+                    size="sm"
+                    className="gap-1"
+                    aria-disabled={collapseDisabled || undefined}
+                    aria-expanded={expanded}
+                    aria-controls={`${visualizationId}-${id}`}
+                    onClick={() => {
+                        if (collapseDisabled) {
+                            return;
+                        }
+                        onToggleVisualization(id);
+                    }}
+                >
+                    {label}
+                    <ChevronDown aria-hidden="true" className={expanded ? 'size-3 rotate-180' : 'size-3'} />
+                </DawPluginChip>
+            );
+        })}
     </Row>
 );
 
