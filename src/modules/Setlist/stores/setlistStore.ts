@@ -212,7 +212,6 @@ export function projectSetlistCursor(
 export const setlistStore = createStore<SetlistState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'setlist', {
         isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) =>
-            currentValue.currentIndex !== nextValue.currentIndex &&
             currentValue.name === nextValue.name &&
             currentValue.autoAdvance === nextValue.autoAdvance &&
             currentValue.countInBars === nextValue.countInBars &&

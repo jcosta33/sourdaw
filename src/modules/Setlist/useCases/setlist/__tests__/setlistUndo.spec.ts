@@ -220,6 +220,14 @@ describe('setlist command undo/redo and CRDT persistence', () => {
         expect(setlistProjectRevisionStore.value).toBe(baselineDirtyRevision);
         expect(undoHistoryStore.value?.past).toEqual([]);
 
+        await goToItem(2);
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).toBe(baselineRevision);
+        expect(setlistProjectRevisionStore.value).toBe(baselineDirtyRevision);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+
         await previousItem();
         expect(setlistStore.value?.currentIndex).toBe(1);
         expect(countPendingAutomergeStorageWrites()).toBe(0);
