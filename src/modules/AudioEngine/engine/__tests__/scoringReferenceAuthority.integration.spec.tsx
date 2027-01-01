@@ -588,7 +588,7 @@ describe('Scoring Scala import through the production panel and shipped WASM', (
         ].join('\n');
         const { TunerPanel } = runtime.tuner;
         const { container } = render(<TunerPanel deviceId={DEVICE_ID} />);
-        expect(screen.getByText('12-TET (Standard)')).toBeVisible();
+        expect(screen.getByText('12-TET')).toBeVisible();
 
         const input = container.querySelector('input[type="file"]');
         if (!(input instanceof HTMLInputElement)) {
@@ -599,7 +599,6 @@ describe('Scoring Scala import through the production panel and shipped WASM', (
         fireEvent.change(input, { target: { files: [file] } });
 
         expect(await screen.findByText('Studio twelve with lowered E')).toBeVisible();
-        expect(screen.getByText('Microtonal')).toBeVisible();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 });
@@ -608,13 +607,13 @@ describe('Scoring Poly through the production panel and shipped WASM', () => {
     it('reports the played guitar strings and clears readings when Poly is disabled and reenabled', () => {
         const { TunerPanel } = runtime.tuner;
         render(<TunerPanel deviceId={DEVICE_ID} />);
-        const poly = screen.getByRole('button', { name: 'Poly display mode' });
-        const needle = screen.getByRole('button', { name: 'Needle display mode' });
+        const poly = screen.getByRole('tab', { name: 'Poly' });
+        const needle = screen.getByRole('tab', { name: 'Needle' });
 
         expect(feedPolyTone(82.41, 0.2).polyStrings).toEqual([]);
         fireEvent.click(poly);
         const display = screen.getByTestId('tuner-poly-display');
-        expect(poly).toHaveAttribute('aria-pressed', 'true');
+        expect(poly).toHaveAttribute('aria-selected', 'true');
 
         const lowCents = 12;
         const low = feedPolyTone(82.41 * 2 ** (lowCents / 1200), 3).polyStrings;

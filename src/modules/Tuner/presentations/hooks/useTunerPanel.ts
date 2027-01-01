@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
@@ -6,7 +6,7 @@ import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { A4_REFERENCE_PARAM_ID, DEFAULT_A4_REFERENCE_HZ } from '../../models/A4Reference';
 import { type DisplayMode } from '../../models/TunerState';
 import { getTunerState, tunerStore } from '../../stores/tunerStore';
-import { setA4Reference } from '../../useCases/setA4Reference';
+import { createA4ReferenceControl } from '../../useCases/createA4ReferenceControl';
 import { setDisplayMode } from '../../useCases/setDisplayMode';
 import { presentPitch } from '../views/presentPitch';
 
@@ -41,29 +41,39 @@ export function useTunerPanel(deviceId: string) {
     // producer polls via requestAnimationFrame, ~60/s on a 60 Hz display).
     const state = useStoreSelector(tunerStore, (instances) => instances?.[deviceId] ?? getTunerState(deviceId));
     const storedA4Reference = useStoreSelector(trackStore, (tracks) => selectA4Reference(tracks, deviceId));
-    // Held only for the duration of a knob drag. The transient half of
-    // `setA4Reference` deliberately writes the engine and not the project, so
-    // the device row does not move until release. The readout follows the
-    // engine during the drag, then resumes reading the project so undo and
-    // peer edits are reflected.
-    const [previewA4Reference, setPreviewA4Reference] = useState<number | null>(null);
+    // Held only for the duration of a knob drag. The transient half writes the
+    // engine and not the project, so the device row does not move until
+    // release. The readout follows the engine during the drag, then resumes
+    // reading the project so undo and peer edits are reflected.
+    const [previewA4Reference, setPreviewA4Reference] = useState<number | undefined>();
+    const [a4ControlState, setA4ControlState] = useState(() => ({
+        deviceId,
+        control: createA4ReferenceControl(deviceId, setPreviewA4Reference),
+    }));
+    if (a4ControlState.deviceId !== deviceId) {
+        setA4ControlState({
+            deviceId,
+            control: createA4ReferenceControl(deviceId, setPreviewA4Reference),
+        });
+    }
+    const a4Control = a4ControlState.control;
+
+    useEffect(() => a4Control.connect(), [a4Control]);
+
     const scaleImport = useTunerScaleImport(deviceId);
     const pitch = presentPitch(state);
     const a4Reference = previewA4Reference ?? storedA4Reference;
 
     const changeA4Reference = (value: number, isTransient?: boolean): void => {
-        // Whole hertz: the descriptor declares `a4_hz`
-        // continuous, so the panel is what quantises,
-        // and a fractional reference would land in the
+        // Whole hertz: the descriptor declares `a4_hz` continuous, so the panel
+        // is what quantises, and a fractional reference would land in the
         // project file.
         const hz = Math.round(value);
-        if (isTransient) {
-            setPreviewA4Reference(hz);
-            setA4Reference(deviceId, hz, true);
-            return;
-        }
-        setPreviewA4Reference(null);
-        setA4Reference(deviceId, hz, false);
+        a4Control.change(hz, isTransient);
+    };
+
+    const cancelA4Gesture = (): void => {
+        a4Control.cancel();
     };
 
     const changeDisplayMode = (mode: DisplayMode): void => {
@@ -74,8 +84,10 @@ export function useTunerPanel(deviceId: string) {
         state,
         pitch,
         a4Reference,
+        a4GestureAuthority: a4Control.gestureAuthority,
         scaleImport,
         changeA4Reference,
+        cancelA4Gesture,
         changeDisplayMode,
     };
 }

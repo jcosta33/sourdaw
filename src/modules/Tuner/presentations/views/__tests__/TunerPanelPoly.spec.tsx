@@ -32,6 +32,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     startFaustNote: vi.fn(),
     updateDeviceParam: vi.fn(),
     importScoringTuning: vi.fn(),
+    captureDeviceParameterRuntimeWriteAuthority: vi.fn(),
 }));
 
 import { tunerStore, updateTunerTelemetry } from '../../../stores/tunerStore';
@@ -65,7 +66,7 @@ describe('TunerPanel Poly display — engine telemetry to string rows', () => {
 
     function selectPolyMode(): void {
         render(<TunerPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Poly display mode' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Poly' }));
         polyDisplay = screen.getByTestId('tuner-poly-display');
     }
 
@@ -169,9 +170,9 @@ describe('TunerPanel Poly display — engine telemetry to string rows', () => {
     it('drives the engine poly tracker off and back on across mode switches', () => {
         render(<TunerPanel deviceId={DEVICE_ID} />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Poly display mode' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Needle display mode' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Poly display mode' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Poly' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Needle' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Poly' }));
 
         // Entering Poly arms the guitar string set and the tracker; leaving
         // disarms the tracker; re-entering re-arms both.
@@ -189,9 +190,9 @@ describe('TunerPanel Poly display — engine telemetry to string rows', () => {
     it('reflects the selected mode through the real setDisplayMode use case', () => {
         render(<TunerPanel deviceId={DEVICE_ID} />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Poly display mode' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Poly' }));
 
-        expect(screen.getByRole('button', { name: 'Poly display mode' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('tab', { name: 'Poly' })).toHaveAttribute('aria-selected', 'true');
         expect(tunerStore.value?.[DEVICE_ID]?.mode).toBe('poly');
     });
 });

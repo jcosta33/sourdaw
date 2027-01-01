@@ -13,7 +13,7 @@ import { cn } from '#/utils/Styles/cn';
 import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
-import { buildBipolarArc, buildUnipolarArc, knobFraction } from './knobArc';
+import { buildBipolarArc, buildOriginArc, buildUnipolarArc, knobFraction, type KnobScale } from './knobArc';
 import { KnobModulationHalos, type ModulationHalo } from './KnobModulationHalos';
 import { KnobReachArc, type KnobReach } from './KnobReachArc';
 import { KNOB_SIZES, type KnobSize } from './knobSizes';
@@ -35,6 +35,8 @@ export type RotaryKnobProps = {
     fineStep?: number;
     defaultValue?: number;
     bipolar?: boolean;
+    /** Value on `[min, max]` where the lit arc starts, for asymmetric center references. */
+    arcOrigin?: number;
     scale?: 'linear' | 'log';
     size?: KnobSize;
     className?: string;
@@ -114,7 +116,20 @@ const resolveArcColor = (arcColor: string | undefined, tone: Tone): string =>
 /** A custom property, so a render for a new `value` leaves the driven arc standing over it. */
 const DRIVEN_ARC = '--knob-driven-arc';
 
-function buildValueArc(normalized: number, { bipolar, color }: { bipolar: boolean; color: string }): string {
+function resolveOriginFraction(arcOrigin: number | undefined, range: KnobScale): number | undefined {
+    if (arcOrigin === undefined) {
+        return undefined;
+    }
+    return knobFraction(arcOrigin, range);
+}
+
+function buildValueArc(
+    normalized: number,
+    { bipolar, originFraction, color }: { bipolar: boolean; originFraction?: number; color: string }
+): string {
+    if (originFraction !== undefined) {
+        return buildOriginArc(normalized, originFraction, color);
+    }
     if (bipolar) {
         return buildBipolarArc(normalized, color);
     }
@@ -138,6 +153,7 @@ export const RotaryKnob = ({
     fineStep: fineStepProp,
     defaultValue = 50,
     bipolar = false,
+    arcOrigin,
     size = 'md',
     className,
     label,
@@ -464,7 +480,8 @@ export const RotaryKnob = ({
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
     const arcColorValue = resolveArcColor(arcColor, tone);
-    let arcBg = buildValueArc(normalized, { bipolar, color: arcColorValue });
+    const originFraction = resolveOriginFraction(arcOrigin, { min, max, scale });
+    let arcBg = buildValueArc(normalized, { bipolar, originFraction, color: arcColorValue });
     if (drivenValueRef) {
         arcBg = `var(${DRIVEN_ARC}, ${arcBg})`;
     }
@@ -481,10 +498,13 @@ export const RotaryKnob = ({
                     return;
                 }
                 const fraction = knobFraction(drivenValue, { min, max, scale });
-                well.style.setProperty(DRIVEN_ARC, buildValueArc(fraction, { bipolar, color: arcColorValue }));
+                well.style.setProperty(
+                    DRIVEN_ARC,
+                    buildValueArc(fraction, { bipolar, originFraction, color: arcColorValue })
+                );
             },
         }),
-        [arcColorValue, bipolar, max, min, scale]
+        [arcColorValue, bipolar, max, min, originFraction, scale]
     );
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));

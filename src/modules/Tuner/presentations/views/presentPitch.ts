@@ -1,7 +1,14 @@
 import type { TunerState } from '../../models/TunerState';
+import { classifyNeedleZone, formatSignedCents, type NeedleZone } from '../components/needleHistoryModel';
 
 // Match the detector's f32 acceptance comparison.
 const CONFIDENCE_FLOOR = Math.fround(0.3);
+
+const ZONE_COLOR_VARS: Record<NeedleZone, string> = {
+    tight: 'var(--color-device-scoring)',
+    usable: 'var(--color-part-amber)',
+    far: 'var(--color-part-red)',
+};
 
 function isEligible({ active, confidence, cents, frequency }: TunerState): boolean {
     return (
@@ -14,20 +21,11 @@ function isEligible({ active, confidence, cents, frequency }: TunerState): boole
     );
 }
 
-function describePitchTone(cents: number) {
-    const absolute = Math.abs(cents);
-    if (absolute <= 2) {
-        return {
-            direction: 'center',
-            toneColor: 'text-[var(--color-accent-mint)]',
-            centerGlow: 'rgba(52,220,160,0.18)',
-        };
+function describePitchDirection(cents: number): 'center' | 'sharp' | 'flat' {
+    if (Math.abs(cents) <= 2) {
+        return 'center';
     }
-    const direction = cents > 0 ? 'sharp' : 'flat';
-    if (absolute <= 10) {
-        return { direction, toneColor: 'text-[var(--color-state-warning)]', centerGlow: 'rgba(255,210,30,0.16)' };
-    }
-    return { direction, toneColor: 'text-[var(--color-state-danger)]', centerGlow: 'rgba(255,100,100,0.14)' };
+    return cents > 0 ? 'sharp' : 'flat';
 }
 
 export function presentPitch(state: TunerState) {
@@ -40,22 +38,23 @@ export function presentPitch(state: TunerState) {
             confidenceText,
             reliable: false as const,
             unavailableMessage: active ? 'Pitch uncertain' : 'Waiting for pitch',
-            toneColor: 'text-text-secondary',
-            centerGlow: 'rgba(255,255,255,0.06)',
+            zone: 'far' as NeedleZone,
+            zoneColor: 'var(--color-text-secondary)',
             centsText: '—',
             frequencyText: '—',
         };
     }
-    const { direction, toneColor, centerGlow } = describePitchTone(cents);
+    const zone = classifyNeedleZone(cents);
+    const direction = describePitchDirection(cents);
     const summary = `${noteName}${octave}, ${direction}`;
     const detail = direction === 'center' ? summary : `${summary} ${Math.abs(cents).toFixed(0)} cents`;
     return {
         alpha,
         confidenceText,
         reliable: true as const,
-        toneColor,
-        centerGlow,
-        centsText: `${cents >= 0 ? '+' : ''}${cents.toFixed(1)}`,
+        zone,
+        zoneColor: ZONE_COLOR_VARS[zone],
+        centsText: formatSignedCents(cents),
         frequencyText: `${frequency.toFixed(1)} Hz`,
         summary,
         detail,
