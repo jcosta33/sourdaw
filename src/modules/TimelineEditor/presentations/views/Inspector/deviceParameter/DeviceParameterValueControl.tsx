@@ -134,8 +134,12 @@ const SliderValueControl = ({ param, value, mapping, startGesture }: RangeMappin
         >
             <BipolarSlider
                 value={mapping.mappedValue}
-                onValueChange={(nextValue) => mapping.applyValue(nextValue, { isTransient: true, recordingSample: true })}
-                onValueCommit={(nextValue) => mapping.applyValue(nextValue, { isTransient: false, recordingSample: false })}
+                onValueChange={(nextValue) =>
+                    mapping.applyValue(nextValue, { isTransient: true, recordingSample: true })
+                }
+                onValueCommit={(nextValue) =>
+                    mapping.applyValue(nextValue, { isTransient: false, recordingSample: false })
+                }
                 min={mapping.min}
                 max={mapping.max}
                 step={mapping.mappedStep}
