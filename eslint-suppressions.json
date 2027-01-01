@@ -238,25 +238,6 @@
       "count": 3
     }
   },
-  "src/modules/Crust/presentations/components/CrustGainStrip.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/modules/Crust/presentations/components/CrustWaveformDisplay.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 6
-    },
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/modules/Crust/presentations/hooks/useCrustParameterGesture.ts": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 1

@@ -1222,7 +1222,6 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelMorphSections.tsx', readable: 0 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelParts.tsx', readable: 0 },
     { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 13, readable: 10 },
-    { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
     { file: 'src/modules/Crust/presentations/components/CrustDetectorSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Crust/presentations/components/CrustKnob.tsx', readable: 0 },
     { file: 'src/modules/Crust/presentations/components/CrustSaturationSection.tsx', declared: 2, readable: 2 },
