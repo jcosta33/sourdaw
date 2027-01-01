@@ -110,11 +110,7 @@ function nextFocusedKey(currentKey: number, key: string): number | null {
     return null;
 }
 
-function beginPointerPreview(
-    refs: HoldRefs,
-    svg: SVGSVGElement | null,
-    event: ReactPointerEvent<SVGSVGElement>
-): void {
+function beginPointerPreview(refs: HoldRefs, svg: SVGSVGElement | null, event: ReactPointerEvent<SVGSVGElement>): void {
     if (refs.pointerGestures.has(event.pointerId) || svg === null) {
         return;
     }
@@ -260,17 +256,7 @@ export function useVerticalKeyboardPreview({
         };
     }, [deviceId]);
 
-    const handlers = buildPreviewHandlers({
-        holdRefs,
-        svgRef,
-        focusedKey,
-        setFocusedKey,
-        setKeyboardFocused,
-    });
+    const handlers = buildPreviewHandlers({ holdRefs, svgRef, focusedKey, setFocusedKey, setKeyboardFocused });
 
-    return {
-        focusedKey,
-        keyboardFocused,
-        ...handlers,
-    };
+    return { focusedKey, keyboardFocused, ...handlers };
 }
