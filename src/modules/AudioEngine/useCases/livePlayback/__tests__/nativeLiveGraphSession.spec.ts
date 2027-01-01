@@ -4784,7 +4784,10 @@ async function setupDenseLoopScenario(
         expect(stale.outcome).toBe('declined');
         expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore);
         expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
-        blockMaterial = followup === 'seek-during-material' || followup === 'root-during-material' || followup === 'external-during-material';
+        blockMaterial =
+            followup === 'seek-during-material' ||
+            followup === 'root-during-material' ||
+            followup === 'external-during-material';
         const pending = updateNativeLiveGraphSessionTransportMaps({
             transportMaps: next,
             preparedExternalEligibility: followup === 'external-missing' ? undefined : () => externalCurrent,
