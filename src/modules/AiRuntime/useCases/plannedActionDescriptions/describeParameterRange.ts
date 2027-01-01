@@ -1,3 +1,4 @@
+import { getPluginById } from '#/modules/Arrangement/useCases';
 import { formatDecibels } from '#/utils/audioLevelLaw';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -44,24 +45,59 @@ function describeRamps(payload: ParameterRangePayload): string {
     return `ramping in over ${String(rampIn)} and out over ${String(rampOut)} beats`;
 }
 
+function formatDeviceParameterName(
+    parameterId: string,
+    context: ProjectContext,
+    actions: readonly AppAction[] | undefined
+): string {
+    const separatorIndex = parameterId.indexOf(':');
+    const deviceId = separatorIndex > 0 ? parameterId.slice(0, separatorIndex) : '';
+    const paramId = separatorIndex > 0 ? parameterId.slice(separatorIndex + 1) : '';
+    if (!deviceId || !paramId) {
+        return 'device parameter';
+    }
+    const existingDevice = context.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
+    if (existingDevice) {
+        const deviceName = existingDevice.name ?? getPluginById(existingDevice.type)?.name ?? existingDevice.type;
+        const paramName =
+            existingDevice.parameters?.find((parameter) => parameter.id === paramId)?.name ??
+            getPluginById(existingDevice.type)?.parameters.find((parameter) => parameter.id === paramId)?.name ??
+            paramId;
+        return `device "${deviceName}" parameter "${paramName}"`;
+    }
+    const createdDevice = actions?.find(
+        (candidate) => candidate.type === 'addDevice' && candidate.payload.deviceId === deviceId
+    );
+    if (createdDevice?.type === 'addDevice') {
+        const descriptor = getPluginById(createdDevice.payload.deviceType);
+        const deviceName = descriptor?.name ?? createdDevice.payload.deviceType;
+        const paramName = descriptor?.parameters.find((parameter) => parameter.id === paramId)?.name ?? paramId;
+        return `device "${deviceName}" parameter "${paramName}"`;
+    }
+    return 'device parameter';
+}
+
 function formatParameterName(
     parameterId: string,
     context: ProjectContext,
     actions: readonly AppAction[] | undefined
 ): string {
-    if (!parameterId.startsWith('send:')) {
-        return parameterId;
+    if (parameterId.startsWith('send:')) {
+        const busId = parameterId.slice('send:'.length);
+        const existingBus = formatContextTrackName(busId, context);
+        if (existingBus !== null) {
+            return `send to "${existingBus}"`;
+        }
+        const createdBus = actions?.find((action) => action.type === 'createBus' && action.payload.busId === busId);
+        if (createdBus?.type === 'createBus') {
+            return `send to "${createdBus.payload.name}"`;
+        }
+        return 'send to bus';
     }
-    const busId = parameterId.slice('send:'.length);
-    const existingBus = formatContextTrackName(busId, context);
-    if (existingBus !== null) {
-        return `send to "${existingBus}"`;
+    if (parameterId.includes(':')) {
+        return formatDeviceParameterName(parameterId, context, actions);
     }
-    const createdBus = actions?.find((action) => action.type === 'createBus' && action.payload.busId === busId);
-    if (createdBus?.type === 'createBus') {
-        return `send to "${createdBus.payload.name}"`;
-    }
-    return 'send to bus';
+    return parameterId;
 }
 
 export function describeParameterRange(

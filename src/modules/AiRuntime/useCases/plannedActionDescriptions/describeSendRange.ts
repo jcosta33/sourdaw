@@ -14,7 +14,7 @@ export function describeSendRange(
         const target = trackName ? `"${trackName}"` : 'track';
         return `${target} ${String(send.level)}→${String(lowered)}`;
     });
-    const busName = action.payload.busName ?? formatContextTrackName(action.payload.busId, context) ?? 'bus';
+    const busName = formatContextTrackName(action.payload.busId, context) ?? action.payload.busName ?? 'bus';
     const range =
         action.payload.startBeat === undefined || action.payload.endBeat === undefined
             ? action.payload.sectionName

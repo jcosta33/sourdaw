@@ -25,6 +25,6 @@ export function describeExactSendAutomation(
                 `"${range.sectionName}" ramp beats ${String(range.automationStartBeat)}–${String(range.endBeat)}`
         )
         .join(', ');
-    const busName = action.payload.busName ?? formatContextTrackName(action.payload.busId, context) ?? 'bus';
+    const busName = formatContextTrackName(action.payload.busId, context) ?? action.payload.busName ?? 'bus';
     return `Automate sends to "${busName}" over the final ${String(action.payload.tailBars)} bars: ${targets}; ${ranges}; restore base levels at each section end`;
 }

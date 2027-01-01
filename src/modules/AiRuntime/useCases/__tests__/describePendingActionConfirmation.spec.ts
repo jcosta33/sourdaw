@@ -314,4 +314,202 @@ describe('describePendingActionConfirmation', () => {
         ]);
         expect(result.content).not.toMatch(/\b(?:track|clip|device)-[a-z0-9-]+/iu);
     });
+
+    it('resolves device automation parameters without leaking raw device ids and falls back safely', () => {
+        const deviceAutomationContext: ProjectContext = {
+            ...context,
+            tracks: [
+                {
+                    id: 'track-synth',
+                    name: 'Lead Synth',
+                    kind: 'midi',
+                    muted: false,
+                    soloed: false,
+                    soloSafe: false,
+                    armed: false,
+                    gain: 1,
+                    pan: 0,
+                    automationMode: 'read',
+                    outputId: 'master',
+                    clipCount: 0,
+                    deviceCount: 1,
+                    clips: [],
+                    devices: [
+                        {
+                            id: 'dev-eq-1',
+                            type: 'builtin-eq',
+                            name: 'Warm EQ',
+                            bypassed: false,
+                            parameters: [
+                                {
+                                    id: 'eq-high-freq',
+                                    name: 'High Freq',
+                                    type: 'float',
+                                    value: 4000,
+                                    minValue: 1000,
+                                    maxValue: 16000,
+                                    unit: 'Hz',
+                                },
+                            ],
+                        },
+                    ],
+                    sends: [],
+                },
+            ],
+        };
+
+        const result = describePendingActionConfirmation({
+            actions: [
+                {
+                    type: 'automateParameterRange',
+                    payload: {
+                        trackId: 'track-synth',
+                        parameterId: 'dev-eq-1:eq-high-freq',
+                        range: { section: 'Chorus' },
+                        value: 8000,
+                    },
+                },
+                {
+                    type: 'automateParameterRange',
+                    payload: {
+                        trackId: 'track-synth',
+                        parameterId: 'dev-missing-9:cutoff',
+                        range: { section: 'Verse' },
+                        value: 1200,
+                    },
+                },
+            ],
+            context: deviceAutomationContext,
+            prompt: 'automate synth filter and eq',
+        });
+
+        expect(result.actionLabels).toEqual([
+            'Automate track "Lead Synth" device "Warm EQ" parameter "High Freq" at 8000 across "Chorus", with no ramps; the curve outside the range is unchanged',
+            'Automate track "Lead Synth" device parameter at 1200 across "Verse", with no ramps; the curve outside the range is unchanged',
+        ]);
+        expect(result.content).not.toContain('dev-eq-1');
+        expect(result.content).not.toContain('dev-missing-9');
+        expect(result.content).not.toContain('track-synth');
+    });
+
+    it('disambiguates duplicate bus names in send automation even when payload.busName is populated', () => {
+        const duplicateBusContext: ProjectContext = {
+            ...context,
+            tracks: [
+                {
+                    id: 'track-vox',
+                    name: 'Lead Vocal',
+                    kind: 'audio',
+                    muted: false,
+                    soloed: false,
+                    soloSafe: false,
+                    armed: false,
+                    gain: 1,
+                    pan: 0,
+                    automationMode: 'read',
+                    outputId: 'master',
+                    clipCount: 0,
+                    deviceCount: 0,
+                    clips: [],
+                    devices: [],
+                    sends: [
+                        { busId: 'bus-reverb-a', level: 0.5, preFader: false },
+                        { busId: 'bus-reverb-b', level: 0.25, preFader: false },
+                    ],
+                },
+                {
+                    id: 'bus-reverb-a',
+                    name: 'Hall Reverb',
+                    kind: 'bus',
+                    muted: false,
+                    soloed: false,
+                    soloSafe: false,
+                    armed: false,
+                    gain: 1,
+                    pan: 0,
+                    automationMode: 'read',
+                    outputId: 'master',
+                    clipCount: 0,
+                    deviceCount: 0,
+                    clips: [],
+                    devices: [],
+                    sends: [],
+                },
+                {
+                    id: 'bus-reverb-b',
+                    name: 'Hall Reverb',
+                    kind: 'bus',
+                    muted: false,
+                    soloed: false,
+                    soloSafe: false,
+                    armed: false,
+                    gain: 1,
+                    pan: 0,
+                    automationMode: 'read',
+                    outputId: 'master',
+                    clipCount: 0,
+                    deviceCount: 0,
+                    clips: [],
+                    devices: [],
+                    sends: [],
+                },
+            ],
+        };
+
+        const result = describePendingActionConfirmation({
+            actions: [
+                {
+                    type: 'automateSendRanges',
+                    payload: {
+                        trackIds: ['track-vox'],
+                        busId: 'bus-reverb-b',
+                        busName: 'Hall Reverb',
+                        sectionIds: ['section-chorus'],
+                        tailBars: 2,
+                        targetLevelDb: -6,
+                        ranges: [
+                            {
+                                sectionId: 'section-chorus',
+                                sectionName: 'Chorus',
+                                startBeat: 16,
+                                endBeat: 32,
+                                automationStartBeat: 24,
+                            },
+                        ],
+                        expectedTracks: [
+                            {
+                                trackId: 'track-vox',
+                                trackName: 'Lead Vocal',
+                                frozen: false,
+                                automationMode: 'read',
+                                sendLevel: 0.25,
+                                sendPreFader: false,
+                            },
+                        ],
+                    },
+                },
+                {
+                    type: 'automateSendRange',
+                    payload: {
+                        trackIds: ['track-vox'],
+                        busId: 'bus-reverb-a',
+                        busName: 'Hall Reverb',
+                        sectionName: 'Verse',
+                        startBeat: 0,
+                        endBeat: 16,
+                        reductionDb: 3,
+                        expectedSends: [{ trackId: 'track-vox', level: 0.5, preFader: false }],
+                    },
+                },
+            ],
+            context: duplicateBusContext,
+            prompt: 'automate hall reverb sends',
+        });
+
+        expect(result.actionLabels[0]).toContain('Automate sends to "Hall Reverb (track 3)"');
+        expect(result.actionLabels[1]).toContain('Lower sends to "Hall Reverb (track 2)"');
+        expect(result.content).not.toContain('bus-reverb-a');
+        expect(result.content).not.toContain('bus-reverb-b');
+        expect(result.content).not.toContain('section-chorus');
+    });
 });
