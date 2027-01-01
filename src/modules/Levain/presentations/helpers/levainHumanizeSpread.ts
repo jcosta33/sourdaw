@@ -22,6 +22,7 @@ export function humanizeRandom(seed: number): () => number {
 }
 
 type LaneSpec = {
+    slot: 0 | 1 | 2 | 3;
     name: string;
     /** The knob's value and the most it can be set to, in the lane's unit. */
     most: number;
@@ -30,21 +31,23 @@ type LaneSpec = {
     digits: number;
 };
 
+type NoteDraws = readonly [number, number, number, number];
+
 function laneSpecs({ timingMaxMs, tuningMaxCents, dynamicMax, vibratoVarMax }: HumanizeConfig): LaneSpec[] {
     return [
-        { name: 'Timing', most: timingMaxMs, range: 25, unit: ' ms', digits: 1 },
-        { name: 'Tuning', most: tuningMaxCents, range: 10, unit: ' ct', digits: 1 },
-        { name: 'Loudness', most: dynamicMax * 100, range: 15, unit: '%', digits: 0 },
-        { name: 'Vibrato', most: vibratoVarMax * 100, range: 30, unit: '%', digits: 0 },
+        { slot: 0, name: 'Timing', most: timingMaxMs, range: 25, unit: ' ms', digits: 1 },
+        { slot: 1, name: 'Tuning', most: tuningMaxCents, range: 10, unit: ' ct', digits: 1 },
+        { slot: 2, name: 'Loudness', most: dynamicMax * 100, range: 15, unit: '%', digits: 0 },
+        { slot: 3, name: 'Vibrato', most: vibratoVarMax * 100, range: 30, unit: '%', digits: 0 },
     ];
 }
 
-function exampleDraws(lanes: number): number[][] {
+function exampleDraws(): NoteDraws[] {
     const next = humanizeRandom(SEED);
     for (let skipped = 0; skipped < SKIPPED; skipped += 1) {
         next();
     }
-    return Array.from({ length: NOTES }, () => Array.from({ length: lanes }, () => next()));
+    return Array.from({ length: NOTES }, (): NoteDraws => [next(), next(), next(), next()]);
 }
 
 /**
@@ -61,18 +64,18 @@ export function buildLevainHumanizeSpread({
     config: HumanizeConfig;
 }) {
     const specs = laneSpecs(config);
-    const draws = exampleDraws(specs.length);
+    const draws = exampleDraws();
     const left = LEFT;
     const right = width - SIDE_ROOM;
     const laneHeight = (height - 2 * EDGE) / specs.length;
     const half = (laneHeight - LANE_GAP) / 2;
     const step = (right - left) / NOTES;
 
-    const lanes = specs.map(({ name, most, range, unit, digits }, index) => {
-        const middle = EDGE + laneHeight * (index + 0.5);
+    const lanes = specs.map(({ slot, name, most, range, unit, digits }) => {
+        const middle = EDGE + laneHeight * (slot + 0.5);
         const limit = most * config.amount;
         const rise = (value: number): number => (value / range) * half;
-        const errors = draws.map((note) => note[index] * limit);
+        const errors = draws.map((note) => note[slot] * limit);
         const bars = errors.map((error, note) => {
             const x = (left + (note + 0.5) * step).toFixed(1);
             return `M ${x} ${middle} V ${(middle - rise(error)).toFixed(1)}`;
