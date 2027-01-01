@@ -4,7 +4,8 @@ import { recordingMetaFileName, type RecordingTakeMetadata } from '../../models/
 
 /** Persist crash-recovery metadata beside the take's OPFS PCM file. */
 export async function writeRecordingTakeMetadata(meta: RecordingTakeMetadata): Promise<void> {
-    const storage: Partial<StorageManager> | undefined = typeof navigator === 'undefined' ? undefined : navigator.storage;
+    const storage: Partial<StorageManager> | undefined =
+        typeof navigator === 'undefined' ? undefined : navigator.storage;
     if (!storage || typeof storage.getDirectory !== 'function') {
         return;
     }

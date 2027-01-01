@@ -384,6 +384,78 @@ function createCaptureClockObserver(
     );
 }
 
+function buildManualRecoveryMetadata(
+    anchorBeat: number | undefined,
+    trackName: string,
+    latencySeconds: number
+): NonNullable<Parameters<typeof startAudioRecording>[3]>['recoveryMetadata'] {
+    const transport = getTransportState();
+    let startBeat = anchorBeat ?? transport?.playheadPosition ?? 0;
+    if (transport && !transport.isPlaying && anchorBeat === undefined) {
+        startBeat = resolveRollStartBeat(transport, timeSignatureMapStore.value?.changes ?? []);
+    }
+    return {
+        projectId: getSettledProjectId() ?? null,
+        trackName,
+        startBeat,
+        latencySeconds,
+    };
+}
+
+function startManualTrackCapture(input: {
+    owner: ReturnType<typeof createCaptureOwner>;
+    startToken: number;
+    anchorBeat: number | undefined;
+    ctx: AudioContext;
+    transportHold: TransportHold;
+    captureClocks: ReturnType<typeof createManualCaptureClocks>;
+    getClips: () => ReturnType<typeof startRecording>;
+    getAdmission: () => { changes: TempoChange[]; tempo: number };
+    stillOwnsCaptureRoot: () => boolean;
+}): Promise<boolean> {
+    const {
+        owner,
+        startToken,
+        anchorBeat,
+        ctx,
+        transportHold,
+        captureClocks,
+        getClips,
+        getAdmission,
+        stillOwnsCaptureRoot,
+    } = input;
+    const { track, captureClock, totalLatencySec } = owner;
+    return startAudioRecording(
+        track.id,
+        (result) => {
+            captureClock.readStart = null;
+            captureClocks.remove(track.id);
+            const admission = getAdmission();
+            completeManualRecording({
+                result,
+                recClip: getClips().find((clip) => clip.trackId === track.id),
+                totalLatencySec,
+                transportHold,
+                captureClock,
+                admissionChanges: admission.changes,
+                admissionTempo: admission.tempo,
+                nowContextSeconds: ctx.currentTime,
+                stillOwnsCaptureRoot,
+            });
+        },
+        track.inputId,
+        createCaptureClockObserver(
+            captureClock,
+            startToken,
+            () =>
+                stillOwnsCaptureRoot() &&
+                !captureClock.nativeOwned &&
+                captureClocks.nativeClock.read(ctx).carrier === 'browser',
+            buildManualRecoveryMetadata(anchorBeat, track.name, totalLatencySec)
+        )
+    );
+}
+
 async function beginActualRecording(
     startToken: number,
     anchorBeat: number | undefined,
@@ -410,47 +482,19 @@ async function beginActualRecording(
         createCaptureOwner(track, captureClocks, transportHold, totalHardwareLatencySec)
     );
     captureClocks.register();
-    const transport = getTransportState();
-    const projectId = getSettledProjectId() ?? null;
-    let recoveryStartBeat = anchorBeat ?? transport?.playheadPosition ?? 0;
-    if (transport && !transport.isPlaying && anchorBeat === undefined) {
-        recoveryStartBeat = resolveRollStartBeat(transport, timeSignatureMapStore.value?.changes ?? []);
-    }
-    const recordingStarts = captureOwners.map(({ track, captureClock, totalLatencySec }) => {
-        return startAudioRecording(
-            track.id,
-            (result) => {
-                captureClock.readStart = null;
-                captureClocks.remove(track.id);
-                completeManualRecording({
-                    result,
-                    recClip: clips.find((clip) => clip.trackId === track.id),
-                    totalLatencySec,
-                    transportHold,
-                    captureClock,
-                    admissionChanges,
-                    admissionTempo,
-                    nowContextSeconds: ctx.currentTime,
-                    stillOwnsCaptureRoot,
-                });
-            },
-            track.inputId,
-            createCaptureClockObserver(
-                captureClock,
-                startToken,
-                () =>
-                    stillOwnsCaptureRoot() &&
-                    !captureClock.nativeOwned &&
-                    captureClocks.nativeClock.read(ctx).carrier === 'browser',
-                {
-                    projectId,
-                    trackName: track.name,
-                    startBeat: recoveryStartBeat,
-                    latencySeconds: totalLatencySec,
-                }
-            )
-        );
-    });
+    const recordingStarts = captureOwners.map((owner) =>
+        startManualTrackCapture({
+            owner,
+            startToken,
+            anchorBeat,
+            ctx,
+            transportHold,
+            captureClocks,
+            getClips: () => clips,
+            getAdmission: () => ({ changes: admissionChanges, tempo: admissionTempo }),
+            stillOwnsCaptureRoot,
+        })
+    );
 
     if (recordingStarts.length > 0) {
         const starts = await Promise.allSettled(recordingStarts);

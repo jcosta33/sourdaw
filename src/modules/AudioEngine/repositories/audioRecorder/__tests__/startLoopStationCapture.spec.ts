@@ -5,11 +5,7 @@ import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingL
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
-import {
-    parseRecordingTempId,
-    recordingLockName,
-    recordingMetaFileName,
-} from '../../../models/RecordingRecovery';
+import { parseRecordingTempId, recordingLockName, recordingMetaFileName } from '../../../models/RecordingRecovery';
 import {
     publishInvalidRecordingInput,
     storeRecordingCorrectedQuanta,

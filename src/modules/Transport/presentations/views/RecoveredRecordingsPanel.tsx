@@ -59,9 +59,7 @@ const RecoveredRecordingRow = ({
     return (
         <li>
             <p className="break-words text-[13px] leading-[18px]">{trackLabel}</p>
-            <p className="text-caption leading-[15px] text-text-secondary">
-                {`${positionLabel} · ${durationLabel}`}
-            </p>
+            <p className="text-caption leading-[15px] text-text-secondary">{`${positionLabel} · ${durationLabel}`}</p>
             <div className="mt-2 flex gap-2">
                 <Button
                     size="sm"

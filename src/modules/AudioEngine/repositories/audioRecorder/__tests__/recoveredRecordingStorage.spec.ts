@@ -150,7 +150,8 @@ function makeAudioContext(): AudioContext {
                 numberOfChannels: channels,
                 sampleRate,
                 getChannelData: (channel: number) => data[channel]!,
-                copyToChannel: (source: Float32Array, channel: number, offset = 0) => data[channel]!.set(source, offset),
+                copyToChannel: (source: Float32Array, channel: number, offset = 0) =>
+                    data[channel]!.set(source, offset),
             } as AudioBuffer;
         }),
     } as unknown as AudioContext;
@@ -255,7 +256,12 @@ describe('recoveredRecordingStorage', () => {
             expect(unsavedTakes.map((take) => take.takeId)).toEqual(['take-unsaved']);
 
             const allTakes = await listRecoverableRecordings();
-            expect(allTakes.map((take) => take.takeId)).toEqual(['take-other-proj', 'take-newer', 'take-unsaved', 'take-older']);
+            expect(allTakes.map((take) => take.takeId)).toEqual([
+                'take-other-proj',
+                'take-newer',
+                'take-unsaved',
+                'take-older',
+            ]);
         } finally {
             await releaseOtherTabLock();
         }

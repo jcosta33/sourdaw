@@ -46,7 +46,8 @@ async function removeEntriesAndReleaseLock(
     tempFile: string,
     releaseTakeLock: (() => Promise<void>) | null
 ): Promise<void> {
-    const storage: Partial<StorageManager> | undefined = typeof navigator === 'undefined' ? undefined : navigator.storage;
+    const storage: Partial<StorageManager> | undefined =
+        typeof navigator === 'undefined' ? undefined : navigator.storage;
     try {
         if (storage && typeof storage.getDirectory === 'function') {
             const root = await storage.getDirectory();

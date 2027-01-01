@@ -67,7 +67,8 @@ export async function readRecoveredRecordingPcm(
     if (recordingTempFilesBeingRead.has(take.tempFile)) {
         return null;
     }
-    const storage: Partial<StorageManager> | undefined = typeof navigator === 'undefined' ? undefined : navigator.storage;
+    const storage: Partial<StorageManager> | undefined =
+        typeof navigator === 'undefined' ? undefined : navigator.storage;
     if (!storage || typeof storage.getDirectory !== 'function') {
         return null;
     }

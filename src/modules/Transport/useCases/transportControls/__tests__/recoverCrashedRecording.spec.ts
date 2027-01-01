@@ -219,16 +219,17 @@ describe('recoverCrashedRecording and tracking', () => {
         const buffer = makeDecodedBuffer(2); // 4 beats at 120 BPM
         vi.mocked(readRecoveredRecordingPcm).mockResolvedValue({ buffer, frameCount: 96_000 });
         vi.mocked(commitRecording).mockImplementationOnce(async (clip) => {
-            trackStore.update((current) =>
-                current
-                    ? {
-                          ...current,
-                          tracks: current.tracks.map((track) =>
-                              track.id === clip.trackId ? { ...track, clips: [...track.clips, clip] } : track
-                          ),
-                      }
-                    : current
-            );
+            trackStore.update((current) => {
+                if (!current) {
+                    return current;
+                }
+                return {
+                    ...current,
+                    tracks: current.tracks.map((track) =>
+                        track.id === clip.trackId ? { ...track, clips: [...track.clips, clip] } : track
+                    ),
+                };
+            });
         });
 
         const ok = await recoverCrashedRecording(take.takeId);
@@ -353,16 +354,17 @@ describe('recoverCrashedRecording and tracking', () => {
             frameCount: 96_000,
         });
         vi.mocked(commitRecording).mockImplementationOnce(async (clip) => {
-            trackStore.update((current) =>
-                current
-                    ? {
-                          ...current,
-                          tracks: current.tracks.map((track) =>
-                              track.id === clip.trackId ? { ...track, clips: [...track.clips, clip] } : track
-                          ),
-                      }
-                    : current
-            );
+            trackStore.update((current) => {
+                if (!current) {
+                    return current;
+                }
+                return {
+                    ...current,
+                    tracks: current.tracks.map((track) =>
+                        track.id === clip.trackId ? { ...track, clips: [...track.clips, clip] } : track
+                    ),
+                };
+            });
         });
         vi.mocked(ensureCachedAudioBuffersDurable).mockRejectedValueOnce(new Error('disk full'));
 

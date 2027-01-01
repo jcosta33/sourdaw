@@ -61,6 +61,15 @@ type PreparedOverdubTake = {
     mixed: AudioBuffer;
 };
 
+function buildOverdubRecoveryMetadata(trackName: string, playbackDelay: number) {
+    return {
+        projectId: getSettledProjectId() ?? null,
+        trackName,
+        startBeat: transportStore.value?.playheadPosition ?? 0,
+        latencySeconds: playbackDelay,
+    };
+}
+
 export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCapture })(
     ({ startCapture }) =>
         function beginLoopStationOverdub(slot: LoopSlot, feedback: number): void {
@@ -98,12 +107,7 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
                     trackId: slot.trackId,
                     inputId: track.inputId,
                     prepareLivePreview: preview.prepare,
-                    recoveryMetadata: {
-                        projectId: getSettledProjectId() ?? null,
-                        trackName: track.name,
-                        startBeat: transportStore.value?.playheadPosition ?? 0,
-                        latencySeconds: playbackDelay,
-                    },
+                    recoveryMetadata: buildOverdubRecoveryMetadata(track.name, playbackDelay),
                 });
                 observeOverdub({
                     slotId: slot.id,

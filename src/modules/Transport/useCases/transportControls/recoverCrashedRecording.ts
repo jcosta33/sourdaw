@@ -172,7 +172,10 @@ async function commitToExistingAudioTrack(input: {
     });
 }
 
-function computeRecoveryBeatSpan(rawStartBeat: number, durationSeconds: number): { startBeat: number; endBeat: number } {
+function computeRecoveryBeatSpan(
+    rawStartBeat: number,
+    durationSeconds: number
+): { startBeat: number; endBeat: number } {
     const startBeat = Math.max(0, Number.isFinite(rawStartBeat) ? rawStartBeat : 0);
     const endBeat = Math.max(
         startBeat + 1,
@@ -217,7 +220,10 @@ export async function recoverCrashedRecording(takeId: string): Promise<boolean> 
         return false;
     }
     if (!stillOwnsRoot()) {
-        notifyUser('The project changed while loading the unfinished recording; it was kept for later recovery.', 'warning');
+        notifyUser(
+            'The project changed while loading the unfinished recording; it was kept for later recovery.',
+            'warning'
+        );
         return false;
     }
 

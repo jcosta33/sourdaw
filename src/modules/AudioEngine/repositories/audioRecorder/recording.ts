@@ -366,7 +366,8 @@ async function cleanupFailedStart(input: {
 }
 
 async function cleanupAbortedRecoveryMetadata(takeId: string, releaseTakeLock: () => Promise<void>): Promise<void> {
-    const storage: Partial<StorageManager> | undefined = typeof navigator === 'undefined' ? undefined : navigator.storage;
+    const storage: Partial<StorageManager> | undefined =
+        typeof navigator === 'undefined' ? undefined : navigator.storage;
     try {
         if (storage && typeof storage.getDirectory === 'function') {
             const root = await storage.getDirectory();

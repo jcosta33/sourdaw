@@ -52,7 +52,8 @@ async function inspectRecoverableTake(
  * Active takes in this tab or any other tab holding the Web Lock are excluded.
  */
 export async function listRecoverableRecordings(projectId?: string | null): Promise<RecoverableRecordingTake[]> {
-    const storage: Partial<StorageManager> | undefined = typeof navigator === 'undefined' ? undefined : navigator.storage;
+    const storage: Partial<StorageManager> | undefined =
+        typeof navigator === 'undefined' ? undefined : navigator.storage;
     if (!storage || typeof storage.getDirectory !== 'function') {
         return [];
     }

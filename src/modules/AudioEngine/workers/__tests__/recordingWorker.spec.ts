@@ -1203,10 +1203,12 @@ describe('recordingWorker SyncAccessHandle crash durability', () => {
             if (this.closed) {
                 throw new Error('SyncAccessHandle already closed');
             }
-            const bytes =
-                input instanceof ArrayBuffer
-                    ? new Uint8Array(input)
-                    : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            let bytes: Uint8Array;
+            if (input instanceof ArrayBuffer) {
+                bytes = new Uint8Array(input);
+            } else {
+                bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            }
             if (this.shortWriteBytes !== null) {
                 return this.shortWriteBytes;
             }

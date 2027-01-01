@@ -76,13 +76,14 @@ async function isRecoverablePcmEntry(
     }
 }
 
-async function sweepPcmEntry(
-    root: FileSystemDirectoryHandle,
-    name: string,
-    handle: FileSystemFileHandle,
-    takeId: string,
-    removed: string[]
-): Promise<void> {
+async function sweepPcmEntry(input: {
+    root: FileSystemDirectoryHandle;
+    name: string;
+    handle: FileSystemFileHandle;
+    takeId: string;
+    removed: string[];
+}): Promise<void> {
+    const { root, name, handle, takeId, removed } = input;
     if (isHeldRecordingName(name)) {
         return;
     }
@@ -140,7 +141,8 @@ async function sweepOrphanMetaEntry(
 }
 
 async function sweep(): Promise<string[]> {
-    const storage: Partial<StorageManager> | undefined = typeof navigator === 'undefined' ? undefined : navigator.storage;
+    const storage: Partial<StorageManager> | undefined =
+        typeof navigator === 'undefined' ? undefined : navigator.storage;
     if (!storage || typeof storage.getDirectory !== 'function') {
         return [];
     }
@@ -157,7 +159,7 @@ async function sweep(): Promise<string[]> {
         }
         const pcmId = parseRecordingTempId(name);
         if (pcmId !== null) {
-            await sweepPcmEntry(root, name, handle, pcmId, removed);
+            await sweepPcmEntry({ root, name, handle, takeId: pcmId, removed });
             continue;
         }
         const crswapId = parseRecordingCrswapId(name);
