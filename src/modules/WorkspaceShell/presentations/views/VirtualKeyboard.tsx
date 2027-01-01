@@ -24,10 +24,15 @@
  * - Routes through triggerLiveNoteOn/Off use cases → same path as a physical MIDI controller.
  */
 
-import { type ReactElement, useRef } from 'react';
+import { type ReactElement, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row } from '#/components/layout';
+import {
+    currentKeyboardLayoutMap,
+    loadKeyboardLayoutMap,
+    subscribeKeyboardLayoutMap,
+} from '#/infra/keyboardLayout/keyboardLayoutMap';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
@@ -45,6 +50,8 @@ type VirtualKeyboardProps = {
     onClose?: () => void;
 };
 
+const getServerKeyboardLayoutMap = (): null => null;
+
 const selectSelectedTrackColor = (state: TrackStoreState | null): string | null => {
     if (state === null) {
         return null;
@@ -58,6 +65,22 @@ export const VirtualKeyboard = ({ onClose }: VirtualKeyboardProps): ReactElement
     const octave = workspace.virtualKeyboardOctave;
     const velocity = workspace.virtualKeyboardVelocity;
     const trackColor = useStoreSelector(trackStore, selectSelectedTrackColor);
+    const layoutMap = useSyncExternalStore(
+        subscribeKeyboardLayoutMap,
+        currentKeyboardLayoutMap,
+        getServerKeyboardLayoutMap
+    );
+
+    useEffect(() => {
+        const refreshLayout = (): void => {
+            void loadKeyboardLayoutMap();
+        };
+        refreshLayout();
+        window.addEventListener('focus', refreshLayout);
+        return () => {
+            window.removeEventListener('focus', refreshLayout);
+        };
+    }, []);
 
     const scrollRef = useRef<HTMLDivElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
@@ -101,10 +124,12 @@ export const VirtualKeyboard = ({ onClose }: VirtualKeyboardProps): ReactElement
                     liveNoteStatus={notes.liveNoteStatus}
                     octave={octave}
                     velocity={velocity}
+                    layoutMap={layoutMap}
                 />
                 <VirtualKeyboardKeybed
                     pressedNotes={notes.pressedNotes}
                     octave={octave}
+                    layoutMap={layoutMap}
                     trackColor={trackColor}
                     handlers={pointer.handlers}
                     scrollRef={scrollRef}
