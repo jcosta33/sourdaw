@@ -7,6 +7,8 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 import { useTracks } from '../../hooks/useTracks';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackRoutingSectionProps = {
     track: Track;
 };
@@ -49,7 +51,7 @@ export const TrackRoutingSection = ({ track }: TrackRoutingSectionProps): ReactE
     const { outputLabel, inputNames } = deriveTrackRouting(track, tracks);
 
     return (
-        <div>
+        <InspectorFoldRow name="Inputs and Output" value={[...inputNames, outputLabel].join(', ')}>
             <DawHeaderBand compact placement="inPanel" title="Routing" />
             <SurfaceCard>
                 <DawReadoutRow label="Output" value={outputLabel} />
@@ -57,6 +59,6 @@ export const TrackRoutingSection = ({ track }: TrackRoutingSectionProps): ReactE
                     <DawReadoutRow label={inputNames.length === 1 ? 'Input' : 'Inputs'} value={inputNames.join(', ')} />
                 ) : null}
             </SurfaceCard>
-        </div>
+        </InspectorFoldRow>
     );
 };

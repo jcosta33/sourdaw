@@ -1,5 +1,6 @@
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 test('track templates restore the MIDI effects added in the inspector', async ({ page }) => {
     await setupWorkspace(page);
@@ -17,6 +18,7 @@ test('track templates restore the MIDI effects added in the inspector', async ({
     await rename.fill('MIDI FX Template');
     await rename.press('Enter');
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+    await open_inspector_row(page, 'MIDI Effects');
     await inspector.getByRole('button', { name: '+ ARP' }).click();
     await inspector.getByRole('button', { name: '+ VEL' }).click();
     await inspector.getByRole('button', { name: '+ PROB' }).click();
@@ -46,6 +48,7 @@ test('track templates restore the MIDI effects added in the inspector', async ({
     await matchingRows.last().locator('[data-track-name]').click();
     await expect(matchingRows.last()).toHaveAttribute('aria-selected', 'true');
     await expect(matchingRows.first()).toHaveAttribute('aria-selected', 'false');
+    await open_inspector_row(page, 'MIDI Effects');
     await expect(inspector.getByLabel('Arpeggiator 1 rate')).toBeVisible();
     await expect(inspector.getByLabel('Velocity 2 scale')).toBeVisible();
     await expect(inspector.getByLabel('Probability 3 chance')).toBeVisible();
@@ -53,5 +56,6 @@ test('track templates restore the MIDI effects added in the inspector', async ({
     await matchingRows.first().locator('[data-track-name]').click();
     await expect(matchingRows.first()).toHaveAttribute('aria-selected', 'true');
     await expect(matchingRows.last()).toHaveAttribute('aria-selected', 'false');
+    await open_inspector_row(page, 'MIDI Effects');
     await expect(mode).toHaveValue('2');
 });

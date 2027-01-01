@@ -2,6 +2,7 @@ import { FADER_HEADROOM_DB } from '../../src/utils/audioLevelLaw';
 
 import { expect, test } from './e2eTest';
 import { launch_from_template, launch_new_project, open_browser_project_settings, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -49,6 +50,7 @@ test.describe('Inspector notes and gain', () => {
 
     test('Track notes accept and persist typed text', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'Notes');
         const notes = inspector.getByRole('textbox', { name: /Notes/i });
         await notes.fill('Production notes here');
         await expect(notes).toHaveValue('Production notes here');
