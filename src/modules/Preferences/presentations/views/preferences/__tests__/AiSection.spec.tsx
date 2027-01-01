@@ -457,7 +457,8 @@ describe('AiSection', () => {
             thinking: null,
         };
         mocks.resolveBackend.mockReturnValue('cloud');
-        view.rerender(<AiSection />);
+        view.unmount();
+        render(<AiSection />);
         expect(screen.getByText('Cloud (Anthropic)')).toBeInTheDocument();
     });
 });
