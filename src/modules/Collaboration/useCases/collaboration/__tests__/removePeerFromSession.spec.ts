@@ -416,8 +416,10 @@ describe('removePeerFromSession', () => {
         const manager = currentManager();
         await admitJoiner(manager, 'peer-a', 'Ada');
 
-        wire.barrierEntered = Promise.withResolvers<void>();
-        wire.barrierHold = Promise.withResolvers<void>();
+        const barrierEntered = Promise.withResolvers<void>();
+        const barrierHold = Promise.withResolvers<void>();
+        wire.barrierEntered = barrierEntered;
+        wire.barrierHold = barrierHold;
 
         manager.callbacks.onMessage({
             peerId: 'peer-a',
@@ -428,10 +430,10 @@ describe('removePeerFromSession', () => {
             },
         });
 
-        await wire.barrierEntered.promise;
+        await barrierEntered.promise;
         await removePeerFromSession('peer-a');
 
-        wire.barrierHold.resolve();
+        barrierHold.resolve();
         wire.barrierHold = null;
         await sessionRuntimePrimitives.captureOwner()?.automergeSync?.flushPersistence();
         await Promise.resolve();
