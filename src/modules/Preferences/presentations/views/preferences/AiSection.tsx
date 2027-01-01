@@ -1,86 +1,42 @@
-import { type ReactElement, useState } from 'react';
+import { type ChangeEvent, type ReactElement, useId, useState } from 'react';
 
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawStatusDot } from '#/components/daw/DawStatusDot';
-import { Grid, Row } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import { Separator } from '#/components/ui/separator';
 import { MODEL_RELEASE_ADMISSION } from '#/infra/release/modelReleaseAdmission';
 import { useStore } from '#/infra/store/useStore';
 import { aiBackendPreferenceStore, hostedLlmProviderStatusStore, llmStatusStore } from '#/modules/AiRuntime/stores';
 import {
     configureCloudProvider,
-    getDefaultHostedAnthropicModel,
-    HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS,
-    HOSTED_REASONING_EFFORTS,
-    listHostedAnthropicModels,
     removeCloudProvider,
     resolveBackend,
     setAiBackendPreference,
 } from '#/modules/AiRuntime/useCases';
 import { getPlatformCapabilities } from '#/utils/platformCapabilities';
-import { cn } from '#/utils/Styles/cn';
-import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { hostedBackendQuestionIdentity } from '../../../models/Preferences';
 import { admitHostedBackendQuestion } from '../../../useCases/admitHostedBackendQuestion';
 import { forgetHostedBackendQuestion } from '../../../useCases/forgetHostedBackendQuestion';
 import { PreferencesPage } from '../PreferencesPage';
-import { FieldGroup } from '../preferencesShared';
+import { SettingGroup, SettingRow } from '../preferencesShared';
 
+import {
+    type BackendSelection,
+    buildDraftThinking,
+    createInitialDraft,
+    createProviderSwitchDraft,
+    getProviderLabel,
+    type HostedProviderDraft,
+    HostedProviderGroupView,
+    type HostedProviderSelection,
+    type HostedProviderStatus,
+} from './AiHostedProviderFields';
 import { AiLocalToolsGroups } from './AiLocalToolsGroups';
-import { type HostedBackendQuestion, HostedBackendQuestionPrompt } from './HostedBackendQuestionPrompt';
-
-type HostedProviderSelection = 'anthropic' | 'openai' | 'openai-compatible';
-type HostedProviderAuthentication = 'api-key' | 'none';
-type BackendSelection = 'auto' | 'webllm' | 'cloud';
-
-type HostedModelOption = {
-    label: string;
-    value: string;
-};
+import { type HostedBackendQuestion } from './HostedBackendQuestionPrompt';
 
 type SelectedBackendInput = {
     backend: 'webllm' | 'cloud' | 'none';
     preference: 'auto' | BackendSelection;
     hostedProvidersAvailable: boolean;
 };
-
-const HOSTED_MODEL_OPTIONS: Record<Exclude<HostedProviderSelection, 'openai-compatible'>, HostedModelOption[]> = {
-    anthropic: listHostedAnthropicModels(),
-    openai: [
-        { value: 'gpt-5.6-terra', label: 'GPT-5.6 Terra — Recommended' },
-        { value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol — Highest quality' },
-        { value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna — Faster, lower cost' },
-    ],
-};
-
-const CUSTOM_MODEL_VALUE = 'custom';
-const MAX_API_KEY_BYTES = 16 * 1024;
-/** What the budget field offers first once a fixed thinking budget is chosen. */
-const DEFAULT_THINKING_BUDGET_TOKENS = 4096;
-
-const DEFAULT_MODELS: Record<HostedProviderSelection, string> = {
-    anthropic: getDefaultHostedAnthropicModel(),
-    openai: HOSTED_MODEL_OPTIONS.openai[0]!.value,
-    'openai-compatible': '',
-};
-
-type HostedReasoningEffortSelection = (typeof HOSTED_REASONING_EFFORTS)[number];
-type HostedThinkingSelection = '' | 'adaptive' | 'enabled';
-
-function isHostedProviderSelection(value: string): value is HostedProviderSelection {
-    return value === 'anthropic' || value === 'openai' || value === 'openai-compatible';
-}
-
-function isHostedThinkingSelection(value: string): value is HostedThinkingSelection {
-    return value === '' || value === 'adaptive' || value === 'enabled';
-}
-
-function isHostedReasoningEffortSelection(value: string): value is HostedReasoningEffortSelection {
-    return (HOSTED_REASONING_EFFORTS as readonly string[]).includes(value);
-}
 
 function isBackendSelection(value: string): value is BackendSelection {
     return value === 'auto' || value === 'webllm' || value === 'cloud';
@@ -105,130 +61,127 @@ function getSelectedBackend({ backend, preference, hostedProvidersAvailable }: S
     return 'auto';
 }
 
-function getProviderLabel(provider: HostedProviderSelection): string {
-    if (provider === 'anthropic') {
-        return 'Anthropic';
+function getActiveBackendLabel(
+    backend: 'webllm' | 'cloud' | 'none',
+    configuredProvider: HostedProviderStatus
+): string {
+    if (backend === 'cloud') {
+        if (configuredProvider) {
+            return `Cloud (${getProviderLabel(configuredProvider.provider)})`;
+        }
+        return 'Cloud (Hosted)';
     }
-    if (provider === 'openai') {
-        return 'OpenAI';
+    if (backend === 'webllm') {
+        return 'Browser (WebLLM)';
     }
-    return 'OpenAI-compatible';
+    return 'None';
 }
 
-export const AiSection = (): ReactElement => {
-    const backendPreference = useStore(aiBackendPreferenceStore, 'auto');
-    const configuredProvider = useStore(hostedLlmProviderStatusStore, null);
-    const llmStatus = useStore(llmStatusStore, { state: 'idle' });
-    const [provider, setProvider] = useState<HostedProviderSelection>(configuredProvider?.provider ?? 'anthropic');
-    const [model, setModel] = useState(
-        configuredProvider?.model ?? DEFAULT_MODELS[configuredProvider?.provider ?? 'anthropic']
+const ExecutionBackendGroup = ({
+    selectedBackend,
+    hostedProvidersAvailable,
+    activeBackendText,
+    onBackendChange,
+}: {
+    selectedBackend: BackendSelection;
+    hostedProvidersAvailable: boolean;
+    activeBackendText: string;
+    onBackendChange: (event: ChangeEvent<HTMLSelectElement>) => void;
+}): ReactElement => {
+    const backendFactId = useId();
+    const backendFactText = MODEL_RELEASE_ADMISSION.webLlm
+        ? 'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
+        : 'No local language model is admitted in this release. Hosted providers remain desktop-only.';
+
+    return (
+        <SettingGroup>
+            <SettingRow label="Backend" info={{ id: backendFactId, text: backendFactText }}>
+                <DawCompactSelect
+                    value={selectedBackend}
+                    onChange={onBackendChange}
+                    size="slot"
+                    tone="inset"
+                    className="min-w-0 flex-1"
+                    aria-label="AI execution backend"
+                    aria-describedby={backendFactId}
+                >
+                    <option value="auto">Automatic</option>
+                    {MODEL_RELEASE_ADMISSION.webLlm ? <option value="webllm">Browser WebLLM</option> : null}
+                    {hostedProvidersAvailable ? <option value="cloud">Hosted provider</option> : null}
+                </DawCompactSelect>
+            </SettingRow>
+            <SettingRow label="Active Backend">
+                <span className="text-xs leading-[26px] text-text-primary">{activeBackendText}</span>
+            </SettingRow>
+        </SettingGroup>
     );
-    const [baseUrl, setBaseUrl] = useState(configuredProvider?.baseUrl ?? '');
-    const [authentication, setAuthentication] = useState<HostedProviderAuthentication>(
-        configuredProvider?.authentication ?? 'api-key'
-    );
-    const [apiKey, setApiKey] = useState('');
-    const [reasoningEffort, setReasoningEffort] = useState<HostedReasoningEffortSelection | ''>(
-        configuredProvider?.reasoningEffort ?? ''
-    );
-    const configuredThinking = configuredProvider?.thinking ?? null;
-    const [thinking, setThinking] = useState<HostedThinkingSelection>(configuredThinking?.type ?? '');
-    const [thinkingBudget, setThinkingBudget] = useState(
-        String(
-            configuredThinking?.type === 'enabled' ? configuredThinking.budgetTokens : DEFAULT_THINKING_BUDGET_TOKENS
-        )
-    );
+};
+
+// Automatic never sends a request to a hosted provider, so a provider saved under it would go
+// unused without a word; the user is asked once per provider whether to select it. The selector
+// stays editable while a save is pending, so it is read as it is when the save completes.
+// A shown question always names the provider currently saved, so every save drops it first.
+function resolveHostedBackendQuestion(draft: HostedProviderDraft): HostedBackendQuestion | null {
+    if ((aiBackendPreferenceStore.value ?? 'auto') !== 'auto') {
+        return null;
+    }
+    const identity = hostedBackendQuestionIdentity({ provider: draft.provider, baseUrl: draft.baseUrl });
+    if (!admitHostedBackendQuestion(identity)) {
+        return null;
+    }
+    return { identity, providerLabel: getProviderLabel(draft.provider) };
+}
+
+function buildCloudProviderPayload(draft: HostedProviderDraft) {
+    return {
+        provider: draft.provider,
+        model: draft.model,
+        baseUrl: draft.provider === 'openai-compatible' ? draft.baseUrl : undefined,
+        authentication: draft.authentication,
+        apiKey: draft.apiKey,
+        reasoningEffort:
+            draft.provider === 'openai' && draft.reasoningEffort !== '' ? draft.reasoningEffort : undefined,
+        thinking: buildDraftThinking(draft),
+    };
+}
+
+function useHostedProviderSession(configuredProvider: HostedProviderStatus) {
+    const [draft, setDraft] = useState<HostedProviderDraft>(() => createInitialDraft(configuredProvider));
     const [configurationError, setConfigurationError] = useState<string | null>(null);
     const [configurationPending, setConfigurationPending] = useState(false);
     const [backendQuestion, setBackendQuestion] = useState<HostedBackendQuestion | null>(null);
-    const hostedProvidersAvailable = getPlatformCapabilities().isDesktopApp;
-    const backend = llmStatus.state === 'ready' ? llmStatus.backend : resolveBackend();
-    const selectedBackend = getSelectedBackend({
-        backend,
-        preference: backendPreference,
-        hostedProvidersAvailable,
-    });
-    const cloudAvailable = configuredProvider !== null;
-    const modelOptions = provider === 'openai-compatible' ? [] : HOSTED_MODEL_OPTIONS[provider];
-    const customFirstPartyModel =
-        provider !== 'openai-compatible' && !modelOptions.some((option) => option.value === model);
-    const backendDotTone = (): 'cyan' | 'primary' | 'muted' => {
-        if (backend === 'webllm') {
-            return 'cyan';
-        }
-        if (backend === 'cloud') {
-            return 'primary';
-        }
-        return 'muted';
+
+    const patchDraft = (patch: Partial<HostedProviderDraft>): void => {
+        setDraft((current) => ({ ...current, ...patch }));
+        setConfigurationError(null);
     };
-    const activeBackendLabel = (): string => {
-        if (backend === 'cloud') {
-            if (configuredProvider) {
-                return `Cloud (${getProviderLabel(configuredProvider.provider)})`;
-            }
-            return 'Cloud (Hosted)';
-        }
-        if (backend === 'webllm') {
-            return 'Browser (WebLLM)';
-        }
-        return 'None';
+
+    const switchProvider = (nextProvider: HostedProviderSelection): void => {
+        setDraft(createProviderSwitchDraft(nextProvider));
+        setConfigurationError(null);
     };
-    const draftThinking = (): { type: 'adaptive' } | { type: 'enabled'; budgetTokens: number } | undefined => {
-        if (provider !== 'anthropic' || thinking === '') {
-            return undefined;
-        }
-        if (thinking === 'adaptive') {
-            return { type: 'adaptive' };
-        }
-        return { type: 'enabled', budgetTokens: Number(thinkingBudget) };
-    };
-    // Automatic never sends a request to a hosted provider, so a provider saved under it would go
-    // unused without a word; the user is asked once per provider whether to select it. The selector
-    // stays editable while a save is pending, so it is read as it is when the save completes.
-    // A shown question always names the provider currently saved, so every save drops it first.
-    const askToSelectHostedProvider = (): void => {
-        setBackendQuestion(null);
-        if ((aiBackendPreferenceStore.value ?? 'auto') !== 'auto' || !hostedProvidersAvailable) {
-            return;
-        }
-        const identity = hostedBackendQuestionIdentity({ provider, baseUrl });
-        if (admitHostedBackendQuestion(identity)) {
-            setBackendQuestion({ identity, providerLabel: getProviderLabel(provider) });
-        }
-    };
-    const selectAskedHostedProvider = (question: HostedBackendQuestion): void => {
-        setAiBackendPreference('cloud');
-        forgetHostedBackendQuestion(question.identity);
-        setBackendQuestion(null);
-    };
+
     const saveHostedProvider = async (): Promise<void> => {
         setConfigurationPending(true);
         try {
-            await configureCloudProvider({
-                provider,
-                model,
-                baseUrl: provider === 'openai-compatible' ? baseUrl : undefined,
-                authentication,
-                apiKey,
-                reasoningEffort: provider === 'openai' && reasoningEffort !== '' ? reasoningEffort : undefined,
-                thinking: draftThinking(),
-            });
+            await configureCloudProvider(buildCloudProviderPayload(draft));
             setConfigurationError(null);
-            setApiKey('');
-            askToSelectHostedProvider();
+            setDraft((current) => ({ ...current, apiKey: '' }));
+            setBackendQuestion(resolveHostedBackendQuestion(draft));
         } catch (error) {
             setConfigurationError(error instanceof Error ? error.message : 'Hosted provider configuration failed');
         } finally {
             setConfigurationPending(false);
         }
     };
+
     const removeHostedProvider = async (): Promise<void> => {
         setConfigurationPending(true);
         try {
             await removeCloudProvider();
             setBackendQuestion(null);
             setConfigurationError(null);
-            setApiKey('');
+            setDraft((current) => ({ ...current, apiKey: '' }));
         } catch (error) {
             setConfigurationError(error instanceof Error ? error.message : 'Hosted provider removal failed');
         } finally {
@@ -236,341 +189,101 @@ export const AiSection = (): ReactElement => {
         }
     };
 
+    return {
+        draft,
+        configurationError,
+        configurationPending,
+        backendQuestion,
+        patchDraft,
+        switchProvider,
+        saveHostedProvider,
+        removeHostedProvider,
+        keepQuestion: () => setBackendQuestion(null),
+        acceptQuestion: (question: HostedBackendQuestion) => {
+            setAiBackendPreference('cloud');
+            forgetHostedBackendQuestion(question.identity);
+            setBackendQuestion(null);
+        },
+    };
+}
+
+type HostedProviderSectionProps = {
+    hostedProvidersAvailable: boolean;
+    backendPreference: BackendSelection;
+    configuredProvider: HostedProviderStatus;
+};
+
+const HostedProviderSection = ({
+    hostedProvidersAvailable,
+    backendPreference,
+    configuredProvider,
+}: HostedProviderSectionProps): ReactElement => {
+    const session = useHostedProviderSession(configuredProvider);
+
+    if (!hostedProvidersAvailable) {
+        return (
+            <SettingGroup>
+                <SettingRow label="Hosted Provider">
+                    <span className="text-xs leading-[26px] text-choice-idle">
+                        Hosted providers require the desktop app. Web builds never accept provider credentials.
+                    </span>
+                </SettingRow>
+            </SettingGroup>
+        );
+    }
+
+    return (
+        <HostedProviderGroupView
+            draft={session.draft}
+            backendPreference={backendPreference}
+            configuredProvider={configuredProvider}
+            configurationPending={session.configurationPending}
+            configurationError={session.configurationError}
+            backendQuestion={session.backendQuestion}
+            onProviderChange={session.switchProvider}
+            onDraftChange={session.patchDraft}
+            onSave={() => void session.saveHostedProvider()}
+            onRemove={() => void session.removeHostedProvider()}
+            onKeepQuestion={session.keepQuestion}
+            onAcceptQuestion={session.acceptQuestion}
+        />
+    );
+};
+
+export const AiSection = (): ReactElement => {
+    const backendPreference = useStore(aiBackendPreferenceStore, 'auto');
+    const configuredProvider = useStore(hostedLlmProviderStatusStore, null);
+    const llmStatus = useStore(llmStatusStore, { state: 'idle' });
+    const hostedProvidersAvailable = getPlatformCapabilities().isDesktopApp;
+    const backend = llmStatus.state === 'ready' ? llmStatus.backend : resolveBackend();
+    const selectedBackend = getSelectedBackend({
+        backend,
+        preference: backendPreference,
+        hostedProvidersAvailable,
+    });
+
+    const handleBackendChange = (event: ChangeEvent<HTMLSelectElement>): void => {
+        if (isBackendSelection(event.target.value)) {
+            setAiBackendPreference(event.target.value);
+        }
+    };
+
     return (
         <PreferencesPage title="AI">
-            <FieldGroup label="AI execution backend">
-                <DawCompactSelect
-                    value={selectedBackend}
-                    onChange={(event) => {
-                        const selection = event.target.value;
-                        if (isBackendSelection(selection)) {
-                            setAiBackendPreference(selection);
-                        }
-                    }}
-                    size="md"
-                    className="w-full"
-                    aria-label="AI execution backend"
-                >
-                    <option value="auto">Automatic</option>
-                    {MODEL_RELEASE_ADMISSION.webLlm ? <option value="webllm">Browser WebLLM</option> : null}
-                    {hostedProvidersAvailable ? <option value="cloud">Hosted provider</option> : null}
-                </DawCompactSelect>
-                <p className="mt-1 text-caption leading-relaxed text-text-tertiary">
-                    {MODEL_RELEASE_ADMISSION.webLlm
-                        ? 'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
-                        : 'No local language model is admitted in this release. Hosted providers remain desktop-only.'}
-                </p>
-            </FieldGroup>
-            <FieldGroup label="Active Backend">
-                <Row gap={2}>
-                    <span
-                        className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-caption font-medium',
-                            backend === 'webllm' && 'bg-[var(--color-accent-cyan)]/15 text-[var(--color-accent-cyan)]',
-                            backend === 'cloud' &&
-                                'bg-[var(--color-accent-lavender)]/15 text-[var(--color-accent-lavender)]',
-                            backend === 'none' && 'bg-muted text-muted-foreground'
-                        )}
-                    >
-                        <DawStatusDot tone={backendDotTone()} />
-                        {activeBackendLabel()}
-                    </span>
-                </Row>
-            </FieldGroup>
-            <Separator />
-            {hostedProvidersAvailable ? (
-                <FieldGroup label="Hosted AI provider">
-                    <p className="text-caption text-text-tertiary mb-2 leading-relaxed">
-                        Provider settings apply when you press Connect. Your key is sent once to create an in-memory
-                        native session. It is never saved in Preferences or included in later AI requests. This
-                        session-only key must be entered again after restarting Sourdaw.
-                    </p>
-                    <Grid cols={2} gap={1.5} className="mb-1.5">
-                        <DawCompactSelect
-                            value={provider}
-                            onChange={(event) => {
-                                const nextProvider = event.target.value;
-                                if (!isHostedProviderSelection(nextProvider)) {
-                                    return;
-                                }
-                                setProvider(nextProvider);
-                                setModel(DEFAULT_MODELS[nextProvider]);
-                                setBaseUrl('');
-                                setAuthentication('api-key');
-                                setApiKey('');
-                                setReasoningEffort('');
-                                setThinking('');
-                                setThinkingBudget(String(DEFAULT_THINKING_BUDGET_TOKENS));
-                                setConfigurationError(null);
-                            }}
-                            size="md"
-                            aria-label="Hosted AI provider"
-                        >
-                            <option value="anthropic">Anthropic</option>
-                            <option value="openai">OpenAI</option>
-                            <option value="openai-compatible">OpenAI-compatible</option>
-                        </DawCompactSelect>
-                        {provider === 'openai-compatible' ? (
-                            <div>
-                                <DawCompactInput
-                                    value={model}
-                                    onChange={(event) => {
-                                        setModel(event.target.value);
-                                        setConfigurationError(null);
-                                    }}
-                                    placeholder="Model identifier from your provider"
-                                    className="font-code"
-                                    aria-label="Hosted AI model"
-                                />
-                                <p className="mt-1 text-caption leading-tight text-text-tertiary">
-                                    Custom endpoints define their own model IDs.
-                                </p>
-                            </div>
-                        ) : (
-                            <DawCompactSelect
-                                value={customFirstPartyModel ? CUSTOM_MODEL_VALUE : model}
-                                onChange={(event) => {
-                                    setModel(event.target.value === CUSTOM_MODEL_VALUE ? '' : event.target.value);
-                                    setConfigurationError(null);
-                                }}
-                                size="md"
-                                aria-label="Hosted AI model"
-                            >
-                                {HOSTED_MODEL_OPTIONS[provider].map((option) => (
-                                    <option key={option.value} value={option.value}>
-                                        {option.label}
-                                    </option>
-                                ))}
-                                <option value={CUSTOM_MODEL_VALUE}>Custom model ID…</option>
-                            </DawCompactSelect>
-                        )}
-                    </Grid>
-                    {customFirstPartyModel ? (
-                        <DawCompactInput
-                            value={model}
-                            onChange={(event) => {
-                                setModel(event.target.value);
-                                setConfigurationError(null);
-                            }}
-                            placeholder="Model ID from your provider account"
-                            className="font-code mb-1.5"
-                            aria-label={`Custom ${getProviderLabel(provider)} model ID`}
-                        />
-                    ) : null}
-                    {provider === 'openai' ? (
-                        <div className="mb-1.5">
-                            <label
-                                htmlFor="hosted-ai-reasoning-effort"
-                                className="mb-1 block text-caption text-muted-foreground"
-                            >
-                                Reasoning effort
-                            </label>
-                            <DawCompactSelect
-                                id="hosted-ai-reasoning-effort"
-                                value={reasoningEffort}
-                                onChange={(event) => {
-                                    const nextReasoningEffort = event.target.value;
-                                    if (
-                                        nextReasoningEffort !== '' &&
-                                        !isHostedReasoningEffortSelection(nextReasoningEffort)
-                                    ) {
-                                        return;
-                                    }
-                                    setReasoningEffort(nextReasoningEffort);
-                                    setConfigurationError(null);
-                                }}
-                                size="md"
-                                className="w-full"
-                                aria-label="Reasoning effort"
-                            >
-                                <option value="">Provider default</option>
-                                {HOSTED_REASONING_EFFORTS.map((effort) => (
-                                    <option key={effort} value={effort}>
-                                        {effort}
-                                    </option>
-                                ))}
-                            </DawCompactSelect>
-                        </div>
-                    ) : null}
-                    {provider === 'anthropic' ? (
-                        <div className="mb-1.5">
-                            <label
-                                htmlFor="hosted-ai-thinking"
-                                className="mb-1 block text-caption text-muted-foreground"
-                            >
-                                Extended thinking
-                            </label>
-                            <DawCompactSelect
-                                id="hosted-ai-thinking"
-                                value={thinking}
-                                onChange={(event) => {
-                                    const nextThinking = event.target.value;
-                                    if (!isHostedThinkingSelection(nextThinking)) {
-                                        return;
-                                    }
-                                    setThinking(nextThinking);
-                                    setConfigurationError(null);
-                                }}
-                                size="md"
-                                className="w-full"
-                                aria-label="Extended thinking"
-                            >
-                                <option value="">Provider default</option>
-                                <option value="adaptive">Adaptive</option>
-                                <option value="enabled">Enabled (fixed budget)</option>
-                            </DawCompactSelect>
-                            {thinking === 'enabled' ? (
-                                <DawCompactInput
-                                    id="hosted-ai-thinking-budget"
-                                    type="number"
-                                    min={HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS}
-                                    value={thinkingBudget}
-                                    onChange={(event) => {
-                                        setThinkingBudget(event.target.value);
-                                        setConfigurationError(null);
-                                    }}
-                                    monospace
-                                    className="mt-1.5"
-                                    aria-label="Thinking budget tokens"
-                                />
-                            ) : null}
-                        </div>
-                    ) : null}
-                    {provider === 'openai-compatible' ? (
-                        <DawCompactInput
-                            value={baseUrl}
-                            onChange={(event) => {
-                                setBaseUrl(event.target.value);
-                                setConfigurationError(null);
-                            }}
-                            placeholder="https://provider.example/v1"
-                            className="font-code mb-1.5"
-                            aria-label="OpenAI-compatible base URL"
-                        />
-                    ) : null}
-                    {provider === 'openai-compatible' ? (
-                        <DawCompactSelect
-                            value={authentication}
-                            onChange={(event) => {
-                                const nextAuthentication = event.target.value;
-                                if (nextAuthentication !== 'api-key' && nextAuthentication !== 'none') {
-                                    return;
-                                }
-                                setAuthentication(nextAuthentication);
-                                setApiKey('');
-                                setConfigurationError(null);
-                            }}
-                            size="md"
-                            className="w-full mb-1.5"
-                            aria-label="OpenAI-compatible authentication"
-                        >
-                            <option value="api-key">API key</option>
-                            <option value="none">No authentication</option>
-                        </DawCompactSelect>
-                    ) : null}
-                    <label htmlFor="hosted-ai-api-key" className="mb-1 block text-caption text-muted-foreground">
-                        API key
-                        {provider === 'openai-compatible' ? ' (required when API-key authentication is selected)' : ''}
-                    </label>
-                    <DawCompactInput
-                        id="hosted-ai-api-key"
-                        type="password"
-                        value={apiKey}
-                        onChange={(event) => {
-                            if (new TextEncoder().encode(event.target.value).byteLength > MAX_API_KEY_BYTES) {
-                                return;
-                            }
-                            setApiKey(event.target.value);
-                            setConfigurationError(null);
-                        }}
-                        placeholder={
-                            authentication === 'none'
-                                ? 'No API key is used for this endpoint'
-                                : `Paste your ${getProviderLabel(provider)} API key`
-                        }
-                        autoComplete="new-password"
-                        disabled={authentication === 'none'}
-                        maxLength={MAX_API_KEY_BYTES}
-                        className="font-code mb-1.5"
-                        aria-label="Hosted AI API key"
-                    />
-                    <Row align="stretch" justify="end">
-                        <Button
-                            size="sm"
-                            className="h-8 text-xs"
-                            disabled={
-                                configurationPending ||
-                                !model.trim() ||
-                                (provider === 'openai-compatible' && !baseUrl.trim()) ||
-                                (authentication === 'api-key' && !apiKey.trim())
-                            }
-                            onClick={() => {
-                                void saveHostedProvider();
-                            }}
-                        >
-                            {configurationPending ? (
-                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Connecting…</span>
-                            ) : (
-                                'Connect'
-                            )}
-                        </Button>
-                    </Row>
-                    {configurationError ? (
-                        <p className="mt-1.5 text-caption text-destructive" role="alert">
-                            {configurationError}
-                        </p>
-                    ) : null}
-                    {backendQuestion !== null && backendPreference === 'auto' ? (
-                        <HostedBackendQuestionPrompt
-                            providerLabel={backendQuestion.providerLabel}
-                            onKeep={() => {
-                                setBackendQuestion(null);
-                            }}
-                            onUse={() => {
-                                selectAskedHostedProvider(backendQuestion);
-                            }}
-                        />
-                    ) : null}
-
-                    <Row justify="between" className="mt-2">
-                        <span className="text-caption text-muted-foreground">
-                            Status:{' '}
-                            <span
-                                className={
-                                    cloudAvailable
-                                        ? 'text-[var(--color-state-success)]'
-                                        : 'text-[var(--color-state-warning)]'
-                                }
-                            >
-                                {configuredProvider
-                                    ? `Configured: ${getProviderLabel(configuredProvider.provider)} / ${configuredProvider.model} (${configuredProvider.authentication === 'api-key' ? 'API-key authentication' : 'no authentication'})`
-                                    : 'Not configured'}
-                            </span>
-                        </span>
-                        {cloudAvailable ? (
-                            <Button
-                                variant="ghost"
-                                size="xs"
-                                className="text-destructive"
-                                disabled={configurationPending}
-                                onClick={() => {
-                                    void removeHostedProvider();
-                                }}
-                            >
-                                Remove
-                            </Button>
-                        ) : null}
-                    </Row>
-                </FieldGroup>
-            ) : (
-                <FieldGroup label="Hosted AI provider">
-                    <p className="text-caption text-text-tertiary leading-relaxed">
-                        Hosted providers require the desktop app. Web builds never accept provider credentials.
-                    </p>
-                </FieldGroup>
-            )}
-            <Separator />
-            <AiLocalToolsGroups />
+            <div>
+                <ExecutionBackendGroup
+                    selectedBackend={selectedBackend}
+                    hostedProvidersAvailable={hostedProvidersAvailable}
+                    activeBackendText={getActiveBackendLabel(backend, configuredProvider)}
+                    onBackendChange={handleBackendChange}
+                />
+                <HostedProviderSection
+                    hostedProvidersAvailable={hostedProvidersAvailable}
+                    backendPreference={backendPreference}
+                    configuredProvider={configuredProvider}
+                />
+                <AiLocalToolsGroups />
+            </div>
         </PreferencesPage>
     );
 };

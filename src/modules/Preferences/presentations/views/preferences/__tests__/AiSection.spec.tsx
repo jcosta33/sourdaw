@@ -110,8 +110,13 @@ describe('AiSection', () => {
         const apiKey = screen.getByLabelText('Hosted AI API key');
         expect(apiKey).toHaveAttribute('type', 'password');
         expect(apiKey).toHaveAttribute('autocomplete', 'new-password');
-        expect(screen.getByText(/never saved in Preferences or included in later AI requests/u)).toBeInTheDocument();
-        expect(screen.getByText(/Provider settings apply when you press Connect\./u)).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'Sent once to create an in-memory native session. Never saved: enter it again after restarting Sourdaw.'
+            )
+        ).toBeInTheDocument();
+        expect(screen.getByText('Not configured')).toBeInTheDocument();
+        expect(screen.getByText('None')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
         fireEvent.change(apiKey, { target: { value: 'sk-test-key' } });
         fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
@@ -163,6 +168,7 @@ describe('AiSection', () => {
         render(<AiSection />);
 
         const apiKey = screen.getByLabelText('Hosted AI API key');
+        expect(screen.getByText('Configured')).toBeInTheDocument();
         expect(screen.getByText(/API-key authentication/u)).toBeInTheDocument();
         fireEvent.change(apiKey, { target: { value: 'sk-provider-change' } });
         fireEvent.change(screen.getByLabelText('Hosted AI provider'), { target: { value: 'openai' } });
@@ -433,5 +439,23 @@ describe('AiSection', () => {
         render(<AiSection />);
 
         expect(screen.getByLabelText('AI execution backend')).toHaveValue('auto');
+    });
+
+    it('shows the active backend as plain text for WebLLM and Cloud', () => {
+        mocks.resolveBackend.mockReturnValueOnce('webllm');
+        const view = render(<AiSection />);
+        expect(screen.getByText('Browser (WebLLM)')).toBeInTheDocument();
+
+        mocks.hostedProvider.value = {
+            provider: 'anthropic',
+            model: mocks.catalogModelA.value,
+            baseUrl: null,
+            authentication: 'api-key',
+            reasoningEffort: null,
+            thinking: null,
+        };
+        mocks.resolveBackend.mockReturnValueOnce('cloud');
+        view.rerender(<AiSection />);
+        expect(screen.getByText('Cloud (Anthropic)')).toBeInTheDocument();
     });
 });
