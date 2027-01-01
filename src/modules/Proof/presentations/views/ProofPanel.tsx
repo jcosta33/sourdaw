@@ -145,8 +145,7 @@ type ProofPanelBodyProps = {
     gestureAuthority: GestureAuthority;
     onPatchChange: ProofPatchChange;
     onSelectTarget: (target: ProofTarget) => void;
-    onLookaheadCancel: () => void;
-    onChainReorder: (order: ProofPatch['chainOrder']) => void;
+    children: ReactElement;
 };
 
 const ProofPanelBody = ({
@@ -159,8 +158,7 @@ const ProofPanelBody = ({
     gestureAuthority,
     onPatchChange,
     onSelectTarget,
-    onLookaheadCancel,
-    onChainReorder,
+    children,
 }: ProofPanelBodyProps): ReactElement => {
     const isChain = section === 'Chain';
     const stackClassName = isChain ? 'device-window-content min-w-0 pb-3' : 'device-window-content min-w-0 py-3';
@@ -186,16 +184,7 @@ const ProofPanelBody = ({
                 />
                 {isChain ? null : <ProofNormalizationAlert deviceId={deviceId} patch={patch} />}
                 <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
-                    <ProofSectionContent
-                        section={section}
-                        patch={patch}
-                        deviceId={deviceId}
-                        gestureOwner={gestureOwner}
-                        gestureAuthority={gestureAuthority}
-                        onPatchChange={onPatchChange}
-                        onLookaheadCancel={onLookaheadCancel}
-                        onChainReorder={onChainReorder}
-                    />
+                    {children}
                 </div>
             </Stack>
         </div>
@@ -395,9 +384,18 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                 gestureAuthority={gestureAuthority}
                 onPatchChange={handlePatchChange}
                 onSelectTarget={handleTargetSelection}
-                onLookaheadCancel={invalidateGesture}
-                onChainReorder={handleChainReorder}
-            />
+            >
+                <ProofSectionContent
+                    section={section}
+                    patch={patch}
+                    deviceId={deviceId}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={handlePatchChange}
+                    onLookaheadCancel={invalidateGesture}
+                    onChainReorder={handleChainReorder}
+                />
+            </ProofPanelBody>
         </Stack>
     );
 };
