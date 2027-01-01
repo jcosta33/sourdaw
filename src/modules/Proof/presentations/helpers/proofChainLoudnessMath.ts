@@ -88,7 +88,10 @@ export function formatLoudnessValue(value: number): string {
     if (!Number.isFinite(value) || value <= -100) {
         return '−∞';
     }
-    return value.toFixed(1).replace(/^-0\.0$/, '0.0').replaceAll('-', '−');
+    return value
+        .toFixed(1)
+        .replace(/^-0\.0$/, '0.0')
+        .replaceAll('-', '−');
 }
 
 export function formatTargetLufsValue(value: number): string {
