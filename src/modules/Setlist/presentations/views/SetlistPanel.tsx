@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 
+import { DEFAULT_SETLIST_ITEM_END_STATE, setlistItemEndStore } from '../../stores/setlistItemEndStore';
 import { setlistStore, type SetlistState } from '../../stores/setlistStore';
 import { addSetlistItem } from '../../useCases/setlist/addSetlistItem';
 import { nextSongName } from '../helpers/nextSongName';
@@ -23,6 +24,11 @@ const DEFAULT_STATE: SetlistState = {
 
 export const SetlistPanel = (): ReactElement => {
     const state = useStore(setlistStore, DEFAULT_STATE);
+    const itemEnd = useStore(setlistItemEndStore, DEFAULT_SETLIST_ITEM_END_STATE);
+    const currentItem = state.items[state.currentIndex];
+    const isItemEndCurrent = currentItem !== undefined && itemEnd.itemId === currentItem.id;
+    const endPassed = isItemEndCurrent && itemEnd.endPassed;
+    const blockedByLoop = isItemEndCurrent && itemEnd.blockedByLoop;
     const {
         listRef,
         emptyAddRef,
@@ -55,6 +61,8 @@ export const SetlistPanel = (): ReactElement => {
                     items={state.items}
                     currentIndex={state.currentIndex}
                     autoAdvance={state.autoAdvance}
+                    endPassed={endPassed}
+                    blockedByLoop={blockedByLoop}
                     keyFocusHandlers={controlFocusHandlers}
                 />
                 <SetlistSongList

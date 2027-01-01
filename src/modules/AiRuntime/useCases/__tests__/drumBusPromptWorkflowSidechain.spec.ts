@@ -242,9 +242,7 @@ describe('drum bus prompt workflow', () => {
         const proposal = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(proposal?.content).toContain(
-            '"Kick" (track-kick) → "Bass Synth" (track-bass-synth) device "Bass Compressor A" (device-bass-comp-a, builtin-sidechain-compressor)'
-        );
+        expect(proposal?.content).toContain('"Kick" → "Bass Synth" device "Bass Compressor A"');
         expect(proposal?.content).toContain('Risk: authority-sensitive');
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
@@ -284,11 +282,13 @@ describe('drum bus prompt workflow', () => {
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
         expect(receipt?.content).toContain('Outcome: committed');
-        expect(receipt?.content).toContain('Affected IDs: track-bass-synth, track-kick, device-bass-comp-a');
+        expect(receipt?.content).not.toContain('Affected IDs:');
         const executedActions = getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions;
+        expect(executedActions?.[0]?.affectedIds).toEqual(
+            expect.arrayContaining(['track-bass-synth', 'track-kick', 'device-bass-comp-a'])
+        );
         for (const [index, routeId] of routeIds.entries()) {
             expect(executedActions?.[index]?.affectedIds).toContain(routeId);
-            expect(receipt?.content).toContain(routeId);
         }
         expect(undoStore.value?.past).toHaveLength(3);
 
@@ -496,13 +496,15 @@ describe('drum bus prompt workflow', () => {
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
         expect(receipt?.content).toContain('Outcome: committed');
-        expect(receipt?.content).toContain('Affected IDs: track-bass-synth, track-kick, device-bass-comp-a');
+        expect(receipt?.content).not.toContain('Affected IDs:');
         const routeIds = sidechainStore.value?.routes.map((route) => route.id) ?? [];
         const executedActions = getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions;
         expect(routeIds).toHaveLength(3);
+        expect(executedActions?.[0]?.affectedIds).toEqual(
+            expect.arrayContaining(['track-bass-synth', 'track-kick', 'device-bass-comp-a'])
+        );
         for (const [index, routeId] of routeIds.entries()) {
             expect(executedActions?.[index]?.affectedIds).toContain(routeId);
-            expect(receipt?.content).toContain(routeId);
         }
 
         await undo();

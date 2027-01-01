@@ -18,6 +18,7 @@ import { initWebMidi } from '#/modules/MIDI/useCases';
 import {
     createProjectBackup,
     finishProjectLoading,
+    getRecentProjects,
     loadProject,
     reportProjectLoadFailure,
     saveProject,
@@ -32,6 +33,10 @@ import { useAppInitialization } from '../useAppInitialization';
 
 const projectStoreMock = vi.hoisted(() => ({
     current: null as Record<string, unknown> | null,
+    set: vi.fn(),
+}));
+const projectLoadFailureMock = vi.hoisted(() => ({
+    current: null as { message: string; projectName: string; projectId?: string } | null,
     set: vi.fn(),
 }));
 const transportStateMock = vi.hoisted(() => ({
@@ -74,6 +79,12 @@ vi.mock('#/modules/Project/stores', () => ({
         },
         set: projectStoreMock.set,
     },
+    projectLoadFailureStore: {
+        get value() {
+            return projectLoadFailureMock.current;
+        },
+        set: projectLoadFailureMock.set,
+    },
 }));
 const identityTransitionReady = vi.hoisted(() => {
     let release: (() => void) | undefined;
@@ -101,6 +112,7 @@ const identityTransitionReady = vi.hoisted(() => {
 
 vi.mock('#/modules/Project/useCases', () => ({
     createProjectBackup: vi.fn().mockResolvedValue({ status: 'skipped', reason: 'unchanged' }),
+    getRecentProjects: vi.fn(() => []),
     loadProject: vi.fn().mockResolvedValue(undefined),
     finishProjectLoading: vi.fn(),
     reportProjectLoadFailure: vi.fn(),
@@ -706,6 +718,7 @@ describe('useAppInitialization — autosave governed by preferences', () => {
 describe('useAppInitialization — Project loading boundary', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        projectLoadFailureMock.current = null;
         projectStoreMock.current = {
             name: 'Untitled Project',
             loading: true,
@@ -827,6 +840,49 @@ describe('useAppInitialization — Project loading boundary', () => {
         });
         expect(finishProjectLoading).not.toHaveBeenCalled();
         expect(loadProject).toHaveBeenCalledOnce();
+    });
+
+    it('passes recent projectId to reportProjectLoadFailure when boot fails before initialization', async () => {
+        projectStoreMock.current = {
+            name: 'Night Shift',
+            loading: true,
+            initialized: false,
+        };
+        vi.mocked(getRecentProjects).mockReturnValueOnce([
+            {
+                key: 'sourdaw:project:1700000000000',
+                name: 'Night Shift',
+                updatedAt: 1_700_000_000_000,
+                projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            },
+        ]);
+        vi.mocked(loadProject).mockRejectedValueOnce(new Error('corrupt root'));
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(reportProjectLoadFailure).toHaveBeenCalledWith({
+                message: 'App failed to load — please reload the page.',
+                projectName: 'Night Shift',
+                projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            });
+        });
+    });
+
+    it('preserves an already-published post-switch failure instead of overwriting it', async () => {
+        projectLoadFailureMock.current = {
+            message: 'Post-switch failure',
+            projectName: 'Damaged Directory Song',
+            projectId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        };
+        vi.mocked(loadProject).mockRejectedValueOnce(new Error('corrupt root'));
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(logger.error).toHaveBeenCalled();
+        });
+        expect(reportProjectLoadFailure).not.toHaveBeenCalled();
     });
 });
 

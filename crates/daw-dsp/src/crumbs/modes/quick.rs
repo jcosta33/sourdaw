@@ -57,6 +57,13 @@ impl QuickMode {
     ///
     /// In Quick mode, every note triggers the same sample at different pitches.
     pub fn trigger_params(&self, note: u8, velocity: u8) -> VoiceTriggerParams {
+        let (loop_start, loop_end) =
+            if self.playback_mode == PlaybackMode::OneShot || self.loop_mode == LoopMode::Off {
+                (0, 0)
+            } else {
+                (self.loop_start, self.loop_end)
+            };
+
         VoiceTriggerParams {
             note,
             velocity,
@@ -67,8 +74,8 @@ impl QuickMode {
             choke_group: 0,
             playback_mode: self.playback_mode,
             loop_mode: self.loop_mode,
-            loop_start: self.loop_start,
-            loop_end: self.loop_end,
+            loop_start,
+            loop_end,
             loop_crossfade: self.loop_crossfade,
             start_frame: 0,
             attack: self.attack,

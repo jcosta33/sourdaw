@@ -1,5 +1,6 @@
 /** Row facts both timeline renderers draw from. */
 
+import { isMidiFrameDrawable, resolveMidiClipFrame } from '../../models/InlineMidiGeometry';
 import { type TakeLane } from '../../models/TakeLane';
 import {
     type ClipRenderModel,
@@ -98,6 +99,8 @@ export function takeBox(take: BeatSpan, view: DeviceView, bounds: TakeRowBounds,
 
 /** A take name's baseline, down from the top of its box. */
 const TAKE_NAME_BASELINE_CSS_PX = 12;
+/** 1 CSS px bottom outline plus 2 CSS px descender clearance inside the smallest named take box. */
+const TAKE_NAME_DESCENT_CLEARANCE_CSS_PX = 3;
 
 /** The box behind a take's name, which the content under it is thinned in. */
 export type TakeNameBox = { left: number; right: number; top: number; bottom: number };
@@ -107,11 +110,89 @@ export type TakeNameBox = { left: number; right: number; top: number; bottom: nu
  * in the room a clip over the same beats gives its name.
  */
 export function takeNameLayout(take: BeatSpan, box: TakeNameBox, view: DeviceView): ClipLabelLayout {
+    const boxHeightCssPx = (box.bottom - box.top) / view.dpr;
+    const baselineFromTop = Math.min(TAKE_NAME_BASELINE_CSS_PX, boxHeightCssPx - TAKE_NAME_DESCENT_CLEARANCE_CSS_PX);
     return computeClipLabelLayout({
         clipXCssPx: box.left / view.dpr,
         clipWidthCssPx: clipNameRoom(take, undefined, view, CLIP_LABEL_INSET_CSS_PX),
-        trackYCssPx: box.top / view.dpr + TAKE_NAME_BASELINE_CSS_PX - CLIP_LABEL_BASELINE_CSS_PX,
+        trackYCssPx: box.top / view.dpr + baselineFromTop - CLIP_LABEL_BASELINE_CSS_PX,
     });
+}
+
+/** The horizontal device-pixel ink extent of a rendered take label. */
+export function takeLabelInkSpan(
+    xCssPx: number,
+    metrics: Pick<TextMetrics, 'width' | 'actualBoundingBoxLeft' | 'actualBoundingBoxRight'>,
+    dpr: number
+): { left: number; right: number } {
+    const reported = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
+    const inkLeft = Math.max(0, reported(metrics.actualBoundingBoxLeft, 0));
+    const inkRight = Math.max(metrics.width, reported(metrics.actualBoundingBoxRight, metrics.width));
+    const origin = Math.round(xCssPx * dpr);
+    return { left: origin - Math.ceil(inkLeft * dpr), right: origin + Math.ceil(inkRight * dpr) };
+}
+
+/**
+ * The backing rectangle behind a take's name, clamped strictly inside the take box's outline so
+ * shielding never overwrites the border or spills into adjacent takes.
+ */
+export function takeLabelBackingBox(
+    box: TakeNameBox,
+    line: number,
+    labelX: { left: number; right: number },
+    dpr: number
+): TakeNameBox | null {
+    const innerLeft = box.left + line;
+    const innerRight = box.right - line;
+    const innerTop = box.top + line;
+    const innerBottom = box.bottom - line;
+    if (innerRight <= innerLeft || innerBottom <= innerTop) {
+        return null;
+    }
+    const pad = Math.round(NAME_VEIL_PAD_CSS_PX * dpr);
+    const left = Math.max(innerLeft, labelX.left - pad);
+    const right = Math.min(innerRight, labelX.right + pad);
+    if (right <= left) {
+        return null;
+    }
+    return { left, right, top: innerTop, bottom: innerBottom };
+}
+
+function isInlineMidiContent(clip: ClipRenderModel): boolean {
+    return clip.type === 'midi' && clip.isInlineEditing === true && !clip.generating && clip.endBeat > clip.startBeat;
+}
+
+export function hasInlineMidiContent(track: TrackRenderModel): boolean {
+    return drawOrderClips(track).some(isInlineMidiContent);
+}
+
+/** Whether any drawable inline-edited MIDI clip frame overlaps the take label's backing box. */
+export function inlineMidiUnderTakeLabel(
+    track: TrackRenderModel,
+    label: TakeNameBox,
+    trackTop: number,
+    view: DeviceView
+): boolean {
+    const perBeat = view.pixelsPerBeat * view.dpr;
+    for (const clip of drawOrderClips(track)) {
+        if (!isInlineMidiContent(clip)) {
+            continue;
+        }
+        const left = (clip.startBeat - view.viewportStartBeat) * perBeat;
+        const width = (clip.endBeat - clip.startBeat) * perBeat;
+        if (left >= label.right || left + width <= label.left) {
+            continue;
+        }
+        const frame = resolveMidiClipFrame(true, left, width, trackTop, track.height * view.dpr, view.dpr);
+        if (
+            isMidiFrameDrawable(frame, view.dpr) &&
+            frame.contentTop < label.bottom &&
+            frame.contentTop + frame.contentHeight > label.top
+        ) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**

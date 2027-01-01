@@ -39,8 +39,10 @@ export function drawBeatRuler(input: DrawBeatRulerInput): void {
     const beatNumberInk = resolveToken('--color-piano-roll-beat-number', '#88837d');
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
 
-    // Starting at a bar line keeps a number that reaches into the slice from its left.
-    const firstBeat = Math.floor((startPx / beatWidth + originBeat) / BEATS_PER_BAR) * BEATS_PER_BAR;
+    // Starting at a bar line keeps a number that reaches into the slice from its left,
+    // without ruling bars before the view's beat origin.
+    const minBeat = Math.floor(originBeat / BEATS_PER_BAR) * BEATS_PER_BAR || 0;
+    const firstBeat = Math.max(minBeat, Math.floor((startPx / beatWidth + originBeat) / BEATS_PER_BAR) * BEATS_PER_BAR);
     const lastBeat = Math.ceil((startPx + widthPx) / beatWidth + originBeat);
     for (let beat = firstBeat; beat <= lastBeat; beat++) {
         const x = toDevicePixel(beatToPianoRollX(beat, beatWidth, originBeat), dpr);

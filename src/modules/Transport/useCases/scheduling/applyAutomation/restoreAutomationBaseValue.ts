@@ -133,6 +133,7 @@ function restoreTrackGainBaseValue({
             scheduleTrackVcaMultiplier(member.id, multiplier, memberLandTime ? memberLandTime(member.id) : landTime);
         }
     }
+    automationState.appliedMixerGains.delete(lane.trackId);
     gainAutomationTrackIds?.add(lane.trackId);
 }
 

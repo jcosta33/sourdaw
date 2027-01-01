@@ -1,11 +1,16 @@
 import { type AppAction } from '#/utils/handlerContract';
 
-export function describeDrumPreviewBranches(action: Extract<AppAction, { type: 'createDrumPreviewBranches' }>): string {
+import { type ProjectContext } from '../../models/ProjectContext';
+
+import { formatContextTrackName } from './formatContextTrackName';
+
+export function describeDrumPreviewBranches(
+    action: Extract<AppAction, { type: 'createDrumPreviewBranches' }>,
+    context: ProjectContext
+): string {
     const candidates = action.payload.candidates
-        .map(
-            (candidate) =>
-                `"${candidate.branchName}" (${candidate.branchId}, ${candidate.rootDocId}, ${candidate.recipe})`
-        )
+        .map((candidate) => `"${candidate.branchName}" (${candidate.recipe})`)
         .join(', ');
-    return `Create exactly three preview branches for "${action.payload.sectionName}" (${action.payload.sectionId}, beats ${String(action.payload.sectionStartBeat)}–${String(action.payload.sectionEndBeat)}): ${candidates}; preserve Kick track "${action.payload.kick.trackName}" (${action.payload.kick.trackId}) clip "${action.payload.kick.clipName}" (${action.payload.kick.clipId}) exactly; vary only Snare clip "${action.payload.snare.clipName}" (${action.payload.snare.clipId}) and Hi-Hat clip "${action.payload.hiHat.clipName}" (${action.payload.hiHat.clipId}); keep the source branch active and unchanged`;
+    const kickTrackName = formatContextTrackName(action.payload.kick.trackId, context) ?? action.payload.kick.trackName;
+    return `Create exactly three preview branches for "${action.payload.sectionName}" (beats ${String(action.payload.sectionStartBeat)}–${String(action.payload.sectionEndBeat)}): ${candidates}; preserve Kick track "${kickTrackName}" clip "${action.payload.kick.clipName}" exactly; vary only Snare clip "${action.payload.snare.clipName}" and Hi-Hat clip "${action.payload.hiHat.clipName}"; keep the source branch active and unchanged`;
 }

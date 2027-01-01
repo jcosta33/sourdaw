@@ -611,7 +611,7 @@ describe('MF-03 articulation transfer prompt workflow', () => {
             }),
         ]);
         const exactSemanticDiff =
-            'Track "Strings" (track-strings): "Strings Chorus One" (clip-chorus-one) → "Strings Chorus Two" (clip-chorus-two); target note target-low from source-low articulation legato → staccato; target note target-high from source-high articulation sustain → marcato; preserve target pitches, velocities, timing, and expression';
+            'Track "Strings": "Strings Chorus One" → "Strings Chorus Two"; target note (pitch 62 at beat 0) from source note (pitch 60 at beat 0) articulation legato → staccato; target note (pitch 69 at beat 4) from source note (pitch 67 at beat 4) articulation sustain → marcato; preserve target pitches, velocities, timing, and expression';
         expect(confirmation?.actionLabels).toEqual([exactSemanticDiff]);
         expect(confirmation?.approvalSnapshot.actionLabels).toEqual([exactSemanticDiff]);
         expect(confirmation?.affectedIds).toEqual([
@@ -666,9 +666,8 @@ describe('MF-03 articulation transfer prompt workflow', () => {
             (message) => message.pendingActionConfirmationId === confirmationId
         );
         expect(receipt?.content).toContain(exactSemanticDiff);
-        expect(receipt?.content).toContain(
-            'Affected IDs: track-strings, clip-chorus-one, clip-chorus-two, target-low, target-high'
-        );
+        expect(receipt?.content).toContain('Outcome: committed');
+        expect(receipt?.content).not.toContain('Affected IDs:');
 
         await undo();
         expect(midiStore.value?.notesByClipId['clip-chorus-two']?.map((note) => note.articulation)).toEqual([

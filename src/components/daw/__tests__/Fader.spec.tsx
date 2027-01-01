@@ -1,8 +1,11 @@
+import { createRef } from 'react';
+
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
-import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
+import { dbToGain, FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
 
+import { type DrivenValueHandle } from '../drivenValueHandle';
 import { Fader } from '../Fader';
 
 describe('Fader', () => {
@@ -459,6 +462,225 @@ describe('Fader', () => {
             const onChange = renderFader(-10);
             fireEvent.keyDown(screen.getByRole('slider'), { key: 'a' });
             expect(onChange).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('motorized driven automation', () => {
+        it('moves the cap rail via translate3d, marks the set value, and keeps aria on the set value', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const { container } = render(
+                <Fader value={20} onChange={vi.fn()} min={0} max={100} height={100} drivenValueRef={drivenRef} />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            drivenRef.current?.show(80);
+
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(baseMark).toBeVisible();
+            expect(baseMark.style.bottom).toBe('20%');
+            expect(slider).toHaveAttribute('aria-valuenow', '20');
+
+            drivenRef.current?.show(null);
+
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+        });
+
+        it('starts cap drags from the live driven value, follows the hand, and springs back on release', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader
+                    value={20}
+                    onChange={onChange}
+                    min={0}
+                    max={100}
+                    step={1}
+                    height={100}
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(80);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+
+            // Grabbing the cap keeps it at the driven value before any drag movement.
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+
+            // Moving 10px up on a 100px track adds 10 from the live driven value 80 -> 90.
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 40 });
+            expect(onChange).toHaveBeenCalledWith(90, true);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+            expect(onChange).toHaveBeenLastCalledWith(90, false);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(baseMark).toBeVisible();
+        });
+
+        it('ignores sub-step pointer jitter on a driven cap without dropping the transform or emitting', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader
+                    value={0.2}
+                    onChange={onChange}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    height={100}
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(0.7);
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 49.8 });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -50%, 0)');
+            expect(baseMark).toBeVisible();
+
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -50%, 0)');
+            expect(baseMark).toBeVisible();
+        });
+
+        it('ignores sub-step jitter on an off-grid driven gain without snapping or emitting', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader
+                    value={1}
+                    onChange={onChange}
+                    min={0}
+                    max={FADER_MAX_GAIN}
+                    valueScale="gain"
+                    step={0.01}
+                    height={100}
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(dbToGain(-3));
+            const initialTransform = capRail.style.getPropertyValue('--fader-driven-transform');
+
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 49.9 });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe(initialTransform);
+            expect(baseMark).toBeVisible();
+
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe(initialTransform);
+            expect(baseMark).toBeVisible();
+        });
+
+        it('keeps the driven override cleared across pointer takeover mid-key-hold until pointerUp', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader
+                    value={20}
+                    onChange={onChange}
+                    min={0}
+                    max={100}
+                    step={1}
+                    height={100}
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(80);
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            expect(onChange).toHaveBeenCalledWith(21, true);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            expect(onChange).toHaveBeenLastCalledWith(21, false);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(baseMark).toBeVisible();
+        });
+
+        it('keeps the cap at the driven value and emits nothing on a bare cap click', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader value={20} onChange={onChange} min={0} max={100} height={100} drivenValueRef={drivenRef} />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(80);
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(baseMark).toBeVisible();
+        });
+
+        it('continues moving the cap rail under prefers-reduced-motion: reduce', () => {
+            const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+                matches: query === '(prefers-reduced-motion: reduce)',
+                media: query,
+                onchange: null,
+                addListener: vi.fn(),
+                removeListener: vi.fn(),
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+                dispatchEvent: vi.fn(),
+            }));
+            try {
+                const drivenRef = createRef<DrivenValueHandle>();
+                const { container } = render(
+                    <Fader value={20} onChange={vi.fn()} min={0} max={100} height={100} drivenValueRef={drivenRef} />
+                );
+                const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+
+                drivenRef.current?.show(80);
+
+                expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+                expect(capRail.className).not.toContain('motion-reduce');
+                expect(capRail.className).not.toContain('transition');
+            } finally {
+                matchMediaSpy.mockRestore();
+            }
         });
     });
 

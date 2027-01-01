@@ -4,6 +4,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
+import { formatContextTrackName } from './formatContextTrackName';
+
 type YeastProcessorAction = Extract<
     AppAction,
     {
@@ -40,9 +42,10 @@ export function describeYeastProcessorAction(action: YeastProcessorAction, conte
         track.devices.filter((device) => device.id === deviceId).map((device) => ({ track, device }))
     );
     if (owner.length !== 1 || !owner[0]) {
-        return `${describeYeastChange(action)} on Yeast rack (${deviceId}), processor (${processorId})`;
+        return `${describeYeastChange(action)} on Yeast rack`;
     }
     const { track, device } = owner[0];
+    const trackName = formatContextTrackName(track.id, context) ?? track.name;
     let processorName;
     if (action.type === 'addYeastProcessor') {
         processorName = action.payload.name;
@@ -51,6 +54,6 @@ export function describeYeastProcessorAction(action: YeastProcessorAction, conte
             (processor) => processor.id === processorId
         )?.name;
     }
-    const processor = processorName ? `processor "${processorName}" (${processorId})` : `processor (${processorId})`;
-    return `${describeYeastChange(action)} — ${processor}, rack "${device.name ?? device.type}" (${deviceId}) on track "${track.name}" (${track.id})`;
+    const processor = processorName ? `processor "${processorName}"` : 'processor';
+    return `${describeYeastChange(action)} — ${processor}, rack "${device.name ?? device.type}" on track "${trackName}"`;
 }

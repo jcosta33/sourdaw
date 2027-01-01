@@ -18,5 +18,5 @@ export function describeExactAddedSend(
     // the full copy of the signal it taps, as the handler measures it.
     const level = resolveSendLevelFields(action.payload, SEND_LEVEL_LAW.unity);
     const at = level.ok ? ` at ${formatDecibelsFromGain(level.linear)}` : '';
-    return `Create ${tap} send from "${sourceName}" (${action.payload.trackId}) to "${busName}" (${action.payload.busId})${at}`;
+    return `Create ${tap} send from "${sourceName}" to "${busName}"${at}`;
 }
