@@ -64,7 +64,9 @@ function regularBytes(path: string): Buffer {
 }
 
 function text(path: string): string {
-    return regularBytes(path).toString('utf8').replace(/\r?\n$/, '');
+    return regularBytes(path)
+        .toString('utf8')
+        .replace(/\r?\n$/, '');
 }
 
 function digest(path: string): string {

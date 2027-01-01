@@ -231,8 +231,12 @@ throw Error('unexpected GitHub request '+JSON.stringify(args));
     const preserved = () => ({
         sourceHead: git(['rev-parse', 'refs/heads/fix/7/original']),
         destinationHead: git(['rev-parse', 'HEAD'], destination),
-        sourceIndex: createHash('sha256').update(readFileSync(join(sourceAdmin, 'index'))).digest('hex'),
-        destinationIndex: createHash('sha256').update(readFileSync(join(destinationAdmin, 'index'))).digest('hex'),
+        sourceIndex: createHash('sha256')
+            .update(readFileSync(join(sourceAdmin, 'index')))
+            .digest('hex'),
+        destinationIndex: createHash('sha256')
+            .update(readFileSync(join(destinationAdmin, 'index')))
+            .digest('hex'),
         lock: readFileSync(join(sourceAdmin, 'locked'), 'utf8'),
         registrations: git(['worktree', 'list', '--porcelain']),
         work: readFileSync(join(destination, 'work.txt'), 'utf8'),
