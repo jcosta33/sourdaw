@@ -18,48 +18,13 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
     captureGestureClock: vi.fn(),
 }));
-vi.mock('#/modules/Transport/useCases', () => ({
-    getConstantMeterInRange: ({
-        changes,
-        fromBeat,
-        toBeat,
-        defaultNumerator,
-        defaultDenominator,
-    }: {
-        changes: ReadonlyArray<{ beat: number; numerator: number; denominator: number }>;
-        fromBeat: number;
-        toBeat: number;
-        defaultNumerator: number;
-        defaultDenominator: number;
-    }) => {
-        if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || fromBeat >= toBeat) {
-            return null;
-        }
-        const sorted = [...changes].sort((a, b) => a.beat - b.beat);
-        const meterAt = (beat: number) => {
-            let active = { numerator: defaultNumerator, denominator: defaultDenominator };
-            for (const change of sorted) {
-                if (change.beat > beat) {
-                    break;
-                }
-                active = { numerator: change.numerator, denominator: change.denominator };
-            }
-            return active;
-        };
-        const first = meterAt(fromBeat + 1e-9 < toBeat ? fromBeat + 1e-9 : fromBeat);
-        for (const change of sorted) {
-            if (
-                change.beat > fromBeat + 1e-9 &&
-                change.beat < toBeat - 1e-9 &&
-                (change.numerator !== first.numerator || change.denominator !== first.denominator)
-            ) {
-                return null;
-            }
-        }
-        return first;
-    },
-    secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
-}));
+vi.mock('#/modules/Transport/useCases', async () => {
+    const { mockGetConstantMeterInRange } = await import('../../../__tests__/constantMeterInRangeMock');
+    return {
+        getConstantMeterInRange: mockGetConstantMeterInRange,
+        secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
+    };
+});
 
 describe('createLoopRecordClock', () => {
     beforeEach(() => {

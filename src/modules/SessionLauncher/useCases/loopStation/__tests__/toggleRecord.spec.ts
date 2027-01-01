@@ -91,50 +91,15 @@ vi.mock('#/modules/Transport/stores', async () => {
         timeSignatureMapStore: createStore({ initialData: { changes: [] } }),
     };
 });
-vi.mock('#/modules/Transport/useCases', () => ({
-    createMusicalPositionProjector: vi.fn(),
-    beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
-    getConstantMeterInRange: ({
-        changes,
-        fromBeat,
-        toBeat,
-        defaultNumerator,
-        defaultDenominator,
-    }: {
-        changes: ReadonlyArray<{ beat: number; numerator: number; denominator: number }>;
-        fromBeat: number;
-        toBeat: number;
-        defaultNumerator: number;
-        defaultDenominator: number;
-    }) => {
-        if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || fromBeat >= toBeat) {
-            return null;
-        }
-        const sorted = [...changes].sort((a, b) => a.beat - b.beat);
-        const meterAt = (beat: number) => {
-            let active = { numerator: defaultNumerator, denominator: defaultDenominator };
-            for (const change of sorted) {
-                if (change.beat > beat) {
-                    break;
-                }
-                active = { numerator: change.numerator, denominator: change.denominator };
-            }
-            return active;
-        };
-        const first = meterAt(fromBeat + 1e-9 < toBeat ? fromBeat + 1e-9 : fromBeat);
-        for (const change of sorted) {
-            if (
-                change.beat > fromBeat + 1e-9 &&
-                change.beat < toBeat - 1e-9 &&
-                (change.numerator !== first.numerator || change.denominator !== first.denominator)
-            ) {
-                return null;
-            }
-        }
-        return first;
-    },
-    secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
-}));
+vi.mock('#/modules/Transport/useCases', async () => {
+    const { mockGetConstantMeterInRange } = await import('../../../__tests__/constantMeterInRangeMock');
+    return {
+        createMusicalPositionProjector: vi.fn(),
+        beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
+        getConstantMeterInRange: mockGetConstantMeterInRange,
+        secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
+    };
+});
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser }));
 
 function createBuffer(channels: number, length: number, sampleRate: number): AudioBuffer {
@@ -570,6 +535,12 @@ describe('Loop Station first-pass Record', () => {
                 slots: [slot('slot-a', { quantize: policy !== 'slot off' })],
             });
             transportStore.set({ ...defaultTransportState, isPlaying: policy !== 'parked' });
+            gesture.read.mockReturnValue({
+                beat: 0,
+                audioTimeSeconds: 23,
+                pendingLoopSeam: null,
+                seamsCrossed: 0,
+            });
             toggleRecord('slot-a');
             expect(readSlot('slot-a')?.state).toBe('waiting');
             expect(startCapture).toHaveBeenCalledExactlyOnceWith({
@@ -577,7 +548,7 @@ describe('Loop Station first-pass Record', () => {
                 trackId: 'track-a',
                 inputId: 'chosen-input',
             });
-            expect(gesture.read).not.toHaveBeenCalled();
+            expect(gesture.read).toHaveBeenCalledTimes(policy === 'parked' ? 0 : 1);
         }
     );
 

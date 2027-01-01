@@ -49,7 +49,7 @@ describe('loopStationProjectData', () => {
         });
     });
 
-    it.each([0, -3, Number.NaN, Number.POSITIVE_INFINITY, '3', true, {}])(
+    it.each([undefined, 0, -3, Number.NaN, Number.POSITIVE_INFINITY, '3', true, {}])(
         'rejects invalid recordedBeatsPerBar (%s)',
         (recordedBeatsPerBar) => {
             const slot = slotWith({ recordedBeatsPerBar });

@@ -103,37 +103,57 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
     }
 
     function recordedBeatsPerBar(start: Boundary, end: BarPosition): number | null {
-        const spans = collectCoveredSpans(start, end, loopStart, loopEnd);
-        if (spans.length === 0) {
-            return null;
-        }
-        let constantMeter: { numerator: number; denominator: number } | null = null;
-        for (const [fromBeat, toBeat] of spans) {
-            const meter = getConstantMeterInRange({
-                changes: meterChanges,
-                fromBeat,
-                toBeat,
-                defaultNumerator: roll.timeSignatureNumerator,
-                defaultDenominator: roll.timeSignatureDenominator,
-            });
-            if (!meter) {
-                return null;
-            }
-            if (!constantMeter) {
-                constantMeter = meter;
-            } else if (
-                meter.numerator !== constantMeter.numerator ||
-                meter.denominator !== constantMeter.denominator
-            ) {
-                return null;
-            }
-        }
-        if (!constantMeter) {
-            return null;
-        }
-        const beatsPerBar = constantMeter.numerator * (4 / constantMeter.denominator);
-        return Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : null;
+        return resolveConstantMeterBeatsPerBar({
+            spans: collectCoveredSpans(start, end, loopStart, loopEnd),
+            changes: meterChanges,
+            defaultNumerator: roll.timeSignatureNumerator,
+            defaultDenominator: roll.timeSignatureDenominator,
+        });
     }
+}
+
+export function resolveConstantMeterBeatsPerBar({
+    spans,
+    changes,
+    defaultNumerator,
+    defaultDenominator,
+}: {
+    spans: ReadonlyArray<readonly [number, number]>;
+    changes: Parameters<typeof getConstantMeterInRange>[0]['changes'];
+    defaultNumerator: number;
+    defaultDenominator: number;
+}): number | null {
+    const firstSpan = spans[0];
+    if (!firstSpan) {
+        return null;
+    }
+    const firstMeter = getConstantMeterInRange({
+        changes,
+        fromBeat: firstSpan[0],
+        toBeat: firstSpan[1],
+        defaultNumerator,
+        defaultDenominator,
+    });
+    if (!firstMeter) {
+        return null;
+    }
+    for (const [fromBeat, toBeat] of spans.slice(1)) {
+        const meter = getConstantMeterInRange({
+            changes,
+            fromBeat,
+            toBeat,
+            defaultNumerator,
+            defaultDenominator,
+        });
+        if (!meter || meter.numerator !== firstMeter.numerator || meter.denominator !== firstMeter.denominator) {
+            return null;
+        }
+    }
+    const beatsPerBar = firstMeter.numerator * (4 / firstMeter.denominator);
+    if (!Number.isFinite(beatsPerBar) || beatsPerBar <= 0) {
+        return null;
+    }
+    return beatsPerBar;
 }
 
 function collectCoveredSpans(

@@ -62,8 +62,12 @@ function isUnitGain(value: unknown): value is number {
     return isNonnegativeNumber(value) && value <= 1;
 }
 
-function hasValidRecordedBeatsPerBar(value: unknown): boolean {
-    return value === undefined || value === null || (isNonnegativeNumber(value) && value !== 0);
+function hasValidRecordedBeatsPerBar(pad: Record<string, unknown>): boolean {
+    if (!Object.hasOwn(pad, 'recordedBeatsPerBar')) {
+        return true;
+    }
+    const value = pad.recordedBeatsPerBar;
+    return value === null || (isNonnegativeNumber(value) && value !== 0);
 }
 
 function isCommittedLoopLayer(value: unknown, index: number): value is CommittedLoopLayer {
@@ -88,7 +92,7 @@ function hasValidPadMetadata(pad: Record<string, unknown>): boolean {
         isIndex(pad.column) &&
         isNonnegativeNumber(pad.lengthBeats) &&
         pad.lengthBeats !== 0 &&
-        hasValidRecordedBeatsPerBar(pad.recordedBeatsPerBar) &&
+        hasValidRecordedBeatsPerBar(pad) &&
         isUnitGain(pad.volume) &&
         typeof pad.quantize === 'boolean' &&
         isNonnegativeNumber(pad.fadeBeats)
