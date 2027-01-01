@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+
 import { CRUST_DESCRIPTOR } from '../../../models/PluginDescriptors/CrustDescriptor';
 import { createTrack } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
@@ -20,7 +22,19 @@ const mocks = vi.hoisted(() => ({
         runtimeRevision: 8,
     })),
     getRuntimeGraphRevision: vi.fn(() => 7),
-    getTrackStrip: vi.fn<(trackId: string) => object | undefined>(() => ({})),
+    getTrackStrip: vi.fn<
+        (trackId: string) =>
+            | {
+                  deviceNodes?: readonly {
+                      deviceId: string;
+                      type: string;
+                      externalInstanceId?: string;
+                      parameterIds?: readonly string[];
+                  }[];
+              }
+            | undefined
+    >(() => ({})),
+    deactivateTrackStrip: vi.fn<(trackId: string) => void>(),
     projectTrackToLiveStrip: vi.fn<typeof projectTrackToLiveStrip>(),
     matchesRuntimeDeviceChainTopology: vi.fn(() => false),
     captureProjectRevision: vi.fn(() => 'project-1'),
@@ -40,6 +54,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     return {
         isMidiTransformDevice: actual.isMidiTransformDevice,
         applyRuntimeGraphDelta: mocks.applyRuntimeGraphDelta,
+        deactivateTrackStrip: mocks.deactivateTrackStrip,
         getRuntimeGraphRevision: mocks.getRuntimeGraphRevision,
         getTrackStrip: mocks.getTrackStrip,
         matchesRuntimeDeviceChainTopology: mocks.matchesRuntimeDeviceChainTopology,
@@ -97,6 +112,7 @@ describe('applyDeviceChainRuntimeDelta', () => {
         mocks.matchesRuntimeDeviceChainTopology.mockReturnValue(false);
         mocks.mirrorDeviceChainDelta.mockResolvedValue({ outcome: 'skipped', reason: 'no session' });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        transportStore.set({ ...defaultTransportState, isPlaying: false, isRecording: false });
     });
 
     it.each(['add-device', 'remove-device', 'reorder-device'] as const)(
@@ -687,14 +703,12 @@ describe('applyDeviceChainRuntimeDelta', () => {
             ],
         };
         trackStore.set({ tracks: [after], selectedTrackId: after.id });
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
         mocks.getTrackStrip.mockReturnValue({});
-        mocks.applyRuntimeGraphDelta.mockReturnValue({
+        expect(applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' })).toEqual({
             acceptance: 'rejected',
             application: 'not-applied',
-            reason: 'Live chain mismatch',
-        });
-        expect(applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' })).toMatchObject({
-            acceptance: 'rejected',
+            reason: 'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.',
         });
         expect(mocks.applyRuntimeGraphDelta).not.toHaveBeenCalled();
         expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
@@ -801,6 +815,7 @@ describe('applyDeviceChainRuntimeDelta', () => {
         const before = { ...base, devices: [synth] };
         const added = { ...base, devices: [synth, yeast] };
         const reordered = { ...base, devices: [yeast, synth] };
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
         mocks.getTrackStrip.mockReturnValue({});
         mocks.matchesRuntimeDeviceChainTopology.mockReturnValue(false);
 
@@ -810,10 +825,10 @@ describe('applyDeviceChainRuntimeDelta', () => {
             [added, before, 'remove-device'],
         ] as const) {
             trackStore.set({ tracks: [to], selectedTrackId: to.id });
-            expect(applyDeviceChainRuntimeDelta({ before: from, after: to, operation })).toMatchObject({
+            expect(applyDeviceChainRuntimeDelta({ before: from, after: to, operation })).toEqual({
                 acceptance: 'rejected',
                 application: 'not-applied',
-                reason: 'Live source strip does not match the compiled device-chain delta',
+                reason: 'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.',
             });
             expect(mocks.applyRuntimeGraphDelta).not.toHaveBeenCalled();
             expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
@@ -853,6 +868,233 @@ describe('applyDeviceChainRuntimeDelta', () => {
                 reason: 'Runtime graph delta does not match the current project topology',
             });
             expect(mocks.applyRuntimeGraphDelta).not.toHaveBeenCalled();
+            expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
+        }
+    );
+
+    it('reconciles a stopped genuine live-strip mismatch via replace-device-chain and projection', () => {
+        const before = seedTrack();
+        const chorus = { id: 'chorus-1', name: 'Chorus', type: 'builtin-chorus', bypassed: false, parameterValues: {} };
+        const after = { ...before, devices: [...before.devices, chorus] };
+        trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+        mocks.getTrackStrip.mockReturnValue({
+            deviceNodes: [{ deviceId: 'device-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
+        });
+        mocks.applyRuntimeGraphDelta
+            .mockReturnValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'Live source strip does not match the compiled device-chain delta',
+            })
+            .mockReturnValueOnce({
+                acceptance: 'accepted',
+                application: 'applied',
+                correlation: { appRevision: 7, projectRevision: 'project-1' },
+                runtimeRevision: 9,
+            });
+
+        const result = applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' });
+
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledTimes(2);
+        expect(mocks.applyRuntimeGraphDelta).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({
+                command: 'replace-track-device-chain',
+                operation: 'replace-device-chain',
+                before: {
+                    id: after.id,
+                    kind: after.kind,
+                    devices: [{ id: 'device-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
+                },
+                after: expect.objectContaining({
+                    id: after.id,
+                    devices: [
+                        expect.objectContaining({ id: 'device-1' }),
+                        expect.objectContaining({ id: 'chorus-1' }),
+                    ],
+                }),
+            })
+        );
+        expect(mocks.deactivateTrackStrip).not.toHaveBeenCalled();
+        expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: after.id });
+        expect(mocks.mirrorDeviceChainDelta).toHaveBeenCalledExactlyOnceWith({ before, after });
+    });
+
+    it('falls back to deactivateTrackStrip and rebuild when a stopped mismatched live strip is uncompilable', () => {
+        const before = seedTrack();
+        const chorus = { id: 'chorus-1', name: 'Chorus', type: 'builtin-chorus', bypassed: false, parameterValues: {} };
+        const after = { ...before, devices: [...before.devices, chorus] };
+        trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+        mocks.getTrackStrip.mockReturnValue({
+            deviceNodes: [{ deviceId: 'device-1', type: 'builtin-eq', parameterIds: ['z', 'a'] }],
+        });
+        mocks.applyRuntimeGraphDelta.mockReturnValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Live source strip does not match the compiled device-chain delta',
+        });
+
+        const result = applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' });
+
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledOnce();
+        expect(mocks.deactivateTrackStrip).toHaveBeenCalledExactlyOnceWith(after.id);
+        expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: after.id });
+        expect(mocks.mirrorDeviceChainDelta).toHaveBeenCalledExactlyOnceWith({ before, after });
+    });
+
+    it('rebuilds a stopped mismatched strip on a projected-unchanged Yeast add', () => {
+        const base = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+        const eq = {
+            id: 'eq-1',
+            name: 'EQ',
+            type: 'builtin-eq',
+            bypassed: false,
+            parameterValues: { frequency: 1000 },
+        };
+        const yeast = { id: 'yeast-1', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: { chance: 0.5 } };
+        const before = { ...base, devices: [eq] };
+        const after = { ...base, devices: [eq, yeast] };
+        trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+        mocks.getTrackStrip.mockReturnValue({
+            deviceNodes: [{ deviceId: 'eq-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
+        });
+        mocks.matchesRuntimeDeviceChainTopology.mockReturnValue(false);
+
+        const result = applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' });
+
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                operation: 'replace-device-chain',
+                before: {
+                    id: after.id,
+                    kind: after.kind,
+                    devices: [{ id: 'eq-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
+                },
+                after: {
+                    id: after.id,
+                    kind: after.kind,
+                    devices: [{ id: 'eq-1', type: 'builtin-eq', parameterIds: ['frequency'] }],
+                },
+            })
+        );
+        expect(mocks.deactivateTrackStrip).not.toHaveBeenCalled();
+        expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: after.id });
+        expect(mocks.mirrorDeviceChainDelta).toHaveBeenCalledExactlyOnceWith({ before, after });
+    });
+
+    it.each([
+        {
+            name: 'stale project revision',
+            outcome: {
+                acceptance: 'rejected' as const,
+                application: 'not-applied' as const,
+                reason: 'Runtime graph delta project revision is stale',
+            },
+        },
+        {
+            name: 'construction failure',
+            outcome: {
+                acceptance: 'rejected' as const,
+                application: 'not-applied' as const,
+                reason: 'Track audio-1 could not construct device chorus-1',
+            },
+        },
+        {
+            name: 'needs-reconcile',
+            outcome: {
+                acceptance: 'accepted' as const,
+                application: 'needs-reconcile' as const,
+                compensation: 'failed' as const,
+                correlation: { appRevision: 7, projectRevision: 'project-1' },
+                reason: 'partial graph failure',
+                runtimeRevision: 8,
+            },
+        },
+    ])('does not rebuild or mirror on stopped non-mismatch failure ($name)', ({ outcome }) => {
+        const before = seedTrack();
+        const chorus = { id: 'chorus-1', name: 'Chorus', type: 'builtin-chorus', bypassed: false, parameterValues: {} };
+        const after = { ...before, devices: [...before.devices, chorus] };
+        trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+        mocks.getTrackStrip.mockReturnValue({
+            deviceNodes: [{ deviceId: 'device-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
+        });
+        mocks.applyRuntimeGraphDelta.mockReturnValueOnce(outcome);
+
+        const result = applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' });
+
+        expect(result).toEqual(outcome);
+        expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledOnce();
+        expect(mocks.deactivateTrackStrip).not.toHaveBeenCalled();
+        expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
+        expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
+    });
+
+    it.each(['diverged project', 'duplicate owner'] as const)(
+        'does not rebuild on a stopped mismatch without proven %s authority',
+        (state) => {
+            const before = seedTrack();
+            const after = { ...before, devices: [] };
+            trackStore.set({
+                tracks: state === 'duplicate owner' ? [after, after] : [before],
+                selectedTrackId: after.id,
+                ghostClips: [],
+            });
+            mocks.getTrackStrip.mockReturnValue({
+                deviceNodes: [{ deviceId: 'device-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
+            });
+            const mismatchRejection = {
+                acceptance: 'rejected' as const,
+                application: 'not-applied' as const,
+                reason: 'Live source strip does not match the compiled device-chain delta',
+            };
+            mocks.applyRuntimeGraphDelta.mockReturnValueOnce(mismatchRejection);
+
+            const result = applyDeviceChainRuntimeDelta({ before, after, operation: 'remove-device' });
+
+            expect(result).toEqual(mismatchRejection);
+            expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledOnce();
+            expect(mocks.deactivateTrackStrip).not.toHaveBeenCalled();
+            expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
+            expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
+        }
+    );
+
+    it.each(['isPlaying', 'isRecording'] as const)(
+        'refuses a genuine mismatch with actionable playback guidance while %s is active',
+        (flag) => {
+            const before = seedTrack();
+            const chorus = {
+                id: 'chorus-1',
+                name: 'Chorus',
+                type: 'builtin-chorus',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const after = { ...before, devices: [...before.devices, chorus] };
+            trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+            transportStore.set({ ...defaultTransportState, isPlaying: false, isRecording: false, [flag]: true });
+            mocks.getTrackStrip.mockReturnValue({
+                deviceNodes: [{ deviceId: 'device-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
+            });
+            mocks.applyRuntimeGraphDelta.mockReturnValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'Live source strip does not match the compiled device-chain delta',
+            });
+
+            const result = applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' });
+
+            expect(result).toEqual({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.',
+            });
+            expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledOnce();
+            expect(mocks.deactivateTrackStrip).not.toHaveBeenCalled();
+            expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
             expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
         }
     );
