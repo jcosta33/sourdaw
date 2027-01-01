@@ -52,6 +52,12 @@ function getNextTypeIndex(key: string, currentIndex: number, count: number): num
     return null;
 }
 
+type BandFieldEdit<Key extends keyof ProofPatch['eqBands'][number]> = {
+    field: Key;
+    value: ProofPatch['eqBands'][number][Key];
+    isTransient?: boolean;
+};
+
 type InspectorKnobsProps = {
     band: ProofPatch['eqBands'][number];
     selectedBandIndex: number;
@@ -59,11 +65,7 @@ type InspectorKnobsProps = {
     bypassed: boolean;
     gestureOwner: number;
     gestureAuthority?: GestureAuthority;
-    onFieldChange: <Key extends keyof ProofPatch['eqBands'][number]>(
-        field: Key,
-        value: ProofPatch['eqBands'][number][Key],
-        isTransient?: boolean
-    ) => void;
+    onFieldChange: <Key extends keyof ProofPatch['eqBands'][number]>(edit: BandFieldEdit<Key>) => void;
 };
 
 type EqInspectorKnobProps = {
@@ -167,7 +169,7 @@ const EqInspectorKnobs = ({
                 ariaLabel={`EQ ${bandName} frequency`}
                 gestureOwner={gestureOwner}
                 gestureAuthority={gestureAuthority}
-                onChange={(value, isTransient) => onFieldChange('freq', value, isTransient)}
+                onChange={(value, isTransient) => onFieldChange({ field: 'freq', value, isTransient })}
             />
             <EqInspectorKnob
                 caption="Gain"
@@ -186,7 +188,7 @@ const EqInspectorKnobs = ({
                 ariaLabel={`EQ ${bandName} gain`}
                 gestureOwner={gestureOwner}
                 gestureAuthority={gestureAuthority}
-                onChange={(value, isTransient) => onFieldChange('gain', value, isTransient)}
+                onChange={(value, isTransient) => onFieldChange({ field: 'gain', value, isTransient })}
             />
             <EqInspectorKnob
                 caption="Q"
@@ -202,7 +204,7 @@ const EqInspectorKnobs = ({
                 ariaLabel={`EQ ${bandName} Q`}
                 gestureOwner={gestureOwner}
                 gestureAuthority={gestureAuthority}
-                onChange={(value, isTransient) => onFieldChange('q', value, isTransient)}
+                onChange={(value, isTransient) => onFieldChange({ field: 'q', value, isTransient })}
             />
         </div>
     );
@@ -266,11 +268,11 @@ export const ProofEqTabInspector = ({
     }
 
     const bandName = EQ_BAND_NAMES[selectedBandIndex] ?? `Band ${selectedBandIndex + 1}`;
-    const updateBandField = <Key extends keyof ProofPatch['eqBands'][number]>(
-        field: Key,
-        value: ProofPatch['eqBands'][number][Key],
-        isTransient = false
-    ): void => {
+    const updateBandField = <Key extends keyof ProofPatch['eqBands'][number]>({
+        field,
+        value,
+        isTransient = false,
+    }: BandFieldEdit<Key>): void => {
         const nextBands = patch.eqBands.map((entry, idx) =>
             idx === selectedBandIndex ? { ...entry, [field]: value } : entry
         );
@@ -298,7 +300,7 @@ export const ProofEqTabInspector = ({
             <h2 className="proof-eq-type-heading">Type</h2>
             <EqTypeRadioList
                 selectedType={band.type}
-                onSelectType={(typeIndex) => updateBandField('type', typeIndex)}
+                onSelectType={(typeIndex) => updateBandField({ field: 'type', value: typeIndex })}
             />
             <div className="proof-hr" aria-hidden="true" />
             <h2 className="proof-eq-channel-heading">Channel</h2>
@@ -307,7 +309,7 @@ export const ProofEqTabInspector = ({
                 fit="share"
                 options={CHANNEL_OPTIONS}
                 value={String(band.channel)}
-                onChange={(val) => updateBandField('channel', Number(val))}
+                onChange={(val) => updateBandField({ field: 'channel', value: Number(val) })}
             />
         </section>
     );
