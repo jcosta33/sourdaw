@@ -86,15 +86,35 @@ describe('a bar slider under a menu press or a typed value', () => {
             <Slider look="bar" value={[30]} typedText={typedText} onValueChange={vi.fn()} aria-label="Send" />
         );
         fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
-        const box = screen.getByRole('textbox');
-        fireEvent.change(box, { target: { value: 'forty' } });
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'forty' } });
 
         view.rerender(
             <Slider look="bar" disabled value={[30]} typedText={typedText} onValueChange={vi.fn()} aria-label="Send" />
         );
         expect(screen.queryByRole('textbox')).toBeNull();
+        expect(write).not.toHaveBeenCalled();
+    });
+
+    it('hands no typed text to the caller before a disabled fieldset updates a bar slider', () => {
+        const write = vi.fn();
+        const typedText = { print: () => 'thirty', write };
+        const { container } = render(
+            <fieldset>
+                <Slider look="bar" value={[30]} typedText={typedText} onValueChange={vi.fn()} aria-label="Send" />
+            </fieldset>
+        );
+        const fieldset = container.querySelector('fieldset');
+        if (!(fieldset instanceof HTMLFieldSetElement)) {
+            throw new TypeError('Missing fieldset');
+        }
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+        const box = screen.getByRole('textbox');
+        fireEvent.change(box, { target: { value: 'forty' } });
+
+        fieldset.disabled = true;
         fireEvent.keyDown(box, { key: 'Enter' });
 
+        expect(screen.queryByRole('textbox')).toBeNull();
         expect(write).not.toHaveBeenCalled();
     });
 });

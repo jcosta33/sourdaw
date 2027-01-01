@@ -115,9 +115,27 @@ function answersAcrossRow(look: SliderLook): boolean {
     return LOOKS[look].rowThumbWidth !== undefined;
 }
 
+/** Whether an element lies inside a disabled fieldset, outside that fieldset's first legend. */
+function isInsideDisabledFieldset(element: Element): boolean {
+    let fieldset = element.closest('fieldset');
+    while (fieldset !== null) {
+        if (fieldset.disabled) {
+            const firstLegend = Array.from(fieldset.children).find((child) => child.tagName === 'LEGEND');
+            if (!firstLegend?.contains(element)) {
+                return true;
+            }
+        }
+        fieldset = fieldset.parentElement?.closest('fieldset') ?? null;
+    }
+    return false;
+}
+
 /** Whether a slider or thumb is disabled, whether by its prop or by an enclosing disabled fieldset. */
 function isDisabled(element: Element | null): boolean {
-    return element?.hasAttribute('data-disabled') === true;
+    if (element === null) {
+        return false;
+    }
+    return element.hasAttribute('data-disabled') || isInsideDisabledFieldset(element);
 }
 
 /** A secondary button, and Ctrl on a Mac, ask for a menu: the level stays where it is. */
@@ -222,7 +240,8 @@ function useSliderPress({
             handlers.onPointerDownCapture?.(event);
             const takesRowReset = takesRowResetPress(look, event);
             // Where the whole row answers, a press on its thumb is the row's to judge: a menu press resets nothing.
-            const resetsThumb = !answersAcrossRow(look) && !isDisabled(event.currentTarget) && pressesThumbToReset(event);
+            const resetsThumb =
+                !answersAcrossRow(look) && !isDisabled(event.currentTarget) && pressesThumbToReset(event);
             const resets = canReset && (takesRowReset || resetsThumb);
             const spent = spendsPressOnTyping(openEntryRef.current, event, { resets });
             spentPointerRef.current = spent ? event.pointerId : null;
@@ -502,6 +521,7 @@ function useSliderValueOpening({
         if (disabled || isDisabled(thumb)) {
             return;
         }
+        // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
         const live = Number(thumb.getAttribute('aria-valuenow'));
         setOpening({ value: live, text: typedText.print(live) });
     };
@@ -530,7 +550,6 @@ function SliderThumbNode({
     entryRef,
 }: SliderThumbNodeProps) {
     const thumbRef = useRef<HTMLSpanElement>(null);
-    // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
     const typing = useSliderValueOpening({ thumbRef, disabled, typedText });
 
     // The box can outlive the state it was opened in, so the thumb is asked again.

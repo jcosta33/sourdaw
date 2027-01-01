@@ -452,15 +452,10 @@ describe('a slider disabled while its box is open', () => {
             />
         );
         const view = render(slider(false));
-        const box = openBox();
-        typeOver(box, '80');
+        typeOver(openBox(), '80');
 
         view.rerender(slider(true));
         expect(screen.queryByRole('textbox')).toBeNull();
-
-        fireEvent.keyDown(box, { key: 'Enter' });
-        fireEvent.blur(box);
-
         expect(onValueChange).not.toHaveBeenCalled();
         expect(onValueCommit).not.toHaveBeenCalled();
 
@@ -485,21 +480,155 @@ describe('a slider disabled while its box is open', () => {
                 </fieldset>
             );
             const view = render(slider(false));
-            const box = openBox();
-            typeOver(box, '80');
+            typeOver(openBox(), '80');
 
             view.rerender(slider(true));
             await vi.waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
-
-            fireEvent.keyDown(box, { key: 'Enter' });
-
             expect(onValueChange).not.toHaveBeenCalled();
             expect(onValueCommit).not.toHaveBeenCalled();
 
             view.rerender(slider(false));
+            await vi.waitFor(() => expect(thumbOf()).not.toHaveAttribute('data-disabled'));
             expect(screen.queryByRole('textbox')).toBeNull();
         }
     );
+
+    it.each(EVERY_LOOK)(
+        'refuses to commit on Enter from an open box before a disabled fieldset updates a %s slider',
+        (look) => {
+            const onValueChange = vi.fn();
+            const onValueCommit = vi.fn();
+            const { container } = render(
+                <fieldset>
+                    <Slider
+                        look={look}
+                        value={[30]}
+                        defaultValue={[25]}
+                        onValueChange={onValueChange}
+                        onValueCommit={onValueCommit}
+                        aria-label="Level"
+                    />
+                </fieldset>
+            );
+            const fieldset = container.querySelector('fieldset');
+            if (!(fieldset instanceof HTMLFieldSetElement)) {
+                throw new TypeError('Missing fieldset');
+            }
+            const box = openBox();
+            typeOver(box, '80');
+
+            fieldset.disabled = true;
+            fireEvent.keyDown(box, { key: 'Enter' });
+
+            expect(onValueChange).not.toHaveBeenCalled();
+            expect(onValueCommit).not.toHaveBeenCalled();
+            expect(screen.queryByRole('textbox')).toBeNull();
+        }
+    );
+
+    it.each(EVERY_LOOK)(
+        'refuses to commit on blur from an open box before a disabled fieldset updates a %s slider',
+        (look) => {
+            const onValueChange = vi.fn();
+            const onValueCommit = vi.fn();
+            const { container } = render(
+                <>
+                    <fieldset>
+                        <Slider
+                            look={look}
+                            value={[30]}
+                            defaultValue={[25]}
+                            onValueChange={onValueChange}
+                            onValueCommit={onValueCommit}
+                            aria-label="Level"
+                        />
+                    </fieldset>
+                    <button type="button">Elsewhere</button>
+                </>
+            );
+            const fieldset = container.querySelector('fieldset');
+            if (!(fieldset instanceof HTMLFieldSetElement)) {
+                throw new TypeError('Missing fieldset');
+            }
+            typeOver(openBox(), '80');
+
+            fieldset.disabled = true;
+            act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus());
+
+            expect(onValueChange).not.toHaveBeenCalled();
+            expect(onValueCommit).not.toHaveBeenCalled();
+            expect(screen.queryByRole('textbox')).toBeNull();
+        }
+    );
+
+    it('refuses a modified reset press on an open cap slider before a disabled fieldset updates it', () => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        const { container } = render(
+            <fieldset>
+                <Slider
+                    value={[30]}
+                    defaultValue={[25]}
+                    onValueChange={onValueChange}
+                    onValueCommit={onValueCommit}
+                    aria-label="Level"
+                />
+            </fieldset>
+        );
+        const fieldset = container.querySelector('fieldset');
+        if (!(fieldset instanceof HTMLFieldSetElement)) {
+            throw new TypeError('Missing fieldset');
+        }
+        typeOver(openBox(), '80');
+
+        fieldset.disabled = true;
+        fireEvent.pointerDown(thumbOf(), { pointerId: 1, button: 0, metaKey: true });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox')).toBeNull();
+    });
+
+    it('allows typing in a disabled fieldset first legend, and refuses a second legend', () => {
+        const firstChanges = vi.fn();
+        const firstCommits = vi.fn();
+        const secondChanges = vi.fn();
+        const secondCommits = vi.fn();
+        render(
+            <fieldset disabled>
+                <legend>
+                    <Slider
+                        value={[30]}
+                        onValueChange={firstChanges}
+                        onValueCommit={firstCommits}
+                        aria-label="First"
+                    />
+                </legend>
+                <legend>
+                    <Slider
+                        value={[30]}
+                        onValueChange={secondChanges}
+                        onValueCommit={secondCommits}
+                        aria-label="Second"
+                    />
+                </legend>
+            </fieldset>
+        );
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Second' }));
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(secondChanges).not.toHaveBeenCalled();
+        expect(secondCommits).not.toHaveBeenCalled();
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'First' }));
+        const box = screen.getByRole('textbox', { name: 'First' });
+        fireEvent.change(box, { target: { value: '80' } });
+        fireEvent.keyDown(box, { key: 'Enter' });
+
+        expect(firstChanges).toHaveBeenCalledExactlyOnceWith([80]);
+        expect(firstCommits).toHaveBeenCalledExactlyOnceWith([80]);
+        expect(screen.queryByRole('textbox')).toBeNull();
+    });
 });
 
 describe('a disabled lying fader cap', () => {
