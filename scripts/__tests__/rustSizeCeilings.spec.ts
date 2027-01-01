@@ -294,48 +294,50 @@ describe('rustSizeBaselineFindings and CLI', () => {
         'rejects adding or raising ceilings while allowing lowering or removing burned-down ceilings',
         { timeout: 4 * CHILD_TIMEOUT_MS + 10_000 },
         () => {
-        const fixture = createRepoFixture();
-        fixture.git('init', '-q');
-        fixture.write('crates/a/src/lib.rs', 'fn a() {}\n'.repeat(650));
-        fixture.write('crates/b/src/lib.rs', 'fn b() {}\n'.repeat(650));
-        fixture.writeCeilings({ 'crates/a/src/lib.rs': 750, 'crates/b/src/lib.rs': 700 });
-        const base = fixture.commit('base');
+            const fixture = createRepoFixture();
+            fixture.git('init', '-q');
+            fixture.write('crates/a/src/lib.rs', 'fn a() {}\n'.repeat(650));
+            fixture.write('crates/b/src/lib.rs', 'fn b() {}\n'.repeat(650));
+            fixture.writeCeilings({ 'crates/a/src/lib.rs': 750, 'crates/b/src/lib.rs': 700 });
+            const base = fixture.commit('base');
 
-        fixture.write('crates/a/src/lib.rs', 'fn a() {}\n'.repeat(620));
-        fixture.write('crates/b/src/lib.rs', 'fn b() {}\n'.repeat(590));
-        fixture.writeCeilings({ 'crates/a/src/lib.rs': 670 });
-        expect(rustSizeBaselineFindings(fixture.root, base)).toEqual([]);
-        expect(findRecordedRustSizeCeilingFindings(fixture.root)).toEqual([]);
+            fixture.write('crates/a/src/lib.rs', 'fn a() {}\n'.repeat(620));
+            fixture.write('crates/b/src/lib.rs', 'fn b() {}\n'.repeat(590));
+            fixture.writeCeilings({ 'crates/a/src/lib.rs': 670 });
+            expect(rustSizeBaselineFindings(fixture.root, base)).toEqual([]);
+            expect(findRecordedRustSizeCeilingFindings(fixture.root)).toEqual([]);
 
-        fixture.writeCeilings({
-            'crates/a/src/lib.rs': 760,
-            'crates/b/src/lib.rs': 700,
-            'crates/c/src/lib.rs': 650,
-        });
-        expect(rustSizeBaselineFindings(fixture.root, base)).toEqual([
-            'crates/c/src/lib.rs: new ceiling in scripts/rustSizeCeilings.json; no file is ever added to scripts/rustSizeCeilings.json.',
-            'crates/a/src/lib.rs: ceiling raised from 750 to 760 in scripts/rustSizeCeilings.json; ceilings are never raised.',
-        ]);
-    });
+            fixture.writeCeilings({
+                'crates/a/src/lib.rs': 760,
+                'crates/b/src/lib.rs': 700,
+                'crates/c/src/lib.rs': 650,
+            });
+            expect(rustSizeBaselineFindings(fixture.root, base)).toEqual([
+                'crates/c/src/lib.rs: new ceiling in scripts/rustSizeCeilings.json; no file is ever added to scripts/rustSizeCeilings.json.',
+                'crates/a/src/lib.rs: ceiling raised from 750 to 760 in scripts/rustSizeCeilings.json; ceilings are never raised.',
+            ]);
+        }
+    );
 
     it(
         'enforces initial seed paths existed at base when scripts/rustSizeCeilings.json is absent at base',
         { timeout: 4 * CHILD_TIMEOUT_MS + 10_000 },
         () => {
-        const fixture = createRepoFixture();
-        fixture.git('init', '-q');
-        fixture.write('crates/existing/src/lib.rs', 'fn e() {}\n'.repeat(650));
-        const base = fixture.commit('base without ledger');
+            const fixture = createRepoFixture();
+            fixture.git('init', '-q');
+            fixture.write('crates/existing/src/lib.rs', 'fn e() {}\n'.repeat(650));
+            const base = fixture.commit('base without ledger');
 
-        fixture.writeCeilings({ 'crates/existing/src/lib.rs': 700 });
-        expect(rustSizeBaselineFindings(fixture.root, base)).toEqual([]);
+            fixture.writeCeilings({ 'crates/existing/src/lib.rs': 700 });
+            expect(rustSizeBaselineFindings(fixture.root, base)).toEqual([]);
 
-        fixture.write('crates/brand_new/src/lib.rs', 'fn n() {}\n'.repeat(650));
-        fixture.writeCeilings({ 'crates/brand_new/src/lib.rs': 700, 'crates/existing/src/lib.rs': 700 });
-        expect(rustSizeBaselineFindings(fixture.root, base)).toEqual([
-            'crates/brand_new/src/lib.rs: cannot seed a Rust size ceiling for a path absent at the merge base.',
-        ]);
-    });
+            fixture.write('crates/brand_new/src/lib.rs', 'fn n() {}\n'.repeat(650));
+            fixture.writeCeilings({ 'crates/brand_new/src/lib.rs': 700, 'crates/existing/src/lib.rs': 700 });
+            expect(rustSizeBaselineFindings(fixture.root, base)).toEqual([
+                'crates/brand_new/src/lib.rs: cannot seed a Rust size ceiling for a path absent at the merge base.',
+            ]);
+        }
+    );
 
     it('exits 0 on clean repo and exits 1 with findings via CLI', { timeout: 6 * CHILD_TIMEOUT_MS + 10_000 }, () => {
         const fixture = createRepoFixture();
