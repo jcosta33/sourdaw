@@ -9,7 +9,18 @@ export const MODULE_COLORS = [
     'var(--color-state-danger)',
 ] as const;
 
-export type ProofPatchChange = (edit: ProofPatchEdit) => void;
+export const PROOF_SECTIONS = ['Chain', 'EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter', 'Metering'] as const;
+export type ProofSection = (typeof PROOF_SECTIONS)[number];
+export type ProofModuleSection = (typeof MODULE_LABELS)[number];
+export const PROOF_MODULE_BYPASS_KEYS: Record<
+    ProofModuleSection,
+    'eqBypassed' | 'dynBypassed' | 'imgBypassed' | 'excBypassed' | 'limBypassed'
+> = {
+    EQ: 'eqBypassed',
+    Dynamics: 'dynBypassed',
+    Imager: 'imgBypassed',
+    Exciter: 'excBypassed',
+    Limiter: 'limBypassed',
+};
 
-export const TRAILING_SECTIONS = ['Signal Chain', 'Metering'] as const;
-export type ProofSection = 'Macros' | (typeof MODULE_LABELS)[number] | (typeof TRAILING_SECTIONS)[number];
+export type ProofPatchChange = (edit: ProofPatchEdit) => void;

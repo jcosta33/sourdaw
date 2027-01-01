@@ -151,8 +151,8 @@ async function addProofDevice(deviceId: string): Promise<void> {
 }
 
 function selectSection(name: string): void {
-    const group = screen.getByRole('group', { name: 'Proof editor sections' });
-    fireEvent.click(within(group).getByRole('button', { name }));
+    const tablist = screen.getByRole('tablist', { name: 'Proof editor sections' });
+    fireEvent.click(within(tablist).getByRole('tab', { name }));
 }
 
 function beginPointerDrag(element: HTMLElement, clientY = 100, pointerId = 1): void {
@@ -261,7 +261,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
     it.each([
         {
             name: 'inputGain',
-            section: 'Signal Chain',
+            section: 'Chain',
             sliderName: 'Input gain',
             key: 'ArrowUp',
             paramId: 'input_gain',
@@ -272,7 +272,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         },
         {
             name: 'outputGain',
-            section: 'Signal Chain',
+            section: 'Chain',
             sliderName: 'Output gain',
             key: 'ArrowUp',
             paramId: 'output_gain',
@@ -609,7 +609,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
         expect(rawParameter('a', 'dyn_band0_threshold')).toBe(-19.5);
 
-        selectSection('Macros');
+        selectSection('Chain');
         const macroDyn = screen.getByRole('slider', { name: 'Dynamics Threshold' });
         fireEvent.keyDown(macroDyn, { key: 'ArrowUp' });
         fireEvent.keyUp(macroDyn, { key: 'ArrowUp' });
@@ -649,7 +649,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 1));
         expect(rawParameter('a', 'img_width1')).toBeCloseTo(0.81, 10);
 
-        selectSection('Macros');
+        selectSection('Chain');
         const macroImager = screen.getByRole('slider', { name: 'Imager Width' });
         fireEvent.keyDown(macroImager, { key: 'ArrowUp' });
         fireEvent.keyUp(macroImager, { key: 'ArrowUp' });
@@ -672,7 +672,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         render(<ProofPanel deviceId="a" />);
         const baseHistory = historyLength();
 
-        selectSection('Macros');
+        selectSection('Chain');
         const macroExciter = screen.getByRole('slider', { name: 'Exciter Drive' });
         fireEvent.keyDown(macroExciter, { key: 'ArrowUp' });
         fireEvent.keyUp(macroExciter, { key: 'ArrowUp' });
@@ -728,7 +728,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         const reorderModules = vi.fn();
         registerProofDevice({ deviceId: 'a', bridge: { reorderModules, resetIntegrated: vi.fn() } });
         render(<ProofPanel deviceId="a" />);
-        selectSection('Signal Chain');
+        selectSection('Chain');
         const baseHistory = historyLength();
 
         audioEngine.updateDevicePatch.mockClear();
@@ -833,7 +833,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         await addProofDevice('a');
         render(<ProofPanel deviceId="a" />);
         const baseHistory = historyLength();
-        const compare = screen.getByRole('button', { name: 'A/B compare' });
+        const compare = screen.getByRole('radio', { name: 'A dry' });
 
         fireEvent.click(compare);
         expect(enginePlays('a', 'ab_bypass')).toBe(1);
@@ -899,7 +899,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
     it('refuses a held commit when a peer changes the baseline and restores preview, preserves preview across unrelated commit and target replay, and serializes rapid clicks', async () => {
         await addProofDevice('a');
         render(<ProofPanel deviceId="a" />);
-        selectSection('Signal Chain');
+        selectSection('Chain');
         const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
         const baseHistory = historyLength();
 
@@ -952,7 +952,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(historyLength()).toBe(baseHistory + 3);
 
         // 3. Rapid consecutive clicks on the same device serialize into separate undo steps in order.
-        selectSection('Macros');
+        selectSection('Chain');
         const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
         const firstStarted = Promise.withResolvers<void>();
         const releaseFirst = Promise.withResolvers<void>();
@@ -989,7 +989,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
     it('preserves a new drag preview on the same parameter while an earlier commit settles', async () => {
         await addProofDevice('a');
         render(<ProofPanel deviceId="a" />);
-        selectSection('Signal Chain');
+        selectSection('Chain');
         const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
         const baseHistory = historyLength();
         const restoreRuntimeTracker = installRuntimeAuthorityTracker();
@@ -1051,7 +1051,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
     it('commits earlier edit and updates engine when a superseding drag preview is cancelled mid-flight', async () => {
         await addProofDevice('a');
         render(<ProofPanel deviceId="a" />);
-        selectSection('Signal Chain');
+        selectSection('Chain');
         const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
         const baseHistory = historyLength();
         const restoreRuntimeTracker = installRuntimeAuthorityTracker();
@@ -1175,7 +1175,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
     it('does not restore Project A parameter values into a same-id device after switching to Project B', async () => {
         await addProofDevice('a');
         const { unmount } = render(<ProofPanel deviceId="a" />);
-        selectSection('Signal Chain');
+        selectSection('Chain');
         const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
 
         const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
@@ -1256,7 +1256,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
     it('preserves a held inputGain preview when external lim_ceiling and lim_lookahead updates reconcile', async () => {
         await addProofDevice('a');
         render(<ProofPanel deviceId="a" />);
-        selectSection('Signal Chain');
+        selectSection('Chain');
         const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
         const baseHistory = historyLength();
 
