@@ -568,36 +568,48 @@ describe('deleting a track from the UI', () => {
                     </TooltipProvider>
                 );
 
+                let markStarted = () => {};
+                const transactionStarted = new Promise<void>((resolve) => {
+                    markStarted = resolve;
+                });
                 let releaseTransaction = () => {};
                 const heldTransaction = new Promise<void>((resolve) => {
                     releaseTransaction = resolve;
                 });
                 const pendingTransaction = transactSnapshot(async () => {
+                    markStarted();
                     await heldTransaction;
                 });
 
-                const row = getTrackRowById(TRACK_ID);
-                row.focus();
-                expect(row).toHaveFocus();
+                try {
+                    await transactionStarted;
 
-                fireEvent.keyDown(row, { key });
-
-                const deleteButton = await screen.findByRole('button', { name: 'Delete track' });
-                fireEvent.click(deleteButton);
-
-                await vi.waitFor(() => {
-                    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                    const row = getTrackRowById(TRACK_ID);
+                    row.focus();
                     expect(row).toHaveFocus();
-                });
-                expect(trackIds()).toEqual([TRACK_ID]);
 
-                releaseTransaction();
-                await pendingTransaction;
+                    fireEvent.keyDown(row, { key });
 
-                await vi.waitFor(() => {
-                    expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
-                    expect(screen.getByRole('main')).toHaveFocus();
-                });
+                    const deleteButton = await screen.findByRole('button', { name: 'Delete track' });
+                    fireEvent.click(deleteButton);
+
+                    await vi.waitFor(() => {
+                        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                        expect(row).toHaveFocus();
+                    });
+                    expect(trackIds()).toEqual([TRACK_ID]);
+
+                    releaseTransaction();
+                    await pendingTransaction;
+
+                    await vi.waitFor(() => {
+                        expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
+                        expect(screen.getByRole('main')).toHaveFocus();
+                    });
+                } finally {
+                    releaseTransaction();
+                    await pendingTransaction;
+                }
             }
         );
 
@@ -704,49 +716,61 @@ describe('deleting a track from the UI', () => {
                 </TooltipProvider>
             );
 
+            let markStarted = () => {};
+            const transactionStarted = new Promise<void>((resolve) => {
+                markStarted = resolve;
+            });
             let releaseTransaction = () => {};
             const heldTransaction = new Promise<void>((resolve) => {
                 releaseTransaction = resolve;
             });
             const pendingTransaction = transactSnapshot(async () => {
+                markStarted();
                 await heldTransaction;
             });
 
-            const row = getTrackRowById(TRACK_ID);
-            row.focus();
-            expect(row).toHaveFocus();
+            try {
+                await transactionStarted;
 
-            fireEvent.keyDown(row, { key: 'Delete' });
-
-            const deleteButton = await screen.findByRole('button', { name: 'Delete track' });
-            fireEvent.click(deleteButton);
-
-            await vi.waitFor(() => {
-                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                const row = getTrackRowById(TRACK_ID);
+                row.focus();
                 expect(row).toHaveFocus();
-            });
 
-            const outsideControl = screen.getByRole('button', { name: 'Outside control' });
-            outsideControl.focus();
-            expect(outsideControl).toHaveFocus();
+                fireEvent.keyDown(row, { key: 'Delete' });
 
-            releaseTransaction();
-            await pendingTransaction;
+                const deleteButton = await screen.findByRole('button', { name: 'Delete track' });
+                fireEvent.click(deleteButton);
 
-            await vi.waitFor(() => {
-                expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
-            });
+                await vi.waitFor(() => {
+                    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                    expect(row).toHaveFocus();
+                });
 
-            await new Promise<void>((resolve) => {
-                requestAnimationFrame(() => {
+                const outsideControl = screen.getByRole('button', { name: 'Outside control' });
+                outsideControl.focus();
+                expect(outsideControl).toHaveFocus();
+
+                releaseTransaction();
+                await pendingTransaction;
+
+                await vi.waitFor(() => {
+                    expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
+                });
+
+                await new Promise<void>((resolve) => {
                     requestAnimationFrame(() => {
-                        resolve();
+                        requestAnimationFrame(() => {
+                            resolve();
+                        });
                     });
                 });
-            });
 
-            expect(outsideControl).toHaveFocus();
-            expect(screen.getByRole('main')).not.toHaveFocus();
+                expect(outsideControl).toHaveFocus();
+                expect(screen.getByRole('main')).not.toHaveFocus();
+            } finally {
+                releaseTransaction();
+                await pendingTransaction;
+            }
         });
     });
 });
