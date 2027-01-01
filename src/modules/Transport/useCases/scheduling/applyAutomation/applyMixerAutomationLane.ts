@@ -29,7 +29,7 @@ export function applyMixerAutomationLane(input: ApplyMixerAutomationLaneInput): 
     const { lane, track, value, sendBusId, now, tracks, compensationFor, gainAutomationTrackIds } = input;
     if (lane.parameterId === 'gain') {
         if (track.kind === 'vca') {
-            scheduleVcaTrackGainAutomation({
+            const gain = scheduleVcaTrackGainAutomation({
                 vcaTrack: track,
                 tracks: tracks ?? [],
                 value,
@@ -38,6 +38,9 @@ export function applyMixerAutomationLane(input: ApplyMixerAutomationLaneInput): 
                 compensationFor,
                 gainAutomationTrackIds,
             });
+            if (gain !== null && track.automationMode === 'read') {
+                automationState.appliedMixerGains.set(lane.trackId, gain);
+            }
         } else {
             const gain = scheduleComposedTrackGainAutomation({
                 trackId: lane.trackId,
