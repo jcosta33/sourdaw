@@ -29,7 +29,7 @@ describe('undoLastLayer', () => {
         vi.clearAllMocks();
     });
 
-    it('drops last layer and clears slot when no layers remain', async () => {
+    it('drops last layer, clears slot, and drops overdubFeedback when no layers remain', async () => {
         loopStationStoreMock.value = {
             ...emptyLoopState(),
             slots: [
@@ -40,6 +40,7 @@ describe('undoLastLayer', () => {
                     column: 0,
                     state: 'playing',
                     lengthBeats: 4,
+                    overdubFeedback: 45,
                     layers: [
                         {
                             id: 'L1',
@@ -62,6 +63,7 @@ describe('undoLastLayer', () => {
         const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
         expect(next.slots[0]!.layers).toHaveLength(0);
         expect(next.slots[0]!.state).toBe('empty');
+        expect('overdubFeedback' in next.slots[0]!).toBe(false);
     });
 
     it('does not update the store when no session is loaded', async () => {
