@@ -40,6 +40,7 @@ type HarmonicBar = {
 
 type LaneGeometry = {
     bandIndex: number;
+    bandName: string;
     bandColor: string;
     enabled: boolean;
     separatorPath: string;
@@ -200,6 +201,7 @@ function buildLaneGeometry({
 
     return {
         bandIndex,
+        bandName: PROOF_EXCITER_BAND_NAMES[bandIndex] ?? 'Sub',
         bandColor: PROOF_EXCITER_BAND_TOKENS[bandIndex] ?? PROOF_EXCITER_BAND_TOKENS[0],
         enabled: band.enabled,
         separatorPath,
@@ -277,7 +279,7 @@ export const ProofExciterScreen = ({ patch, hasAlert }: ProofExciterScreenProps)
         <section className="proof-exc-screen" aria-label="What each band adds" style={{ height }}>
             <svg width={EXCITER_SCREEN_WIDTH} height={height} role="img" aria-label={SCREEN_ARIA_LABEL}>
                 {lanes.map((lane) => (
-                    <ExciterBandLane key={PROOF_EXCITER_BAND_NAMES[lane.bandIndex] ?? lane.bandIndex} lane={lane} />
+                    <ExciterBandLane key={lane.bandName} lane={lane} />
                 ))}
                 <ExciterScreenFooter height={height} />
             </svg>

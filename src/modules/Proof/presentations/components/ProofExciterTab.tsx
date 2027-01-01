@@ -158,17 +158,23 @@ export const ProofExciterTab = ({
         <div className={cn('proof-tab-main', patch.excBypassed && 'proof-tab-off')}>
             <div className={cn('proof-exc', hasAlert && 'proof-exc-alert')}>
                 <div className="proof-exr">
-                    {patch.excBands.map((band, bandIndex) => (
-                        <ExciterBandRow
-                            key={PROOF_EXCITER_BAND_NAMES[bandIndex] ?? `band-${bandIndex}`}
-                            bandIndex={bandIndex}
-                            band={band}
-                            bypassed={patch.excBypassed}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onBandChange={updateBand}
-                        />
-                    ))}
+                    {PROOF_EXCITER_BAND_NAMES.map((bandName, bandIndex) => {
+                        const band = patch.excBands[bandIndex];
+                        if (!band) {
+                            return null;
+                        }
+                        return (
+                            <ExciterBandRow
+                                key={bandName}
+                                bandIndex={bandIndex}
+                                band={band}
+                                bypassed={patch.excBypassed}
+                                gestureOwner={gestureOwner}
+                                gestureAuthority={gestureAuthority}
+                                onBandChange={updateBand}
+                            />
+                        );
+                    })}
                 </div>
                 <ProofExciterScreen patch={patch} hasAlert={hasAlert} />
             </div>

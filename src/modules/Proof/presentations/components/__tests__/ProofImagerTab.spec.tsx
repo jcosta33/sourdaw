@@ -67,7 +67,7 @@ describe('ProofImagerTab', () => {
 
     it('keeps stored Mono below frequency and last active crossover when Auto mono bass turns OFF', () => {
         const initialPatch = makePatch({ imgAutoMonoBass: true, imgMonoBassFreq: 110 });
-        const { rerender, onPatchChange } = renderImagerTab({ patch: initialPatch });
+        const { rerender, unmount, onPatchChange } = renderImagerTab({ patch: initialPatch });
 
         const toggle = screen.getByRole('button', { name: 'Imager auto mono bass' });
         expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -97,6 +97,7 @@ describe('ProofImagerTab', () => {
 
         const widthSvg = within(screen.getByRole('region', { name: 'Stereo width' })).getByRole('img');
         expect(within(widthSvg).getByText('110 Hz')).toBeInTheDocument();
+        unmount();
 
         const freshOff = render(
             <ProofImagerTab
