@@ -146,6 +146,31 @@ type RecentProjectsMenuProps = {
     describedBy?: string;
 };
 
+type ProjectMenuDialogsProps = {
+    templateChooserOpen: boolean;
+    templateChooserCategory: TemplateCategory | 'all';
+    backupsOpen: boolean;
+    onCloseTemplateChooser: () => void;
+    onCloseBackups: () => void;
+};
+
+const ProjectMenuDialogs = ({
+    templateChooserOpen,
+    templateChooserCategory,
+    backupsOpen,
+    onCloseTemplateChooser,
+    onCloseBackups,
+}: ProjectMenuDialogsProps): ReactElement => (
+    <>
+        <TemplateChooser
+            open={templateChooserOpen}
+            initialCategory={templateChooserCategory}
+            onClose={onCloseTemplateChooser}
+        />
+        <ProjectBackupsDialog open={backupsOpen} onClose={onCloseBackups} />
+    </>
+);
+
 /** The Project menu, on the key that holds the open project's name. */
 export const RecentProjectsMenu = ({
     name,
@@ -217,18 +242,12 @@ export const RecentProjectsMenu = ({
                     <ArrangementSelector onRenamingChange={setRenamingArrangement} />
                 </DropdownMenuContent>
             </DropdownMenu>
-            <TemplateChooser
-                open={templateChooserOpen}
-                initialCategory={templateChooserCategory}
-                onClose={() => {
-                    setTemplateChooserOpen(false);
-                }}
-            />
-            <ProjectBackupsDialog
-                open={backupsOpen}
-                onClose={() => {
-                    setBackupsOpen(false);
-                }}
+            <ProjectMenuDialogs
+                templateChooserOpen={templateChooserOpen}
+                templateChooserCategory={templateChooserCategory}
+                backupsOpen={backupsOpen}
+                onCloseTemplateChooser={() => setTemplateChooserOpen(false)}
+                onCloseBackups={() => setBackupsOpen(false)}
             />
         </>
     );

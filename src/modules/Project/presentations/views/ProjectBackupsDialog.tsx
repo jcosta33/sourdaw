@@ -9,6 +9,7 @@ import { useStore } from '#/infra/store/useStore';
 import { formatBackupSize, formatBackupStorageLocation, formatBackupTimestamp } from '#/utils/formatBackupDetails';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
 import { listProjectBackups } from '../../useCases/projectBackups/listProjectBackups';
 import { openProjectBackupAsCopy } from '../../useCases/projectBackups/openProjectBackupAsCopy';
@@ -103,16 +104,24 @@ async function runOpenBackupAsCopy({
         }
         if (result.status === 'unverified') {
             notifyUser('That backup could not be verified.', 'error');
-            onRefresh();
             return;
         }
         if (result.status === 'failed') {
+            if (projectLoadFailureStore.value !== null) {
+                onClose();
+                return;
+            }
             notifyUser('Could not open that backup as a copy.', 'error');
         }
     } catch {
-        if (isCurrent()) {
-            notifyUser('Could not open that backup as a copy.', 'error');
+        if (!isCurrent()) {
+            return;
         }
+        if (projectLoadFailureStore.value !== null) {
+            onClose();
+            return;
+        }
+        notifyUser('Could not open that backup as a copy.', 'error');
     } finally {
         onSettled();
     }
@@ -216,9 +225,7 @@ const ProjectBackupsListContent = ({
 
     if (entries.length === 0) {
         return (
-            <p className="text-caption leading-8 text-text-tertiary">
-                No automatic backups found for this project.
-            </p>
+            <p className="text-caption leading-8 text-text-tertiary">No automatic backups found for this project.</p>
         );
     }
 

@@ -98,4 +98,22 @@ describe('offerBackupRecoveryForFailedOpen', () => {
             'failed'
         );
     });
+
+    it('cancels without prompting when shouldContinue becomes false while finding a backup', async () => {
+        const deferred = Promise.withResolvers<ProjectBackupMetadata | null>();
+        vi.mocked(findNewestValidProjectBackup).mockReturnValueOnce(deferred.promise);
+        let active = true;
+
+        const promise = offerBackupRecoveryForFailedOpen({
+            projectId: 'project-1',
+            projectName: 'Night Shift',
+            shouldContinue: () => active,
+        });
+        active = false;
+        deferred.resolve(BACKUP);
+
+        expect(await promise).toBe('cancelled');
+        expect(confirmUser).not.toHaveBeenCalled();
+        expect(openProjectBackupAsCopy).not.toHaveBeenCalled();
+    });
 });

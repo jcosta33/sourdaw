@@ -13,6 +13,40 @@ type ProjectLoadFailureRecoveryState = {
     onRecoverFromBackup: () => void;
 };
 
+type RunBackupRecoveryInput = {
+    backupId: string;
+    isCurrent: () => boolean;
+    setRecoveryError: (error: string | null) => void;
+    onSettled: () => void;
+};
+
+async function runBackupRecovery({
+    backupId,
+    isCurrent,
+    setRecoveryError,
+    onSettled,
+}: RunBackupRecoveryInput): Promise<void> {
+    try {
+        const result = await openProjectBackupAsCopy(backupId, { mode: 'recovery' });
+        if (!isCurrent()) {
+            return;
+        }
+        if (result.status !== 'committed') {
+            setRecoveryError(
+                result.status === 'unverified'
+                    ? 'That backup could not be verified. Reload to return to your saved projects.'
+                    : 'Could not open that backup as a copy. Reload to return to your saved projects.'
+            );
+        }
+    } catch {
+        if (isCurrent()) {
+            setRecoveryError('Could not open that backup as a copy. Reload to return to your saved projects.');
+        }
+    } finally {
+        onSettled();
+    }
+}
+
 /**
  * Look up the newest verified backup for a failed project load and open it as
  * an independent copy on demand without touching the damaged project.
@@ -80,32 +114,19 @@ export function useProjectLoadFailureRecovery(
         setRecoveringBackup(true);
         setRecoveryError(null);
 
-        void (async () => {
-            try {
-                const result = await openProjectBackupAsCopy(recoveryBackup.backupId, { mode: 'recovery' });
-                if (!isCurrent()) {
-                    return;
-                }
-                if (result.status !== 'committed') {
-                    setRecoveryError(
-                        result.status === 'unverified'
-                            ? 'That backup could not be verified. Reload to return to your saved projects.'
-                            : 'Could not open that backup as a copy. Reload to return to your saved projects.'
-                    );
-                }
-            } catch {
-                if (isCurrent()) {
-                    setRecoveryError('Could not open that backup as a copy. Reload to return to your saved projects.');
-                }
-            } finally {
+        void runBackupRecovery({
+            backupId: recoveryBackup.backupId,
+            isCurrent,
+            setRecoveryError,
+            onSettled: () => {
                 if (session === sessionRef.current) {
                     recoveringRef.current = false;
                 }
                 if (isCurrent()) {
                     setRecoveringBackup(false);
                 }
-            }
-        })();
+            },
+        });
     };
 
     return {

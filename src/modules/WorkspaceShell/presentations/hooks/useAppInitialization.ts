@@ -14,7 +14,7 @@ import { syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
 import { syncKneadToEngine } from '#/modules/Knead/useCases';
 import { initWebMidi } from '#/modules/MIDI/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
-import { projectStore } from '#/modules/Project/stores';
+import { projectLoadFailureStore, projectStore, type ProjectLoadFailureState } from '#/modules/Project/stores';
 import {
     createProjectBackup,
     getRecentProjects,
@@ -117,14 +117,19 @@ export const useAppInitialization = (): void => {
                 logger.error(new Error('App initialization failed', { cause: error }));
                 const message = 'App failed to load — please reload the page.';
                 notifyUser(message, 'error');
-                const failedProjectId = projectStore.value?.initialized
-                    ? projectStore.value.projectId
-                    : getRecentProjects()[0]?.projectId;
-                reportProjectLoadFailure({
-                    message,
-                    projectName: projectStore.value?.name ?? 'Untitled Project',
-                    ...(failedProjectId ? { projectId: failedProjectId } : {}),
-                });
+                if (projectLoadFailureStore.value === null) {
+                    const failedProjectId = projectStore.value?.initialized
+                        ? projectStore.value.projectId
+                        : getRecentProjects()[0]?.projectId;
+                    const failure: ProjectLoadFailureState = {
+                        message,
+                        projectName: projectStore.value?.name ?? 'Untitled Project',
+                    };
+                    if (failedProjectId) {
+                        failure.projectId = failedProjectId;
+                    }
+                    reportProjectLoadFailure(failure);
+                }
             }
         })();
 

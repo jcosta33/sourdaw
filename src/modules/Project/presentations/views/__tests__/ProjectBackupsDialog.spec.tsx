@@ -130,14 +130,12 @@ describe('ProjectBackupsDialog', () => {
         expect(notifyUser).toHaveBeenCalledWith('Opened backup copy "Night Shift (Backup)".', 'info');
     });
 
-    it('preserves focus on the opening row, disables sibling rows, and refreshes on unverified backup', async () => {
+    it('preserves focus and keeps the list mounted when a backup is unverified', async () => {
         const deferred = Promise.withResolvers<{ status: 'unverified' }>();
         const firstBackup = makeBackup({ backupId: 'backup-first', createdAt: 1_700_000_120_000 });
         const secondBackup = makeBackup({ backupId: 'backup-second', createdAt: 1_700_000_060_000 });
         const onClose = vi.fn();
-        vi.mocked(listProjectBackups)
-            .mockResolvedValueOnce([firstBackup, secondBackup])
-            .mockResolvedValueOnce([secondBackup]);
+        vi.mocked(listProjectBackups).mockResolvedValueOnce([firstBackup, secondBackup]);
         vi.mocked(openProjectBackupAsCopy).mockReturnValueOnce(deferred.promise);
 
         render(<ProjectBackupsDialog open onClose={onClose} />);
@@ -156,7 +154,10 @@ describe('ProjectBackupsDialog', () => {
 
         await waitFor(() => expect(notifyUser).toHaveBeenCalledWith('That backup could not be verified.', 'error'));
         expect(onClose).not.toHaveBeenCalled();
-        expect(listProjectBackups).toHaveBeenCalledTimes(2);
-        await waitFor(() => expect(screen.getAllByRole('button', { name: /Open backup from/ })).toHaveLength(1));
+        expect(listProjectBackups).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(firstButton).toHaveAttribute('aria-disabled', 'false'));
+        expect(firstButton).toBeInTheDocument();
+        expect(firstButton).toHaveFocus();
+        expect(screen.getAllByRole('button', { name: /Open backup from/ })).toHaveLength(2);
     });
 });

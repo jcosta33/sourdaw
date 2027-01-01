@@ -21,7 +21,12 @@ const mocks = vi.hoisted(() => ({
         status: 'replaced' as const,
         finalize: vi.fn(async () => 'finalized' as const),
     })),
-    transaction: { isCurrent: () => true, canActivate: () => true, abandon: vi.fn() },
+    transaction: {
+        isCurrent: () => true,
+        canActivate: () => true,
+        abandon: vi.fn(),
+        signal: new AbortController().signal,
+    },
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -92,6 +97,12 @@ describe('openProjectBackupAsCopy', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         pendingProjectReplacements.withdraw();
+        mocks.transaction = {
+            isCurrent: () => true,
+            canActivate: () => true,
+            abandon: vi.fn(),
+            signal: new AbortController().signal,
+        };
         mocks.projectStoreValue = {
             projectId: '00000000-0000-4000-8000-000000000001',
             createdAt: 1_700_000_005_000,
@@ -124,15 +135,40 @@ describe('openProjectBackupAsCopy', () => {
         expect(loadProject).not.toHaveBeenCalled();
     });
 
-    it('returns unverified when the backup record is missing or preparation throws', async () => {
+    it('returns unverified and abandons transaction when backup record is missing or preparation throws', async () => {
         vi.mocked(readProjectBackup).mockResolvedValueOnce(null);
         expect(await openProjectBackupAsCopy('missing-id')).toEqual({ status: 'unverified' });
+        expect(mocks.transaction.abandon).toHaveBeenCalledTimes(1);
 
         vi.mocked(packageRootDocumentAsCopy).mockImplementationOnce(() => {
             throw new Error('Corrupt CRDT bytes');
         });
         expect(await openProjectBackupAsCopy('backup-1')).toEqual({ status: 'unverified' });
+        expect(mocks.transaction.abandon).toHaveBeenCalledTimes(2);
         expect(loadProject).not.toHaveBeenCalled();
+    });
+
+    it('returns aborted and abandons transaction when superseded before or during load', async () => {
+        vi.mocked(readProjectBackup).mockImplementationOnce(async () => {
+            mocks.transaction.canActivate = () => false;
+            return makeRecord();
+        });
+        expect(await openProjectBackupAsCopy('backup-1')).toEqual({ status: 'aborted' });
+        expect(mocks.transaction.abandon).toHaveBeenCalledTimes(1);
+        expect(loadProject).not.toHaveBeenCalled();
+
+        const abortController = new AbortController();
+        mocks.transaction = {
+            isCurrent: () => false,
+            canActivate: () => true,
+            abandon: vi.fn(),
+            signal: abortController.signal,
+        };
+        vi.mocked(loadProject).mockImplementationOnce(async () => {
+            abortController.abort();
+            return false;
+        });
+        expect(await openProjectBackupAsCopy('backup-1')).toEqual({ status: 'aborted' });
     });
 
     it('mints a distinct projectId and non-colliding createdAt, loads with audioFromBrowserStorage, and forgets startup folder', async () => {

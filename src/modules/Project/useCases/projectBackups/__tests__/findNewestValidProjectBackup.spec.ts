@@ -105,6 +105,28 @@ describe('findNewestValidProjectBackup', () => {
         );
     });
 
+    it('skips newest backups with empty rootBytes and returns the next valid one', async () => {
+        await seedBackup({
+            backupId: 'b-older-good',
+            createdAt: 1000,
+            rootBytes: new Uint8Array([10, 20]),
+        });
+        await seedBackup({
+            backupId: 'b-newest-empty',
+            createdAt: 3000,
+            rootBytes: new Uint8Array([]),
+            byteLength: 0,
+        });
+
+        const result = await findNewestValidProjectBackup('project-a');
+
+        expect(result?.backupId).toBe('b-older-good');
+        expect(logger.warn).toHaveBeenCalledWith(
+            '[findNewestValidProjectBackup] Backup failed integrity verification:',
+            'b-newest-empty'
+        );
+    });
+
     it('returns null when every backup fails verification', async () => {
         await seedBackup({ backupId: 'b-bad-1', createdAt: 1000 });
         vi.mocked(inspectCheckpointRootMedia).mockRejectedValue(new Error('Invalid root'));

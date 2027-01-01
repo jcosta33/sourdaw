@@ -1,4 +1,11 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode, useEffect, useRef } from 'react';
+import {
+    type KeyboardEvent as ReactKeyboardEvent,
+    type ReactElement,
+    type ReactNode,
+    type RefObject,
+    useEffect,
+    useRef,
+} from 'react';
 
 import { DawFailureScreen } from '#/components/daw/DawFailureScreen';
 import { Stack } from '#/components/layout';
@@ -29,6 +36,73 @@ function formatRecoveryNote(backup: RecoveryBackupSummary): string {
     const location = formatBackupStorageLocation(backup.storageLocation);
     return `Your saved projects were not modified. A verified backup from ${timestamp} (${size}, ${location}) is available.`;
 }
+
+// Tab goes round the keys on this surface, which are Reload, any recovery action, and window buttons.
+// Escape is deliberately not wired: the surface has nothing to return to.
+function keepFocusInside(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Tab') {
+        return;
+    }
+    event.preventDefault();
+    const keys = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    if (keys.length === 0) {
+        return;
+    }
+    const current = keys.findIndex((key) => key === document.activeElement);
+    const step = event.shiftKey ? -1 : 1;
+    keys.at(current === -1 ? 0 : (current + step) % keys.length)?.focus();
+}
+
+type ProjectLoadFailureActionsProps = {
+    canRecover: boolean;
+    recoveringBackup: boolean;
+    recoveryError: string | null;
+    onRecoverFromBackup?: () => void;
+    onReload: () => void;
+    reloadRef: RefObject<HTMLButtonElement | null>;
+};
+
+const ProjectLoadFailureActions = ({
+    canRecover,
+    recoveringBackup,
+    recoveryError,
+    onRecoverFromBackup,
+    onReload,
+    reloadRef,
+}: ProjectLoadFailureActionsProps): ReactElement => (
+    <>
+        {canRecover && onRecoverFromBackup ? (
+            <Button
+                variant="primary"
+                size="lg"
+                type="button"
+                aria-disabled={recoveringBackup}
+                aria-busy={recoveringBackup}
+                onClick={() => {
+                    if (!recoveringBackup) {
+                        onRecoverFromBackup();
+                    }
+                }}
+            >
+                Open Newest Backup as Copy
+            </Button>
+        ) : null}
+        <Button
+            variant={canRecover ? 'default' : 'primary'}
+            size="lg"
+            ref={reloadRef}
+            type="button"
+            onClick={onReload}
+        >
+            Reload
+        </Button>
+        {recoveryError ? (
+            <p role="alert" className="basis-full text-center text-caption text-state-danger">
+                {recoveryError}
+            </p>
+        ) : null}
+    </>
+);
 
 /**
  * Shown when a project open destroyed the previous session and could not put a
@@ -62,22 +136,6 @@ export const ProjectLoadFailureOverlay = ({
         reloadRef.current?.focus();
     }, []);
 
-    // Tab goes round the keys on this surface, which are Reload, any recovery action, and window buttons.
-    // Escape is deliberately not wired: the surface has nothing to return to.
-    const keepFocusInside = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-        if (event.key !== 'Tab') {
-            return;
-        }
-        event.preventDefault();
-        const keys = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-        if (keys.length === 0) {
-            return;
-        }
-        const current = keys.findIndex((key) => key === document.activeElement);
-        const step = event.shiftKey ? -1 : 1;
-        keys.at(current === -1 ? 0 : (current + step) % keys.length)?.focus();
-    };
-
     const canRecover = recoveryBackup !== null && onRecoverFromBackup !== undefined;
     const note = canRecover
         ? formatRecoveryNote(recoveryBackup)
@@ -100,34 +158,14 @@ export const ProjectLoadFailureOverlay = ({
                 note={note}
                 titleStrip={titleStrip}
                 actions={
-                    <>
-                        {canRecover ? (
-                            <Button
-                                variant="primary"
-                                size="lg"
-                                type="button"
-                                disabled={recoveringBackup}
-                                aria-busy={recoveringBackup}
-                                onClick={onRecoverFromBackup}
-                            >
-                                Open Newest Backup as Copy
-                            </Button>
-                        ) : null}
-                        <Button
-                            variant={canRecover ? 'default' : 'primary'}
-                            size="lg"
-                            ref={reloadRef}
-                            type="button"
-                            onClick={onReload}
-                        >
-                            Reload
-                        </Button>
-                        {recoveryError ? (
-                            <p role="alert" className="basis-full text-center text-caption text-state-danger">
-                                {recoveryError}
-                            </p>
-                        ) : null}
-                    </>
+                    <ProjectLoadFailureActions
+                        canRecover={canRecover}
+                        recoveringBackup={recoveringBackup}
+                        recoveryError={recoveryError}
+                        onRecoverFromBackup={onRecoverFromBackup}
+                        onReload={onReload}
+                        reloadRef={reloadRef}
+                    />
                 }
             />
         </Stack>

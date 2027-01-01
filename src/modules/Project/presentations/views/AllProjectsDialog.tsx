@@ -89,6 +89,40 @@ type RunOpenStoredProjectInput = {
     onSettled: () => void;
 };
 
+async function handleFailedStoredProjectOpen({
+    entry,
+    isCurrent,
+    onClose,
+}: Pick<RunOpenStoredProjectInput, 'entry' | 'isCurrent' | 'onClose'>): Promise<void> {
+    if (projectLoadFailureStore.value !== null) {
+        onClose();
+        return;
+    }
+    if (entry.projectId) {
+        const recovery = await offerBackupRecoveryForFailedOpen({
+            projectId: entry.projectId,
+            projectName: entry.name,
+            shouldContinue: isCurrent,
+        });
+        if (!isCurrent()) {
+            return;
+        }
+        if (recovery === 'recovered') {
+            onClose();
+            notifyUser(`Opened a backup copy of "${entry.name}".`, 'info');
+            return;
+        }
+        if (recovery === 'cancelled') {
+            return;
+        }
+    }
+    if (projectLoadFailureStore.value !== null) {
+        onClose();
+        return;
+    }
+    notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
+}
+
 async function runOpenStoredProject({
     entry,
     isCurrent,
@@ -112,29 +146,17 @@ async function runOpenStoredProject({
             return;
         }
         if (outcome === 'failed') {
-            if (projectLoadFailureStore.value === null && entry.projectId) {
-                const recovery = await offerBackupRecoveryForFailedOpen({
-                    projectId: entry.projectId,
-                    projectName: entry.name,
-                });
-                if (!isCurrent()) {
-                    return;
-                }
-                if (recovery === 'recovered') {
-                    onClose();
-                    notifyUser(`Opened a backup copy of "${entry.name}".`, 'info');
-                    return;
-                }
-                if (recovery === 'cancelled') {
-                    return;
-                }
-            }
-            notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
+            await handleFailedStoredProjectOpen({ entry, isCurrent, onClose });
         }
     } catch {
-        if (isCurrent()) {
-            notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
+        if (!isCurrent()) {
+            return;
         }
+        if (projectLoadFailureStore.value !== null) {
+            onClose();
+            return;
+        }
+        notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
     } finally {
         onSettled();
     }

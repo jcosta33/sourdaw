@@ -35,6 +35,10 @@ const projectStoreMock = vi.hoisted(() => ({
     current: null as Record<string, unknown> | null,
     set: vi.fn(),
 }));
+const projectLoadFailureMock = vi.hoisted(() => ({
+    current: null as { message: string; projectName: string; projectId?: string } | null,
+    set: vi.fn(),
+}));
 const transportStateMock = vi.hoisted(() => ({
     current: null as { isPlaying: boolean; isRecording?: boolean } | null,
 }));
@@ -74,6 +78,12 @@ vi.mock('#/modules/Project/stores', () => ({
             return projectStoreMock.current;
         },
         set: projectStoreMock.set,
+    },
+    projectLoadFailureStore: {
+        get value() {
+            return projectLoadFailureMock.current;
+        },
+        set: projectLoadFailureMock.set,
     },
 }));
 const identityTransitionReady = vi.hoisted(() => {
@@ -708,6 +718,7 @@ describe('useAppInitialization — autosave governed by preferences', () => {
 describe('useAppInitialization — Project loading boundary', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        projectLoadFailureMock.current = null;
         projectStoreMock.current = {
             name: 'Untitled Project',
             loading: true,
@@ -856,6 +867,22 @@ describe('useAppInitialization — Project loading boundary', () => {
                 projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
             });
         });
+    });
+
+    it('preserves an already-published post-switch failure instead of overwriting it', async () => {
+        projectLoadFailureMock.current = {
+            message: 'Post-switch failure',
+            projectName: 'Damaged Directory Song',
+            projectId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        };
+        vi.mocked(loadProject).mockRejectedValueOnce(new Error('corrupt root'));
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(logger.error).toHaveBeenCalled();
+        });
+        expect(reportProjectLoadFailure).not.toHaveBeenCalled();
     });
 });
 

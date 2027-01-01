@@ -137,7 +137,8 @@ describe('ProjectLoadFailureOverlay', () => {
         expect(recover).toHaveFocus();
     });
 
-    it('shows busy state while recovering and displays recoveryError as an alert', () => {
+    it('keeps focus with aria-disabled while recovering and displays recoveryError as an alert', () => {
+        const onRecoverFromBackup = vi.fn();
         renderOverlay({
             recoveryBackup: {
                 createdAt: 1_700_000_060_000,
@@ -146,12 +147,18 @@ describe('ProjectLoadFailureOverlay', () => {
             },
             recoveringBackup: true,
             recoveryError: 'That backup could not be verified. Reload to return to your saved projects.',
-            onRecoverFromBackup: vi.fn(),
+            onRecoverFromBackup,
         });
 
         const recoverButton = screen.getByRole('button', { name: 'Open Newest Backup as Copy' });
-        expect(recoverButton).toBeDisabled();
+        recoverButton.focus();
+        fireEvent.click(recoverButton);
+
+        expect(recoverButton).not.toBeDisabled();
+        expect(recoverButton).toHaveAttribute('aria-disabled', 'true');
         expect(recoverButton).toHaveAttribute('aria-busy', 'true');
+        expect(recoverButton).toHaveFocus();
+        expect(onRecoverFromBackup).not.toHaveBeenCalled();
         expect(screen.getByRole('alert')).toHaveTextContent(
             'That backup could not be verified. Reload to return to your saved projects.'
         );

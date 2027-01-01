@@ -19,7 +19,7 @@ export async function findNewestValidProjectBackup(projectId: string): Promise<P
     for (const entry of backups) {
         try {
             const record = await readProjectBackup(entry.backupId);
-            if (record === null) {
+            if (record === null || record.rootBytes.byteLength === 0) {
                 logger.warn('[findNewestValidProjectBackup] Backup failed integrity verification:', entry.backupId);
                 continue;
             }

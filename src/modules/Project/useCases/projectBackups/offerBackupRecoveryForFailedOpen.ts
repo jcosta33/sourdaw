@@ -8,6 +8,7 @@ import { openProjectBackupAsCopy } from './openProjectBackupAsCopy';
 type OfferBackupRecoveryInput = {
     projectId?: string;
     projectName: string;
+    shouldContinue?: () => boolean;
 };
 
 /**
@@ -29,6 +30,9 @@ export async function offerBackupRecoveryForFailedOpen(
         return 'unavailable';
     }
 
+    if (input.shouldContinue?.() === false) {
+        return 'cancelled';
+    }
     if (backup === null) {
         return 'unavailable';
     }
@@ -41,7 +45,7 @@ export async function offerBackupRecoveryForFailedOpen(
         confirmLabel: 'Open as Copy',
         cancelLabel: 'Cancel',
     });
-    if (!confirmed) {
+    if (!confirmed || input.shouldContinue?.() === false) {
         return 'cancelled';
     }
 

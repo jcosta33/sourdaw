@@ -11,6 +11,7 @@ import { renameArrangement } from '../../../useCases/arrangement/renameArrangeme
 import { pickFiles } from '../../../useCases/fileDialog';
 import { applyImportedProjectData } from '../../../useCases/projectPersistence/fileIO/applyImportedProjectData';
 import { buildPortableSourdawFile } from '../../../useCases/projectPersistence/helpers/__tests__/buildPortableSourdawFile';
+import { offerBackupRecoveryForFailedOpen } from '../../../useCases/projectBackups/offerBackupRecoveryForFailedOpen';
 import { newProject } from '../../../useCases/projectPersistence/newProject';
 import { openProjectDirectoryFromPicker } from '../../../useCases/projectPersistence/openProjectDirectoryFromPicker';
 import { pendingProjectReplacements } from '../../../useCases/projectPersistence/pendingProjectReplacements';
@@ -68,6 +69,10 @@ vi.mock('../../../useCases/recentProjects/removeFromRecentProjects', () => ({
 
 vi.mock('../../../useCases/recentProjects/helpers', () => ({
     getRecentProjects: vi.fn(() => mocks.recentEntries),
+}));
+
+vi.mock('../../../useCases/projectBackups/offerBackupRecoveryForFailedOpen', () => ({
+    offerBackupRecoveryForFailedOpen: vi.fn(),
 }));
 
 vi.mock('../../../useCases/projectPersistence/newProject', () => ({
@@ -140,11 +145,7 @@ vi.mock('../TemplateChooser', () => ({
 
 vi.mock('../ProjectBackupsDialog', () => ({
     ProjectBackupsDialog: ({ open }: { open: boolean }) =>
-        open ? (
-            <div role="dialog" aria-label="Automatic Backups">
-                Automatic Backups
-            </div>
-        ) : null,
+        open ? <div role="dialog" aria-label="Automatic Backups" /> : null,
 }));
 
 const projectMenu = (
@@ -935,5 +936,34 @@ describe('RecentProjectsMenu', () => {
         fireEvent.click(screen.getByRole('menuitem', { name: 'Automatic Backups…' }));
 
         expect(screen.getByRole('dialog', { name: 'Automatic Backups' })).toBeInTheDocument();
+    });
+
+    it('offers verified backup recovery when opening a Recent project with a projectId fails', async () => {
+        mocks.recentEntries = [
+            {
+                key: 'proj-damaged',
+                name: 'Damaged Recent',
+                updatedAt: Date.now() - 10_000,
+                projectId: '33333333-3333-4333-8333-333333333333',
+            },
+        ];
+        vi.mocked(saveProject).mockResolvedValue(true);
+        vi.mocked(loadRecentProject).mockResolvedValueOnce('failed');
+        vi.mocked(offerBackupRecoveryForFailedOpen).mockResolvedValueOnce('recovered');
+
+        render(projectMenu);
+        openRecent();
+        fireEvent.click(screen.getByText('Damaged Recent'));
+
+        await waitFor(() =>
+            expect(offerBackupRecoveryForFailedOpen).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    projectId: '33333333-3333-4333-8333-333333333333',
+                    projectName: 'Damaged Recent',
+                    shouldContinue: expect.any(Function),
+                })
+            )
+        );
+        expect(notifyUser).toHaveBeenCalledWith('Opened a backup copy of "Damaged Recent".', 'info');
     });
 });

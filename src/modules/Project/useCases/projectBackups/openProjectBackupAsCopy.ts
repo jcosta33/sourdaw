@@ -8,7 +8,10 @@ import { projectStore } from '../../stores/projectStore';
 import { getProjectSnapshotKey } from '../projectPersistence/getProjectSnapshotKey';
 import { forgetPreviousProjectFolder } from '../projectPersistence/helpers/forgetPreviousProjectFolder';
 import { type OutgoingProjectDisposition } from '../projectPersistence/helpers/resetCrdtProjectWithTransportStopped';
-import { runProjectLoadTransaction } from '../projectPersistence/helpers/runProjectLoadTransaction';
+import {
+    runProjectLoadTransaction,
+    type ProjectLoadTransaction,
+} from '../projectPersistence/helpers/runProjectLoadTransaction';
 import { loadProject } from '../projectPersistence/loadProject';
 import { pendingProjectReplacements } from '../projectPersistence/pendingProjectReplacements';
 import { saveProjectBeforeReplacement } from '../projectPersistence/saveProject/saveProjectBeforeReplacement';
@@ -31,6 +34,17 @@ type ReplacementSessionOutcome =
     | { status: 'ready'; outgoingProject: OutgoingProjectDisposition; isStillChosen: () => boolean }
     | { status: 'cancelled' }
     | { status: 'aborted' };
+
+type BackupCopyLoadInput = {
+    copyProjectId: string;
+    copyName: string;
+    copyCreatedAt: number;
+    commitDocument: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['commit'];
+    transaction: ProjectLoadTransaction;
+    outgoingProject: OutgoingProjectDisposition;
+    isStillChosen: () => boolean;
+    isStillCurrent: () => boolean;
+};
 
 async function resolveReplacementSession(mode: 'normal' | 'recovery'): Promise<ReplacementSessionOutcome> {
     if (mode === 'recovery') {
@@ -100,6 +114,62 @@ async function prepareBackupCopyDocument(
     }
 }
 
+async function executeBackupCopyLoad(input: BackupCopyLoadInput): Promise<OpenProjectBackupAsCopyResult> {
+    let userDeclined = false;
+    let loaded = false;
+    try {
+        loaded = await loadProject({
+            directory: {
+                projectId: input.copyProjectId,
+                projectName: input.copyName,
+                createdAt: input.copyCreatedAt,
+                decodedAudioBuffers: {},
+                frozenAudioBuffers: {},
+                media: new Map(),
+                audioFromBrowserStorage: true,
+                commitDocument: input.commitDocument,
+            },
+            transaction: input.transaction,
+            explicit: true,
+            outgoingProject: input.outgoingProject,
+            shouldProceed: input.isStillChosen,
+            onUserDeclined: () => {
+                userDeclined = true;
+            },
+        });
+    } catch (error) {
+        if (userDeclined) {
+            return { status: 'cancelled' };
+        }
+        if (!input.isStillCurrent()) {
+            return { status: 'aborted' };
+        }
+        logger.error(new Error('[openProjectBackupAsCopy] Failed to open backup copy', { cause: error }));
+        return { status: 'failed' };
+    }
+
+    if (!loaded) {
+        if (userDeclined) {
+            return { status: 'cancelled' };
+        }
+        if (!input.isStillCurrent()) {
+            return { status: 'aborted' };
+        }
+        return { status: 'failed' };
+    }
+
+    await forgetPreviousProjectFolder(
+        input.copyProjectId,
+        'Backup copy opened, but this browser could not update its startup folder.'
+    );
+    return {
+        status: 'committed',
+        projectId: input.copyProjectId,
+        projectName: input.copyName,
+        createdAt: input.copyCreatedAt,
+    };
+}
+
 /**
  * Open a verified automatic backup as an independent new project copy with a
  * fresh `projectId` and non-colliding `createdAt`, loading audio from browser storage.
@@ -119,12 +189,17 @@ export async function openProjectBackupAsCopy(
     }
 
     const { outgoingProject, isStillChosen } = session;
+    const transaction = runProjectLoadTransaction();
+    const isStillCurrent = (): boolean => !transaction.signal.aborted && transaction.canActivate() && isStillChosen();
+
     const record = await readProjectBackup(backupId);
-    if (record === null) {
-        return { status: 'unverified' };
-    }
-    if (!isStillChosen()) {
+    if (!isStillCurrent()) {
+        transaction.abandon();
         return { status: 'aborted' };
+    }
+    if (record === null) {
+        transaction.abandon();
+        return { status: 'unverified' };
     }
 
     const copyProjectId = createProjectId();
@@ -133,7 +208,8 @@ export async function openProjectBackupAsCopy(
         record.createdAt,
         projectStore.value?.createdAt
     );
-    if (!isStillChosen()) {
+    if (!isStillCurrent()) {
+        transaction.abandon();
         return { status: 'aborted' };
     }
 
@@ -144,64 +220,23 @@ export async function openProjectBackupAsCopy(
         createdAt: copyCreatedAt,
         updatedAt: copyCreatedAt,
     });
-    if (prepared === null) {
-        return { status: 'unverified' };
-    }
-    if (!isStillChosen()) {
+    if (!isStillCurrent()) {
+        transaction.abandon();
         return { status: 'aborted' };
     }
-
-    let userDeclined = false;
-    let loaded = false;
-    try {
-        loaded = await loadProject({
-            directory: {
-                projectId: copyProjectId,
-                projectName: copyName,
-                createdAt: copyCreatedAt,
-                decodedAudioBuffers: {},
-                frozenAudioBuffers: {},
-                media: new Map(),
-                audioFromBrowserStorage: true,
-                commitDocument: prepared.commit,
-            },
-            transaction: runProjectLoadTransaction(),
-            explicit: true,
-            outgoingProject,
-            shouldProceed: isStillChosen,
-            onUserDeclined: () => {
-                userDeclined = true;
-            },
-        });
-    } catch (error) {
-        if (userDeclined) {
-            return { status: 'cancelled' };
-        }
-        if (!isStillChosen()) {
-            return { status: 'aborted' };
-        }
-        logger.error(new Error('[openProjectBackupAsCopy] Failed to open backup copy', { cause: error }));
-        return { status: 'failed' };
+    if (prepared === null) {
+        transaction.abandon();
+        return { status: 'unverified' };
     }
 
-    if (!loaded) {
-        if (userDeclined) {
-            return { status: 'cancelled' };
-        }
-        if (!isStillChosen()) {
-            return { status: 'aborted' };
-        }
-        return { status: 'failed' };
-    }
-
-    await forgetPreviousProjectFolder(
+    return executeBackupCopyLoad({
         copyProjectId,
-        'Backup copy opened, but this browser could not update its startup folder.'
-    );
-    return {
-        status: 'committed',
-        projectId: copyProjectId,
-        projectName: copyName,
-        createdAt: copyCreatedAt,
-    };
+        copyName,
+        copyCreatedAt,
+        commitDocument: prepared.commit,
+        transaction,
+        outgoingProject,
+        isStillChosen,
+        isStillCurrent,
+    });
 }

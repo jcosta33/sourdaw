@@ -6,6 +6,7 @@ import { captureProjectIdentity, startCrdtAutoSave } from '#/modules/CrdtDocumen
 import { settleProjectSwitchPluginTeardown, unloadPluginsBeforeProjectSwitch } from '#/modules/PluginHost/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 
+import { type ProjectLoadFailureState } from '../../../stores/projectLoadFailureStore';
 import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
 import { reportProjectLoadFailure } from '../../reportProjectLoadFailure';
 import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
@@ -214,11 +215,14 @@ async function handleDirectorySwitchError(
         if (!isTransactionCurrent()) {
             return { status: 'aborted' };
         }
-        reportProjectLoadFailure({
+        const failure: ProjectLoadFailureState = {
             message: 'Your previous session was closed to open this project, and the project failed to open.',
             projectName: directory.projectName,
-            ...(directory.projectId ? { projectId: directory.projectId } : {}),
-        });
+        };
+        if (directory.projectId) {
+            failure.projectId = directory.projectId;
+        }
+        reportProjectLoadFailure(failure);
         logger.error(
             new Error('[loadProject] CRDT directory replacement failed after authority switch', { cause: error })
         );

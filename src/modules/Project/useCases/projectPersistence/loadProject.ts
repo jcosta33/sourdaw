@@ -28,7 +28,7 @@ import {
     type ProjectDirectoryBinding,
 } from '../../repositories/project/projectDirectoryBinding';
 import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
-import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
+import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
@@ -105,11 +105,14 @@ function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | unde
     }
     const projectId =
         directory?.projectId ?? (projectStore.value?.initialized ? projectStore.value.projectId : undefined);
-    reportProjectLoadFailure({
+    const failure: ProjectLoadFailureState = {
         message: 'Your previous session was closed to open this project, and the project failed to open.',
         projectName: directory?.projectName ?? projectStore.value?.name ?? 'Untitled Project',
-        ...(projectId ? { projectId } : {}),
-    });
+    };
+    if (projectId) {
+        failure.projectId = projectId;
+    }
+    reportProjectLoadFailure(failure);
 }
 
 async function resolveBootDirectory(
