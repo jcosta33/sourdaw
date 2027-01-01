@@ -40,19 +40,21 @@ test.describe('Chat composer', () => {
         });
 
         const panel = page.getByRole('complementary', { name: 'Agent', exact: true });
+        const modelKey = panel.getByRole('button', { name: 'Model: None', exact: true });
         if (hardware.status === 'unavailable') {
             // The Model slot reads Checking while detection is still running,
             // so the settled reading is what distinguishes a refused backend
             // from an unfinished probe. The composer stays enabled because
             // deterministic commands run without a model — `disabled` is
             // `isGenerating` alone.
-            await expect(panel.getByText('None', { exact: true })).toBeVisible();
+            await expect(modelKey).toBeVisible();
             await expect(input).toHaveAttribute('placeholder', 'No AI model is ready');
             await expect(input).toBeEnabled();
         } else {
             await expect(input).toBeEnabled();
+            // Nothing is loaded yet, so an admitted device still reads None.
+            await expect(modelKey).toBeVisible();
             await expect(panel.getByText('Checking…', { exact: true })).toHaveCount(0);
-            await expect(panel.getByText('None', { exact: true })).toHaveCount(0);
             await expect(input).toHaveAttribute('placeholder', 'Ask, or say what to change');
         }
 

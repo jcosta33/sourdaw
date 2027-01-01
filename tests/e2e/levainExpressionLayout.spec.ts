@@ -1,7 +1,7 @@
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
-test('keeps Expression readable and reachable as Levain is resized', async ({ page }) => {
+test('keeps the Vibrato row readable and reachable as Levain is resized', async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1280, height: 800 });
     await setupWorkspace(page);
@@ -17,8 +17,8 @@ test('keeps Expression readable and reachable as Levain is resized', async ({ pa
         .click();
 
     const editor = page.getByRole('region', { name: 'Levain editor' });
-    const section = editor.getByRole('region', { name: 'Expression', exact: true });
-    const chart = section.getByRole('img', { name: /CC1 dynamics response/ });
+    const section = editor.getByRole('region', { name: 'Vibrato', exact: true });
+    const chart = section.getByRole('img', { name: /Pitch of one held note/ });
     const wide = await editor.evaluate((el) => ({
         width: el.getBoundingClientRect().width,
         height: el.getBoundingClientRect().height,
@@ -41,7 +41,7 @@ test('keeps Expression readable and reachable as Levain is resized', async ({ pa
     expect(compact.height).toBeLessThan(wide.height);
     expect(await section.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
-    const onset = section.getByRole('slider', { name: 'Vibrato onset delay' });
+    const onset = section.getByRole('slider', { name: 'Fade-in, vibrato onset delay' });
     await onset.focus();
     await expect(onset).toBeFocused();
     await expect(onset).toBeInViewport({ ratio: 0.9 });

@@ -23,6 +23,7 @@ pub(super) fn maps_payload() -> TransportMapsPayload {
             enabled: true,
             start_seconds: 1.0,
             end_seconds: 3.0,
+            authored_bounds: None,
         }),
     }
 }

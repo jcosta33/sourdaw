@@ -299,9 +299,15 @@ pub(in crate::commands::graph) fn canonical_clip_replacement(
     {
         return None;
     }
+    canonical_clip_commands(&batch.commands)
+}
+
+pub(in crate::commands::graph) fn canonical_clip_commands(
+    commands: &[GraphCommandPayload],
+) -> Option<HashSet<&str>> {
     let mut strips = HashSet::new();
     let mut current = None;
-    for command in &batch.commands {
+    for command in commands {
         match command {
             GraphCommandPayload::ClearClips { track_id } => {
                 if !strips.insert(track_id.as_str()) {

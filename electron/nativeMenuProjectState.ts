@@ -64,7 +64,9 @@ export const createNativeMenuProjectStateController = ({
             const window = getWindow();
             if (window !== undefined && !window.isDestroyed()) {
                 window.setTitle(`${boundedState.title} — Sourdaw`);
-                window.setDocumentEdited(boundedState.dirty || boundedState.durabilityPending);
+                window.setDocumentEdited(
+                    boundedState.dirty || boundedState.durabilityPending || boundedState.recording === true
+                );
             }
             const changed =
                 recentProjects === undefined ||

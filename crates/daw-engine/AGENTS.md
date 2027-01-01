@@ -12,7 +12,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Real-Time Invariants (Hard)
 
-- **Zero Allocation & Zero Locks**: Audio render callbacks (`audio_thread.rs`) must execute with zero heap allocations, zero mutex locks, and zero blocking syscalls (`assert_no_alloc` in debug tests).
+- **Zero Allocation & Zero Locks**: Audio render callbacks (`audio_thread/`) must execute with zero heap allocations, zero mutex locks, and zero blocking syscalls (`assert_no_alloc` in debug tests).
 - **Headroom over Latency**: SPSC ring buffers must decouple the audio callback from asynchronous command processing, so control-thread work never blocks the callback and no queued command is silently dropped.
 - **One clock**: every plugin the engine hosts runs inline on the audio callback, inside the chain that holds it. A hosted instance is registered homed detached — releasing it from a chain returns it to a placement that runs nowhere — and nothing renders it on a second cadence.
 - **Teardown Order**: Audio streams must stop and drain before dropping downstream DSP nodes or CLAP plugin instances.
@@ -52,6 +52,10 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
   place material a delay carries across the seam (`src/modules/AudioEngine` states that law); the
   engine itself never moves a clip. `clear-clips` removes every clip a strip holds in the same batch
   as the clips that replace it, so no block renders a strip half replaced.
+- A prepared shortening of the same authored beat loop preserves the old beat when a rolling cursor
+  was inside the old loop but reaches the new end. Reproject the matching clip programme in the
+  same fence; do not synthesize a wrap or seek. Test a real wrap and PCM after the transition, plus
+  deliberate locates and genuinely moved regions, which keep their existing frame behavior.
 - **A stop, a locate, a loop wrap, and a clear release every note the store has sounded**: each of
   them leaves the frame a sounding note's note-off was written for behind — the playhead stands
   still, moves away from it, turns back before reaching it, or the clear takes that frame out of the

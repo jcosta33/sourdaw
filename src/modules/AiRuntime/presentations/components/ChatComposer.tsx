@@ -2,9 +2,10 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, type RefObject }
 
 import { ArrowUp, Square } from 'lucide-react';
 
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
-import { UNAVAILABLE_SELECT_CLASS_NAME } from '#/utils/Styles/unavailableSelect';
 
 import { type AgentExecutionMode } from '../../models/AgentExecutionMode';
 
@@ -23,7 +24,7 @@ type ChatComposerProps = {
     onStop: () => void;
     llmAvailable: boolean;
     isCheckingLlmAvailability: boolean;
-    routeBadge?: ReactNode;
+    modelSlot?: ReactNode;
 };
 
 const EXECUTION_MODE_LABELS: Record<AgentExecutionMode, string> = {
@@ -107,55 +108,30 @@ function ModeSlot({
     'executionMode' | 'executionModes' | 'isGenerating' | 'onExecutionModeChange'
 >): ReactElement {
     return (
-        <label className="group/mode daw-recess relative col-span-2 flex h-[26px] min-w-0 items-center gap-1.5 rounded-sm pl-[9px] @min-[284px]:col-span-1">
-            {/* The longest mode label only fits the cell without the visible word. */}
-            <span
-                className={
-                    executionMode === 'apply'
-                        ? 'sr-only'
-                        : 'text-xs text-text-tertiary group-has-[select:disabled]/mode:text-label-unavailable forced-colors:group-has-[select:disabled]/mode:text-[GrayText]'
+        <DawCompactSelect
+            size="slot"
+            inlineLabel="Mode"
+            aria-label="Agent execution mode"
+            value={executionMode}
+            onChange={(event) => {
+                const mode = executionModes.find((candidate) => candidate === event.target.value);
+                if (mode !== undefined) {
+                    onExecutionModeChange(mode);
                 }
-            >
-                Mode
-            </span>
-            <select
-                aria-label="Agent execution mode"
-                value={executionMode}
-                onChange={(event) => onExecutionModeChange(event.target.value as AgentExecutionMode)}
-                disabled={isGenerating}
-                className={`daw-select-chevron [--select-chevron-inset:8px] h-full min-w-0 flex-1 cursor-pointer truncate rounded-sm bg-transparent pr-[20px] text-xs text-text-primary outline-none ${FORCED_EDGE_CLASS_NAME} forced-colors:pr-0 focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none ${UNAVAILABLE_SELECT_CLASS_NAME}`}
-            >
-                {executionModes.map((mode) => (
-                    <option key={mode} value={mode}>
-                        {EXECUTION_MODE_LABELS[mode]}
-                    </option>
-                ))}
-            </select>
-        </label>
-    );
-}
-
-function ModelSlot({
-    llmAvailable,
-    isCheckingLlmAvailability,
-    routeBadge,
-}: Pick<ChatComposerProps, 'llmAvailable' | 'isCheckingLlmAvailability' | 'routeBadge'>): ReactElement {
-    if (llmAvailable) {
-        // The pixel of padding, and an inward outline in forced colours, keep a badge key's focus ring unclipped.
-        return (
-            <div className="flex h-[26px] min-w-0 items-center overflow-hidden px-px *:min-w-0 *:shrink forced-colors:[&_button:focus-visible]:-outline-offset-2">
-                {routeBadge}
-            </div>
-        );
-    }
-    return (
-        <div className="daw-recess flex h-[26px] min-w-0 items-center gap-1.5 overflow-hidden rounded-sm px-[9px]">
-            {/* "Checking…" only fits a narrow panel without the visible word. */}
-            <span className={isCheckingLlmAvailability ? 'sr-only' : 'text-xs text-text-tertiary'}>Model</span>
-            <span className="truncate text-xs text-text-primary">
-                {isCheckingLlmAvailability ? 'Checking…' : 'None'}
-            </span>
-        </div>
+            }}
+            disabled={isGenerating}
+            className={cn(
+                'relative col-span-2 @min-[274px]:col-span-1',
+                // The longest mode label only fits the three-cell row without the visible word.
+                executionMode === 'apply' && '@min-[274px]:pl-[9px] @min-[274px]:[&>span]:sr-only'
+            )}
+        >
+            {executionModes.map((mode) => (
+                <option key={mode} value={mode}>
+                    {EXECUTION_MODE_LABELS[mode]}
+                </option>
+            ))}
+        </DawCompactSelect>
     );
 }
 
@@ -174,7 +150,7 @@ export const ChatComposer = ({
     onStop,
     llmAvailable,
     isCheckingLlmAvailability,
-    routeBadge,
+    modelSlot,
 }: ChatComposerProps): ReactElement => (
     <div className="@container shrink-0 px-3 pb-3">
         <ComposerField
@@ -187,18 +163,15 @@ export const ChatComposer = ({
             onStop={onStop}
             placeholder={getPlaceholder({ llmAvailable, isCheckingLlmAvailability, isGenerating })}
         />
-        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_66px] gap-1.5 @min-[284px]:grid-cols-[118px_minmax(0,1fr)_66px]">
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_66px] gap-1.5 @min-[274px]:grid-cols-[118px_minmax(0,1fr)_66px]">
             <ModeSlot
                 executionMode={executionMode}
                 executionModes={executionModes}
                 isGenerating={isGenerating}
                 onExecutionModeChange={onExecutionModeChange}
             />
-            <ModelSlot
-                llmAvailable={llmAvailable}
-                isCheckingLlmAvailability={isCheckingLlmAvailability}
-                routeBadge={routeBadge}
-            />
+            {/* Keeps the Model cell in the row when no field is supplied. */}
+            <div className="flex min-w-0">{modelSlot}</div>
             <Button
                 variant="default"
                 size="sm"

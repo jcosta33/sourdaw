@@ -322,17 +322,19 @@ function readDirectWaveformPeaks(channelData: Float32Array, numBins: number, bou
     return peaks;
 }
 
+const MIPMAP_LEVEL1_BLOCK_SIZE = 256;
+
 function readMipmapLevel1(id: string, channelData: Float32Array): Float32Array {
     const existing = mipmapLevel1Cache.get(id);
     if (existing) {
         return existing;
     }
-    const mipmapLength = Math.ceil(channelData.length / 256);
+    const mipmapLength = Math.ceil(channelData.length / MIPMAP_LEVEL1_BLOCK_SIZE);
     const mipmap = new Float32Array(mipmapLength);
     for (let index = 0; index < mipmapLength; index++) {
         let peak = 0;
-        const start = index * 256;
-        const end = Math.min(start + 256, channelData.length);
+        const start = index * MIPMAP_LEVEL1_BLOCK_SIZE;
+        const end = Math.min(start + MIPMAP_LEVEL1_BLOCK_SIZE, channelData.length);
         for (let jIndex = start; jIndex < end; jIndex++) {
             const sample = channelData[jIndex];
             if (sample === undefined) {
@@ -349,38 +351,51 @@ function readMipmapLevel1(id: string, channelData: Float32Array): Float32Array {
     return mipmap;
 }
 
+function maxAbsSamplePeak(channelData: Float32Array, start: number, end: number, currentPeak: number): number {
+    let peak = currentPeak;
+    for (let index = start; index < end; index++) {
+        const sample = channelData[index];
+        if (sample === undefined) {
+            continue;
+        }
+        const abs = Math.abs(sample);
+        if (abs > peak) {
+            peak = abs;
+        }
+    }
+    return peak;
+}
+
 function readMipmapWaveformPeaks(
     channelData: Float32Array,
     id: string,
     numBins: number,
     bounds: WaveformBounds
 ): Float32Array {
-    // Use Mipmap Level 1 — cached at 256-sample resolution over the
-    // entire buffer. We sub-range into it by windowStart/windowEnd.
     const mipmap = readMipmapLevel1(id, channelData);
     const peaks = new Float32Array(numBins);
-    const mipmapWindowStart = bounds.start / 256;
-    const mipmapWindowEnd = Math.min(bounds.end / 256, mipmap.length);
-    const mipmapWindowLen = Math.max(0, mipmapWindowEnd - mipmapWindowStart);
-    const mipmapSamplesPerBin = mipmapWindowLen / numBins;
+    const samplesPerBin = (bounds.end - bounds.start) / numBins;
     for (let bin = 0; bin < numBins; bin++) {
-        let peak = 0;
-        const start = Math.floor(mipmapWindowStart + bin * mipmapSamplesPerBin);
-        const end = Math.floor(Math.min(mipmapWindowStart + (bin + 1) * mipmapSamplesPerBin, mipmap.length));
-        if (start === end) {
-            peak = mipmap[start] || 0;
-        } else {
-            for (let index = start; index < end; index++) {
-                const value = mipmap[index];
-                if (value === undefined) {
-                    continue;
-                }
-                if (value > peak) {
-                    peak = value;
-                }
+        const binStart = Math.floor(bounds.start + bin * samplesPerBin);
+        let binEnd = bounds.end;
+        if (bin < numBins - 1) {
+            binEnd = Math.floor(Math.min(bounds.start + (bin + 1) * samplesPerBin, bounds.end));
+        }
+        const firstFullBlock = Math.ceil(binStart / MIPMAP_LEVEL1_BLOCK_SIZE);
+        const endFullBlock = Math.floor(binEnd / MIPMAP_LEVEL1_BLOCK_SIZE);
+        if (firstFullBlock >= endFullBlock) {
+            peaks[bin] = maxAbsSamplePeak(channelData, binStart, binEnd, 0);
+            continue;
+        }
+
+        let peak = maxAbsSamplePeak(channelData, binStart, firstFullBlock * MIPMAP_LEVEL1_BLOCK_SIZE, 0);
+        for (let block = firstFullBlock; block < endFullBlock; block++) {
+            const value = mipmap[block];
+            if (value !== undefined && value > peak) {
+                peak = value;
             }
         }
-        peaks[bin] = peak;
+        peaks[bin] = maxAbsSamplePeak(channelData, endFullBlock * MIPMAP_LEVEL1_BLOCK_SIZE, binEnd, peak);
     }
     return peaks;
 }
@@ -404,6 +419,27 @@ export function readWaveformPeaks(
     // see it. Coalescing makes this at most one committed
     // stamp per window per id, not one readwrite transaction per paint.
     refreshAccessTime(id);
+    return readBufferPeaks(id, buffer, numBins, windowOpts);
+}
+
+/** For a view that only shows the buffer: reading it here is not a use, so it neither promotes nor stamps. */
+export function peekWaveformPeaks(id: string, numBins: number): Float32Array | null {
+    const buffer = cache.get(id);
+    if (!buffer) {
+        return null;
+    }
+    if (numBins <= 0) {
+        return new Float32Array(0);
+    }
+    return readBufferPeaks(id, buffer, numBins);
+}
+
+function readBufferPeaks(
+    id: string,
+    buffer: AudioBuffer,
+    numBins: number,
+    windowOpts?: { startSample?: number; endSample?: number }
+): Float32Array {
     const totalSamples = buffer.length;
     const rawStart = windowOpts?.startSample ?? 0;
     const rawEnd = windowOpts?.endSample ?? totalSamples;

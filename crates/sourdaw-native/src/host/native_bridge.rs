@@ -48,6 +48,7 @@ pub(crate) use crumbs::{
 #[allow(unused_imports)]
 // Preserved crate-visible path; the guard is used inside `lifecycle`.
 pub(crate) use lifecycle::PluginAccessGuard;
+pub(crate) use lifecycle::PolledParameters;
 pub use lifecycle::{LatencyChange, SharedHostedPlugin};
 pub use parameter_text::{
     merge_parameter_text, with_unchanged_text_carried, PARAMETER_TEXT_BUDGET,

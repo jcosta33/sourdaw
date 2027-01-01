@@ -375,6 +375,48 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(toolNames).toContain('command.batch.propose');
     });
 
+    const trackPanModeGuidance =
+        'The Mixer track strip has one pan value control (L/C/R). It does not offer selectable track pan modes.';
+
+    async function requestTrackPanModeGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Check the controls available on the track strip.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I switch the track pan mode in the Mixer?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    it('supplies the track pan-mode limitation to Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestTrackPanModeGuidance('explain');
+        expect(systemPrompt).toContain(trackPanModeGuidance);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits the track pan-mode limitation from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestTrackPanModeGuidance('plan');
+        expect(systemPrompt).not.toContain(trackPanModeGuidance);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
     const vcaGuidance = [
         'Mixer channel-strip context menu → VCA',
         '+ New VCA Track',
@@ -774,6 +816,56 @@ describe('Explain reaches the shared answer kernel', () => {
     });
 
     it.each([
+        {
+            mode: 'explain',
+            expectedPresence: [true, true, true, true],
+            expectedTools: [
+                'agent.command-index.search',
+                'analysis.measure',
+                'answer.respond',
+                'command.batch.decline',
+                'project.query',
+                'recipe.discover',
+            ],
+        },
+        {
+            mode: 'plan',
+            expectedPresence: [false, false, false, false],
+            expectedTools: expect.arrayContaining(['command.batch.propose']),
+        },
+    ] as const)(
+        'grounds Mix Health navigation and model requirements in $mode',
+        async ({ mode, expectedPresence, expectedTools }) => {
+            await selectHostedFixture();
+            const reply = 'Mix Health is available from the Mixer options menu.';
+            script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+            const verifyProject = observeProject();
+            try {
+                await sendChatMessage('Where is Mix Health, and does it need an AI model?', { mode });
+            } finally {
+                verifyProject();
+            }
+
+            expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+            expect(boundary.cloud).toHaveBeenCalledTimes(1);
+            const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+            expect(systemPrompt).toEqual(expect.any(String));
+            const guidance = [
+                'In the bottom dock, open Mixer, then Mixer options (ellipsis), then Mix Health.',
+                'If there are no tracks in the session data, Mix Health reports no tracks to analyze.',
+                'With tracks, Mix Health analysis needs an AI model.',
+                'Automatic uses an already-loaded local model without hosted fallback or a model download.',
+            ];
+            expect(guidance.map((fact) => systemPrompt?.includes(fact))).toEqual(expectedPresence);
+
+            const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+            const toolNames = tools.map((tool) => tool.function.name).sort();
+            expect(toolNames).toEqual(expectedTools);
+        }
+    );
+
+    it.each([
         { mode: 'explain', fragments: ['The Prompt Bar is in the center of the top transport bar.'] },
         { mode: 'plan', fragments: ['command.batch.propose', 'When a supplied specialized workflow'] },
     ] as const)('grounds Prompt Bar navigation through $mode', async ({ mode, fragments }) => {
@@ -821,6 +913,39 @@ describe('Explain reaches the shared answer kernel', () => {
             'command.batch.propose',
         ];
         expect(candidates.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(expected);
+    });
+
+    it.each([
+        { mode: 'explain', question: 'How do I reopen a saved local project?', navigation: true },
+        { mode: 'explain', question: 'My saved project is missing from Recent. Where can I look?', navigation: true },
+        { mode: 'plan', question: 'How do I reopen a saved local project?', navigation: false },
+    ] as const)('grounds saved-project navigation in $mode for "$question"', async ({ mode, question, navigation }) => {
+        await selectHostedFixture();
+        const reply = 'Check All projects… for a saved copy.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage(question, { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const navigationFacts = [
+            'open the project-name menu, choose Recent and select a listed project, or choose All projects…',
+            'On the launch screen, choose its entry under Recent Projects when available, or choose All projects…',
+            'If the project is missing from Recent, check All projects… for a saved copy.',
+            'Avoid claims of automatic recovery or recovery of unsaved edits.',
+        ];
+        expect(navigationFacts.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(
+            navigation ? navigationFacts : []
+        );
+        expect(systemPrompt?.includes('command.batch.propose')).toBe(!navigation);
+        expect(systemPrompt).not.toContain('Explain fixture');
     });
 
     it('shows a current Prompt Bar answer with its real query evidence', async () => {

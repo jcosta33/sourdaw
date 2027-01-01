@@ -362,4 +362,59 @@ describe('moveHistoryToStep', () => {
         expect(mocks.redo).not.toHaveBeenCalled();
         expect(mocks.undoStoreValue.value.past.map((entry) => entry.id)).toEqual(['E0', 'E1']);
     });
+
+    it('reports redo to onError when target moves from past to future during settlement', async () => {
+        const entered = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+        undoRecordingSettlementPort.setProvider(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+
+        mocks.undoStoreValue.value = {
+            past: [actionEntry('E0'), actionEntry('E1')],
+            future: [],
+        };
+
+        const onError = vi.fn();
+        const movePromise = moveHistoryToStep('E1', { onError });
+        await entered.promise;
+
+        const failure = new Error('redo failed');
+        mocks.redo.mockRejectedValueOnce(failure);
+        mocks.undoStoreValue.value = {
+            past: [actionEntry('E0')],
+            future: [actionEntry('E1')],
+        };
+        gate.resolve();
+
+        await expect(movePromise).resolves.toBeUndefined();
+        expect(onError).toHaveBeenCalledExactlyOnceWith('redo', failure);
+        expect(mocks.undo).not.toHaveBeenCalled();
+    });
+
+    it('reports undo to onError when an undo step rejects', async () => {
+        const failure = new Error('undo failed');
+        mocks.undo.mockRejectedValueOnce(failure);
+        mocks.undoStoreValue.value = {
+            past: [actionEntry('one'), actionEntry('two')],
+            future: [],
+        };
+        const onError = vi.fn();
+
+        await expect(moveHistoryToStep('one', { onError })).resolves.toBeUndefined();
+        expect(onError).toHaveBeenCalledExactlyOnceWith('undo', failure);
+        expect(mocks.redo).not.toHaveBeenCalled();
+    });
+
+    it('rethrows the raw error when options.onError is omitted', async () => {
+        const failure = new Error('undo failed');
+        mocks.undo.mockRejectedValueOnce(failure);
+        mocks.undoStoreValue.value = {
+            past: [actionEntry('one'), actionEntry('two')],
+            future: [],
+        };
+
+        await expect(moveHistoryToStep('one')).rejects.toBe(failure);
+    });
 });

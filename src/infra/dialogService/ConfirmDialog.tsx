@@ -56,6 +56,12 @@ export const ConfirmDialog = (): ReactElement => {
                             event.stopPropagation();
                         }
                         if (event.key === 'Enter') {
+                            // A Return already held when the question came, from the control that asked, is not an
+                            // answer. Cancelling it keeps the button from being pressed.
+                            if (event.repeat) {
+                                event.preventDefault();
+                                return;
+                            }
                             if (event.target instanceof HTMLElement && event.target.tagName === 'BUTTON') {
                                 return;
                             }

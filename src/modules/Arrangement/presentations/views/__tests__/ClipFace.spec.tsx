@@ -21,8 +21,8 @@ vi.mock('../../../models/MidiPreviewGeometry', async (importOriginal) => {
 
 /** Every token the clip's inks are mixed from. */
 const INK_TOKENS = [
-    '--color-bg-well',
-    '--color-bg-tray',
+    '--color-timeline-lane',
+    '--color-timeline-folder-row',
     '--color-timeline-folder-lane',
     '--color-clip-body-top-ground',
     '--color-clip-body-bottom-ground',
@@ -132,11 +132,11 @@ const alphaOf = (colour: string): number => Number(/^rgba\(.*,\s*([\d.]+)\)$/u.e
 
 /** What a body colour paints: the colour itself, or its wash over the lane. */
 function painted(colour: string, theme: Theme): string {
-    const wash = /^color-mix\(in srgb, (.+) ([\d.]+)%, var\(--color-bg-well\)\)$/u.exec(colour);
+    const wash = /^color-mix\(in srgb, (.+) ([\d.]+)%, var\(--color-timeline-lane\)\)$/u.exec(colour);
     if (!wash) {
         return toHex(colour);
     }
-    return mix(toHex(wash[1] ?? ''), readThemeToken(theme, '--color-bg-well'), Number(wash[2]) / 100);
+    return mix(toHex(wash[1] ?? ''), readThemeToken(theme, '--color-timeline-lane'), Number(wash[2]) / 100);
 }
 
 describe('ClipFace', () => {
@@ -187,7 +187,7 @@ describe('ClipFace', () => {
 
         const palette = readTimelinePalette();
         const ink = palette.clipInk('#3355aa', 'muted');
-        expect(parts(container).top).toBe(`color-mix(in srgb, ${ink.bodyTop.css} 38%, var(--color-bg-well))`);
+        expect(parts(container).top).toBe(`color-mix(in srgb, ${ink.bodyTop.css} 38%, var(--color-timeline-lane))`);
         expect(parts(container).preview).toHaveAttribute('fill', ink.content.css);
         expect(alphaOf(screen.getByText('Intro').style.color)).toBeCloseTo(alphaOf(palette.clipNameInk(true).css), 2);
     });

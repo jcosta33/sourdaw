@@ -23,10 +23,10 @@ import {
     getAutomationParameterRange,
     getDeviceParameterRange,
     getPluginById,
+    getPlannedDisplayTrackState,
     getAutomationParameterUnavailableReason,
     persistDevicePatch,
     quantiseDeviceParameterValue,
-    cleanupUnusedFreezeFiles,
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
     createMappedDeviceParameterGesture,
@@ -52,6 +52,7 @@ import {
     stopAllScheduled,
 } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
+import { modulationDisplayPort } from '#/modules/Automation/ports';
 import {
     captureTouchAutomationRecordingAuthority,
     prepareAutomationTimeOperation,
@@ -109,7 +110,6 @@ import {
     prepareMidiGlobalTimeTransaction,
     prepareMidiTimeStateRestore,
     isValidMidiTimeStateRestorePlan,
-    destroyWebMidi,
     setWebMidiRealtimeProcessor,
     setWebMidiRuntimeEventBus,
 } from '#/modules/MIDI/useCases';
@@ -144,9 +144,9 @@ import {
     repairRuntimeGraphFromProject,
     forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
-import { setWorkspaceEventBus, startWindowVisibilityObservation } from '#/modules/WorkspaceShell/useCases';
+import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
-import { configureYeastRuntime, processRealtimeMidiInput, teardownYeastRuntime } from '#/modules/Yeast/useCases';
+import { configureYeastRuntime, processRealtimeMidiInput } from '#/modules/Yeast/useCases';
 import { logCapabilities } from '#/utils/capabilities';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
@@ -165,12 +165,12 @@ import { initHostedPluginTouchRecording } from './initHostedPluginTouchRecording
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
 import { initYeastRackReachability } from './initYeastRackReachability';
+import { installPageLifecycleHandlers } from './installPageLifecycleHandlers';
 import { registerCommandPorts } from './registerCommandPorts';
 import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
 import { registerDeviceStatePorts } from './registerDeviceStatePorts';
-import { registerGlobalErrorHandlers } from './registerGlobalErrorHandlers';
 import { registerKernelPorts } from './registerKernelPorts';
 import { registerLiveMidiInputPorts } from './registerLiveMidiInputPorts';
 import { registerProjectLifecycle } from './registerProjectLifecycle';
@@ -320,37 +320,6 @@ function configureProjectTimeAndIdentity(): void {
     });
 }
 
-function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => void): void {
-    const stopWindowVisibility = startWindowVisibilityObservation();
-
-    function disposeYeastRealtimeBridge(): void {
-        disposeWebMidiRealtimeProcessor();
-        teardownYeastRuntime();
-    }
-
-    function handleBeforeUnload(): void {
-        // Before the Yeast teardown: the release events destroyWebMidi emits route
-        // through runtimes the bridge disposal is about to retire.
-        destroyWebMidi();
-        disposeYeastRealtimeBridge();
-        // Attempt GC on window close. `cleanupUnusedFreezeFiles` stands down on its
-        // own when the track store is not authoritative — see the guard there.
-        cleanupUnusedFreezeFiles().catch(() => {});
-    }
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-
-    // Funnel otherwise-silent fire-and-forget promise rejections into the logger.
-    // Disposer is wired to HMR so a hot reload does not stack duplicate handlers.
-    const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger });
-    import.meta.hot?.dispose(() => {
-        stopWindowVisibility();
-        disposeGlobalErrorHandlers();
-        window.removeEventListener('beforeunload', handleBeforeUnload);
-        disposeYeastRealtimeBridge();
-    });
-}
-
 function resolveDeviceParameterRangeForMidiLearn(input: {
     deviceId: string;
     paramId: string;
@@ -407,6 +376,11 @@ function configureDeviceControlDependencies(): void {
 
     registerCompoundModulationRestore();
 
+    modulationDisplayPort.configure({
+        getPlannedDisplayTrackState,
+        getParameterName: (deviceType, parameterId) =>
+            getPluginById(deviceType)?.parameters.find((parameter) => parameter.id === parameterId)?.name,
+    });
     setModulationDependencies({
         resolveAutomationValues: engineParameterAdmissionRegistry.resolveAutomation,
         updateDeviceParam,
@@ -555,7 +529,12 @@ export function bootstrapApplication(): void {
     configureProjectTimeAndIdentity();
     initAudioBufferCacheAccess();
     initInputMonitoringProjectAccess();
-    installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor);
+    const disposePageLifecycleHandlers = installPageLifecycleHandlers({
+        disposeWebMidiRealtimeProcessor,
+        reattachWebMidiRealtimeProcessor: () => setWebMidiRealtimeProcessor({ processor: processRealtimeMidiInput }),
+        logger,
+    });
+    import.meta.hot?.dispose(disposePageLifecycleHandlers);
     configureDeviceControlDependencies();
     initHostedPluginTouchRecording();
     configureDeviceRuntimeSink();

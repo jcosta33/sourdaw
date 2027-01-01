@@ -130,7 +130,7 @@ function hydrateEncodedField<Key extends keyof GlutenPatch>(
 ): GlutenPatch {
     const stored = encoded[key];
     if (typeof stored !== 'number' || !Number.isFinite(stored)) {
-        return patch;
+        return withField(patch, key, DEFAULT_PATCH[key]);
     }
     return withField(patch, key, decode(stored));
 }

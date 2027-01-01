@@ -680,8 +680,11 @@ describe('saved presets in the Instruments tab', () => {
 
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(arrangementMocks.deleteTimeRange).not.toHaveBeenCalled();
-        // The same press off a preset row does reach the timeline, so the silence above is the row's doing.
+        // A sidebar button outside the timeline scope also leaves the timeline alone.
         fireEvent.keyDown(screen.getByRole('button', { name: 'Keys, back' }), { key });
+        expect(arrangementMocks.deleteTimeRange).not.toHaveBeenCalled();
+        // The same press on the page root does reach the timeline, so the silences above are real.
+        fireEvent.keyDown(document.body, { key });
         expect(arrangementMocks.deleteTimeRange).toHaveBeenCalledExactlyOnceWith(0, 4, ['track-1']);
     });
 });

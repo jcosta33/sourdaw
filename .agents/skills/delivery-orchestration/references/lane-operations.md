@@ -15,6 +15,49 @@ issue-closing keywords. Keep failed checkpoint receipts private.
 For browser work derive a lane-unique `SOURDAW_E2E_PORT` from the slug. Verify the
 server belongs to this checkout through warmup and the UI scripts.
 
+## Resume a missing unpublished lane
+
+An explicitly designated incumbent can continue one active issue claim in a fresh lane after
+the original unpublished directory disappeared. Operator authorization establishes who the
+incumbent is: the shared operator credential, claim token, author lock and model do not identify
+an internal author. This command grants no authority over another owner's work.
+
+Both the original source and the fresh successor must use the default branch-derived path
+`.agents/worktrees/<type>-<issue>-<slug>` created by ordinary `lane:open` without `--path` or custom
+checkout placement. External checkouts and custom-named managed paths are outside this route.
+Preserve the existing claim and the original branch, registration, administration directory and
+retained index. Open one ordinary fresh native lane for the same issue with a new slug and default
+placement. For this recovery only, leave the opener's ordinary `issue:claim` suggestion unused:
+the existing claim stays active. From the protected primary, after this command lands, run:
+
+```bash
+pnpm lane:resume <issue> --claim <uuid> --from <absent-source-path> --expected-head <full-sha> --lane <exact-fresh-path>
+```
+
+The pinned command uses the existing verified operator session for read-only GitHub queries.
+It requires exactly one current-epoch active claim, an open In progress issue, an absent managed
+source with the expected retained head and matching index without unmerged entries, and one
+distinct clean, unused native lane derived from main. Both branches must have no remote branch or all-state PR history. Foreign
+locks, in-flight Git operations, changed identities, retained stack provenance, competing
+same-issue lanes refuse. Existing owner holds and actual guard stops remain binding; admission
+does not recover or clear them. The command adds no guard-receipt publication veto. It never
+runs lane code, loads App credentials, mints an App token, changes a claim or writes to GitHub.
+
+A private create-only receipt under the common Git directory's `sourdaw-lane-resumptions/`
+binds the active claim comment, executed source pin, retained source administration/index/head
+and fresh destination identity/branch/base. Exact replay leaves that receipt and all custody
+state unchanged. Conflicting or partial receipts remain evidence; do not overwrite or remove
+them to obtain admission. A changed claim, branch, index or directory refuses. A later additive
+main advance can replay while preserving the original receipt pin and verifying current ancestry.
+Readback must confirm the current local and remote evidence before admission is reported.
+
+Admission restores no patch and moves no branch, registration or index. The incumbent can then
+integrate the verified surviving commits additively in the admitted fresh lane, recover any
+separately verified edits within their existing authority, checkpoint coherent work, and use
+normal `lane:publish --lane <exact-fresh-path>`. Keep the original missing registration and index
+until the supported removal or stranding route applies. Published lanes use
+[present PR custody](lane-adoption.md), with its separate eligibility rules.
+
 ## Checkpoint receipts
 
 For owned staging and checkpoint commits, run `node scripts/gitCheckpoint.ts add -- <paths>` or
@@ -24,7 +67,7 @@ writer PID. The initial private receipt must be created before Git starts; failu
 refuses the checkpoint. Once Git starts, a diagnostic storage failure does not change its result.
 Receipts contain selected source and index hashes, Git metadata, bounded stderr and a
 stall observation; retain them when a checkpoint fails. They may contain private paths and Git
-output. They default to the artifact workspace ([Artifacts](../../../../AGENTS.md#artifacts)): discovery resolves the
+output. They default to the artifact workspace named in the root agent rules: discovery resolves the
 primary checkout as the parent of `git rev-parse --git-common-dir`, then compares the primary and home mount points
 from strictly parsed `df -P` output. Same-mount artifacts use the home directory; otherwise they use the primary
 checkout's mount. Unsupported or malformed discovery, including a primary checkout that is itself the mount point,
@@ -62,10 +105,10 @@ Install or refresh the macOS user job with `pnpm lane:cleanup:install` from an a
 checkout. It runs at login and periodically, using a verified `origin/main` runtime under the primary
 checkout's gitignored `.agents/lane-cleanup/`, independent of removed author lanes and primary
 working-tree drift. Installation may refresh only the protected primary
-`scripts/trustedGithubWriteBootstrap.ts` from approved Git objects when it matches HEAD/index or the
+trusted GitHub-write bootstrap module from approved Git objects when it matches HEAD/index or the
 exact previously installed approved blob; local launcher edits and staged changes refuse. This is
 the sole tracked-primary installation exception; every other primary edit survives. The installed
-job performs no dependency install. The worker preserves common Git `info/exclude` entries while
+job performs no dependency install. The worker preserves common Git exclude entries while
 excluding only its operational namespace when the primary's tracked ignore rules are older. Inspect
 `pnpm lane:cleanup --status` from a current checkout, the records and historical logs in that
 directory, `~/Library/Logs/Sourdaw/lane-cleanup/worker.log` and `worker-error.log` for current

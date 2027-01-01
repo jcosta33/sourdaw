@@ -1,9 +1,12 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-import { TrackHeaderSection } from '../TrackHeaderSection';
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
+import { TrackColorSection } from '../TrackColorSection';
+import { TrackFreezeSection } from '../TrackFreezeSection';
+import { TrackHeaderSection as TrackTitleRow } from '../TrackHeaderSection';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
@@ -80,21 +83,18 @@ vi.mock('#/components/ui/button', () => ({
     ),
 }));
 
-vi.mock('../../../components/Inspector/SurfaceCard', () => ({
-    SurfaceCard: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-        <div data-testid="surface-card" className={className}>
-            {children}
-        </div>
-    ),
-}));
-
-vi.mock('../../../components/Inspector/MetaText', () => ({
-    MetaText: ({ children }: { children: React.ReactNode }) => <span data-testid="meta-text">{children}</span>,
-}));
-
 vi.mock('#/utils/UI/colorPresets', () => ({
     TRACK_COLOR_PRESETS: ['#ff0000', '#00ff00', '#0000ff'],
 }));
+
+// The title row with the two rows that hold the freeze key and the colours.
+const TrackHeaderSection = ({ track }: { track: Track }) => (
+    <>
+        <TrackTitleRow track={track} />
+        <TrackFreezeSection track={track} />
+        <TrackColorSection track={track} />
+    </>
+);
 
 describe('TrackHeaderSection', () => {
     const mockTrack: Track = {
@@ -160,40 +160,48 @@ describe('TrackHeaderSection', () => {
         expect(field).toHaveClass('-mx-1', 'px-1', 'text-base', 'leading-5', 'block', 'h-6', '-my-0.5', 'py-0');
     });
 
-    it.each(['audio', 'midi', 'bus'] as const)('puts Freeze on the Color line of a %s track', (kind) => {
+    it.each(['audio', 'midi'] as const)('gives a %s track a Freeze row holding the freeze key', (kind) => {
         render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
-        const colorLine = screen.getByText('Color').parentElement;
-        const freeze = screen.getByRole('button', { name: 'Freeze' });
-        const firstSwatch = screen.getByRole('button', { name: 'Set color #ff0000' });
+        const row = screen.getByRole('button', { name: 'Freeze Live' });
+        const content = document.getElementById(row.getAttribute('aria-controls') ?? '');
 
-        expect(colorLine).toContainElement(freeze);
-        expect(freeze.compareDocumentPosition(firstSwatch)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    });
-
-    it.each(['folder', 'vca'] as const)('draws the Color line of a %s track with no button on it', (kind) => {
-        render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
-        const colorLine = screen.getByText('Color').parentElement;
-
-        expect(screen.queryByRole('button', { name: 'Freeze' })).not.toBeInTheDocument();
-        expect(colorLine?.children).toHaveLength(1);
+        expect(content).toContainElement(screen.getByRole('button', { name: 'Freeze' }));
         expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(3);
     });
 
-    it('keeps the freeze progress and its cancel on the Color line while rendering', () => {
+    it.each(['folder', 'vca', 'bus'] as const)('gives a %s track colours and no Freeze row', (kind) => {
+        render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
+
+        expect(screen.queryByRole('button', { name: /Freeze/ })).not.toBeInTheDocument();
+        expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(3);
+    });
+
+    it.each(['frozen', 'stale'] as const)('unfreezes a legacy %s bus', (status) => {
+        const bus = { ...mockTrack, kind: 'bus' as const, frozen: true, freezeState: { status } };
+        render(<TrackHeaderSection track={bus} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Unfreeze' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'unfreezeTrack',
+            payload: { trackId: 'track-1' },
+        });
+    });
+
+    it('keeps the freeze progress and its cancel in the Freeze row while rendering', () => {
         const freezingTrack = {
             ...mockTrack,
             freezeState: { status: 'freezing' as const, renderProgress: 0.4 },
         };
         render(<TrackHeaderSection track={freezingTrack} />);
-        const colorLine = screen.getByText('Color').parentElement;
+        const row = screen.getByRole('button', { name: 'Freeze 40%' });
+        const content = document.getElementById(row.getAttribute('aria-controls') ?? '');
 
-        expect(colorLine).toContainElement(screen.getByRole('button', { name: 'Cancel' }));
-        expect(colorLine).toHaveTextContent('40%');
+        expect(content).toContainElement(screen.getByRole('button', { name: 'Cancel' }));
+        expect(content).toHaveTextContent('40%');
     });
 
     it('should render without crashing', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        expect(screen.getByTestId('surface-card')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Test Track' })).toBeInTheDocument();
     });
 
     it('should display track name', () => {
@@ -242,7 +250,7 @@ describe('TrackHeaderSection', () => {
 
     it('should render freeze button', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        expect(screen.getByText(/Freeze/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Freeze' })).toBeInTheDocument();
     });
 
     it('should show Unfreeze for frozen tracks', () => {
@@ -382,7 +390,7 @@ describe('TrackHeaderSection', () => {
 
     it('dispatches freezeTrack through executeUserAppAction when freeze button is clicked on unfrozen track', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        fireEvent.click(screen.getByText(/Freeze/i));
+        fireEvent.click(screen.getByRole('button', { name: 'Freeze' }));
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'freezeTrack',
             payload: { trackId: 'track-1' },

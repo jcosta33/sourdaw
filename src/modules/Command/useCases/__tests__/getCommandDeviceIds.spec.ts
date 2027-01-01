@@ -32,6 +32,10 @@ const restoreDevice = {
     },
     deviceIndex: 0,
     expectedDeviceIds: ['device-neighbour'],
+    batchRestoreDevices: [
+        { trackId: 'track-lead', deviceId: 'device-restored', deviceIndex: 0 },
+        { trackId: 'track-lead', deviceId: 'device-sibling', deviceIndex: 1 },
+    ],
 };
 
 /** The one device already on the track, whose type resolves to no descriptor. */
@@ -96,12 +100,12 @@ describe('getCommandDeviceIds', () => {
                 deviceId: 'device-a',
                 afterDeviceId: 'device-b',
                 removableReverbDeviceIds: ['device-c'],
-                nested: { targetDeviceId: 'device-d' },
+                nested: { targetDeviceId: 'device-d', batchRestoreDevices: [{ deviceId: 'device-e' }] },
             })
-        ).toEqual(['device-a', 'device-b', 'device-c', 'device-d']);
+        ).toEqual(['device-a', 'device-b', 'device-c', 'device-d', 'device-e']);
     });
 
-    it('collects the restore snapshot operand id and still omits the neighbour precondition', () => {
+    it('collects the restore snapshot operand id without neighbour preconditions or root sibling positioning', () => {
         expect(getCommandDeviceIds(restoreDevice)).toEqual(['device-restored']);
     });
 });
@@ -142,5 +146,13 @@ describe('commandDeviceVersionsPort.capture', () => {
                 operation: 'restoreDevice',
             })
         ).toThrow('Device version is unavailable for factory-faust-supersaw-pad');
+    });
+
+    it('captures the restored device version without requiring a version for a positioning sibling', () => {
+        configureSnapshotOperandResolvers({ 'factory-faust-supersaw-pad': 'descriptor-v1:supersaw' });
+
+        expect(
+            commandDeviceVersionsPort.capture({ argumentsValue: restoreDevice, operation: 'restoreDevice' })
+        ).toEqual({ 'factory-faust-supersaw-pad': 'descriptor-v1:supersaw' });
     });
 });

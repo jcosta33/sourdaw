@@ -1582,7 +1582,7 @@ describe('native obsolete pull-request retirement', () => {
             await expect(attempt).rejects.toThrow(`pnpm deliver --recover-lock ${pr} --owner ${oid}`);
             expect(current.calls).not.toContain('pull-request-retired:5361');
             const beforeRetry = [...current.calls];
-            await expect(runSerialized(root, current.port)).rejects.toThrow(/already being delivered/u);
+            await expect(runSerialized(root, current.port)).rejects.toThrow(/mutation lock held/u);
             expect(current.calls).toEqual(beforeRetry);
             expect(ownerOid(root)).toBe(oid);
         });

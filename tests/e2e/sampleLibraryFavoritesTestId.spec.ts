@@ -133,7 +133,7 @@ test.describe('Sample Library favorites', () => {
 
         await search.fill('zzz-no-such-sample');
         await expect(sampleRow).toHaveCount(0);
-        await expect(browserPanel.getByText('0 samples')).toBeVisible();
+        await expect(browserPanel.getByText('0 samples')).toHaveCount(0);
     });
 
     test('Instruments preset favorite toggle flips its label', async ({ page }) => {

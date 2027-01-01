@@ -123,6 +123,9 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     defaultTrackState: { tracks: [], selectedTrackId: null },
 }));
 
+// The pad keys and the drawn sound have their own cases; these keep their graphs out of this one.
+vi.mock('#/modules/CommandInterface/useCases', () => ({ describeLoopStationPadKey: () => null }));
+vi.mock('../../hooks/useLoopSoundPath', () => ({ useLoopSoundPath: () => null }));
 vi.mock('../../../useCases/loopStation/clearSlot', () => ({ clearSlot: mocks.clearSlot }));
 vi.mock('../../../useCases/loopStation/createSlot', () => ({ createSlot: mocks.createSlot }));
 vi.mock('../../../useCases/loopStation/setFixedLoopLength', () => ({

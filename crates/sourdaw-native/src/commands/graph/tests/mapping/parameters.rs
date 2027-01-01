@@ -198,6 +198,49 @@ fn transport_maps_json(start_seconds: f64, end_seconds: f64, enabled: bool) -> V
 }
 
 #[test]
+fn prepared_loop_graph_receipt_reports_exact_inert_and_legacy_projections() {
+    let state = AppState::default();
+    let crumbs = CrumbsState::default();
+    let (engine, mut command_rx, _adoption) =
+        daw_engine::engine_handle_for_command_capture(64).unwrap();
+    *state.engine.lock().unwrap() = Some(engine);
+    let mut exact = transport_maps_json(0.0, 4.0, true);
+    exact["maps"]["loopRegion"]["authoredBounds"] = json!({"startBeat":0,"endBeat":8});
+    let applied = block_on_test(apply_graph_commands(
+        json!({"schemaVersion":1,"commands":[exact]}),
+        &state,
+        &crumbs,
+    ))
+    .unwrap();
+    assert_eq!(applied["application"], "applied");
+    assert_eq!(applied["authoredLoopFramesMatch"], true);
+    let fence = applied["admittedBatch"].as_u64().unwrap();
+    let _ = drain_counting_fences(&mut command_rx);
+
+    let mut inert = transport_maps_json(0.0, 4.0, false);
+    inert["maps"]["loopRegion"]["authoredBounds"] = json!({"startBeat":0,"endBeat":8});
+    let inactive = block_on_test(apply_graph_commands(
+        json!({"schemaVersion":1,"commands":[inert]}),
+        &state,
+        &crumbs,
+    ))
+    .unwrap();
+    assert_eq!(inactive["application"], "applied");
+    assert_eq!(inactive["authoredLoopFramesMatch"], false);
+    assert_eq!(inactive["admittedBatch"].as_u64(), Some(fence + 1));
+    let _ = drain_counting_fences(&mut command_rx);
+
+    let legacy = block_on_test(apply_graph_commands(
+        json!({"schemaVersion":1,"commands":[transport_maps_json(0.0, 4.0, true)]}),
+        &state,
+        &crumbs,
+    ))
+    .unwrap();
+    assert_eq!(legacy["application"], "applied");
+    assert!(legacy.get("authoredLoopFramesMatch").is_none());
+}
+
+#[test]
 fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
     let state = AppState::default();
     let crumbs = CrumbsState::default();
@@ -291,6 +334,7 @@ fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
         "combined refused: {applied}"
     );
     assert_eq!(applied["loopEnabled"], json!(true));
+    assert!(applied.get("authoredLoopFramesMatch").is_none());
     assert_eq!(applied["admittedBatch"].as_u64(), Some(setup_admitted + 1));
 
     let mut drained = Vec::new();

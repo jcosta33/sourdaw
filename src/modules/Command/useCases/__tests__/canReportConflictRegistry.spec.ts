@@ -1512,6 +1512,40 @@ function createLoopSlotConflictFixture(): DivergedFixture {
 }
 
 const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
+    {
+        title: 'setDeviceState refuses a guarded write after its source diverges',
+        actionType: 'setDeviceState',
+        createDivergedAction: () => {
+            const track = createTrack({ id: 'track-live', name: 'Live', kind: 'audio', withoutDefaultDevice: true });
+            const device = {
+                id: 'device-live',
+                type: 'bacteria',
+                name: 'Bacteria',
+                bypassed: false,
+                parameterValues: {},
+                deviceState: { version: 1, data: { sibling: 'peer' } },
+            };
+            setTrackStoreState({ ...defaultTrackState, tracks: [{ ...track, devices: [device] }] });
+            return {
+                type: 'setDeviceState',
+                payload: {
+                    deviceId: device.id,
+                    state: { version: 1, data: { sibling: 'local' } },
+                    precondition: {
+                        trackId: track.id,
+                        version: 1,
+                        before: { version: 1, data: { sibling: 'original' } },
+                    },
+                },
+            };
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual({
+                version: 1,
+                data: { sibling: 'peer' },
+            });
+        },
+    },
     createFermenterConflictFixture(),
     createToasterConflictFixture('setToasterFactoryKit'),
     createToasterConflictFixture('setToasterMasterGain'),

@@ -8,14 +8,14 @@ test.describe('Inspector track pan — keyboard response', () => {
         await launch_from_template({ page, template_name: /EDM/i });
     });
 
-    test('track pan slider responds to ArrowRight', async ({ page }) => {
+    test('track pan readout responds to ArrowRight', async ({ page }) => {
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
         await trackList
             .getByRole('row')
             .first()
             .click({ position: { x: 8, y: 8 } });
 
-        const pan = page.getByTestId('inspector-track-pan').getByRole('slider');
+        const pan = page.getByTestId('inspector-track-pan').getByRole('spinbutton');
         await expect(pan).toBeVisible({ timeout: 10_000 });
         await pan.focus();
         const before = Number(await pan.getAttribute('aria-valuenow'));

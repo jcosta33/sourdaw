@@ -5,6 +5,7 @@ import { join, posix, resolve } from 'node:path';
 
 import { readReleaseInventory, type ReleaseInventory } from '../checkReleaseInventory.ts';
 import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from '../electronRuntimeContract.ts';
+import { DesktopDmgCleanupError, mountDesktopDmg } from '../releaseProofDesktopPair.ts';
 
 import { gitRevision } from './assembly-git.ts';
 import { listFiles, readJsonForValidation } from './candidate-inspection.ts';
@@ -86,6 +87,7 @@ function addWebContentsCensusPaths(
 function addDesktopCensusPaths(desktop: JsonRecord | undefined, expected: Set<string>, errors: string[]): void {
     for (const [value, label] of [
         [desktop?.artifactPath, 'desktop.artifactPath'],
+        [desktop?.dmgPath, 'desktop.dmgPath'],
         [desktop?.contentsManifestPath, 'desktop.contentsManifestPath'],
         [desktop?.runtimeManifestPath, 'desktop.runtimeManifestPath'],
         [desktop?.electronSourcePath, 'desktop.electronSourcePath'],
@@ -202,6 +204,7 @@ function validateProofReferences(proof: JsonRecord, errors: string[]): void {
         isRecord(proof.web) ? proof.web.contentsPath : undefined,
         isRecord(proof.web) ? proof.web.manifestPath : undefined,
         isRecord(proof.desktop) ? proof.desktop.artifactPath : undefined,
+        isRecord(proof.desktop) ? proof.desktop.dmgPath : undefined,
         isRecord(proof.desktop) ? proof.desktop.contentsManifestPath : undefined,
         isRecord(proof.desktop) ? proof.desktop.runtimeManifestPath : undefined,
         isRecord(proof.desktop) ? proof.desktop.electronSourcePath : undefined,
@@ -262,7 +265,8 @@ async function validateProofSections(
         releaseInventory,
         snapshotRoot,
         snapshotBudget,
-        fileReader
+        fileReader,
+        options.dmgMount ?? mountDesktopDmg
     );
     return { buildInputs, webFiles };
 }
@@ -285,6 +289,7 @@ export async function validateReleaseProof(options: ReleaseProofOptions): Promis
     validateProofReferences(proof, errors);
     const snapshotRoot = mkdtempSync(join(tmpdir(), 'sourdaw-release-proof-snapshot-'));
     const snapshotRootIdentity = directoryIdentity(snapshotRoot);
+    let preserveSnapshot = false;
     try {
         const sections = await validateProofSections(
             options,
@@ -298,10 +303,19 @@ export async function validateReleaseProof(options: ReleaseProofOptions): Promis
         );
         validateCandidateCensus(options.candidate, proof, sections, errors);
         return errors;
+    } catch (error) {
+        if (!(error instanceof DesktopDmgCleanupError)) {
+            throw error;
+        }
+        preserveSnapshot = true;
+        errors.push(error.message);
+        return errors;
     } finally {
-        const cleanup = removeOwnedPath(snapshotRoot, snapshotRootIdentity);
-        if (cleanup.state === 'preserved') {
-            errors.push(`release proof validation snapshot replacement preserved at ${cleanup.path}`);
+        if (!preserveSnapshot) {
+            const cleanup = removeOwnedPath(snapshotRoot, snapshotRootIdentity);
+            if (cleanup.state === 'preserved') {
+                errors.push(`release proof validation snapshot replacement preserved at ${cleanup.path}`);
+            }
         }
     }
 }

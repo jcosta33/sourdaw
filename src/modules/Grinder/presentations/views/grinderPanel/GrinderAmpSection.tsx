@@ -45,7 +45,7 @@ function ToneResponseChart({ points }: { points: ReadonlyArray<TonePoint> }): Re
             <path
                 d={`M ${points.map(([x, y]) => `${x} ${y}`).join(' L ')}`}
                 fill="none"
-                stroke="var(--color-accent-amber)"
+                stroke="var(--color-amber-on-shade)"
                 strokeWidth="2.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"

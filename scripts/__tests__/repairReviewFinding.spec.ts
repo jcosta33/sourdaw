@@ -1505,7 +1505,7 @@ describe('serialized author repair transaction', () => {
                     authenticateAuthor: competitorAuth,
                     port: competitorPort,
                 })
-            ).rejects.toThrow(`PR #${PR} is already being delivered`);
+            ).rejects.toThrow(`PR #${PR} mutation lock held`);
             expect(competitorAuth).not.toHaveBeenCalled();
             expect(competitorPort).not.toHaveBeenCalled();
             const reviewerAuth = vi.fn(defaultConfirmReviewRepairsCoordinatorDependencies().authenticateReviewer);
@@ -1516,7 +1516,7 @@ describe('serialized author repair transaction', () => {
                     serialize,
                     authenticateReviewer: reviewerAuth,
                 })
-            ).rejects.toThrow(`PR #${PR} is already being delivered`);
+            ).rejects.toThrow(`PR #${PR} mutation lock held`);
             expect(reviewerAuth).not.toHaveBeenCalled();
             await expect(
                 coordinateRepairReviewFinding(PR + 1, repairInput(), {
@@ -1554,7 +1554,7 @@ describe('serialized author repair transaction', () => {
                             authenticateAuthor: auth,
                             port,
                         })
-                    ).rejects.toThrow(`PR #${PR} is already being delivered`);
+                    ).rejects.toThrow(`PR #${PR} mutation lock held`);
                     const reviewerAuth = vi.fn(
                         defaultConfirmReviewRepairsCoordinatorDependencies().authenticateReviewer
                     );
@@ -1565,7 +1565,7 @@ describe('serialized author repair transaction', () => {
                             serialize,
                             authenticateReviewer: reviewerAuth,
                         })
-                    ).rejects.toThrow(`PR #${PR} is already being delivered`);
+                    ).rejects.toThrow(`PR #${PR} mutation lock held`);
                     expect(reviewerAuth).not.toHaveBeenCalled();
                 },
                 {
@@ -1623,7 +1623,7 @@ describe('serialized author repair transaction', () => {
                     ...dependencies,
                     authenticateAuthor: blockedAuth,
                 })
-            ).rejects.toThrow(`PR #${PR} is already being delivered`);
+            ).rejects.toThrow(`PR #${PR} mutation lock held`);
             expect(blockedAuth).not.toHaveBeenCalled();
             await recoverReviewMutation(root, ownerOid);
             await coordinateRepairReviewFinding(PR, repairInput(), dependencies);
