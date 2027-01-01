@@ -65,7 +65,7 @@ function renderBadge(): void {
 describe('LlmStatusBadge', () => {
     beforeEach(() => {
         capabilityStore.set({ phase: 'idle' });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
         aiBackendPreferenceStore.set('auto');
         // Settled, so the badge's mount-time read is a no-op for cases that are not about the reading.
@@ -76,7 +76,7 @@ describe('LlmStatusBadge', () => {
 
     afterEach(() => {
         Container.clear();
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
         aiBackendPreferenceStore.set('auto');
     });

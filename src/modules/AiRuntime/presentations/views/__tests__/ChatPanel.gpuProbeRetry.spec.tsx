@@ -55,7 +55,7 @@ describe('ChatPanel GPU probe retry on mount', () => {
 
     beforeEach(() => {
         capabilityStore.set({ phase: 'idle' });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
         detectCapabilitiesRepo = vi.fn<DetectCapabilitiesRepo>().mockResolvedValue(supportedReport);
         injectDependencies(detectCapabilities, {
@@ -67,7 +67,7 @@ describe('ChatPanel GPU probe retry on mount', () => {
     afterEach(() => {
         Container.clear();
         capabilityStore.set({ phase: 'idle' });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
     });
 

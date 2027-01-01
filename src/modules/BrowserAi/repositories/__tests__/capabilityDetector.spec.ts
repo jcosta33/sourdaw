@@ -3,11 +3,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
 import { type CapabilityReport, type InferenceThroughput } from '../../models/CapabilityReport';
-import {
-    type WebGpuProbeObservation,
-    type WebGpuProbeResult,
-    WebGpuProbeTimeoutError,
-} from '../../models/WebGpuProbe';
+import { type WebGpuProbeObservation, type WebGpuProbeResult, WebGpuProbeTimeoutError } from '../../models/WebGpuProbe';
 import { detectCapabilities } from '../capabilityDetector';
 
 const storage_key = 'sourdaw-browser-ai-capability';

@@ -199,6 +199,12 @@ function useLocalModelChoice(status: LlmEngineStatus): LocalModelChoice {
     return { pickedModelId, offeredModels, machineMemory, selectedModelId };
 }
 
+function useIsTransportBusy(): boolean {
+    const transportState = useStore(transportStore, defaultTransportState);
+    const isRecordingStarting = useStore(recordingStartStore, false);
+    return transportState.isPlaying || transportState.isRecording || isRecordingStarting;
+}
+
 /**
  * The one reading of which model the app would run, that every control offering the model menu shows.
  */
@@ -212,9 +218,7 @@ export function useModelControl(status: LlmEngineStatus): ModelControl {
     // Browser-local availability is only known once BrowserAi's adapter/device
     // probe settles, and the control must re-render when it does.
     const capabilityState = useStore(capabilityStore, { phase: 'idle' });
-    const transportState = useStore(transportStore, defaultTransportState);
-    const isRecordingStarting = useStore(recordingStartStore, false);
-    const isTransportBusy = transportState.isPlaying || transportState.isRecording || isRecordingStarting;
+    const isTransportBusy = useIsTransportBusy();
     const isDetectingBrowserAi = capabilityState.phase === 'idle' || capabilityState.phase === 'detecting';
     const isBrowserAiProbeTimedOut = capabilityState.phase === 'timed-out';
     // `resolveBackend()` reads BrowserAi's capability store, so it is selected

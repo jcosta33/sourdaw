@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-    type WebGpuProbeRequest,
-    type WebGpuProbeResponse,
-    WebGpuProbeTimeoutError,
-} from '../../models/WebGpuProbe';
+import { type WebGpuProbeRequest, type WebGpuProbeResponse, WebGpuProbeTimeoutError } from '../../models/WebGpuProbe';
 import { probeWebGpuUsability } from '../probeWebGpuUsability';
 
 type FakeWorker = {

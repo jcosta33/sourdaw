@@ -42,7 +42,7 @@ describe('retryBrowserAiCapabilityCheck', () => {
 
     beforeEach(() => {
         capabilityStore.set({ phase: 'idle' });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
         aiBackendPreferenceStore.set('auto');
         detectCapabilitiesRepo = vi.fn<DetectCapabilitiesRepo>().mockResolvedValue(supportedReport);
@@ -55,7 +55,7 @@ describe('retryBrowserAiCapabilityCheck', () => {
     afterEach(async () => {
         Container.clear();
         capabilityStore.set({ phase: 'idle' });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
         aiBackendPreferenceStore.set('auto');
         await removeCloudProvider();

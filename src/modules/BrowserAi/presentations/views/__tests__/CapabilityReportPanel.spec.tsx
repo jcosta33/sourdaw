@@ -40,12 +40,12 @@ describe('CapabilityReportPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         capabilityStore.set({ phase: 'idle' });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
     });
 
     afterEach(() => {
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
     });
 

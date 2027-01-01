@@ -39,11 +39,7 @@ import {
     type ThroughputNotMeasuredReason,
     type WebGpuTier,
 } from '../models/CapabilityReport';
-import {
-    type WebGpuProbeObservation,
-    type WebGpuProbeResult,
-    WebGpuProbeTimeoutError,
-} from '../models/WebGpuProbe';
+import { type WebGpuProbeObservation, type WebGpuProbeResult, WebGpuProbeTimeoutError } from '../models/WebGpuProbe';
 
 import { measureInferenceThroughput } from './measureInferenceThroughput';
 import { probeWebGpuUsability } from './probeWebGpuUsability';

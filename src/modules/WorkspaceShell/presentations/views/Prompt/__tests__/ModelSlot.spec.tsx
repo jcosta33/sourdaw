@@ -129,7 +129,7 @@ const setStatus = (status: LlmEngineStatus): void => {
 beforeEach(() => {
     releaseAdmission.webLlm = true;
     admitWebGpu();
-    transportStore.set({ ...defaultTransportState });
+    transportStore.set(defaultTransportState);
     recordingStartStore.set(false);
     llmStatusStore.set({ state: 'idle' });
     // Settled, so the mount-time read is a no-op for cases that are not about the reading.
@@ -144,7 +144,7 @@ beforeEach(() => {
 
 afterEach(() => {
     Container.clear();
-    transportStore.set({ ...defaultTransportState });
+    transportStore.set(defaultTransportState);
     recordingStartStore.set(false);
 });
 
