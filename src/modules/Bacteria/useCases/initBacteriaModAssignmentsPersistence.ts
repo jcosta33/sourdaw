@@ -625,6 +625,14 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
         void runDeviceCommitQueue(deviceId, runtime);
     }
 
+    const initialInstances = bacteriaStore.value;
+    if (initialInstances) {
+        for (const [deviceId, state] of Object.entries(initialInstances)) {
+            runtime.committedTables.set(deviceId, state.patch.modAssignments);
+            runtime.committedSnapshots.set(deviceId, state.patch.snapshots);
+        }
+    }
+
     const stopStore = bacteriaStore.subscribe((instances) => {
         const root = captureProjectRootIdentity();
         if (runtime.root !== root) {

@@ -158,11 +158,10 @@ describe('device, preset, and template conflict guards integration', () => {
         removeCrdtDoc('root');
     });
 
-    it('keeps the 7 non-conflict/non-replay handlers unflagged', () => {
+    it('keeps the 6 non-conflict/non-replay handlers unflagged', () => {
         const unflaggedTypes: readonly AppAction['type'][] = [
             'loadTrackTemplate',
             'loadExternalPlugin',
-            'setDeviceState',
             'setExternalPluginState',
             'savePreset',
             'deleteTrackTemplate',

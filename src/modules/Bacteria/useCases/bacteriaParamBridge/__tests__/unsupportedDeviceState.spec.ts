@@ -185,10 +185,11 @@ describe('unsupported Bacteria device state', () => {
             setDeviceState({ deviceId, state: opaque });
             pending.resolve(outcome);
             await pending.promise;
-            await Promise.resolve();
+            await vi.waitFor(() => {
+                expect(getBacteriaState(deviceId).patch.modAssignments).toBe(prior);
+                expect(pushBacteriaModAssignmentsToEngine).toHaveBeenLastCalledWith(deviceId, prior);
+            });
             expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(opaque);
-            expect(getBacteriaState(deviceId).patch.modAssignments).toBe(prior);
-            expect(pushBacteriaModAssignmentsToEngine).toHaveBeenLastCalledWith(deviceId, prior);
 
             setDeviceState({ deviceId, state: original });
             await Promise.resolve();

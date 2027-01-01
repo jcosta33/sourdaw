@@ -205,7 +205,10 @@ describe('Bacteria factory publication version race', () => {
                         return { status: 'conflict' };
                     }
                     const result = handlers.setDeviceState.execute(action, context);
-                    if (!result || result.status !== 'written' || !result.commitValidation) {
+                    if (!result || result instanceof Promise) {
+                        return result;
+                    }
+                    if (result.status !== 'written' || !result.commitValidation) {
                         return result;
                     }
                     const guard = result.commitValidation;
@@ -224,7 +227,7 @@ describe('Bacteria factory publication version race', () => {
                                         if (!device) {
                                             throw new Error('Missing peer device');
                                         }
-                                        if (chain && devices) {
+                                        if (chain) {
                                             chainChanges++;
                                             devices.push({
                                                 id: `peer-device-${chainChanges}`,
@@ -253,7 +256,7 @@ describe('Bacteria factory publication version race', () => {
         bacteriaStore.set({});
         setBacteriaModAssignments('bacteria-1', []);
         hydrateBacteriaPatchFromProject('bacteria-1');
-        const push = vi.spyOn(engine, 'pushBacteriaModAssignmentsToEngine');
+        const push = vi.spyOn(engine, 'pushBacteriaModAssignmentsToEngine').mockImplementation(() => undefined);
         const errors = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
         const stop = initBacteriaModAssignmentsPersistence();
         const rows = [{ sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true }];
@@ -404,8 +407,11 @@ describe('Bacteria factory publication version race', () => {
                 expect(failure).toBeNull();
                 const peer = change(clone(root()), (document) => {
                     const devices = document.tracks.tracks[0]?.devices;
-                    const device = devices?.[0];
-                    if (!device || !devices) {
+                    if (!devices) {
+                        throw new Error('Missing peer device');
+                    }
+                    const device = devices[0];
+                    if (!device) {
                         throw new Error('Missing peer device');
                     }
                     if (changeKind === 'replacement') {
@@ -497,12 +503,12 @@ describe('Bacteria factory publication version race', () => {
         expect(handleSetBacteriaFactoryPatch.validate?.(action, context)).toBe(true);
         const transaction = runWithAutomergeStorageTransaction(undefined, () => {
             const result = handleSetBacteriaFactoryPatch.execute(action, context);
-            if (!result || result.status !== 'written' || !result.commitValidation) {
+            if (!result || result instanceof Promise || result.status !== 'written' || !result.commitValidation) {
                 throw new Error('Expected a guarded factory write');
             }
             return result;
         });
-        if (transaction.status !== 'returned' || !transaction.value?.commitValidation) {
+        if (transaction.status !== 'returned' || !transaction.value.commitValidation) {
             throw new Error('Expected a prepared factory transaction');
         }
         const result = transaction.value;

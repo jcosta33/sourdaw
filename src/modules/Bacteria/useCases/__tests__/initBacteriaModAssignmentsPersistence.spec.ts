@@ -60,6 +60,10 @@ vi.mock('../hydrateBacteriaModAssignmentsFromProject', () => ({
     hydrateBacteriaModAssignmentsFromProject: mocks.hydrateBacteriaModAssignmentsFromProject,
 }));
 
+vi.mock('../captureBacteriaDeviceIncarnation', () => ({
+    captureBacteriaDeviceIncarnation: () => ({ isSameIncarnation: () => true }),
+}));
+
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { DEFAULT_PATCH, type BacteriaModAssignment } from '../../models/BacteriaPatch';
@@ -120,7 +124,10 @@ describe('initBacteriaModAssignmentsPersistence', () => {
     });
 
     it('commits exactly one setDeviceState action when the table changes and differs from the document', () => {
-        setBacteriaModAssignments(DEVICE_ID, [row()]);
+        trackStore.set({
+            tracks: [{ id: 't1', devices: [{ id: DEVICE_ID, type: 'bacteria' }] }],
+        } as unknown as typeof trackStore.value);
+        setBacteriaModAssignments(DEVICE_ID, []);
         vi.clearAllMocks();
         mocks.hydrateBacteriaModAssignmentsFromProject.mockReturnValue([]);
 
@@ -133,6 +140,7 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                 payload: {
                     deviceId: DEVICE_ID,
                     state: { version: 1, data: { modAssignments: nextRows } },
+                    precondition: { trackId: 't1', version: 1, before: null },
                 },
             },
             {
@@ -219,6 +227,11 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                 payload: {
                     deviceId: DEVICE_ID,
                     state: { version: 1, data: { modAssignments: [r1, r2] } },
+                    precondition: {
+                        trackId: 't1',
+                        version: 1,
+                        before: { version: 1, data: { modAssignments: [r1] } },
+                    },
                 },
             },
             {
@@ -275,6 +288,17 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                             snapshots: existingSnapshots,
                         },
                     },
+                    precondition: {
+                        trackId: 't1',
+                        version: 1,
+                        before: {
+                            version: 1,
+                            data: {
+                                modAssignments: [existingRow],
+                                exportMetadata: { label: 'Guitar' },
+                            },
+                        },
+                    },
                 },
             },
             {
@@ -327,6 +351,17 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                             snapshots: existingSnapshots,
                             exportMetadata: { label: 'Bass' },
                             modAssignments: nextRows,
+                        },
+                    },
+                    precondition: {
+                        trackId: 't1',
+                        version: 1,
+                        before: {
+                            version: 1,
+                            data: {
+                                snapshots: existingSnapshots,
+                                exportMetadata: { label: 'Bass' },
+                            },
                         },
                     },
                 },
@@ -515,8 +550,36 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                         ),
                     },
                 },
+                precondition: {
+                    trackId: 't1',
+                    version: 1,
+                    before: { version: 1, data: { exportMetadata: { label: 'Updated' } } },
+                },
             },
         });
+
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [
+                        {
+                            id: DEVICE_ID,
+                            type: 'bacteria',
+                            deviceState: {
+                                version: 1,
+                                data: {
+                                    exportMetadata: { label: 'Updated' },
+                                    snapshots: DEFAULT_PATCH.snapshots.map((snapshot, index) =>
+                                        index === 0 ? { ...snapshot, paramValues: { mix: 0.42 } } : snapshot
+                                    ),
+                                },
+                            },
+                        },
+                    ],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
 
         // Verify bounded retry budget (1 initial + 4 retries = 5 attempts total).
         vi.clearAllMocks();
@@ -576,6 +639,11 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                                     index === 0 ? { ...snapshot, paramValues: { mix: 0.77 } } : snapshot
                                 ),
                             },
+                        },
+                        precondition: {
+                            trackId: 't1',
+                            version: 1,
+                            before: { version: 1, data: { exportMetadata: { label: 'Pass-5' } } },
                         },
                     },
                 },

@@ -80,8 +80,9 @@ function describeDeviceStateWrite(before: Track, deviceId: string, proof: Return
     if (!after || !projectedBankKeyChanged(before, after, deviceId)) {
         return commitValidation ? { status: 'written' as const, commitValidation } : { status: 'written' as const };
     }
+    const resolvedAfter = after;
     function mirror(): void {
-        mirrorNativeBankSwap(before, after);
+        mirrorNativeBankSwap(before, resolvedAfter);
     }
     const result = { status: 'written' as const, afterCommit: mirror, afterAmbiguousCommit: mirror };
     return commitValidation ? { ...result, commitValidation } : result;
