@@ -1,5 +1,6 @@
 import { type ApplicationToolReceipt } from './ApplicationOwnedTool';
 import { type MeasuredMetricEntry } from './MeasuredPreview';
+import { type PerceptualConstraint, type PerceptualExcludedDimension } from './PerceptualConstraint';
 import { type ProjectContextTrack } from './ProjectContext';
 import { type SemanticCommandListRoleFamily } from './SemanticCommandList';
 
@@ -115,6 +116,21 @@ export type VibeRunUnplannedRole = {
     readonly targetIds: readonly string[];
 };
 
+export type VibeRunConstraintOmissionReason = 'metric-hold' | 'excluded-dimension';
+
+export type VibeRunConstraintOmission = {
+    readonly targetId: string;
+    readonly role: SemanticCommandListRoleFamily;
+    readonly recipeId: string;
+    readonly descriptor: string;
+    readonly constraintId: PerceptualConstraint['constraintId'];
+    readonly clause: string;
+    readonly reason: VibeRunConstraintOmissionReason;
+    readonly metric: string | null;
+    readonly band: string | null;
+    readonly dimension: PerceptualExcludedDimension | null;
+};
+
 export type VibeRunPlan = {
     readonly schemaVersion: 1;
     /** The revision of the production brief the plan consulted; `null` when the project holds none. */
@@ -132,6 +148,7 @@ export type VibeRunPlan = {
         readonly band: string | null;
         readonly reason: string;
     }[];
+    readonly constraintOmissions: readonly VibeRunConstraintOmission[];
 };
 
 /**
