@@ -143,33 +143,26 @@ function wedgeStrokeClass(flags: WedgeFlags): string {
 
 function wedgeLabelClass(flags: WedgeFlags): string {
     if (flags.isAway) {
-        return 'text-[12.5px] font-medium fill-choice-idle forced-colors:fill-[GrayText]';
+        return 'text-[12.5px] [font-weight:var(--weight-small)] fill-choice-idle forced-colors:fill-[GrayText]';
     }
     if (flags.isSelected || flags.isHovered || flags.isFiltered) {
-        return 'text-[12.5px] font-medium fill-text-primary forced-colors:fill-[CanvasText]';
+        return 'text-[12.5px] [font-weight:var(--weight-small)] fill-text-primary forced-colors:fill-[CanvasText]';
     }
-    return 'text-[12.5px] font-medium fill-text-secondary forced-colors:fill-[CanvasText]';
+    return 'text-[12.5px] [font-weight:var(--weight-small)] fill-text-secondary forced-colors:fill-[CanvasText]';
 }
 
 type ReadyDotCountInput = {
     wedge: LevainSeatingWedge;
     isSelected: boolean;
     sampleLoadProgress: number | null;
-    loadedMicPositions: readonly (MicPositionType | null)[] | null;
     loadFailure: LevainLoadFailure | null;
 };
 
-function computeReadyDotCount({
-    wedge,
-    isSelected,
-    sampleLoadProgress,
-    loadedMicPositions,
-    loadFailure,
-}: ReadyDotCountInput): number {
+function computeReadyDotCount({ wedge, isSelected, sampleLoadProgress, loadFailure }: ReadyDotCountInput): number {
     if (!isSelected) {
         return wedge.dots.length;
     }
-    if (loadFailure !== null && loadedMicPositions === null) {
+    if (loadFailure?.of === 'live-bank') {
         return 0;
     }
     if (sampleLoadProgress !== null) {
@@ -292,7 +285,6 @@ type SeatingPlanSvgProps = {
     family: 'All' | LevainSeatingFamily;
     search: string;
     sampleLoadProgress: number | null;
-    loadedMicPositions: readonly (MicPositionType | null)[] | null;
     loadFailure: LevainLoadFailure | null;
     onHoverChange: (id: InstrumentId, entering: boolean) => void;
     onChoose: (id: InstrumentId, name: string) => void;
@@ -306,7 +298,6 @@ const SeatingPlanSvg = ({
     family,
     search,
     sampleLoadProgress,
-    loadedMicPositions,
     loadFailure,
     onHoverChange,
     onChoose,
@@ -335,13 +326,7 @@ const SeatingPlanSvg = ({
                     isLit: (isSelected || isHovered) && !isAway,
                     isFiltered,
                 };
-                const readyCount = computeReadyDotCount({
-                    wedge,
-                    isSelected,
-                    sampleLoadProgress,
-                    loadedMicPositions,
-                    loadFailure,
-                });
+                const readyCount = computeReadyDotCount({ wedge, isSelected, sampleLoadProgress, loadFailure });
                 return (
                     <SeatingPlanWedge
                         key={wedge.id}
@@ -505,7 +490,6 @@ export const LevainInstrumentList = ({
                     family={family}
                     search={search}
                     sampleLoadProgress={sampleLoadProgress}
-                    loadedMicPositions={loadedMicPositions}
                     loadFailure={loadFailure}
                     onHoverChange={handleHoverChange}
                     onChoose={onChooseInstrument}

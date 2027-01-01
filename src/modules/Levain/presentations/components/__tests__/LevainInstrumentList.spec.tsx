@@ -15,7 +15,7 @@ type ListRenderOptions = {
 
 function renderOpenList(options: ListRenderOptions = {}) {
     const onChooseInstrument = vi.fn();
-    render(
+    const { unmount } = render(
         <LevainInstrumentList
             instrumentId={options.instrumentId ?? 'violin-1'}
             sampleLoadProgress={options.sampleLoadProgress ?? null}
@@ -26,7 +26,7 @@ function renderOpenList(options: ListRenderOptions = {}) {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Instruments' }));
     const dialog = screen.getByRole('dialog', { name: 'Levain instruments' });
-    return { dialog, onChooseInstrument };
+    return { dialog, onChooseInstrument, unmount };
 }
 
 function instrumentButtons(dialog: HTMLElement): HTMLElement[] {
@@ -64,31 +64,35 @@ describe('LevainInstrumentList', () => {
     });
 
     it('displays ready, progress, no-bank, and error sample states and dims unready dots', () => {
-        const { dialog: readyDialog } = renderOpenList({ loadedMicPositions: ['close'] });
-        expect(within(readyDialog).getByText('Samples: Ready')).toBeInTheDocument();
+        const ready = renderOpenList({ loadedMicPositions: ['close'] });
+        expect(within(ready.dialog).getByText('Samples: Ready')).toBeInTheDocument();
+        ready.unmount();
 
-        const { dialog: noBankDialog } = renderOpenList({ loadedMicPositions: null });
-        expect(within(noBankDialog).getByText('Samples: No bank')).toBeInTheDocument();
+        const noBank = renderOpenList({ loadedMicPositions: null });
+        expect(within(noBank.dialog).getByText('Samples: No bank')).toBeInTheDocument();
+        noBank.unmount();
 
-        const { dialog: loadingDialog } = renderOpenList({
+        const loading = renderOpenList({
             instrumentId: 'cello',
             sampleLoadProgress: 0.43,
             loadedMicPositions: null,
         });
-        expect(within(loadingDialog).getByText('Samples: 43%')).toBeInTheDocument();
-        const celloWedge = loadingDialog.querySelector('[data-wedge="cello"]')!;
+        expect(within(loading.dialog).getByText('Samples: 43%')).toBeInTheDocument();
+        const celloWedge = loading.dialog.querySelector('[data-wedge="cello"]')!;
         const waitingDots = celloWedge.querySelectorAll('circle[class*="--levain-seat-wait"]');
         expect(waitingDots).toHaveLength(131 - Math.round(131 * 0.43));
+        loading.unmount();
 
-        const { dialog: errorDialog } = renderOpenList({
+        const errored = renderOpenList({
             instrumentId: 'cello',
-            loadedMicPositions: null,
+            loadedMicPositions: ['close'],
             loadFailure: { of: 'live-bank', message: 'Failed to fetch manifest' },
         });
-        expect(within(errorDialog).getByText('Samples: Error')).toBeInTheDocument();
-        expect(within(errorDialog).getByRole('alert')).toHaveTextContent('Failed to fetch manifest');
-        const erroredCello = errorDialog.querySelector('[data-wedge="cello"]')!;
+        expect(within(errored.dialog).getByText('Samples: Error')).toBeInTheDocument();
+        expect(within(errored.dialog).getByRole('alert')).toHaveTextContent('Failed to fetch manifest');
+        const erroredCello = errored.dialog.querySelector('[data-wedge="cello"]')!;
         expect(erroredCello.querySelectorAll('circle[class*="--levain-seat-wait"]')).toHaveLength(131);
+        errored.unmount();
     });
 
     it('chooses an instrument when its SVG wedge is clicked', () => {
