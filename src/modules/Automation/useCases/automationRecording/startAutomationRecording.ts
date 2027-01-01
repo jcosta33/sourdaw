@@ -8,11 +8,14 @@ import {
     RECORDING_MODES,
     activeRecording,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
     pendingOwners,
     pendingPoints,
     touchActive,
 } from './recordingSessionState';
 import { recordingLifecycle } from './withheldTouchTerminalState';
+import { ordinaryGainRecordingWrites, writePassCompBaselines } from './writePassCompBaselines';
 
 export function startAutomationRecording(): void {
     for (const session of activeRecording.values()) {
@@ -26,6 +29,10 @@ export function startAutomationRecording(): void {
     // Baselines are per-session: a leftover entry from an abandoned session
     // would make this session's undo restore that one's starting state.
     laneBaselines.clear();
+    writePassCompBaselines.clear();
+    ordinaryGainRecordingWrites.clear();
+    ordinaryGainHistory.clear();
+    pendingOrdinaryGainHistory.clear();
 
     const tracks = trackStore.value?.tracks ?? [];
 
@@ -52,6 +59,7 @@ export function startAutomationRecording(): void {
 
             const key = makeKey(track.id, lane.parameterId);
             activeRecording.set(key, {
+                passMode: track.automationMode,
                 parameterId: lane.parameterId,
                 trackId: track.id,
                 startBeat,

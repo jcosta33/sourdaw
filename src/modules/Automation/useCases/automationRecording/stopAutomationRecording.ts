@@ -1,13 +1,107 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { commitUndoEntry, createUndoEntry } from '#/modules/Command/useCases';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
 
 import { pendingAutoMatch } from './autoMatchState';
+import { captureGainWriteIdentity } from './captureGainWriteIdentity';
+import { commitGainWritePass } from './commitGainWritePass';
+import { commitOrdinaryGainHistoryPrefixes } from './commitOrdinaryGainHistoryPrefixes';
 import { commitRecordedPass } from './commitRecordedPass';
-import { activeRecording, laneBaselines, pendingOwners, pendingPoints, touchActive } from './recordingSessionState';
+import { commitRecordingLaneHistory, type RecordingLaneEdit } from './commitRecordingLaneHistory';
+import { finishGainWriteSession } from './finishGainWriteSession';
+import { gainWriteIdentityKey } from './gainWriteIdentityKey';
+import {
+    activeRecording,
+    laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
+    pendingOwners,
+    pendingPoints,
+    type RecordingSession,
+    touchActive,
+} from './recordingSessionState';
+import { retainedGainWritePasses } from './retainedGainWritePasses';
 import { recordingLifecycle } from './withheldTouchTerminalState';
+import { ordinaryGainRecordingWrites, writePassCompBaselines } from './writePassCompBaselines';
+
+function hasOtherModeRecording(trackId: string): boolean {
+    return [...activeRecording.values()].some(
+        (session) =>
+            session.trackId === trackId &&
+            session.parameterId === 'gain' &&
+            (session.touchGesture === true || (session.passMode !== 'write' && session.lastValue !== null))
+    );
+}
+
+function retryRetainedPasses(rootIdentity: string): Set<string> {
+    const failedGainLaneIds = new Set<string>();
+    for (const [identityKey, retained] of retainedGainWritePasses) {
+        const currentIdentity = captureGainWriteIdentity(retained.trackId);
+        if (
+            retained.pin.rootIdentity !== rootIdentity ||
+            currentIdentity === undefined ||
+            gainWriteIdentityKey(currentIdentity) !== identityKey ||
+            ordinaryGainRecordingWrites.has(identityKey) ||
+            hasOtherModeRecording(retained.trackId)
+        ) {
+            continue;
+        }
+        commitGainWritePass({ ...retained, retained });
+        if (retainedGainWritePasses.has(identityKey)) {
+            failedGainLaneIds.add(retained.laneId);
+        }
+    }
+    return failedGainLaneIds;
+}
+
+function noteRetainedGainPass(session: RecordingSession, failedGainLaneIds: Set<string>): void {
+    const identity = session.gainWriteIdentity;
+    if (identity !== undefined && retainedGainWritePasses.has(gainWriteIdentityKey(identity))) {
+        failedGainLaneIds.add(identity.laneId);
+    }
+}
+
+function commitActivePasses(
+    tracks: NonNullable<typeof trackStore.value>['tracks'],
+    failedGainLaneIds: Set<string>,
+    finalBoundaryBeat: number | undefined
+): void {
+    for (const [key, session] of activeRecording) {
+        const track = tracks.find((time) => time.id === session.trackId);
+        if (track?.automationMode !== 'write' && finishGainWriteSession(key)) {
+            noteRetainedGainPass(session, failedGainLaneIds);
+            continue;
+        }
+        if (track?.automationMode === 'write' || track?.automationMode === 'latch') {
+            commitRecordedPass(key, track.automationMode, finalBoundaryBeat ?? null);
+            noteRetainedGainPass(session, failedGainLaneIds);
+            continue;
+        }
+        commitRecordedPass(key, 'touch', null);
+    }
+}
+
+function collectLaneEdits(failedGainLaneIds: ReadonlySet<string>): RecordingLaneEdit[] {
+    const laneEdits: RecordingLaneEdit[] = [];
+    for (const [laneId, initialPoints] of laneBaselines) {
+        if (failedGainLaneIds.has(laneId)) {
+            continue;
+        }
+        const segment = writePassCompBaselines.get(laneId);
+        const beforePoints = segment?.beforePoints ?? initialPoints;
+        const afterPoints = segment?.afterPoints ?? snapshotLanePoints(laneId) ?? [];
+        if (!pointsEqual(beforePoints, afterPoints) || segment !== undefined) {
+            const edit: RecordingLaneEdit = { laneId, beforePoints, afterPoints };
+            if (segment !== undefined) {
+                edit.comp = { before: segment.beforeComp, after: segment.afterComp };
+            }
+            laneEdits.push(edit);
+        }
+    }
+    return laneEdits;
+}
 
 /** Snapshot the points of one lane, or null if the lane is absent. */
 function snapshotLanePoints(laneId: string): AutomationPoint[] | null {
@@ -64,6 +158,8 @@ function pointsEqual(a: AutomationPoint[], b: AutomationPoint[]): boolean {
  */
 export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     const tracks = trackStore.value?.tracks ?? [];
+    const rootIdentity = captureProjectRootIdentity();
+    const failedGainLaneIds = retryRetainedPasses(rootIdentity);
 
     // Per-lane before/after snapshots, scoped to ONLY the lanes this session
     // touched. A whole-store snapshot would let undo clobber concurrent edits
@@ -74,48 +170,12 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     // the lane mid-session, so a snapshot taken at stop would already contain
     // the pass, diff to nothing, and leave the whole recording without an undo
     // entry (audit M-052).
-    for (const [key, session] of activeRecording) {
-        const track = tracks.find((time) => time.id === session.trackId);
-        // write + latch overwrite the span they pass over. A loop wrap ends a
-        // pass the same way a stop does, so both go through the same commit.
-        if (track?.automationMode === 'write' || track?.automationMode === 'latch') {
-            commitRecordedPass(key, track.automationMode, finalBoundaryBeat ?? null);
-            continue;
-        }
-        // Touch (and any non-overwriting mode) only flushes; its release keeps
-        // the separate AutoMatch return-to-curve behavior.
-        commitRecordedPass(key, 'touch', null);
-    }
+    commitActivePasses(tracks, failedGainLaneIds, finalBoundaryBeat);
 
     // Replay only the lanes this session touched, and only while their points
     // still match the captured side. One group makes every lane restore atomic.
-    const laneEdits: Array<{ laneId: string; beforePoints: AutomationPoint[]; afterPoints: AutomationPoint[] }> = [];
-    for (const [laneId, beforePoints] of laneBaselines) {
-        const afterPoints = snapshotLanePoints(laneId) ?? [];
-        if (!pointsEqual(beforePoints, afterPoints)) {
-            laneEdits.push({ laneId, beforePoints, afterPoints });
-        }
-    }
-
-    if (laneEdits.length > 0) {
-        const groupId = `record-automation-${crypto.randomUUID()}`;
-        for (const { laneId, beforePoints, afterPoints } of laneEdits) {
-            const entry = createUndoEntry(
-                'Record Automation',
-                {
-                    type: 'restoreAutomationLanePoints',
-                    payload: { laneId, points: afterPoints, expectedPoints: beforePoints },
-                },
-                {
-                    type: 'restoreAutomationLanePoints',
-                    payload: { laneId, points: beforePoints, expectedPoints: afterPoints },
-                }
-            );
-            entry.groupId = groupId;
-            entry.groupLabel = 'Record Automation';
-            commitUndoEntry(entry);
-        }
-    }
+    commitOrdinaryGainHistoryPrefixes(writePassCompBaselines);
+    commitRecordingLaneHistory(collectLaneEdits(failedGainLaneIds));
 
     for (const session of activeRecording.values()) {
         session.lanePin?.dispose();
@@ -126,6 +186,10 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     pendingOwners.clear();
     touchActive.clear();
     laneBaselines.clear();
+    writePassCompBaselines.clear();
+    ordinaryGainRecordingWrites.clear();
+    ordinaryGainHistory.clear();
+    pendingOrdinaryGainHistory.clear();
     // A stop or locate ends the session outright, so any AutoMatch glide
     // still in flight is abandoned rather than resumed against a clock that has
     // since jumped. Without this a pending release would blend on the first tick

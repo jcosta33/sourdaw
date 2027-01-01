@@ -12,6 +12,10 @@
  */
 
 import { type AutomationPoint } from '../../models/Automation';
+import {
+    type GainRecordingLaneIdentity,
+    type OrdinaryGainRecordingSegment,
+} from '../../models/AutomationRecordingHistory';
 // Automation-local enum. Mirrors Arrangement's AutomationMode.
 type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';
 
@@ -32,6 +36,8 @@ export type RecordingLanePin = {
 };
 
 export type RecordingSession = {
+    passMode?: AutomationMode;
+    gainWriteIdentity?: GainRecordingLaneIdentity;
     lanePin?: RecordingLanePin;
     parameterId: string;
     trackId: string;
@@ -112,6 +118,8 @@ type RecordingSessionState = {
      * and a stop-time "before" would produce an empty diff and no undo entry.
      */
     laneBaselines: Map<string, AutomationPoint[]>;
+    ordinaryGainHistory: Map<string, OrdinaryGainRecordingSegment>;
+    pendingOrdinaryGainHistory: Map<string, readonly OrdinaryGainRecordingSegment[]>;
 };
 
 function createRecordingSessionState(): RecordingSessionState {
@@ -121,6 +129,8 @@ function createRecordingSessionState(): RecordingSessionState {
         pendingOwners: new Map<string, Array<symbol | undefined>>(),
         touchActive: new Set<string>(),
         laneBaselines: new Map<string, AutomationPoint[]>(),
+        ordinaryGainHistory: new Map<string, OrdinaryGainRecordingSegment>(),
+        pendingOrdinaryGainHistory: new Map<string, readonly OrdinaryGainRecordingSegment[]>(),
     };
 }
 
@@ -131,3 +141,5 @@ export const pendingPoints = sessionState.pendingPoints;
 export const pendingOwners = sessionState.pendingOwners;
 export const touchActive = sessionState.touchActive;
 export const laneBaselines = sessionState.laneBaselines;
+export const ordinaryGainHistory = sessionState.ordinaryGainHistory;
+export const pendingOrdinaryGainHistory = sessionState.pendingOrdinaryGainHistory;

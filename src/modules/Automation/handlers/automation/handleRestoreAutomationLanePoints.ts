@@ -1,7 +1,13 @@
+import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
-import { type AutomationPoint } from '../../models/Automation';
+import { type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
+import { findRawAutomationLane } from '../../services/findRawAutomationLane';
+import { is_exact_automation_point } from '../../stores/automationStore';
+import { readAutomationWritePassComp } from '../../stores/readAutomationWritePassComp';
 import { restoreAutomationLanePoints } from '../../useCases/automation/restoreAutomationLanePoints';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -12,19 +18,32 @@ import {
     isRestoreAutomationLanePointsPayload,
 } from './validateRangeWriteSessionEntries';
 
-type RestorePayload = {
-    laneId: string;
-    points: readonly AutomationPointSnapshot[];
-    expectedPoints?: readonly AutomationPointSnapshot[];
+type RestorePayload = Extract<AppAction, { type: 'restoreAutomationLanePoints' }>['payload'];
+type Lane = NonNullable<ReturnType<typeof getAutomationStoreState>>['lanes'][number];
+type RestorablePayload = RestorePayload & {
+    points: AutomationPoint[];
+    comp?: { expected: AutomationWritePassComp | null; replacement: AutomationWritePassComp | null };
 };
 
-function isRestorablePayload(payload: RestorePayload): payload is RestorePayload & { points: AutomationPoint[] } {
+function isRestorablePayload(payload: RestorePayload): payload is RestorablePayload {
     return (
-        typeof payload.laneId === 'string' &&
-        payload.laneId.length > 0 &&
-        isRestorablePointSet(payload.points) &&
-        (!Object.hasOwn(payload, 'expectedPoints') ||
-            (payload.expectedPoints !== undefined && isRestorablePointSet(payload.expectedPoints)))
+        isRestoreAutomationLanePointsPayload(payload, true) &&
+        (payload.comp === undefined || payload.expectedPoints !== undefined)
+    );
+}
+
+function hasExpectedPoints(lane: Lane | undefined, payload: RestorePayload): boolean {
+    if (payload.expectedPoints === undefined) {
+        return true;
+    }
+    return lane !== undefined && pointsMatch(lane.points, payload.expectedPoints);
+}
+
+function hasReplacementState(lane: Lane | undefined, payload: RestorablePayload): boolean {
+    return (
+        !lane ||
+        (pointsMatch(lane.points, payload.points) &&
+            (payload.comp === undefined || valuesEqual(lane.writePassComp ?? null, payload.comp.replacement)))
     );
 }
 
@@ -35,31 +54,75 @@ export const handleRestoreAutomationLanePoints = createHandler<'restoreAutomatio
         if (!isRestorablePayload(action.payload)) {
             return { status: 'conflict' };
         }
-        if (action.payload.expectedPoints && (!lane || !pointsMatch(lane.points, action.payload.expectedPoints))) {
+        if (!hasExpectedPoints(lane, action.payload)) {
             return { status: 'conflict' };
         }
         if (!lane) {
             return { status: 'no-write' };
         }
-        restoreAutomationLanePoints(action.payload.laneId, action.payload.points);
-        return { status: 'written' };
+        const { comp, laneId } = action.payload;
+        if (comp === undefined) {
+            restoreAutomationLanePoints(laneId, action.payload.points);
+            return { status: 'written' };
+        }
+        const conflict = 'The recorded automation passes changed before replay.';
+        function check(
+            document: Readonly<Record<string, unknown>>,
+            points: readonly AutomationPointSnapshot[],
+            state: AutomationWritePassComp | null
+        ) {
+            const rawLane = findRawAutomationLane(document, laneId);
+            return rawLane &&
+                isRestorablePointSet(rawLane.points) &&
+                pointsMatch(rawLane.points, points) &&
+                valuesEqual(readAutomationWritePassComp(rawLane, is_exact_automation_point) ?? null, state)
+                ? null
+                : conflict;
+        }
+        const root = getCrdtDoc('root');
+        const expected = action.payload.expectedPoints;
+        if (
+            !root ||
+            !expected ||
+            !valuesEqual(lane.writePassComp ?? null, comp.expected) ||
+            check(root, expected, comp.expected)
+        ) {
+            return { status: 'conflict', reason: conflict };
+        }
+        restoreAutomationLanePoints(laneId, action.payload.points, comp.replacement);
+        return {
+            status: 'written',
+            commitValidation: {
+                documentId: 'root',
+                beforeCommit: () => {
+                    const current = getCrdtDoc('root');
+                    return current ? check(current, expected, comp.expected) : conflict;
+                },
+                beforeMutation: (document) => check(document, expected, comp.expected),
+                validateDocument: (document) => check(document, action.payload.points, comp.replacement),
+                release: () => undefined,
+            },
+        };
     },
     isNoop: (action) => {
         if (!isRestorablePayload(action.payload)) {
             return false;
         }
         const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === action.payload.laneId);
-        if (action.payload.expectedPoints && (!lane || !pointsMatch(lane.points, action.payload.expectedPoints))) {
+        if (!hasExpectedPoints(lane, action.payload)) {
             return false;
         }
-        return !lane || pointsMatch(lane.points, action.payload.points);
+        if (action.payload.comp && !valuesEqual(lane?.writePassComp ?? null, action.payload.comp.expected)) {
+            return false;
+        }
+        return hasReplacementState(lane, action.payload);
     },
     // The restore writes only while the lane still holds exactly the points it expects, so an
     // inverse that names them can be reapplied inside an atomic batch without overwriting an edit.
     canReapplyAfterDivergence: (action) =>
         isRestorablePayload(action.payload) && Object.hasOwn(action.payload, 'expectedPoints'),
     describe: () => ({ label: 'Restore automation points' }),
-    validateSessionActionArguments: isRestoreAutomationLanePointsPayload,
+    validateSessionActionArguments: (payload) => isRestoreAutomationLanePointsPayload(payload, true),
     // A recorded automation pass is the one entry this inverse begins; see its validator.
     validateSessionEntry: isRecordedAutomationPassSessionEntry,
     canReportConflict: true,
