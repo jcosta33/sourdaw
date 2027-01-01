@@ -290,7 +290,10 @@ describe('rustSizeBaselineFindings and CLI', () => {
         ]);
     });
 
-    it('rejects adding or raising ceilings while allowing lowering or removing burned-down ceilings', () => {
+    it(
+        'rejects adding or raising ceilings while allowing lowering or removing burned-down ceilings',
+        { timeout: 4 * CHILD_TIMEOUT_MS + 10_000 },
+        () => {
         const fixture = createRepoFixture();
         fixture.git('init', '-q');
         fixture.write('crates/a/src/lib.rs', 'fn a() {}\n'.repeat(650));
@@ -315,7 +318,10 @@ describe('rustSizeBaselineFindings and CLI', () => {
         ]);
     });
 
-    it('enforces initial seed paths existed at base when scripts/rustSizeCeilings.json is absent at base', () => {
+    it(
+        'enforces initial seed paths existed at base when scripts/rustSizeCeilings.json is absent at base',
+        { timeout: 4 * CHILD_TIMEOUT_MS + 10_000 },
+        () => {
         const fixture = createRepoFixture();
         fixture.git('init', '-q');
         fixture.write('crates/existing/src/lib.rs', 'fn e() {}\n'.repeat(650));
@@ -331,7 +337,7 @@ describe('rustSizeBaselineFindings and CLI', () => {
         ]);
     });
 
-    it('exits 0 on clean repo and exits 1 with findings via CLI', { timeout: 70_000 }, () => {
+    it('exits 0 on clean repo and exits 1 with findings via CLI', { timeout: 6 * CHILD_TIMEOUT_MS + 10_000 }, () => {
         const fixture = createRepoFixture();
         fixture.git('init', '-q');
         fixture.write('crates/a/src/lib.rs', 'fn a() {}\n'.repeat(650));

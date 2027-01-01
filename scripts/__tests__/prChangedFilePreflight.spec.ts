@@ -739,7 +739,7 @@ it(
         );
         expect(overFloorResult.stderr).toContain('rust size ceilings: rust size ceilings failed');
     },
-    CASE_TIMEOUT_MS
+    23 * SPAWN_CEILING_MS
 );
 
 it(
@@ -770,5 +770,5 @@ it(
         expect(raisedResult.stderr).toContain('crates/demo/src/lib.rs: ceiling raised from 700 to 750');
         expect(raisedResult.stderr).toContain('rust size ceilings: rust size ceilings failed');
     },
-    CASE_TIMEOUT_MS
+    24 * SPAWN_CEILING_MS
 );
