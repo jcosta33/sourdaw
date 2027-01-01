@@ -22,7 +22,10 @@ export const InviteCodeRow = ({ value, copied, onCopy, className }: InviteCodeRo
     return (
         <div className={cn('flex items-center gap-[6px]', className)}>
             <div className="daw-recess flex h-[26px] min-w-0 flex-1 items-center rounded-[4px] px-[9px]">
-                <code className="min-w-0 flex-1 truncate font-sans text-xs leading-4 text-text-primary" aria-label={value}>
+                <code
+                    className="min-w-0 flex-1 truncate font-sans text-xs leading-4 text-text-primary"
+                    aria-label={value}
+                >
                     <span aria-hidden="true">{displayValue}</span>
                 </code>
             </div>
