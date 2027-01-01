@@ -69,4 +69,58 @@ describe('drawBeatRuler', () => {
 
         expect(fillText).toHaveBeenCalledWith('2', 84, 13);
     });
+
+    it('does not emit bar 0 or negative-beat ticks for originBeat 0 with negative startPx', () => {
+        const ctx = createCanvasStub();
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        drawBeatRuler({ ctx, startPx: -80, widthPx: 200, beatWidth: 40, dpr: 1 });
+
+        expect(fillText.mock.calls).toEqual([['1', 4, 13]]);
+        expect(fillRect.mock.calls.length).toBeGreaterThan(1);
+        for (const [x] of fillRect.mock.calls.slice(1)) {
+            expect(x).toBeGreaterThanOrEqual(0);
+        }
+    });
+
+    it('draws only the background for originBeat 0 with an entirely negative slice', () => {
+        const ctx = createCanvasStub();
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        drawBeatRuler({ ctx, startPx: -200, widthPx: 80, beatWidth: 40, dpr: 1 });
+
+        expect(fillText).not.toHaveBeenCalled();
+        expect(fillRect.mock.calls).toEqual([[-200, 0, 80, 18]]);
+    });
+
+    it('preserves bar 0 and floors bar -1 for whole-bar negative originBeat with negative startPx', () => {
+        const ctx = createCanvasStub();
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        drawBeatRuler({ ctx, startPx: -80, widthPx: 240, beatWidth: 40, dpr: 1, originBeat: -4 });
+
+        expect(fillText.mock.calls).toEqual([
+            ['0', 4, 13],
+            ['1', 164, 13],
+        ]);
+        expect(fillRect.mock.calls.length).toBeGreaterThan(1);
+        for (const [x] of fillRect.mock.calls.slice(1)) {
+            expect(x).toBeGreaterThanOrEqual(0);
+        }
+    });
+
+    it('keeps integer bar-aligned beats starting at bar 0 for fractional negative originBeat', () => {
+        const ctx = createCanvasStub();
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        drawBeatRuler({ ctx, startPx: 0, widthPx: 240, beatWidth: 40, dpr: 1, originBeat: -3.5 });
+
+        expect(fillText.mock.calls).toEqual([
+            ['0', -16, 13],
+            ['1', 144, 13],
+        ]);
+    });
 });
