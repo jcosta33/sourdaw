@@ -53,10 +53,10 @@ const covered = (element: HTMLElement): string => element.style.getPropertyValue
 const coveredPercent = (element: HTMLElement): number => Number.parseFloat(covered(element));
 
 /** One frame at `time` with both sides of the master bus reading `level`. */
-const tickMaster = (level: number | null, time = 0): void => {
+const tickMaster = (level: number | null, time = 0, deltaMs = 16): void => {
     const reading = level === null ? null : { left: level, right: level };
     mocks.getMasterStereoPeak.mockReturnValue(reading);
-    mocks.scheduledTick!(time, 16);
+    mocks.scheduledTick!(time, deltaMs);
 };
 
 describe('LevelMeter', () => {
@@ -348,5 +348,88 @@ describe('LevelMeter', () => {
         expect(left!.bar).not.toBeVisible();
         expect(right!.bar).not.toBeVisible();
         expect(right!.meter).toHaveAttribute('aria-valuetext', 'unavailable');
+    });
+
+    it('falls the peak-hold line at the same rate at 60 Hz and 120 Hz using elapsed time', () => {
+        const meter60 = renderMeter();
+        const tick60 = mocks.scheduledTick!;
+        const meter120 = renderMeter();
+        const tick120 = mocks.scheduledTick!;
+
+        const runHalfSecondFall = (
+            tick: (currentTime: DOMHighResTimeStamp, deltaMs: number) => void,
+            hold: HTMLElement,
+            frameMs: number,
+            frames: number
+        ): void => {
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 1, right: 1 });
+            tick(0, frameMs);
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
+            tick(1500, frameMs);
+            expect(hold).toBeVisible();
+            expect(Number.parseFloat(hold.style.top)).toBe(0);
+
+            for (let frame = 1; frame <= frames; frame += 1) {
+                mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
+                tick(1500 + frame * frameMs, frameMs);
+            }
+        };
+
+        runHalfSecondFall(tick60, meter60.hold, 1000 / 60, 30);
+        runHalfSecondFall(tick120, meter120.hold, 1000 / 120, 60);
+
+        expect(meter60.hold).toBeVisible();
+        expect(meter120.hold).toBeVisible();
+        expect(meter60.hold.style.top).toBe(meter120.hold.style.top);
+        expect(meter60.hold.style.top).toBe('13.3%');
+    });
+
+    it('clamps elapsed frame time at 100 ms on long pauses so hold and VU do not jump', () => {
+        const paused = renderMeter();
+        const tickPaused = mocks.scheduledTick!;
+        const capped = renderMeter();
+        const tickCapped = mocks.scheduledTick!;
+
+        const primeAndDrop = (
+            tick: (currentTime: DOMHighResTimeStamp, deltaMs: number) => void,
+            pauseTime: number,
+            pauseDeltaMs: number
+        ): void => {
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 1, right: 1 });
+            tick(0, 16);
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
+            tick(1500, 16);
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
+            tick(pauseTime, pauseDeltaMs);
+        };
+
+        primeAndDrop(tickPaused, 6500, 5000);
+        primeAndDrop(tickCapped, 1600, 100);
+
+        expect(paused.hold).toBeVisible();
+        expect(paused.hold.style.top).toBe('1.9%');
+        expect(paused.hold.style.top).toBe(capped.hold.style.top);
+        expect(covered(paused.vu)).toBe(covered(capped.vu));
+    });
+
+    it('ignores non-positive and non-finite deltaMs values without corrupting hold or VU state', () => {
+        const { vu, hold } = renderMeter();
+
+        tickMaster(1, 0, 16);
+        tickMaster(0, 1500, 16);
+        tickMaster(0, 1600, 16);
+
+        const holdTopAfterFirstDrop = hold.style.top;
+        const vuCoverAfterFirstDrop = covered(vu);
+
+        tickMaster(0, 1616, 0);
+        tickMaster(0, 1632, -50);
+        tickMaster(0, 1648, Number.NaN);
+
+        expect(hold).toBeVisible();
+        expect(hold.style.top).toBe(holdTopAfterFirstDrop);
+        expect(Number.isFinite(Number.parseFloat(hold.style.top))).toBe(true);
+        expect(covered(vu)).toBe(vuCoverAfterFirstDrop);
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
     });
 });

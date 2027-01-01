@@ -11,10 +11,10 @@ import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 
 import { modulationStore, type ModulationStoreState } from '../../stores/modulationStore';
+import { describeModulationDestination } from '../../useCases/modulation/describeModulationDestination';
 
 import { type TrackRef } from './AddMappingPicker';
 import { ModulationMappingsTable } from './ModulationMappingsTable';
-import { describeDestination } from './modulationMatrixDestinations';
 import { ModulatorCard } from './ModulatorCard';
 import { NewModulatorForm } from './newModulatorForm';
 
@@ -41,7 +41,7 @@ export const ModulationMatrix = (): ReactElement => {
         modulator.mappings.map((mapping) => ({
             modulator,
             mapping,
-            destination: describeDestination(tracks, mapping),
+            destination: describeModulationDestination(trackState.tracks, mapping),
         }))
     );
 

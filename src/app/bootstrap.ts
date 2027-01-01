@@ -23,6 +23,7 @@ import {
     getAutomationParameterRange,
     getDeviceParameterRange,
     getPluginById,
+    getPlannedDisplayTrackState,
     getAutomationParameterUnavailableReason,
     persistDevicePatch,
     quantiseDeviceParameterValue,
@@ -52,6 +53,7 @@ import {
     stopAllScheduled,
 } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
+import { modulationDisplayPort } from '#/modules/Automation/ports';
 import {
     captureTouchAutomationRecordingAuthority,
     prepareAutomationTimeOperation,
@@ -411,6 +413,11 @@ function configureDeviceControlDependencies(): void {
 
     registerCompoundModulationRestore();
 
+    modulationDisplayPort.configure({
+        getPlannedDisplayTrackState,
+        getParameterName: (deviceType, parameterId) =>
+            getPluginById(deviceType)?.parameters.find((parameter) => parameter.id === parameterId)?.name,
+    });
     setModulationDependencies({
         resolveAutomationValues: engineParameterAdmissionRegistry.resolveAutomation,
         updateDeviceParam,

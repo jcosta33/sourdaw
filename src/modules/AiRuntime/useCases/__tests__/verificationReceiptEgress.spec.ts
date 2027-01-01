@@ -20,8 +20,13 @@ import {
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import {
     type AnthropicCloudRuntime,
+    type OpenAiCloudRuntime,
     type OpenAiCompatibleCloudRuntime,
 } from '../../repositories/cloudLlm/cloudSession';
+import {
+    compileProviderAdapterInstallation,
+    OPENAI_RESPONSES_ADAPTER_ID,
+} from '../../repositories/providerAdapterRegistry';
 import { chatStore } from '../../stores/chatStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { sendChatMessage } from '../sendChatMessage';
@@ -84,6 +89,20 @@ const compatibleRuntime: OpenAiCompatibleCloudRuntime = {
     base_url: 'http://localhost:1234/v1',
     strict_tool_schemas: false,
 };
+const openAiRuntime: OpenAiCloudRuntime = {
+    provider: 'openai',
+    authentication: 'api-key',
+    session_id: `provider-session-${'0'.repeat(32)}`,
+    model: 'gpt-test',
+    base_url: 'https://api.openai.com/v1',
+    adapter: compileProviderAdapterInstallation({
+        adapterId: OPENAI_RESPONSES_ADAPTER_ID,
+        providerId: 'openai',
+        modelId: 'gpt-test',
+        protocolFamily: 'openai-responses',
+        origin: 'https://api.openai.com',
+    }),
+};
 const DIALECTS = {
     anthropic: {
         runtime: anthropicRuntime,
@@ -91,6 +110,15 @@ const DIALECTS = {
             provider: 'anthropic',
             model: 'claude-test',
             baseUrl: 'https://api.anthropic.com',
+            authentication: 'api-key',
+        },
+    },
+    openAiResponses: {
+        runtime: openAiRuntime,
+        info: {
+            provider: 'openai',
+            model: 'gpt-test',
+            baseUrl: 'https://api.openai.com/v1',
             authentication: 'api-key',
         },
     },

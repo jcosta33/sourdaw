@@ -563,11 +563,19 @@ export function verifiedObjectReader(
     };
 }
 
+export function reportLauncherFailure(error: unknown): void {
+    // Matched by name: the class lives in the pinned snapshot, which the launcher cannot import.
+    if (error instanceof Error && error.name === 'TrustedSnapshotExitError') {
+        return;
+    }
+    console.error(errorDetail(error));
+}
+
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
     void main().then(
         (code) => process.exit(code),
         (error: unknown) => {
-            console.error(error instanceof Error ? error.message : error);
+            reportLauncherFailure(error);
             process.exit(1);
         }
     );
