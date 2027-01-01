@@ -19,7 +19,6 @@ export type AppNotification = {
     actionStatus: NotificationActionStatus;
     runningActionIndex?: number;
     actionFeedback?: string;
-    superseded?: boolean;
     /** Counts the times the same queued notice was raised, so that each one is announced. */
     told: number;
 };
@@ -43,6 +42,8 @@ type NotificationState = {
 export const EMPTY_NOTIFICATION_STATE: NotificationState = { items: [], history: [], hasHadNotice: false };
 
 export const notificationStore = createStore<NotificationState>({ initialData: EMPTY_NOTIFICATION_STATE });
+
+const supersededNotificationIds = new Set<string>();
 
 function hasAnyAction(notification: Pick<AppNotification, 'action' | 'secondaryActions'>): boolean {
     return notification.action !== undefined || (notification.secondaryActions?.length ?? 0) > 0;
@@ -107,14 +108,13 @@ function replaceQueued(
     notification: AppNotification,
     history: AppNotification[]
 ): NotificationState {
-    let nextHistory = history;
     if (notification.id !== queued.id) {
-        nextHistory = history.map((entry) => (entry.id === queued.id ? { ...entry, superseded: true } : entry));
+        supersededNotificationIds.add(queued.id);
     }
     return {
         ...state,
         items: state.items.map((existing) => (existing === queued ? notification : existing)),
-        history: nextHistory,
+        history,
         shownId: state.shownId === queued.id ? notification.id : state.shownId,
     };
 }
@@ -192,6 +192,7 @@ function acknowledgeAndRemoveFromQueue(state: NotificationState, id: string): No
 }
 
 function removeNotification(state: NotificationState, id: string): NotificationState {
+    supersededNotificationIds.delete(id);
     return {
         ...removeFromQueue(state, id),
         history: state.history.filter((notification) => notification.id !== id),
@@ -266,6 +267,7 @@ export function markAllNotificationsRead(): void {
 }
 
 export function clearNotifications(): void {
+    supersededNotificationIds.clear();
     notificationStore.set(EMPTY_NOTIFICATION_STATE);
 }
 
@@ -285,7 +287,7 @@ function requeueUnread(state: NotificationState, id: string): NotificationState 
 
 function canRequeueFailedAction(state: NotificationState, id: string): boolean {
     const entry = state.history.find((candidate) => candidate.id === id);
-    if (!entry || entry.superseded) {
+    if (!entry || supersededNotificationIds.has(id)) {
         return false;
     }
     return !state.items.some((item) => item.message === entry.message && item.level === entry.level);
