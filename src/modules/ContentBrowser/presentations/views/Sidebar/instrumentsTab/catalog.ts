@@ -4,7 +4,7 @@ import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission'
 
 import { hasOwnPresetExplorer } from '../../../../models/DevicePresetExplorerByDeviceType';
 import { type SoundPresetView as SoundPreset, type SoundPresetCategory } from '../../../../models/SoundPresetViewTypes';
-import { CATEGORY_COLORS, CATEGORY_ICONS } from '../../../components/Sidebar/sidebarConstants';
+import { CATEGORY_COLORS, CATEGORY_ICONS, formatCategoryLabel } from '../../../components/Sidebar/sidebarConstants';
 import { type SidebarRoute } from '../SidebarTypes';
 
 /** The Standard Grain rows, in the order the browser lists them. */
@@ -120,7 +120,7 @@ export function getInstrumentCategoryMeta(category: SoundPresetCategory): Instru
     return {
         icon: CATEGORY_ICONS[category],
         color: CATEGORY_COLORS[category],
-        label: category.charAt(0).toUpperCase() + category.slice(1),
+        label: formatCategoryLabel(category),
         subtitle: CATEGORY_SUBTITLES[category] ?? '',
     };
 }

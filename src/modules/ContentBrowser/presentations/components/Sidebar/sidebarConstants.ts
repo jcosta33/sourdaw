@@ -61,3 +61,10 @@ export const CATEGORY_COLORS: Record<SoundPresetCategory, string> = {
     guitar: 'bg-[var(--color-accent-peach)]/(--label-tint-share) text-[var(--color-accent-peach)]',
     strings: 'bg-[var(--color-accent-lavender)]/(--label-tint-share) text-[var(--color-accent-lavender)]',
 };
+
+export function formatCategoryLabel(category: SoundPresetCategory): string {
+    if (category === 'fx') {
+        return 'FX';
+    }
+    return category.charAt(0).toUpperCase() + category.slice(1);
+}
