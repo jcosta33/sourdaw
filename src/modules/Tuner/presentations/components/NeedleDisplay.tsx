@@ -7,47 +7,11 @@ import {
     NEEDLE_CY,
     NEEDLE_FIELD_RADIUS,
     NEEDLE_HUB_RADIUS,
-    NEEDLE_RIM_RADIUS,
     type NeedleHistoryEntry,
-    polarToDialPoint,
     recordNeedleSample,
 } from './needleHistoryModel';
 import { paintNeedleCanvas } from './needlePainter';
-import {
-    arcPath,
-    HubReadoutSvg,
-    rayPath,
-    resizeDialCanvas,
-    type ScoringDialProps,
-    sectorPath,
-} from './scoringDialParts';
-
-const USABLE_WEDGE_PATH = sectorPath(-10, 10, NEEDLE_HUB_RADIUS, NEEDLE_RIM_RADIUS);
-const TIGHT_WEDGE_PATH = sectorPath(-2, 2, NEEDLE_HUB_RADIUS, NEEDLE_RIM_RADIUS);
-const BOUNDARY_RAYS_PATH = [
-    rayPath(-10, NEEDLE_HUB_RADIUS, NEEDLE_RIM_RADIUS),
-    rayPath(10, NEEDLE_HUB_RADIUS, NEEDLE_RIM_RADIUS),
-].join('');
-
-const ALL_CENTS = Array.from({ length: 101 }, (_, index) => index - 50);
-const MINOR_TICKS_PATH = ALL_CENTS.filter((cents) => cents % 5 !== 0)
-    .map((cents) => rayPath(cents, NEEDLE_RIM_RADIUS - 8, NEEDLE_RIM_RADIUS - 2))
-    .join('');
-const MAJOR_TICKS_PATH = ALL_CENTS.filter((cents) => cents % 5 === 0)
-    .map((cents) => rayPath(cents, NEEDLE_RIM_RADIUS - 14, NEEDLE_RIM_RADIUS - 2))
-    .join('');
-
-const SCALE_LABELS = [-40, -30, -20, -10, 10, 20, 30, 40].map((cents) => {
-    const labelCents = Math.abs(cents) === 10 ? cents * 1.13 : cents;
-    const { x, y } = polarToDialPoint(labelCents, NEEDLE_RIM_RADIUS - 27);
-    const sign = cents > 0 ? '+' : '\u2212';
-    return {
-        key: cents,
-        x: x.toFixed(1),
-        y: (y + 4).toFixed(1),
-        text: `${sign}${Math.abs(cents)}`,
-    };
-});
+import { arcPath, HubReadoutSvg, resizeDialCanvas, RimZonesAndRuler, type ScoringDialProps } from './scoringDialParts';
 
 const TIME_RINGS = [1, 2, 3, 4].map((seconds) => {
     const radius = NEEDLE_FIELD_RADIUS - ((NEEDLE_FIELD_RADIUS - NEEDLE_HUB_RADIUS) * seconds) / 5;
@@ -62,44 +26,7 @@ const TIME_RINGS = [1, 2, 3, 4].map((seconds) => {
 function DialBackdropSvg(): ReactElement {
     return (
         <svg viewBox="0 0 1168 584" className="block h-full w-full" fill="none" aria-hidden="true">
-            <path d={USABLE_WEDGE_PATH} fill="var(--color-scoring-usable)" />
-            <path d={TIGHT_WEDGE_PATH} fill="var(--color-scoring-tight)" />
-            <path d={BOUNDARY_RAYS_PATH} stroke="var(--color-screen-grid-strong)" />
-            <path d={MINOR_TICKS_PATH} stroke="var(--color-scoring-tick)" />
-            <path d={MAJOR_TICKS_PATH} stroke="var(--color-text-tertiary)" />
-            {SCALE_LABELS.map((entry) => (
-                <text
-                    key={entry.key}
-                    x={entry.x}
-                    y={entry.y}
-                    textAnchor="middle"
-                    fill="var(--color-text-tertiary)"
-                    fontSize={11}
-                    fontWeight={500}
-                    className="tabular-nums"
-                >
-                    {entry.text}
-                </text>
-            ))}
-            <text
-                x={NEEDLE_CX - 557}
-                y={NEEDLE_CY - 45}
-                fill="var(--color-text-tertiary)"
-                fontSize={11}
-                fontWeight={500}
-            >
-                Flat
-            </text>
-            <text
-                x={NEEDLE_CX + 557}
-                y={NEEDLE_CY - 45}
-                textAnchor="end"
-                fill="var(--color-text-tertiary)"
-                fontSize={11}
-                fontWeight={500}
-            >
-                Sharp
-            </text>
+            <RimZonesAndRuler />
             {TIME_RINGS.map((ring) => (
                 <g key={ring.seconds}>
                     <path d={ring.path} stroke="var(--color-screen-grid)" fill="none" />

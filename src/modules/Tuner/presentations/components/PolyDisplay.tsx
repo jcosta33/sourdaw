@@ -1,44 +1,106 @@
 import { type ReactElement } from 'react';
 
-import { Row, Stack } from '#/components/layout';
-
 import { type TunerPolyStringState } from '../../models/TunerState';
 
-import { formatPolyReadout, GUITAR_STRINGS, polyMarkerLeft } from './polyDisplayModel';
+import { buildPolyStringRows, hasActivePolyString } from './polyDisplayModel';
+import {
+    arcPath,
+    HubReadoutSvg,
+    rayPath,
+    RimZonesAndRuler,
+    type ScoringDialProps,
+    ZONE_FILL_VARS,
+} from './scoringDialParts';
+
+export type PolyDisplayProps = Omit<ScoringDialProps, 'confidence'> & {
+    strings: readonly TunerPolyStringState[];
+    isDesktop: boolean;
+};
 
 /**
- * The per-string readout of the engine's polyphonic tracker. Each row is one
- * string of the guitar set the tracker is configured with, low string first;
- * `strings[index]` carries that string's live reading, and a string the
- * tracker does not report (silent, muted, or beyond the configured count) is
- * shown at rest with an em dash rather than a stale cents value.
+ * Six concentric half-circle rings for the guitar string set (E2 outside to E4
+ * inside). Each active string renders a radial needle piece clamped to ±50 ct
+ * while its numeric readout shows the true unclamped cents offset.
  */
-export const PolyDisplay = ({ strings }: { strings: readonly TunerPolyStringState[] }): ReactElement => {
+export const PolyDisplay = ({
+    strings,
+    isDesktop,
+    cents,
+    active,
+    noteName,
+    octave,
+    frequency,
+    confidenceText,
+}: PolyDisplayProps): ReactElement => {
+    const rows = buildPolyStringRows(strings);
+    const desktopUnavailable = isDesktop && !hasActivePolyString(strings);
+    let hubActive = active;
+    let waitingMessage = 'Strum all open strings';
+    if (desktopUnavailable) {
+        hubActive = false;
+        waitingMessage = 'No string readings from this engine';
+    }
+
     return (
-        <Stack justify="center" gap={2} className="w-full max-w-[480px] py-1" data-testid="tuner-poly-display">
-            {GUITAR_STRINGS.map((label, index) => {
-                const reading = strings[index];
-                const sounding = reading?.active ?? false;
-                const stringCents = reading?.cents ?? 0;
-                return (
-                    <Row key={label} gap={2}>
-                        <span className="w-6 text-right font-mono text-[10px] text-text-secondary">{label}</span>
-                        <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-black/28">
-                            <div className="absolute bottom-0 left-1/2 top-0 w-px bg-emerald-500/20" />
-                            {sounding ? (
-                                <div
-                                    className="absolute top-0 h-3 w-[3px] -translate-x-1/2 rounded-full bg-emerald-400"
-                                    style={{ left: `${polyMarkerLeft(stringCents)}%` }}
+        <div className="relative h-full w-full" data-testid="tuner-poly-display">
+            <svg
+                viewBox="0 0 1168 584"
+                className="block h-full w-full"
+                fill="none"
+                role="img"
+                aria-label="Poly tuner display"
+            >
+                <RimZonesAndRuler />
+                {rows.map((ring) => {
+                    let centsFill = 'var(--color-text-tertiary)';
+                    if (ring.active) {
+                        centsFill = ZONE_FILL_VARS[ring.zone];
+                    }
+                    return (
+                        <g key={ring.name}>
+                            <path d={arcPath(ring.r1)} stroke="var(--color-screen-grid)" fill="none" />
+                            {ring.active ? (
+                                <path
+                                    d={rayPath(ring.clampedCents, ring.r0 + 4, ring.r1 - 4)}
+                                    stroke={ZONE_FILL_VARS[ring.zone]}
+                                    strokeWidth={ring.strokeWidth.toFixed(1)}
                                 />
                             ) : null}
-                        </div>
-                        <span className="w-12 text-right font-mono text-[10px] text-text-secondary">
-                            {formatPolyReadout(sounding, stringCents)}
-                        </span>
-                    </Row>
-                );
-            })}
-            <span className="mt-1 text-center text-[10px] text-text-secondary">Strum all open strings</span>
-        </Stack>
+                            <text
+                                x={ring.labelX.toFixed(1)}
+                                y={ring.labelY}
+                                textAnchor="middle"
+                                fill="var(--color-text-primary)"
+                                fontSize={12}
+                                fontWeight={500}
+                                className="tabular-nums"
+                            >
+                                {ring.name}
+                            </text>
+                            <text
+                                x={ring.centsX.toFixed(1)}
+                                y={ring.labelY}
+                                textAnchor="middle"
+                                fill={centsFill}
+                                fontSize={12}
+                                fontWeight={500}
+                                className="tabular-nums"
+                            >
+                                {ring.centsText}
+                            </text>
+                        </g>
+                    );
+                })}
+            </svg>
+            <HubReadoutSvg
+                cents={cents}
+                active={hubActive}
+                noteName={noteName}
+                octave={octave}
+                frequency={frequency}
+                confidenceText={confidenceText}
+                waitingMessage={waitingMessage}
+            />
+        </div>
     );
 };
