@@ -121,7 +121,7 @@ function readAbsentValue(device: Device, paramId: string): number {
 }
 
 function heldIsCurrent(held: HeldPreview, device: Device): boolean {
-    if (!matchesCurrent(held.origin) || !held.runtime.canCommit()) {
+    if (!matchesCurrent(held.origin) || (!isSupersededLocally(held) && !held.runtime.canCommit())) {
         return false;
     }
     const present = Object.hasOwn(device.parameterValues, held.paramId);

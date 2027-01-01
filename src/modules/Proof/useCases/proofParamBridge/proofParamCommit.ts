@@ -313,15 +313,40 @@ async function dispatchCommitActions(input: {
     });
 }
 
+function collectSupersededParamIds(takenHeld: ReadonlyMap<string, HeldPreview>): Set<string> {
+    const paramIds = new Set<string>();
+    for (const [paramId, held] of takenHeld.entries()) {
+        if (!held.runtime.canCommit()) {
+            paramIds.add(paramId);
+        }
+    }
+    return paramIds;
+}
+
 function syncSupersededCommittedAudio(
     deviceId: string,
-    takenHeld: ReadonlyMap<string, HeldPreview>,
+    supersededParamIds: ReadonlySet<string>,
     actions: readonly SetDeviceParameterAction[]
 ): void {
     for (const action of actions) {
         const { paramId, value } = action.payload;
-        const held = takenHeld.get(paramId);
-        if (held && !proofPatchProjection.isPreviewHeld(deviceId, paramId) && !held.runtime.canCommit()) {
+        if (supersededParamIds.has(paramId) && !proofPatchProjection.isPreviewHeld(deviceId, paramId)) {
+            sendProofParam(deviceId, paramId, value);
+        }
+    }
+}
+
+function syncSupersededLiveAudio(deviceId: string, supersededParamIds: ReadonlySet<string>, liveDevice: Device): void {
+    const saved = liveDevice.parameterValues;
+    for (const paramId of supersededParamIds) {
+        if (proofPatchProjection.isPreviewHeld(deviceId, paramId)) {
+            continue;
+        }
+        let value: number | undefined = proofParamOrigin.readAbsentValue(liveDevice, paramId);
+        if (Object.hasOwn(saved, paramId)) {
+            value = saved[paramId];
+        }
+        if (value !== undefined) {
             sendProofParam(deviceId, paramId, value);
         }
     }
@@ -377,6 +402,7 @@ async function executeCommitPlan(input: {
             runtimeAuthorityFor,
             onCommitted: () => {
                 receipt.committed = true;
+                const supersededParamIds = collectSupersededParamIds(takenHeld);
                 proofParamOrigin.advanceQueuedBaselines({
                     deviceId,
                     ownTakenHeld: takenHeld,
@@ -386,7 +412,7 @@ async function executeCommitPlan(input: {
                 proofParamOrigin.releaseHeld(deviceId, takenHeld.values());
                 proofParamOrigin.retireLatestTokens(deviceId, takenHeld.values());
                 applyCommittedPatchToStore({ origin, actions, chainOrder });
-                syncSupersededCommittedAudio(deviceId, takenHeld, actions);
+                syncSupersededCommittedAudio(deviceId, supersededParamIds, actions);
                 onCommitted?.();
             },
         });
@@ -406,8 +432,10 @@ function resolveNonReadyPlan(input: {
     liveDevice: Device;
     onCommitted?: () => void;
 }): void {
+    const supersededParamIds = collectSupersededParamIds(input.takenHeld);
     proofParamOrigin.restoreHeld(input.deviceId, input.takenHeld, input.liveDevice);
     proofParamOrigin.retireLatestTokens(input.deviceId, input.takenHeld.values());
+    syncSupersededLiveAudio(input.deviceId, supersededParamIds, input.liveDevice);
     if (input.plan.status === 'noop' && input.takenHeld.size > 0) {
         input.onCommitted?.();
     }
