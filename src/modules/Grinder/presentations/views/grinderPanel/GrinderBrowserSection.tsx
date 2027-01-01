@@ -70,7 +70,9 @@ function BrowserSnapshots({
                         pressed={appliedSnapshot === index}
                         tone="cyan"
                         size="sm"
-                        onClick={() => void commitGrinderSnapshotRecall(deviceId, index)}
+                        onClick={() => {
+                            void commitGrinderSnapshotRecall(deviceId, index);
+                        }}
                     >
                         {snapshot.name}
                     </DawPluginToggle>

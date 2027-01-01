@@ -271,7 +271,9 @@ function CabToggles({ deviceId, patch }: { deviceId: string; patch: GrinderPatch
                     pressed={patch.cabEnabled}
                     tone="cyan"
                     size="sm"
-                    onClick={() => void commitGrinderChoice(deviceId, 'cabEnabled', patch.cabEnabled ? 0 : 1)}
+                    onClick={() => {
+                        void commitGrinderChoice(deviceId, 'cabEnabled', patch.cabEnabled ? 0 : 1);
+                    }}
                 >
                     {patch.cabEnabled ? 'Cab Enabled' : 'Cab Bypassed'}
                 </DawPluginToggle>
@@ -279,7 +281,9 @@ function CabToggles({ deviceId, patch }: { deviceId: string; patch: GrinderPatch
                     pressed={patch.cabOpenBack}
                     tone="peach"
                     size="sm"
-                    onClick={() => void commitGrinderChoice(deviceId, 'cabOpenBack', patch.cabOpenBack ? 0 : 1)}
+                    onClick={() => {
+                        void commitGrinderChoice(deviceId, 'cabOpenBack', patch.cabOpenBack ? 0 : 1);
+                    }}
                 >
                     {patch.cabOpenBack ? 'Open Back' : 'Closed Back'}
                 </DawPluginToggle>
@@ -331,7 +335,9 @@ function CabModeControls({ deviceId, patch }: { deviceId: string; patch: Grinder
                         size="sm"
                         shape="soft"
                         className="justify-start py-2 text-left text-compact"
-                        onClick={() => void commitGrinderChoice(deviceId, 'cabType', CAB_TYPES.indexOf(mode.id))}
+                        onClick={() => {
+                            void commitGrinderChoice(deviceId, 'cabType', CAB_TYPES.indexOf(mode.id));
+                        }}
                     >
                         {mode.label}
                     </DawPluginChip>
@@ -357,9 +363,9 @@ function RoutingControls({ deviceId, patch }: { deviceId: string; patch: Grinder
                         size="sm"
                         shape="soft"
                         className="justify-start py-2 text-left text-compact"
-                        onClick={() =>
-                            void commitGrinderChoice(deviceId, 'routingMode', ROUTING_MODES.indexOf(preset.id))
-                        }
+                        onClick={() => {
+                            void commitGrinderChoice(deviceId, 'routingMode', ROUTING_MODES.indexOf(preset.id));
+                        }}
                     >
                         {preset.label}
                     </DawPluginChip>

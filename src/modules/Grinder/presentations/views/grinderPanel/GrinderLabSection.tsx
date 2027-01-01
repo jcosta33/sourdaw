@@ -87,7 +87,9 @@ function LabGateToggle({ deviceId, patch }: { deviceId: string; patch: GrinderPa
                 pressed={patch.gateEnabled}
                 tone="cyan"
                 size="sm"
-                onClick={() => void commitGrinderChoice(deviceId, 'gateEnabled', patch.gateEnabled ? 0 : 1)}
+                onClick={() => {
+                    void commitGrinderChoice(deviceId, 'gateEnabled', patch.gateEnabled ? 0 : 1);
+                }}
             >
                 {patch.gateEnabled ? 'Gate On' : 'Gate Off'}
             </DawPluginToggle>

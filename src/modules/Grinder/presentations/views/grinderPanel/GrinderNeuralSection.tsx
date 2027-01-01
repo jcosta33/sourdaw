@@ -164,9 +164,9 @@ function NeuralEngineMode({ deviceId, patch }: { deviceId: string; patch: Grinde
                                 ? 'border-[var(--color-accent-lavender)]/60 bg-[var(--color-accent-lavender)]/12'
                                 : 'border-white/8 bg-black/20'
                         }`}
-                        onClick={() =>
-                            void commitGrinderChoice(deviceId, 'engineMode', ENGINE_MODE_IDS.indexOf(mode.id))
-                        }
+                        onClick={() => {
+                            void commitGrinderChoice(deviceId, 'engineMode', ENGINE_MODE_IDS.indexOf(mode.id));
+                        }}
                     >
                         <div className="text-sm font-medium text-text-primary">{mode.label}</div>
                         <div className="text-xs text-text-primary">{mode.description}</div>
@@ -225,13 +225,13 @@ function NeuralCaptureRole({ deviceId, patch }: { deviceId: string; patch: Grind
                                 ? 'border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/10 text-[var(--color-accent-cyan)]'
                                 : 'border-white/8 bg-black/20 text-text-primary'
                         }`}
-                        onClick={() =>
+                        onClick={() => {
                             void commitGrinderChoice(
                                 deviceId,
                                 'neuralPlacement',
                                 NEURAL_PLACEMENTS.indexOf(placement.id)
-                            )
-                        }
+                            );
+                        }}
                     >
                         {placement.label}
                     </Button>
@@ -264,7 +264,9 @@ function NeuralFactoryVoices({ deviceId, patch }: { deviceId: string; patch: Gri
                                     ? 'border-[var(--color-accent-amber)]/60 bg-[var(--color-accent-amber)]/12'
                                     : 'border-white/8 bg-black/20'
                             }`}
-                            onClick={() => void commitGrinderNeuralVoice(deviceId, model)}
+                            onClick={() => {
+                                void commitGrinderNeuralVoice(deviceId, model);
+                            }}
                         >
                             <Row justify="between" wrap gap={2}>
                                 <span className="min-w-0 text-sm font-medium wrap-anywhere text-text-primary">

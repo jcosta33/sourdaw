@@ -47,7 +47,9 @@ import { GRINDER_PRESETS } from '../../../useCases/grinderPresets';
 import { restoreGrinderNeuralLibrary } from '../../../useCases/restoreGrinderNeuralLibrary';
 import { GrinderPanel } from '../GrinderPanel';
 
-const batch = vi.hoisted(() => vi.fn(async () => ({ status: 'no-op', actions: [] })));
+const batch = vi.hoisted(() =>
+    vi.fn((..._args: unknown[]) => Promise.resolve({ status: 'no-op' as const, actions: [] as [] }))
+);
 const batchOverride = vi.hoisted(() => ({
     fn: null as null | typeof batch,
 }));
@@ -57,9 +59,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
         ...actual,
         executeAppActionBatch: (...args: Parameters<typeof actual.executeAppActionBatch>) => {
             if (batchOverride.fn) {
-                return batchOverride.fn(...(args as Parameters<typeof batch>)) as ReturnType<
-                    typeof actual.executeAppActionBatch
-                >;
+                return batchOverride.fn(...args);
             }
             return actual.executeAppActionBatch(...args);
         },
@@ -68,9 +68,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    registerDeviceEnginePorts();
 });
-
-registerDeviceEnginePorts();
 
 vi.mock('../../../useCases/importGrinderNeuralModels', () => ({
     importGrinderNeuralModels: vi.fn(async () => []),

@@ -170,7 +170,9 @@ function AmpVoiceSwitches({ deviceId, patch }: { deviceId: string; patch: Grinde
                         active={patch.channel === channel}
                         tone="amber"
                         size="sm"
-                        onClick={() => void commitGrinderChoice(deviceId, 'channel', channel)}
+                        onClick={() => {
+                            void commitGrinderChoice(deviceId, 'channel', channel);
+                        }}
                     >
                         {['Clean', 'Crunch', 'Lead'][channel]}
                     </DawPluginChip>
@@ -186,7 +188,9 @@ function AmpVoiceSwitches({ deviceId, patch }: { deviceId: string; patch: Grinde
                         pressed={item.active}
                         tone="cyan"
                         size="sm"
-                        onClick={() => void commitGrinderChoice(deviceId, item.key, item.active ? 0 : 1)}
+                        onClick={() => {
+                            void commitGrinderChoice(deviceId, item.key, item.active ? 0 : 1);
+                        }}
                     >
                         {item.label}
                     </DawPluginToggle>
@@ -209,7 +213,9 @@ function AmpTubeVoicing({ deviceId, patch }: { deviceId: string; patch: GrinderP
                     size="sm"
                     shape="soft"
                     className="justify-start py-2 text-left text-compact"
-                    onClick={() => void commitGrinderChoice(deviceId, 'powerTubeType', index)}
+                    onClick={() => {
+                        void commitGrinderChoice(deviceId, 'powerTubeType', index);
+                    }}
                 >
                     {POWER_TUBE_LABELS[tube]}
                 </DawPluginChip>
@@ -223,7 +229,9 @@ function AmpTubeVoicing({ deviceId, patch }: { deviceId: string; patch: GrinderP
                     size="sm"
                     shape="soft"
                     className="justify-start py-2 text-left text-compact"
-                    onClick={() => void commitGrinderChoice(deviceId, 'rectifierType', index)}
+                    onClick={() => {
+                        void commitGrinderChoice(deviceId, 'rectifierType', index);
+                    }}
                 >
                     {RECTIFIER_LABELS[rectifier]}
                 </DawPluginChip>
@@ -247,7 +255,9 @@ function AmpLineup({ deviceId, patch }: { deviceId: string; patch: GrinderPatch 
                         className={`flex flex-col items-stretch gap-1 rounded-[18px] border px-3 py-2 text-left whitespace-normal transition-colors ${
                             patch.ampModel === amp.id ? 'border-white/18 bg-white/6' : 'border-white/8 bg-black/16'
                         }`}
-                        onClick={() => void commitGrinderChoice(deviceId, 'ampModel', AMP_MODEL_IDS.indexOf(amp.id))}
+                        onClick={() => {
+                            void commitGrinderChoice(deviceId, 'ampModel', AMP_MODEL_IDS.indexOf(amp.id));
+                        }}
                     >
                         <Row justify="between" gap={2}>
                             <span className="min-w-0 text-compact font-medium wrap-anywhere text-text-primary">
