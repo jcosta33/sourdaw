@@ -43,6 +43,20 @@ function handleOpenDirectoryError(error: unknown): false {
     return false;
 }
 
+async function rememberOpenedProjectDirectory(
+    directory: { projectId: string; projectName: string; createdAt: number },
+    root: FileSystemDirectoryHandle
+): Promise<void> {
+    const recentKey = getProjectSnapshotKey(directory.createdAt);
+    try {
+        await bindProjectDirectoryRoot(directory.projectId, root, recentKey);
+        addToRecentProjects(directory.projectName, recentKey, directory.projectId);
+    } catch (error) {
+        logger.warn('Opened project folder could not be remembered:', error);
+        notifyUser('Project opened, but this browser could not remember its folder.', 'warning');
+    }
+}
+
 /** Open a saved project folder through the same validated CRDT authority path as Recent and boot. */
 export async function openProjectDirectoryFromPicker(): Promise<boolean> {
     let selection: Promise<FileSystemDirectoryHandle>;
@@ -93,14 +107,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         if (!loaded) {
             return false;
         }
-        const recentKey = getProjectSnapshotKey(directory.createdAt);
-        try {
-            await bindProjectDirectoryRoot(directory.projectId, root, recentKey);
-            addToRecentProjects(directory.projectName, recentKey, directory.projectId);
-        } catch (error) {
-            logger.warn('Opened project folder could not be remembered:', error);
-            notifyUser('Project opened, but this browser could not remember its folder.', 'warning');
-        }
+        await rememberOpenedProjectDirectory(directory, root);
         return true;
     } catch (error) {
         transaction?.abandon?.();

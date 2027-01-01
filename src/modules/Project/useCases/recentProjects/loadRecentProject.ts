@@ -8,7 +8,7 @@ import { writeProjectJson } from '../../repositories/project/writeProjectJson';
 import { projectStore } from '../../stores/projectStore';
 import { forgetPreviousProjectFolder } from '../projectPersistence/helpers/forgetPreviousProjectFolder';
 import { getNewerProjectVersionMessage } from '../projectPersistence/helpers/getNewerProjectVersionMessage';
-import { isHydratableProjectData } from '../projectPersistence/helpers/isHydratableProjectData';
+import { isHydratableProjectData, type HydratableProjectData } from '../projectPersistence/helpers/isHydratableProjectData';
 import { isNewerProjectVersionError } from '../projectPersistence/helpers/isNewerProjectVersionError';
 import { normalizeLegacyProjectData } from '../projectPersistence/helpers/normalizeLegacyProjectData';
 import { replaceProjectData } from '../projectPersistence/helpers/replaceProjectData';
@@ -94,9 +94,12 @@ function handleDirectoryLoadError(
     shouldProceed?: () => boolean
 ): LoadRecentProjectOutcome {
     if (isNewerProjectVersionError(error)) {
-        const superseded = enteredLoadProject
-            ? isTransactionOnlySuperseded(transaction)
-            : isTransitionSuperseded(transaction, shouldProceed);
+        let superseded: boolean;
+        if (enteredLoadProject) {
+            superseded = isTransactionOnlySuperseded(transaction);
+        } else {
+            superseded = isTransitionSuperseded(transaction, shouldProceed);
+        }
         if (superseded) {
             transaction.abandon?.();
             return 'aborted';
@@ -153,6 +156,50 @@ async function loadRecentProjectDirectory({
     }
 }
 
+type ParseRecentProjectResult =
+    { status: 'ok'; data: HydratableProjectData } | { status: 'outcome'; outcome: LoadRecentProjectOutcome };
+
+function parseRecentProjectData(
+    raw: string,
+    key: string,
+    transaction: ProjectLoadTransaction,
+    shouldProceed?: () => boolean
+): ParseRecentProjectResult {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch (error) {
+        logger.error(new Error('Failed to parse recent project', { cause: error }));
+        return { status: 'outcome', outcome: 'failed' };
+    }
+
+    const versionCheck = checkProjectDataVersion(parsed);
+    if (versionCheck.status === 'too-new') {
+        transaction.abandon?.();
+        if (shouldProceed !== undefined && !shouldProceed()) {
+            return { status: 'outcome', outcome: 'aborted' };
+        }
+        logger.warn(`Newer project version (${versionCheck.version}) for key: ${key}`);
+        notifyUser(getNewerProjectVersionMessage(), 'error');
+        return { status: 'outcome', outcome: 'newer-version' };
+    }
+
+    let data: unknown;
+    try {
+        data = normalizeLegacyProjectData(parsed);
+    } catch (error) {
+        logger.error(new Error('Failed to normalize recent project', { cause: error }));
+        return { status: 'outcome', outcome: 'failed' };
+    }
+
+    if (!isHydratableProjectData(data)) {
+        logger.warn(`Unsupported project version for key: ${key}`);
+        return { status: 'outcome', outcome: 'failed' };
+    }
+
+    return { status: 'ok', data };
+}
+
 export async function loadRecentProject(
     key: string,
     {
@@ -187,37 +234,11 @@ export async function loadRecentProject(
         return 'not-found';
     }
 
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(raw);
-    } catch (error) {
-        logger.error(new Error('Failed to parse recent project', { cause: error }));
-        return 'failed';
+    const parsed = parseRecentProjectData(raw, key, transaction, shouldProceed);
+    if (parsed.status === 'outcome') {
+        return parsed.outcome;
     }
-
-    const versionCheck = checkProjectDataVersion(parsed);
-    if (versionCheck.status === 'too-new') {
-        transaction.abandon?.();
-        if (shouldProceed !== undefined && !shouldProceed()) {
-            return 'aborted';
-        }
-        logger.warn(`Newer project version (${versionCheck.version}) for key: ${key}`);
-        notifyUser(getNewerProjectVersionMessage(), 'error');
-        return 'newer-version';
-    }
-
-    let data: unknown;
-    try {
-        data = normalizeLegacyProjectData(parsed);
-    } catch (error) {
-        logger.error(new Error('Failed to normalize recent project', { cause: error }));
-        return 'failed';
-    }
-
-    if (!isHydratableProjectData(data)) {
-        logger.warn(`Unsupported project version for key: ${key}`);
-        return 'failed';
-    }
+    const { data } = parsed;
 
     if (shouldProceed !== undefined && !shouldProceed()) {
         return 'aborted';

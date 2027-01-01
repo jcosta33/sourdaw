@@ -24,9 +24,7 @@ export const CURRENT_PROJECT_VERSION = PAIRED_CLAP_RETURNS_PROJECT_VERSION;
 export const MIN_SUPPORTED_PROJECT_VERSION = 1;
 
 export type ProjectVersionCheckResult =
-    | { status: 'supported'; version: number }
-    | { status: 'too-new'; version: number }
-    | { status: 'invalid' };
+    { status: 'supported'; version: number } | { status: 'too-new'; version: number } | { status: 'invalid' };
 
 export function classifyProjectVersion(version: unknown): ProjectVersionCheckResult {
     if (typeof version !== 'number' || !Number.isInteger(version) || version < MIN_SUPPORTED_PROJECT_VERSION) {

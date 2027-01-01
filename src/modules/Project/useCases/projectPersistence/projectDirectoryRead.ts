@@ -253,6 +253,20 @@ function validateDirectoryPcm(
     }
 }
 
+function parseDirectorySnapshot(snapshot: string, projectId: string): HydratableProjectData {
+    const data: unknown = JSON.parse(snapshot);
+    const versionCheck = checkProjectDataVersion(data);
+    if (versionCheck.status === 'too-new') {
+        throw createProjectVersionTooNewError(
+            `Project version ${versionCheck.version} requires a newer version of Sourdaw`
+        );
+    }
+    if (!isHydratableProjectData(data) || data.meta.projectId !== projectId) {
+        throw new Error('Project directory snapshot does not match its document identity');
+    }
+    return data;
+}
+
 /** Validate the entire generation and prepare playable buffers before changing the open project. */
 export async function prepareProjectDirectoryRead(
     binding: ProjectDirectoryBinding,
@@ -266,16 +280,7 @@ export async function prepareProjectDirectoryRead(
     if (!shouldContinue()) {
         throw new Error('Project directory read was superseded');
     }
-    const data: unknown = JSON.parse(content.snapshot);
-    const versionCheck = checkProjectDataVersion(data);
-    if (versionCheck.status === 'too-new') {
-        throw createProjectVersionTooNewError(
-            `Project version ${versionCheck.version} requires a newer version of Sourdaw`
-        );
-    }
-    if (!isHydratableProjectData(data) || data.meta.projectId !== binding.projectId) {
-        throw new Error('Project directory snapshot does not match its document identity');
-    }
+    const data = parseDirectorySnapshot(content.snapshot, binding.projectId);
     const expectedHashes = new Set(collectProjectOriginalHashes(data));
     const manifestHashes = new Set([
         ...content.manifest.media.map((entry) => entry.assetHash),

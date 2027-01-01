@@ -25,9 +25,7 @@ export type UnreadableStoredProjectEntry = {
 };
 
 export type StoredProjectEntry =
-    | ReadableStoredProjectEntry
-    | NewerVersionStoredProjectEntry
-    | UnreadableStoredProjectEntry;
+    ReadableStoredProjectEntry | NewerVersionStoredProjectEntry | UnreadableStoredProjectEntry;
 
 function buildUnreadableLabel(key: string): string {
     const suffix = key.slice(NAMED_PROJECT_KEY_PREFIX.length);

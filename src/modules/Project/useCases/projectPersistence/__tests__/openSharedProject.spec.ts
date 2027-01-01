@@ -197,11 +197,9 @@ describe('openSharedProject when the load does not happen', () => {
 
         expect(await join()).toBe('failed');
 
-        expect(mocks.prepareExternalProjectDocument).toHaveBeenCalledWith(
-            new Uint8Array([1, 2, 3]),
-            hostProjectId,
-            { maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION }
-        );
+        expect(mocks.prepareExternalProjectDocument).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]), hostProjectId, {
+            maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+        });
         expect(mocks.confirmBranchLoss).not.toHaveBeenCalled();
         expect(mocks.loadProject).not.toHaveBeenCalled();
         expect(mocks.notifyUser).toHaveBeenCalledOnce();
