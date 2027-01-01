@@ -30,8 +30,12 @@ describe('proofLimiterMath', () => {
         for (const phase of BS1770_PHASE_COEFFS) {
             expect(phase).toHaveLength(12);
         }
-        expect(BS1770_PHASE_COEFFS[3]).toEqual([...(BS1770_PHASE_COEFFS[0] ?? [])].reverse());
-        expect(BS1770_PHASE_COEFFS[2]).toEqual([...(BS1770_PHASE_COEFFS[1] ?? [])].reverse());
+        const [phase0, phase1, phase2, phase3] = BS1770_PHASE_COEFFS;
+        if (!phase0 || !phase1) {
+            throw new TypeError('Expected BS1770 phases 0 and 1');
+        }
+        expect(phase3).toEqual([...phase0].reverse());
+        expect(phase2).toEqual([...phase1].reverse());
     });
 
     it('reconstructs fs/4 45-degree inter-sample peaks matching true_peak.rs', () => {

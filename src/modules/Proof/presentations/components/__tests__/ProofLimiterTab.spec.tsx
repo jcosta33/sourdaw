@@ -51,13 +51,11 @@ describe('ProofLimiterTab', () => {
         expect(limitingSvg).toHaveAttribute('height', '336');
 
         const ditherGroup = screen.getByRole('radiogroup', { name: 'Dither' });
-        expect(within(ditherGroup).getAllByRole('radio').map((r) => r.textContent)).toEqual([
-            'Off',
-            'TPDF',
-            'Noise shaped',
-        ]);
+        const ditherLabels = within(ditherGroup).getAllByRole('radio').map((r) => r.textContent);
+        expect(ditherLabels).toEqual(['Off', 'TPDF', 'Noise shaped']);
         const bitsGroup = screen.getByRole('radiogroup', { name: 'Bits' });
-        expect(within(bitsGroup).getAllByRole('radio').map((r) => r.textContent)).toEqual(['16', '24']);
+        const bitsLabels = within(bitsGroup).getAllByRole('radio').map((r) => r.textContent);
+        expect(bitsLabels).toEqual(['16', '24']);
         expect(bitsGroup.parentElement).toHaveAttribute('title', DITHER_BITS_OFF_TOOLTIP);
 
         const ditherSvg = within(screen.getByRole('region', { name: 'Dither result' })).getByRole('img');

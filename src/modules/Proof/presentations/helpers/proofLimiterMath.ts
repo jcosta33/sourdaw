@@ -539,9 +539,7 @@ function buildDitherGridPath(input: {
             stepLines += `M${LIMITER_PLOT_LEFT} ${Math.round(yFromVal(k * lsb)) + 0.5}H${DITHER_PLOT_RIGHT}`;
         }
     }
-    const timeLines = [2, 4, 6, 8]
-        .map((t) => `M${xFromSample(t * 48)} 0V${LIMITER_DITHER_HEIGHT - 24}`)
-        .join('');
+    const timeLines = [2, 4, 6, 8].map((t) => `M${xFromSample(t * 48)} 0V${LIMITER_DITHER_HEIGHT - 24}`).join('');
     return `${stepLines}${timeLines}`;
 }
 

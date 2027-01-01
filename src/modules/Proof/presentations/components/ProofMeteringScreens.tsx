@@ -26,13 +26,7 @@ export type ProofMeteringLoudnessScreenProps = {
     hasAlert: boolean;
 };
 
-const MeteringLoudnessLabels = ({
-    data,
-    height,
-}: {
-    data: MeteringLoudnessData;
-    height: number;
-}): ReactElement => (
+const MeteringLoudnessLabels = ({ data, height }: { data: MeteringLoudnessData; height: number }): ReactElement => (
     <>
         {data.tickCoords.map((tick) => (
             <text key={tick.value} x={30} y={tick.y + 3.5} textAnchor="end">
