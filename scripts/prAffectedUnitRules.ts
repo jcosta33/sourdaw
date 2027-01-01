@@ -138,6 +138,7 @@ function isOutsideV1UnitInput(path: string): boolean {
 
 export type AffectedUnitChangeClassification = {
     fullReasons: AffectedUnitReason[];
+    excludedSpecReasons: AffectedUnitReason[];
     changedSpecs: string[];
     /** Non-spec graph inputs: src sources and non-src paths outside proven v1-independent inputs. */
     changedSources: string[];
@@ -160,6 +161,7 @@ type ChangeRole = 'modified' | 'added' | 'deleted' | 'renamed-new';
 
 type ChangeClassification =
     | { kind: 'full'; reason: AffectedUnitReason }
+    | { kind: 'excluded'; reason: AffectedUnitReason }
     | { kind: 'outside'; reason: AffectedUnitReason }
     | { kind: 'v1-spec' }
     | { kind: 'v1-source' }
@@ -373,7 +375,7 @@ function classifyGuardedPath(path: string, configDependencySet: ReadonlySet<stri
     }
     if (path.startsWith(V1_UNIT_SPEC_ROOT)) {
         if (EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.includes(path)) {
-            return { kind: 'full', reason: { code: 'existing-runner-excluded', path } };
+            return { kind: 'excluded', reason: { code: 'existing-runner-excluded', path } };
         }
         if (isV1UnitSpecPath(path)) {
             return { kind: 'v1-spec' };
@@ -419,6 +421,7 @@ export function classifyAffectedUnitChanges(
     configDependencies: readonly string[] = []
 ): AffectedUnitChangeClassification {
     const fullReasons: AffectedUnitReason[] = [];
+    const excludedSpecReasons: AffectedUnitReason[] = [];
     const changedSpecs = new Set<string>();
     const changedSources = new Set<string>();
     const outsideV1Reasons: AffectedUnitReason[] = [];
@@ -468,6 +471,10 @@ export function classifyAffectedUnitChanges(
             fullReasons.push(classification.reason);
             continue;
         }
+        if (classification.kind === 'excluded') {
+            excludedSpecReasons.push(classification.reason);
+            continue;
+        }
         if (classification.kind === 'outside') {
             outsideV1Reasons.push(classification.reason);
             continue;
@@ -492,6 +499,7 @@ export function classifyAffectedUnitChanges(
 
     return {
         fullReasons: sortAffectedUnitReasons(fullReasons),
+        excludedSpecReasons: sortAffectedUnitReasons(excludedSpecReasons),
         changedSpecs: [...changedSpecs].sort(compareText),
         changedSources: [...changedSources].sort(compareText),
         outsideV1Reasons: sortAffectedUnitReasons(outsideV1Reasons),

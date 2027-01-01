@@ -4,7 +4,8 @@
  * It consumes the validated v2 scope artifact and the resolved Vitest module graph and records
  * exactly one of five outcomes:
  * affected (a non-empty bounded selection with no coverage gap), partial (a non-empty bounded
- * subset because the complete affected set exceeds the budget or a changed input is uncovered),
+ * subset because the complete affected set exceeds the budget, a changed input is uncovered,
+ * or an existing-runner-excluded spec also changed),
  * full (an explicit guaranteed-full safety fallback), not-applicable (no v1 unit coverage was
  * selected), or error (fail closed, including when affected specs exist but none fits the
  * budget or a changed v1 spec is omitted by the bounded selection). Full and not-applicable
@@ -111,6 +112,7 @@ function selectBoundedAffectedUnits(
                 ...omittedChangedReasons,
                 { code: 'budget-subset-empty' },
                 ...coverageGaps,
+                ...classification.excludedSpecReasons,
                 ...classification.outsideV1Reasons,
             ],
             selectedSpecs: [],
@@ -125,6 +127,7 @@ function selectBoundedAffectedUnits(
                 ...bounded.reasons,
                 ...omittedChangedReasons,
                 ...coverageGaps,
+                ...classification.excludedSpecReasons,
                 ...classification.outsideV1Reasons,
             ],
             selectedSpecs: [],
@@ -135,13 +138,19 @@ function selectBoundedAffectedUnits(
     const reasons: AffectedUnitReason[] = [
         ...bounded.reasons,
         ...coverageGaps,
+        ...classification.excludedSpecReasons,
         ...classification.outsideV1Reasons,
         ...coveredSources,
         ...classification.changedSpecs
             .filter((path) => selectedSet.has(path))
             .map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
     ];
-    const outcome = bounded.reasons.length > 0 || coverageGaps.length > 0 ? 'partial' : 'affected';
+    const outcome =
+        bounded.reasons.length > 0 ||
+        coverageGaps.length > 0 ||
+        classification.excludedSpecReasons.length > 0
+            ? 'partial'
+            : 'affected';
     return { outcome, reasons, selectedSpecs: bounded.selectedSpecs, affectedCount: bounded.affectedCount };
 }
 
@@ -178,9 +187,12 @@ export async function buildAffectedUnitPlan(
     const classification = classifyAffectedUnitChanges(source.changes, source.diffSummary, graph.configDependencies);
 
     if (classification.fullReasons.length > 0) {
-        return make('full', classification.fullReasons);
+        return make('full', [...classification.fullReasons, ...classification.excludedSpecReasons]);
     }
     if (classification.changedSpecs.length === 0 && classification.changedSources.length === 0) {
+        if (classification.excludedSpecReasons.length > 0) {
+            return make('full', classification.excludedSpecReasons);
+        }
         if (classification.outsideV1Reasons.length > 0) {
             return make('not-applicable', classification.outsideV1Reasons, [], 0);
         }
@@ -224,6 +236,9 @@ export async function buildAffectedUnitPlan(
     }
 
     if (affected.size === 0) {
+        if (classification.excludedSpecReasons.length > 0) {
+            return make('full', [...classification.excludedSpecReasons, ...coverageGaps]);
+        }
         const reasons: AffectedUnitReason[] = [...coverageGaps, ...classification.outsideV1Reasons];
         if (reasons.length === 0) {
             reasons.push({ code: 'no-selected-specs' });
@@ -346,7 +361,14 @@ function preGraphRun(scope: ValidatedScopeManifest, state: AffectedUnitPlanState
     if (classification.fullReasons.length > 0) {
         return {
             manifest: sealAffectedUnitPlan(
-                makePlanContent('full', classification.fullReasons, [], identityOf(state), null, state.engines)
+                makePlanContent(
+                    'full',
+                    [...classification.fullReasons, ...classification.excludedSpecReasons],
+                    [],
+                    identityOf(state),
+                    null,
+                    state.engines
+                )
             ),
             exitCode: 0,
         };
