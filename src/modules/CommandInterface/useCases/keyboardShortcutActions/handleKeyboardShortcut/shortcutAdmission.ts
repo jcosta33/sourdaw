@@ -109,14 +109,6 @@ function admitsDefinition(
     return true;
 }
 
-// V has no keyboard voice-admission path. Microphone start accepts
-// only the one-use token issued from the voice control's trusted UI
-// event. An armed Loop Station still owns V as a pad.
-function isBareVoiceKey(desc: KeyDescriptor, loopStationArmed: boolean): boolean {
-    const { key, mod, shift, alt, repeat } = desc;
-    return key === 'v' && !mod && !shift && !alt && !repeat && !loopStationArmed;
-}
-
 function definitionMatches(
     desc: KeyDescriptor,
     definition: ShortcutDefinition,
@@ -132,10 +124,6 @@ export function resolveShortcut(
     customMappings: Record<string, string[]>,
     loopStationArmed: boolean
 ): ShortcutResolution {
-    if (isBareVoiceKey(desc, loopStationArmed)) {
-        return { kind: 'stop' };
-    }
-
     for (const def of dispatchOrder(definitions, loopStationArmed)) {
         if (!definitionMatches(desc, def, customMappings)) {
             continue;
