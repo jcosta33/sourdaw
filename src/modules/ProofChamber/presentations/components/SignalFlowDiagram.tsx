@@ -108,7 +108,7 @@ function renderPath(path: SignalFlowPath, idPrefix: string): ReactElement {
     }
     return (
         <path
-            key={`${path.d}-${path.fill}-${path.stroke}-${path.strokeWidth ?? 0}`}
+            key={path.id}
             d={path.d}
             fill={fill}
             stroke={path.stroke}
@@ -123,14 +123,7 @@ function renderPath(path: SignalFlowPath, idPrefix: string): ReactElement {
 
 function renderDot(dot: SignalFlowDot): ReactElement {
     return (
-        <circle
-            key={`${dot.cx}-${dot.cy}-${dot.title ?? ''}`}
-            cx={dot.cx}
-            cy={dot.cy}
-            r={dot.r}
-            fill={dot.fill}
-            opacity={dot.opacity}
-        >
+        <circle key={dot.id} cx={dot.cx} cy={dot.cy} r={dot.r} fill={dot.fill} opacity={dot.opacity}>
             {dot.title ? <title>{dot.title}</title> : null}
         </circle>
     );
@@ -143,7 +136,7 @@ function renderLabel(label: SignalFlowLabel): ReactElement {
     }
     return (
         <text
-            key={`${label.x}-${label.y}-${label.text}`}
+            key={label.id}
             x={label.x}
             y={label.y}
             textAnchor={label.anchor}

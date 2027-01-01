@@ -14,7 +14,16 @@ import {
     isPlateFrozen,
     isPlateShimmerActive,
 } from './signalFlowModel';
-import { PRE_FILL, type SceneAccumulator, pushArcs, pushBand, smoothStep } from './signalFlowSceneTypes';
+import {
+    PRE_FILL,
+    type SceneAccumulator,
+    pushArcs,
+    pushBand,
+    pushDots,
+    pushLabels,
+    pushPaths,
+    smoothStep,
+} from './signalFlowSceneTypes';
 
 const PLATE_LANES = [147, 251] as const;
 const PLATE_HALF_HEIGHT = 25;
@@ -137,7 +146,7 @@ function addPlatePassArcsAndCuts(acc: SceneAccumulator, params: ProofChamberEngi
     }
     for (const cutMs of [at1, at2, at3]) {
         if (cutMs <= acc.maxMs && acc.xOf(cutMs) < acc.metrics.r - 2) {
-            acc.overPaths.push({
+            pushPaths(acc, 'over', {
                 d: `M${acc.xOf(cutMs)} ${y - PLATE_HALF_HEIGHT * pass.lo}v${2 * PLATE_HALF_HEIGHT * pass.lo}`,
                 fill: 'none',
                 stroke: 'var(--color-card-floor)',
@@ -159,7 +168,7 @@ function addPlatePassShimmer(acc: SceneAccumulator, params: ProofChamberEngineSt
     const x1 = acc.xOf(Math.min(acc.maxMs, at4)) - 14;
     const w = Number(((5 * pass.lo * params.shimmerAmount) / (1 + params.shimmerAmount) + 0.8).toFixed(1));
     if (info.passIndex === 0 && info.strandIndex === pass.side) {
-        acc.labels.push({
+        pushLabels(acc, {
             x: (x0 + x1) / 2,
             y: y - PLATE_HALF_HEIGHT * info.damp[0] * info.shimmerScale - 13,
             text: params.shimmerPitch >= 0.5 ? '+12' : '+7',
@@ -170,7 +179,7 @@ function addPlatePassShimmer(acc: SceneAccumulator, params: ProofChamberEngineSt
     }
     const baseY = y - PLATE_HALF_HEIGHT * pass.lo * info.damp[0] * info.shimmerScale;
     for (let n = 0; n <= Math.min(info.passIndex, 2); n += 1) {
-        acc.overPaths.push({
+        pushPaths(acc, 'over', {
             d: `M${x0} ${baseY}q4 ${-7 - 6 * n} 12 ${-7 - 6 * n}H${x1}`,
             fill: 'none',
             stroke: 'var(--color-part-red)',
@@ -198,7 +207,7 @@ function addPlatePassTaps(acc: SceneAccumulator, ctx: PlatePassContext): void {
             if (t > acc.maxMs || x < acc.xOf(info.t0) + 12) {
                 continue;
             }
-            acc.underPaths.push({
+            pushPaths(acc, 'under', {
                 d: `M${x.toFixed(1)} ${y}V${targetY}`,
                 fill: 'none',
                 stroke: 'var(--color-part-lavender)',
@@ -206,7 +215,7 @@ function addPlatePassTaps(acc: SceneAccumulator, ctx: PlatePassContext): void {
             });
             const stageMod = line % 3 === 0 ? 1 : info.damp[0];
             const stageShim = line % 3 === 2 ? info.shimmerScale : 1;
-            acc.dots.push({
+            pushDots(acc, {
                 cx: Number(x.toFixed(1)),
                 cy: Number((y + sign * (PLATE_HALF_HEIGHT * pass.lo * stageMod * stageShim - 5)).toFixed(2)),
                 r: 1.7,
@@ -241,7 +250,7 @@ function addFirstPassSegmentLabels(
         const offset = segIdx > 0 ? 0 : 3;
         const suffix = segIdx > 0 ? '' : sway;
         const segX = (acc.xOf(startMs) + acc.xOf(endMs)) / 2 + offset;
-        acc.labels.push({
+        pushLabels(acc, {
             x: segX,
             y: ty,
             text: `${prefixes[segIdx] ?? ''}${val.toFixed(0)}${suffix} ms`,
@@ -258,7 +267,7 @@ function addPlatePassLabels(acc: SceneAccumulator, params: ProofChamberEngineSta
     }
     if (info.passIndex > 0 && acc.xOf(pass.t) + 90 < acc.metrics.r && info.strandIndex === 0) {
         const gain = isPlateFrozen(params) ? 1 : params.decay;
-        acc.labels.push({
+        pushLabels(acc, {
             x: acc.xOf(pass.t) + 20,
             y: acc.metrics.mid + 4,
             text: `×${gain.toFixed(3)}`,
@@ -271,7 +280,9 @@ function addPlateInputPath(acc: SceneAccumulator, params: ProofChamberEngineStat
     const ms = (d: number): number => (d / PLATE_REF_RATE) * 1000;
     const pre = params.predelay;
     if (isPlateFrozen(params)) {
-        acc.bandPaths.push(
+        pushPaths(
+            acc,
+            'band',
             {
                 d: `M${acc.xOf(0)} ${acc.metrics.mid}H${acc.xOf(t0) - 6}`,
                 fill: 'none',
@@ -295,7 +306,7 @@ function addPlateInputPath(acc: SceneAccumulator, params: ProofChamberEngineStat
     if (pre > 0) {
         const preX = acc.xOf(0);
         const topY = acc.metrics.mid - PLATE_HALF_HEIGHT;
-        acc.bandPaths.push({
+        pushPaths(acc, 'band', {
             d: `M${preX} ${topY}H${acc.xOf(pre)}v${2 * PLATE_HALF_HEIGHT}H${preX}Z`,
             fill: PRE_FILL,
             stroke: 'var(--color-part-steel)',
@@ -306,7 +317,7 @@ function addPlateInputPath(acc: SceneAccumulator, params: ProofChamberEngineStat
         const xA = acc.xOf(cursor);
         cursor += ms(PLATE_INPUT_DIFFUSER_DELAYS[i] ?? 0);
         const xB = acc.xOf(cursor);
-        acc.bandPaths.push({
+        pushPaths(acc, 'band', {
             d: `M${xA} ${acc.metrics.mid - PLATE_HALF_HEIGHT}v${2 * PLATE_HALF_HEIGHT}`,
             fill: 'none',
             stroke: 'var(--color-card-floor)',
@@ -363,7 +374,8 @@ export function buildPlateScene(acc: SceneAccumulator, params: ProofChamberEngin
             addPlatePassLabels(acc, params, ctx);
         }
     }
-    acc.labels.push(
+    pushLabels(
+        acc,
         { x: acc.metrics.l - 14, y: 151, text: 'Left half', anchor: 'end' },
         { x: acc.metrics.l - 14, y: 255, text: 'Right half', anchor: 'end' },
         { x: acc.metrics.l - 14, y: acc.metrics.mid + 4, text: frozen ? 'Input closed' : 'Input', anchor: 'end' }

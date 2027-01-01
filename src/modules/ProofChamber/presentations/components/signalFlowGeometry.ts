@@ -34,6 +34,10 @@ import {
     type SignalFlowScene,
     type SignalFlowTick,
     coreShade,
+    createSceneAccumulator,
+    pushDots,
+    pushLabels,
+    pushPaths,
 } from './signalFlowSceneTypes';
 
 export {
@@ -98,7 +102,9 @@ function addFdnPass(acc: SceneAccumulator, pass: FdnPassRenderInput): void {
         const coreH = (2 * pass.halfH * pass.hi).toFixed(2);
         const bandTop = (pass.y - pass.halfH * pass.lo).toFixed(2);
         const bandH = (2 * pass.halfH * pass.lo).toFixed(2);
-        acc.bandPaths.push(
+        pushPaths(
+            acc,
+            'band',
             {
                 d: `M${x0Str} ${bandTop}H${x1Str}v${bandH}H${x0Str}Z`,
                 fill: BAND_FILL,
@@ -114,13 +120,13 @@ function addFdnPass(acc: SceneAccumulator, pass: FdnPassRenderInput): void {
     }
     if (pass.startMs + pass.lenMs < acc.maxMs) {
         const xEnd = Number(acc.xOf(pass.startMs + pass.lenMs).toFixed(1));
-        acc.overPaths.push({
+        pushPaths(acc, 'over', {
             d: `M${xEnd} ${pass.firstLineY}V${pass.lastLineY}`,
             fill: 'none',
             stroke: 'var(--color-text-primary)',
             opacity: Number((0.16 * pass.lo).toFixed(2)),
         });
-        acc.dots.push({
+        pushDots(acc, {
             cx: xEnd,
             cy: pass.y,
             r: pass.count > 8 ? 2 : 2.6,
@@ -130,7 +136,7 @@ function addFdnPass(acc: SceneAccumulator, pass: FdnPassRenderInput): void {
         if (pass.index < 2) {
             const topTap = `M${xEnd} ${pass.y}V${acc.metrics.top + 1}`;
             const botTap = `M${xEnd} ${pass.lastLineY}V${acc.metrics.bot - acc.metrics.rail}`;
-            acc.overPaths.push({
+            pushPaths(acc, 'over', {
                 d: `${topTap}${botTap}`,
                 fill: 'none',
                 stroke: 'var(--color-part-lavender)',
@@ -174,7 +180,8 @@ function addFdnLine(acc: SceneAccumulator, line: FdnLineParams): void {
         hi *= stepHi;
     }
     const swayRate = FDN_SWAY_RATES[line.index] ?? 0;
-    acc.labels.push(
+    pushLabels(
+        acc,
         { x: acc.metrics.l - 14, y: y + 4, text: `${lenMs.toFixed(1)} ms`, anchor: 'end' },
         {
             x: acc.metrics.swayX,
@@ -192,7 +199,7 @@ function buildFdnScene(acc: SceneAccumulator, params: ProofChamberEngineState): 
     const pitch = (acc.metrics.b - acc.metrics.a) / count;
     const yOf = (k: number): number => acc.metrics.a + pitch * (k + 0.5);
 
-    acc.bandPaths.push({
+    pushPaths(acc, 'band', {
         d: `M${acc.xOf(0)} ${acc.metrics.mid}H${acc.xOf(params.predelay)}V${yOf(0)}V${yOf(count - 1)}`,
         fill: 'none',
         stroke: 'var(--color-part-steel)',
@@ -210,7 +217,7 @@ function buildFdnScene(acc: SceneAccumulator, params: ProofChamberEngineState): 
             params,
         });
     }
-    acc.labels.push({
+    pushLabels(acc, {
         x: acc.metrics.swayX,
         y: acc.metrics.top - 2,
         text: 'Sway',
@@ -235,7 +242,7 @@ function addSpringPass(acc: SceneAccumulator, k: number, cfg: SpringGeometryConf
         const x1 = Math.min(acc.metrics.r, acc.xOf(cfg.front(k + 1, hz)));
         if (x0 < x1) {
             const fLv = cfg.level(k, hz);
-            acc.underPaths.push({
+            pushPaths(acc, 'under', {
                 d: `M${x0.toFixed(1)} ${cfg.yFreq(hz).toFixed(1)}H${x1.toFixed(1)}`,
                 fill: 'none',
                 stroke: 'var(--color-part-orange)',
@@ -261,7 +268,9 @@ function addSpringPass(acc: SceneAccumulator, k: number, cfg: SpringGeometryConf
     const back = [...cfg.freqs]
         .reverse()
         .map((hz) => `${(acc.xOf(cfg.front(k, hz)) + 15 * cfg.level(k, hz)).toFixed(1)} ${cfg.yFreq(hz).toFixed(1)}`);
-    acc.bandPaths.push(
+    pushPaths(
+        acc,
+        'band',
         { d: `M${edge.join('L')}L${back.join('L')}Z`, fill: `url(#${gradId})`, stroke: BAND_RIM },
         {
             d: `M${edge.join('L')}`,
@@ -272,7 +281,7 @@ function addSpringPass(acc: SceneAccumulator, k: number, cfg: SpringGeometryConf
         }
     );
     const rightTap = k > 0 ? `M${xTap} ${acc.metrics.b}V${acc.metrics.bot - acc.metrics.rail}` : '';
-    acc.overPaths.push({
+    pushPaths(acc, 'over', {
         d: `M${xTap} ${acc.metrics.a}V${acc.metrics.top + 1}${rightTap}`,
         fill: 'none',
         stroke: 'var(--color-part-lavender)',
@@ -296,7 +305,7 @@ function buildSpringScene(acc: SceneAccumulator, params: ProofChamberEngineState
     const freqs = Array.from({ length: 111 }, (_, i) => Math.min(nyquist * 0.998, 40 + ((nyquist - 40) * i) / 110));
 
     acc.clipRect = { x: acc.metrics.l, y: 0, width: acc.metrics.r - acc.metrics.l, height: 400 };
-    acc.bandPaths.push({
+    pushPaths(acc, 'band', {
         d: `M${acc.xOf(0)} ${acc.metrics.mid}H${acc.xOf(params.predelay)}`,
         fill: 'none',
         stroke: 'var(--color-part-steel)',
@@ -312,7 +321,7 @@ function buildSpringScene(acc: SceneAccumulator, params: ProofChamberEngineState
         [15_000, '15 kHz'],
         [20_000, '20 kHz'],
     ] as const) {
-        acc.labels.push({ x: acc.metrics.l - 14, y: yFreq(hz) + 4, text: label, anchor: 'end' });
+        pushLabels(acc, { x: acc.metrics.l - 14, y: yFreq(hz) + 4, text: label, anchor: 'end' });
     }
 }
 
@@ -324,7 +333,7 @@ function buildReverseScene(acc: SceneAccumulator, params: ProofChamberEngineStat
     acc.clipRect = { x: acc.metrics.l - 3, y: 0, width: acc.metrics.r - acc.metrics.l + 3, height: 400 };
 
     for (let a = windowMs; a < acc.maxMs + windowMs; a += windowMs - 15) {
-        acc.overPaths.push({
+        pushPaths(acc, 'over', {
             d: `M${acc.xOf(a)} ${acc.metrics.top}V${acc.metrics.bot}`,
             fill: 'none',
             stroke: 'var(--color-part-steel)',
@@ -334,7 +343,7 @@ function buildReverseScene(acc: SceneAccumulator, params: ProofChamberEngineStat
             if (a - e <= acc.maxMs) {
                 const xi = acc.xOf(a - e).toFixed(1);
                 const xo = acc.xOf(a + e).toFixed(1);
-                acc.bandPaths.push({
+                pushPaths(acc, 'band', {
                     d: `M${xi} ${y0}C${xi} ${midY} ${xo} ${midY} ${xo} ${y1}`,
                     fill: 'none',
                     stroke: 'var(--color-part-orange)',
@@ -348,7 +357,7 @@ function buildReverseScene(acc: SceneAccumulator, params: ProofChamberEngineStat
             if (a - e <= acc.maxMs && e <= windowMs) {
                 const xi = acc.xOf(a - e);
                 const xo = acc.xOf(a + e);
-                acc.overPaths.push({
+                pushPaths(acc, 'over', {
                     d: `M${xi} ${y0}C${xi} ${midY} ${xo} ${midY} ${xo} ${y1}`,
                     fill: 'none',
                     stroke: 'var(--color-part-orange)',
@@ -379,18 +388,7 @@ export function computeSignalFlowScene(params: ProofChamberEngineState, width: n
         }
         ticks.push({ x, text: `${value}${unit}` });
     }
-    const acc: SceneAccumulator = {
-        metrics,
-        maxMs,
-        xOf,
-        gradients: [],
-        underPaths: [],
-        bandPaths: [],
-        overPaths: [],
-        dots: [],
-        labels: [],
-        clipRect: null,
-    };
+    const acc = createSceneAccumulator(metrics, maxMs, xOf);
     if (kind === 'plate') {
         buildPlateScene(acc, params);
     } else if (kind === 'fdn') {
@@ -411,8 +409,20 @@ export function computeSignalFlowScene(params: ProofChamberEngineState, width: n
         ticks,
         railPath: `M${metrics.l} ${metrics.top + 0.5}H${metrics.r}M${metrics.l} ${metrics.bot + 0.5}H${metrics.r}`,
         sideLabels: [
-            { x: metrics.l - 14, y: metrics.top - 2, text: kind === 'reverse' ? 'In' : 'Left out', anchor: 'end' },
-            { x: metrics.l - 14, y: metrics.bot - 2, text: kind === 'reverse' ? 'Out' : 'Right out', anchor: 'end' },
+            {
+                id: 'side-top',
+                x: metrics.l - 14,
+                y: metrics.top - 2,
+                text: kind === 'reverse' ? 'In' : 'Left out',
+                anchor: 'end',
+            },
+            {
+                id: 'side-bot',
+                x: metrics.l - 14,
+                y: metrics.bot - 2,
+                text: kind === 'reverse' ? 'Out' : 'Right out',
+                anchor: 'end',
+            },
         ],
         clipRect: acc.clipRect,
         gradients: acc.gradients,
