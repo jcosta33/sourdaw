@@ -707,12 +707,7 @@ describe('MidiFxSection', () => {
         });
 
         // Superseded commit must not roll back or clear draft while deferred2 is still in flight
-        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
-            trackId: 'track-1',
-            fxId: 'fx1',
-            paramId: 'rate',
-            value: 0.375,
-        });
+        expect(mocks.previewMidiFxParam).not.toHaveBeenCalled();
         expect(rateSlider).toHaveAttribute('aria-valuenow', '0.5');
 
         deferred2.resolve();

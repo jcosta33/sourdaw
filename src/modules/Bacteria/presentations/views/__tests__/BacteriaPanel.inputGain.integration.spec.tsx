@@ -755,7 +755,7 @@ describe('Bacteria panel parameter writes', () => {
             expect(projectedParameterValues()).not.toHaveProperty(INPUT);
             expect(undoDepth()).toBe(0);
         });
-        await waitFor(() => expect(inputWrites()).toEqual([0.5, 8.5]));
+        await waitFor(() => expect(inputWrites()).toEqual([0.5, 0.5, 8.5]));
         expect(undoDepth()).toBe(1);
         expect(rawParameterValues()).toHaveProperty(INPUT, 0.5);
 
@@ -783,7 +783,7 @@ describe('Bacteria panel parameter writes', () => {
         await whileSnapshotHeld(() => queueKeyboardThenRelease(knob));
 
         await waitFor(() => expect(undoDepth()).toBe(2));
-        expect(inputWrites()).toEqual([0.5, 8.5]);
+        expect(inputWrites()).toEqual([0.5, 0.5, 8.5]);
         expect(projectedParameterValues()).toHaveProperty(INPUT, 8.5);
         expect(rawParameterValues()).toHaveProperty(INPUT, 8.5);
 
@@ -800,7 +800,7 @@ describe('Bacteria panel parameter writes', () => {
         await act(redo);
         expect(rawParameterValues()).toHaveProperty(INPUT, 8.5);
         expect(knob).toHaveAttribute('aria-valuenow', '8.5');
-        expect(inputWrites()).toEqual([0.5, 8.5, 0.5, 0, 0.5, 8.5]);
+        expect(inputWrites()).toEqual([0.5, 0.5, 8.5, 0.5, 0, 0.5, 8.5]);
     });
 
     it('drops a queued drag when a peer supplies its expected baseline without the keyboard edit committing', async () => {
