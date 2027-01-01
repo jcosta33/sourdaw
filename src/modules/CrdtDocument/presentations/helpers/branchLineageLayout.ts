@@ -1,4 +1,9 @@
-import { type BranchRecord } from '../../stores/branchStore';
+export type BranchLineageNode = {
+    branchId: string;
+    name: string;
+    sourceBranchId: string | null;
+    createdAt: number;
+};
 
 export type LineageDot = {
     cx: number;
@@ -73,22 +78,21 @@ function resolveSplitPositions(count: number): number[] {
     return positions;
 }
 
-function resolveParentIndices(branches: readonly BranchRecord[]): number[] {
+function resolveParentIndices(branches: readonly BranchLineageNode[]): number[] {
     const indexById = new Map<string, number>();
-    for (let index = 0; index < branches.length; index += 1) {
-        indexById.set(branches[index].branchId, index);
+    for (const [index, branch] of branches.entries()) {
+        indexById.set(branch.branchId, index);
     }
 
     const parentIndices: number[] = [];
-    for (let index = 0; index < branches.length; index += 1) {
+    for (const [index, branch] of branches.entries()) {
         if (index === 0) {
             parentIndices.push(-1);
             continue;
         }
-        const sourceId = branches[index].sourceBranchId;
         let resolved: number | undefined;
-        if (sourceId !== null) {
-            resolved = indexById.get(sourceId);
+        if (branch.sourceBranchId !== null) {
+            resolved = indexById.get(branch.sourceBranchId);
         }
         if (resolved === undefined || resolved === index) {
             parentIndices.push(0);
@@ -99,51 +103,64 @@ function resolveParentIndices(branches: readonly BranchRecord[]): number[] {
     return parentIndices;
 }
 
-function compareByCreatedAtThenIndex(branches: readonly BranchRecord[], left: number, right: number): number {
-    const timeDelta = branches[left].createdAt - branches[right].createdAt;
-    if (timeDelta !== 0) {
-        return timeDelta;
+type CandidateBranch = {
+    index: number;
+    createdAt: number;
+};
+
+function isEarlierCandidate(candidate: CandidateBranch, current: CandidateBranch | null): boolean {
+    if (current === null) {
+        return true;
     }
-    return left - right;
+    if (candidate.createdAt !== current.createdAt) {
+        return candidate.createdAt < current.createdAt;
+    }
+    return candidate.index < current.index;
 }
 
 function pickNextUnplacedBranch(
-    branches: readonly BranchRecord[],
+    branches: readonly BranchLineageNode[],
     parentIndices: readonly number[],
     placed: ReadonlySet<number>
 ): number {
-    let bestReady = -1;
-    let bestFallback = -1;
+    let bestReady: CandidateBranch | null = null;
+    let bestFallback: CandidateBranch | null = null;
 
-    for (let index = 1; index < branches.length; index += 1) {
-        if (placed.has(index)) {
+    for (const [index, branch] of branches.entries()) {
+        if (index === 0 || placed.has(index)) {
             continue;
         }
-        if (bestFallback === -1 || compareByCreatedAtThenIndex(branches, index, bestFallback) < 0) {
-            bestFallback = index;
+        const candidate: CandidateBranch = { index, createdAt: branch.createdAt };
+        if (isEarlierCandidate(candidate, bestFallback)) {
+            bestFallback = candidate;
         }
-        if (placed.has(parentIndices[index])) {
-            if (bestReady === -1 || compareByCreatedAtThenIndex(branches, index, bestReady) < 0) {
-                bestReady = index;
-            }
+        const parentIndex = parentIndices[index] ?? 0;
+        if (placed.has(parentIndex) && isEarlierCandidate(candidate, bestReady)) {
+            bestReady = candidate;
         }
     }
 
-    return bestReady === -1 ? bestFallback : bestReady;
+    if (bestReady !== null) {
+        return bestReady.index;
+    }
+    if (bestFallback !== null) {
+        return bestFallback.index;
+    }
+    return -1;
 }
 
-function computeSplitXByRow(branches: readonly BranchRecord[], parentIndices: readonly number[]): number[] {
-    const splitXByRow = new Array<number>(branches.length).fill(START_X);
+function computeSplitXByRow(branches: readonly BranchLineageNode[], parentIndices: readonly number[]): number[] {
+    const splitXByRow = Array.from({ length: branches.length }, () => START_X);
     const positions = resolveSplitPositions(branches.length - 1);
     const placed = new Set<number>([0]);
 
-    for (let slot = 0; slot < positions.length; slot += 1) {
+    for (const splitX of positions) {
         const nextIndex = pickNextUnplacedBranch(branches, parentIndices, placed);
         if (nextIndex === -1) {
             break;
         }
         placed.add(nextIndex);
-        splitXByRow[nextIndex] = positions[slot];
+        splitXByRow[nextIndex] = splitX;
     }
 
     return splitXByRow;
@@ -157,18 +174,31 @@ function collectActiveChain(activeIndex: number, parentIndices: readonly number[
     while (current >= 0 && !seen.has(current)) {
         seen.add(current);
         reversed.push(current);
-        current = parentIndices[current];
+        current = parentIndices[current] ?? -1;
     }
 
-    if (reversed[reversed.length - 1] !== 0) {
+    if (reversed.at(-1) !== 0) {
         reversed.push(0);
     }
 
     return reversed.reverse();
 }
 
+function buildLitEndByRow(activeChain: readonly number[], splitXByRow: readonly number[]): Map<number, number> {
+    const litEndByRow = new Map<number, number>();
+    for (const [pos, row] of activeChain.entries()) {
+        const nextRow = activeChain[pos + 1];
+        let litEnd = END_X;
+        if (nextRow !== undefined) {
+            litEnd = splitXByRow[nextRow] ?? END_X;
+        }
+        litEndByRow.set(row, litEnd);
+    }
+    return litEndByRow;
+}
+
 function appendDots(input: {
-    branches: readonly BranchRecord[];
+    branches: readonly BranchLineageNode[];
     parentIndices: readonly number[];
     splitXByRow: readonly number[];
     litEndByRow: ReadonlyMap<number, number>;
@@ -179,9 +209,12 @@ function appendDots(input: {
     const { branches, parentIndices, splitXByRow, litEndByRow, activeIndex, dimDots, litDots } = input;
     litDots.push({ cx: START_X, cy: rowY(0) });
 
-    for (let index = 1; index < branches.length; index += 1) {
-        const parentIndex = parentIndices[index];
-        const splitX = splitXByRow[index];
+    for (const [index] of branches.entries()) {
+        if (index === 0) {
+            continue;
+        }
+        const parentIndex = parentIndices[index] ?? 0;
+        const splitX = splitXByRow[index] ?? START_X;
         const parentLitEnd = litEndByRow.get(parentIndex);
         const dot: LineageDot = { cx: splitX, cy: rowY(parentIndex) };
         if (parentLitEnd !== undefined && splitX <= parentLitEnd) {
@@ -191,7 +224,7 @@ function appendDots(input: {
         }
     }
 
-    for (let index = 0; index < branches.length; index += 1) {
+    for (const [index] of branches.entries()) {
         const endDot: LineageDot = { cx: END_X, cy: rowY(index) };
         if (index === activeIndex) {
             litDots.push(endDot);
@@ -202,7 +235,7 @@ function appendDots(input: {
 }
 
 export function buildBranchLineageGraph(
-    branches: readonly BranchRecord[],
+    branches: readonly BranchLineageNode[],
     activeBranchId: string
 ): BranchLineageGraph {
     if (branches.length === 0) {
@@ -214,16 +247,7 @@ export function buildBranchLineageGraph(
     const foundActiveIndex = branches.findIndex((branch) => branch.branchId === activeBranchId);
     const activeIndex = foundActiveIndex === -1 ? 0 : foundActiveIndex;
     const activeChain = collectActiveChain(activeIndex, parentIndices);
-
-    const litEndByRow = new Map<number, number>();
-    for (let pos = 0; pos < activeChain.length; pos += 1) {
-        const row = activeChain[pos];
-        let litEnd = END_X;
-        if (pos + 1 < activeChain.length) {
-            litEnd = splitXByRow[activeChain[pos + 1]];
-        }
-        litEndByRow.set(row, litEnd);
-    }
+    const litEndByRow = buildLitEndByRow(activeChain, splitXByRow);
 
     const dimPaths: string[] = [];
     const litPaths: string[] = [];
@@ -233,9 +257,12 @@ export function buildBranchLineageGraph(
         dimPaths.push(`M${rootLitEnd} ${rowY(0)}H${END_X}`);
     }
 
-    for (let index = 1; index < branches.length; index += 1) {
-        const parentIndex = parentIndices[index];
-        const splitX = splitXByRow[index];
+    for (const [index] of branches.entries()) {
+        if (index === 0) {
+            continue;
+        }
+        const parentIndex = parentIndices[index] ?? 0;
+        const splitX = splitXByRow[index] ?? START_X;
         const litEnd = litEndByRow.get(index);
         if (litEnd === undefined) {
             dimPaths.push(
@@ -270,14 +297,17 @@ function formatShortDate(timestamp: number): string | null {
         return null;
     }
     const date = new Date(timestamp);
-    const day = date.getDate();
     const month = SHORT_MONTHS[date.getMonth()];
+    if (!month) {
+        return null;
+    }
+    const day = date.getDate();
     const hours = String(date.getHours()).padStart(2, '0');
     const minutes = String(date.getMinutes()).padStart(2, '0');
     return `${day} ${month}, ${hours}:${minutes}`;
 }
 
-export function formatBranchSubtitle(branch: BranchRecord, branches: readonly BranchRecord[]): string {
+export function formatBranchSubtitle(branch: BranchLineageNode, branches: readonly BranchLineageNode[]): string {
     const dateText = formatShortDate(branch.createdAt);
     if (branch.sourceBranchId === null) {
         if (dateText) {

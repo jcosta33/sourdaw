@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type BranchRecord } from '../../../stores/branchStore';
-import {
-    buildBranchLineageGraph,
-    formatBranchSubtitle,
-    formatMergeBranchNotice,
-} from '../branchLineageLayout';
+import { buildBranchLineageGraph, formatBranchSubtitle, formatMergeBranchNotice } from '../branchLineageLayout';
 
 function makeBranch(overrides: Partial<BranchRecord> & { branchId: string; name: string }): BranchRecord {
     return {
@@ -64,10 +60,7 @@ describe('branchLineageLayout', () => {
 
             expect(graph.width).toBe(176);
             expect(graph.height).toBe(224);
-            expect(graph.litPaths).toEqual([
-                'M12 28H46',
-                'M46 28V130Q46 140 56 140H146',
-            ]);
+            expect(graph.litPaths).toEqual(['M12 28H46', 'M46 28V130Q46 140 56 140H146']);
             expect(graph.dimPaths).toEqual([
                 'M46 28H146',
                 'M84 28V74Q84 84 94 84H146',
@@ -97,11 +90,7 @@ describe('branchLineageLayout', () => {
             const graph = buildBranchLineageGraph(branches, 'child');
 
             // Parent splits at 46, child splits from parent (row 2) upward to row 1 at 88.
-            expect(graph.litPaths).toEqual([
-                'M12 28H46',
-                'M88 140V94Q88 84 98 84H146',
-                'M46 28V130Q46 140 56 140H88',
-            ]);
+            expect(graph.litPaths).toEqual(['M12 28H46', 'M88 140V94Q88 84 98 84H146', 'M46 28V130Q46 140 56 140H88']);
             expect(graph.dimPaths).toEqual(['M46 28H146', 'M88 140H146']);
         });
 
@@ -115,48 +104,43 @@ describe('branchLineageLayout', () => {
 
             expect(graph.litPaths).toEqual(['M12 28H146']);
             expect(graph.dimPaths).toEqual(['M64 28V74Q64 84 74 84H146']);
-            expect(graph.litDots).toEqual([
-                { cx: 12, cy: 28 },
-                { cx: 64, cy: 28 },
-                { cx: 146, cy: 28 },
-            ]);
+            expect(graph.litDots).toEqual([{ cx: 12, cy: 28 }, { cx: 64, cy: 28 }, { cx: 146, cy: 28 }]);
         });
     });
 
     describe('formatBranchSubtitle', () => {
-        const branches: BranchRecord[] = [
-            makeBranch({
-                branchId: 'main',
-                name: 'Main',
-                rootDocId: 'root',
-                sourceBranchId: null,
-                createdAt: new Date(2026, 11, 2, 19, 12).getTime(),
-            }),
-            makeBranch({
-                branchId: 'drop',
-                name: 'Harder drop',
-                sourceBranchId: 'main',
-                createdAt: new Date(2026, 11, 18, 21, 40).getTime(),
-            }),
-            makeBranch({
-                branchId: 'orphan',
-                name: 'Orphan',
-                sourceBranchId: 'deleted',
-                createdAt: new Date(2026, 0, 5, 8, 5).getTime(),
-            }),
-            makeBranch({
-                branchId: 'nodate',
-                name: 'No date',
-                sourceBranchId: 'main',
-                createdAt: 0,
-            }),
-        ];
+        const mainBranch = makeBranch({
+            branchId: 'main',
+            name: 'Main',
+            rootDocId: 'root',
+            sourceBranchId: null,
+            createdAt: new Date(2026, 11, 2, 19, 12).getTime(),
+        });
+        const dropBranch = makeBranch({
+            branchId: 'drop',
+            name: 'Harder drop',
+            sourceBranchId: 'main',
+            createdAt: new Date(2026, 11, 18, 21, 40).getTime(),
+        });
+        const orphanBranch = makeBranch({
+            branchId: 'orphan',
+            name: 'Orphan',
+            sourceBranchId: 'deleted',
+            createdAt: new Date(2026, 0, 5, 8, 5).getTime(),
+        });
+        const noDateBranch = makeBranch({
+            branchId: 'nodate',
+            name: 'No date',
+            sourceBranchId: 'main',
+            createdAt: 0,
+        });
+        const branches: BranchRecord[] = [mainBranch, dropBranch, orphanBranch, noDateBranch];
 
         it('formats root and forked subtitles deterministically', () => {
-            expect(formatBranchSubtitle(branches[0], branches)).toBe('Created 2 Dec, 19:12');
-            expect(formatBranchSubtitle(branches[1], branches)).toBe('Split from Main, 18 Dec, 21:40');
-            expect(formatBranchSubtitle(branches[2], branches)).toBe('Split, 5 Jan, 08:05');
-            expect(formatBranchSubtitle(branches[3], branches)).toBe('Split from Main');
+            expect(formatBranchSubtitle(mainBranch, branches)).toBe('Created 2 Dec, 19:12');
+            expect(formatBranchSubtitle(dropBranch, branches)).toBe('Split from Main, 18 Dec, 21:40');
+            expect(formatBranchSubtitle(orphanBranch, branches)).toBe('Split, 5 Jan, 08:05');
+            expect(formatBranchSubtitle(noDateBranch, branches)).toBe('Split from Main');
         });
     });
 

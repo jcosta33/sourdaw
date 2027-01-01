@@ -128,6 +128,9 @@ describe('BranchManagerDialog', () => {
             if (store === unreadableStoredDocumentsStore) {
                 return [];
             }
+            if (store === collaborationStore) {
+                return { isEnabled: false, isHost: false };
+            }
             return fallback;
         });
 
@@ -449,6 +452,9 @@ describe('BranchManagerDialog', () => {
                 if (store === unreadableStoredDocumentsStore) {
                     return [];
                 }
+                if (store === collaborationStore) {
+                    return { isEnabled: false, isHost: false };
+                }
                 return fallback;
             });
             render(<BranchManagerDialog onClose={vi.fn()} />);
@@ -469,6 +475,9 @@ describe('BranchManagerDialog', () => {
                         { docId: 'branch_feat', keys: ['branch_feat'], reason: 'corrupt-document' },
                         { docId: 'branch_ghost', keys: ['branch_ghost'], reason: 'orphan-incremental' },
                     ];
+                }
+                if (store === collaborationStore) {
+                    return { isEnabled: false, isHost: false };
                 }
                 return fallback;
             });
@@ -494,6 +503,9 @@ describe('BranchManagerDialog', () => {
                 }
                 if (store === unreadableStoredDocumentsStore) {
                     return [{ docId: 'branch_main', keys: ['branch_main'], reason: 'corrupt-document' }];
+                }
+                if (store === collaborationStore) {
+                    return { isEnabled: false, isHost: false };
                 }
                 return fallback;
             });

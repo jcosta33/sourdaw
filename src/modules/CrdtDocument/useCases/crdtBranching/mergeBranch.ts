@@ -97,7 +97,7 @@ export async function mergeBranch(sourceBranchId: string): Promise<MergeBranchOu
         throw createBranchError('Cannot merge: missing documents');
     }
 
-    return runBranchLineageTransition({
+    return await runBranchLineageTransition({
         affectedDocIds: [DOC_PREFIX_ROOT, activeBranch.rootDocId],
         from: state.activeBranchId,
         previousState: state,

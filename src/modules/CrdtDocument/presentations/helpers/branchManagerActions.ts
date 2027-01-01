@@ -208,12 +208,13 @@ export function createBranchActionHandlers(input: {
                 });
             }
         },
-        handleDelete: (branchId: string): void =>
+        handleDelete: (branchId: string): void => {
             void runBranchDelete({
                 branchId,
                 branchName: findBranchName(input.branches, branchId),
                 clearError: input.clearError,
                 reportFailure: input.reportFailure,
-            }),
+            });
+        },
     };
 }

@@ -26,11 +26,6 @@ const defaultState: BranchStoreState = {
     activeBranchId: MAIN_BRANCH_ID,
 };
 
-const defaultCollaborationState = {
-    isEnabled: false,
-    isHost: false,
-};
-
 const EMPTY_UNREADABLE_DOCS: readonly UnreadableStoredDocument[] = [];
 
 const SVG_CLOSE_PATH = 'M4 4 12 12M12 4 4 12';
@@ -240,7 +235,7 @@ const BranchStatusBanners = ({
 function useBranchManagerController() {
     const state = useStore(branchStore, defaultState);
     const unreadableDocs = useStore(unreadableStoredDocumentsStore, EMPTY_UNREADABLE_DOCS);
-    const collaborationState = useStore(collaborationStore, defaultCollaborationState);
+    const collaborationState = useStore(collaborationStore);
 
     const [newBranchName, setNewBranchName] = useState('');
     const [creating, setCreating] = useState(false);
