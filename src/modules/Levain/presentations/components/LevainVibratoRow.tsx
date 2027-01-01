@@ -86,7 +86,7 @@ export function LevainVibratoRow(props: LevainVibratoRowProps): ReactElement {
                     min={0}
                     max={50}
                     step={1}
-                    defaultValue={20}
+                    defaultValue={40}
                 />
             </div>
             <RateKnobs {...props} />

@@ -431,7 +431,7 @@ describe('LevainPanel', () => {
 
     it('writes each Playing knob through the patch, the two vibrato rates stopping at each other', () => {
         const patch = createDefaultPatch('violin-1');
-        const expression = { ...patch.expression, vibratoRateMin: 5, vibratoRateMax: 5 };
+        const expression = { ...patch.expression, vibratoDepthMax: 15, vibratoRateMin: 5, vibratoRateMax: 5 };
         panelState = { ...baseState(), patch: { ...patch, expression } };
         render(<LevainPanel deviceId="test-device" />);
         openTab('Playing');
@@ -443,6 +443,12 @@ describe('LevainPanel', () => {
         expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', expression);
         press('Fastest, vibrato rate maximum', 'ArrowDown');
         expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', expression);
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Vibrato depth' }));
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {
+            ...expression,
+            vibratoDepthMax: 40,
+        });
 
         press('Fade-in, vibrato onset delay', 'ArrowUp');
         expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {

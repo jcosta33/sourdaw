@@ -14,8 +14,8 @@ keys walk the instruments with samples in list order and wrap at both ends.
 Both tabs report sample and engine status: in the hall's top right corner on **Stage**, and in a row
 above **Playing** that stays put while the tab scrolls. **Stage** shows the hall with
 **Articulation** and **Legato** beside it (under it in a narrow window), and a strip below them with
-**Play**, **Shape**, **Mics**, and **Output**. **Playing** shows **Expression**, **Humanize**,
-**Release tails**, **Dynamic tails**, and **Adaptive legato**. The pressed articulation is the patch
+**Play**, **Shape**, **Mics**, and **Output**. **Playing** shows **Dynamics** (**Crossfade**, the curve segments, **Release tails**,
+**Dynamic tails**, and **Adaptive legato**), **Vibrato**, and **Humanize**. The pressed articulation is the patch
 selection. It does not indicate which articulation is currently sounding.
 
 Each Levain on a track keeps its own instrument, knobs, and sound. A second Levain is not a second
