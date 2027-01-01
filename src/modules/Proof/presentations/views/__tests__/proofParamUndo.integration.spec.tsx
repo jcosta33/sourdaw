@@ -1309,7 +1309,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(getProofState('a').patch.limLookahead).toBe(8);
     });
 
-    it('undoes and redoes Chain shelf, mono below, limiter release knobs, and module toggles in single steps', async () => {
+    it('undoes and redoes Chain shelf, mono below, release knobs, and module toggles', async () => {
         await addProofDevice('a');
         render(<ProofPanel deviceId="a" />);
         selectSection('Chain');

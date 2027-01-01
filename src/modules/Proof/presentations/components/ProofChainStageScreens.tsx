@@ -2,11 +2,6 @@ import { type ReactElement, useId } from 'react';
 
 import { type ProofPatch } from '../../models/ProofPatch';
 import {
-    PROOF_EXCITER_BAND_NAMES,
-    PROOF_EXCITER_HARMONICS,
-    computeProofExciterHarmonics,
-} from '../helpers/proofExciterHarmonicsMath';
-import {
     PROOF_BAND_COLORS,
     PROOF_STAGE_HEIGHT,
     PROOF_STAGE_WIDTH,
@@ -20,6 +15,11 @@ import {
     limiterPeakY,
     resolveDynGrForDisplay,
 } from '../helpers/proofChainStageMath';
+import {
+    PROOF_EXCITER_BAND_NAMES,
+    PROOF_EXCITER_HARMONICS,
+    computeProofExciterHarmonics,
+} from '../helpers/proofExciterHarmonicsMath';
 
 const IMAGER_BANDS = ['Sub', 'Low-Mid', 'Hi-Mid', 'High'] as const;
 const DYN_CROSSOVER_KEYS = ['low', 'mid', 'high'] as const;
@@ -159,7 +159,12 @@ export const ProofImagerMiniScreen = ({
     const clampedCorr = Math.max(-1, Math.min(1, Number.isFinite(correlation) ? correlation : 0));
 
     return (
-        <svg width={PROOF_STAGE_WIDTH} height={PROOF_STAGE_HEIGHT} role="img" aria-label="Stereo width of the four bands">
+        <svg
+            width={PROOF_STAGE_WIDTH}
+            height={PROOF_STAGE_HEIGHT}
+            role="img"
+            aria-label="Stereo width of the four bands"
+        >
             <path d={`M${cx - half} 6V94M${cx + half} 6V94`} stroke="var(--proof-axis)" strokeDasharray="2 3" />
             {IMAGER_BANDS.map((bandName, index) => {
                 const y = 74 - index * 22;

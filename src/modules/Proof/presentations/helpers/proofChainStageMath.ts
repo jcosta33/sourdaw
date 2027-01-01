@@ -1,12 +1,7 @@
 import { type ProofPatch } from '../../models/ProofPatch';
 import { bandUsesGain, eqBandMag } from '../components/proofEqCurveMath';
 
-export const PROOF_BAND_COLORS = [
-    'var(--proof-b0)',
-    'var(--proof-b1)',
-    'var(--proof-b2)',
-    'var(--proof-b3)',
-] as const;
+export const PROOF_BAND_COLORS = ['var(--proof-b0)', 'var(--proof-b1)', 'var(--proof-b2)', 'var(--proof-b3)'] as const;
 
 export const PROOF_STAGE_WIDTH = 156;
 export const PROOF_STAGE_HEIGHT = 136;

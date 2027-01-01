@@ -280,6 +280,53 @@ export type ProofChainRowProps = {
     onChainReorder: (order: ProofPatch['chainOrder']) => void;
 };
 
+type ProofChainEndColumnProps = {
+    kind: 'input' | 'output';
+    deviceId: string;
+    gain: number;
+    gestureOwner: number;
+    gestureAuthority?: GestureAuthority;
+    onPatchChange: ProofPatchChange;
+};
+
+const ProofChainEndColumn = ({
+    kind,
+    deviceId,
+    gain,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+}: ProofChainEndColumnProps): ReactElement => {
+    const title = kind === 'input' ? 'Input' : 'Output';
+    const knobAriaLabel = kind === 'input' ? 'Input gain' : 'Output gain';
+    const patchKey = kind === 'input' ? 'inputGain' : 'outputGain';
+
+    return (
+        <section className="proof-chain-end" aria-label={title}>
+            <h2>{title}</h2>
+            {kind === 'input' ? (
+                <ProofChainInputLevelsLeaf deviceId={deviceId} />
+            ) : (
+                <ProofChainOutputLevelsLeaf deviceId={deviceId} />
+            )}
+            <ProofChainKnob
+                caption="Gain"
+                ariaLabel={knobAriaLabel}
+                displayValue={`${formatSignedDb(gain, { showPlus: true })} dB`}
+                value={gain}
+                onChange={(value, isTransient) => onPatchChange({ key: patchKey, value, isTransient })}
+                min={GAIN_TRIM_DB.min}
+                max={GAIN_TRIM_DB.max}
+                step={0.5}
+                defaultValue={0}
+                bipolar
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+            />
+        </section>
+    );
+};
+
 /** Proof's Chain row: Input column, 5 reorderable modules, mini screens, knobs, tap meters, and Output column. */
 export const ProofChainRow = ({
     deviceId,
@@ -318,24 +365,14 @@ export const ProofChainRow = ({
             </span>
             <div className="proof-chain" role="group" aria-labelledby={chainOrderLabelId}>
                 <ProofChainTapMeterLeaf deviceId={deviceId} tapIndex={0} name="In" />
-                <section className="proof-chain-end" aria-label="Input">
-                    <h2>Input</h2>
-                    <ProofChainInputLevelsLeaf deviceId={deviceId} />
-                    <ProofChainKnob
-                        caption="Gain"
-                        ariaLabel="Input gain"
-                        displayValue={`${formatSignedDb(patch.inputGain, { showPlus: true })} dB`}
-                        value={patch.inputGain}
-                        onChange={(value, isTransient) => onPatchChange({ key: 'inputGain', value, isTransient })}
-                        min={GAIN_TRIM_DB.min}
-                        max={GAIN_TRIM_DB.max}
-                        step={0.5}
-                        defaultValue={0}
-                        bipolar
-                        gestureOwner={gestureOwner}
-                        gestureAuthority={gestureAuthority}
-                    />
-                </section>
+                <ProofChainEndColumn
+                    kind="input"
+                    deviceId={deviceId}
+                    gain={patch.inputGain}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={onPatchChange}
+                />
                 <div className="proof-vr" aria-hidden="true" />
                 {patch.chainOrder.map((moduleIdx, slot) => {
                     const label = MODULE_LABELS[moduleIdx] ?? 'module';
@@ -355,24 +392,14 @@ export const ProofChainRow = ({
                         </Fragment>
                     );
                 })}
-                <section className="proof-chain-end" aria-label="Output">
-                    <h2>Output</h2>
-                    <ProofChainOutputLevelsLeaf deviceId={deviceId} />
-                    <ProofChainKnob
-                        caption="Gain"
-                        ariaLabel="Output gain"
-                        displayValue={`${formatSignedDb(patch.outputGain, { showPlus: true })} dB`}
-                        value={patch.outputGain}
-                        onChange={(value, isTransient) => onPatchChange({ key: 'outputGain', value, isTransient })}
-                        min={GAIN_TRIM_DB.min}
-                        max={GAIN_TRIM_DB.max}
-                        step={0.5}
-                        defaultValue={0}
-                        bipolar
-                        gestureOwner={gestureOwner}
-                        gestureAuthority={gestureAuthority}
-                    />
-                </section>
+                <ProofChainEndColumn
+                    kind="output"
+                    deviceId={deviceId}
+                    gain={patch.outputGain}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={onPatchChange}
+                />
             </div>
         </div>
     );

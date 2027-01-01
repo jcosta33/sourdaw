@@ -1984,7 +1984,10 @@ describe('ProofPanel', () => {
         renderProofPanel();
         const chainControls = screen.getByRole('region', { name: 'Chain controls' });
 
-        expect(within(chainControls).getByRole('slider', { name: 'Imager Width' })).toHaveAttribute('aria-valuetext', '100%');
+        expect(within(chainControls).getByRole('slider', { name: 'Imager Width' })).toHaveAttribute(
+            'aria-valuetext',
+            '100%'
+        );
         expect(within(chainControls).getByRole('slider', { name: 'Mono below' })).toHaveAttribute(
             'title',
             'Auto mono bass is off — turn it on in Imager to apply this frequency'
