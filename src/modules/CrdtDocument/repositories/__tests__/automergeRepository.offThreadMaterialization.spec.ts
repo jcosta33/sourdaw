@@ -34,10 +34,12 @@ import {
     type CanonicalStorageSlotMutation,
 } from '#/infra/store/storage/applyCanonicalStorageSlotMutation';
 import {
-    configureAutomergeStoragePort,
     appendAutomergeStoragePublicationMetadata,
     captureAutomergeStoragePreparationScope,
+    configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
     createAutomergeStorage,
+    resetAutomergeStorageProjections,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 
@@ -188,13 +190,35 @@ function publish(
     );
     expect(onPublished).toHaveBeenCalledOnce();
 }
+function createActionHistoryEvictionFixtures() {
+    const entries: ActionHistoryEntry[] = Array.from({ length: 200 }, (_, index) => ({
+        id: `history-${index}`,
+        label: `Retained edit ${index}`,
+        actionKind: 'app-action',
+        source: 'manual',
+        timestamp: index,
+        reverted: false,
+    }));
+    const next: ActionHistoryEntry = {
+        id: 'detect',
+        label: 'Detect transients',
+        actionKind: 'app-action',
+        source: 'manual',
+        timestamp: 200,
+        reverted: false,
+    };
+    return { entries, next };
+}
 beforeEach(() => {
+    configureAutomergeStoragePort(null);
+    resetAutomergeStorageProjections('root');
     repository.reset();
     mocks.request.mockReset();
     mocks.request.mockImplementation(async (request) => response(request));
 });
 afterEach(() => {
     configureAutomergeStoragePort(null);
+    resetAutomergeStorageProjections('root');
     repository.reset();
     vi.restoreAllMocks();
 });
@@ -1360,22 +1384,7 @@ describe('repository canonical Worker candidate adoption', () => {
     it.each(['commit', 'refuse'] as const)(
         'atomically handles prepared primary state and real late history append with 200-row eviction on %s',
         async (outcome) => {
-            const entries: ActionHistoryEntry[] = Array.from({ length: 200 }, (_, index) => ({
-                id: `history-${index}`,
-                label: `Retained edit ${index}`,
-                actionKind: 'app-action',
-                source: 'manual',
-                timestamp: index,
-                reverted: false,
-            }));
-            const next: ActionHistoryEntry = {
-                id: 'detect',
-                label: 'Detect transients',
-                actionKind: 'app-action',
-                source: 'manual',
-                timestamp: 200,
-                reverted: false,
-            };
+            const { entries, next } = createActionHistoryEvictionFixtures();
             const original = from({ slot: { count: 0 }, actionHistory: { entries } }, { actor });
             repository.insertDoc('root', original);
             registerCrdtStorageRuntime();
@@ -1386,47 +1395,130 @@ describe('repository canonical Worker candidate adoption', () => {
             if (transaction.status !== 'returned') {
                 throw transaction.error;
             }
-            const preparation = storage.prepareSet?.(transaction.value, { count: 1 });
-            if (!preparation) {
-                throw new Error('Expected canonical Worker preparation');
-            }
-            preparation.clone();
-            const request = preparation.requestMaterialization;
-            if (!request) {
-                throw new Error('Expected canonical Worker request');
-            }
-            await request(new AbortController().signal);
-            preparation.materialize();
-            expect(transaction.scope(preparation.stage)).toBe(true);
-            const evicted = transaction.scope(() => recordActionHistoryEntry(next));
-            expect(evicted).toEqual(['history-0']);
-            expect(repository.getDoc('root')).toBe(original);
-            const expected = { slot: { count: 1 }, actionHistory: { entries: [...entries.slice(1), next] } };
-            const observer = vi.fn(() => expect(repository.getDoc('root')).toEqual(expected));
-            repository.onChange(observer);
-            transaction.validateDocument('root', (candidate) => {
-                expect(candidate).toEqual(expected);
+            try {
+                const preparation = storage.prepareSet?.(transaction.value, { count: 1 });
+                if (!preparation) {
+                    throw new Error('Expected canonical Worker preparation');
+                }
+                preparation.clone();
+                const request = preparation.requestMaterialization;
+                if (!request) {
+                    throw new Error('Expected canonical Worker request');
+                }
+                await request(new AbortController().signal);
+                preparation.materialize();
+                expect(transaction.scope(preparation.stage)).toBe(true);
+                const evicted = transaction.scope(() => recordActionHistoryEntry(next));
+                expect(evicted).toEqual(['history-0']);
                 expect(repository.getDoc('root')).toBe(original);
-                return outcome === 'refuse' ? 'late history refused' : null;
-            });
-            if (outcome === 'refuse') {
-                expect(() => transaction.commit()).toThrow('late history refused');
+                const expected = { slot: { count: 1 }, actionHistory: { entries: [...entries.slice(1), next] } };
+                const observer = vi.fn(() => expect(repository.getDoc('root')).toEqual(expected));
+                repository.onChange(observer);
+                transaction.validateDocument('root', (candidate) => {
+                    expect(candidate).toEqual(expected);
+                    expect(repository.getDoc('root')).toBe(original);
+                    return outcome === 'refuse' ? 'late history refused' : null;
+                });
+                if (outcome === 'refuse') {
+                    expect(() => transaction.commit()).toThrow('late history refused');
+                    transaction.abort();
+                    expect(repository.getDoc('root')).toBe(original);
+                    expect(original.slot.count).toBe(0);
+                    expect(original.actionHistory.entries).toEqual(entries);
+                    expect(observer).not.toHaveBeenCalled();
+                } else {
+                    transaction.commit();
+                    const current = repository.getDoc<typeof expected>('root')!;
+                    expect(current).toEqual(expected);
+                    expect(actionHistoryStore.value).toEqual(expected.actionHistory);
+                    expect(observer).toHaveBeenCalledOnce();
+                    expect(native.getChangesMetaSince(current, getHeads(original))).toHaveLength(2);
+                    expect(getObjectId(current.actionHistory.entries[0])).toBe(
+                        getObjectId(original.actionHistory.entries[1])
+                    );
+                }
+            } finally {
                 transaction.abort();
-                expect(repository.getDoc('root')).toBe(original);
-                expect(original.slot.count).toBe(0);
-                expect(original.actionHistory.entries).toEqual(entries);
-                expect(observer).not.toHaveBeenCalled();
-            } else {
-                transaction.commit();
-                const current = repository.getDoc<typeof expected>('root')!;
-                expect(current).toEqual(expected);
-                expect(actionHistoryStore.value).toEqual(expected.actionHistory);
-                expect(observer).toHaveBeenCalledOnce();
-                expect(native.getChangesMetaSince(current, getHeads(original))).toHaveLength(2);
-                expect(getObjectId(current.actionHistory.entries[0])).toBe(
-                    getObjectId(original.actionHistory.entries[1])
-                );
             }
+        }
+    );
+
+    it.each(['pending-before-raf', 'deferred-after-raf'] as const)(
+        'hydrates 200-row history and evicts deterministically when a pre-port default write is %s',
+        async (ordering) => {
+            const scheduledFrames = new Map<number, FrameRequestCallback>();
+            let nextFrameHandle = 1;
+            vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+                const handle = nextFrameHandle++;
+                scheduledFrames.set(handle, callback);
+                return handle;
+            });
+            vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation((handle) => {
+                scheduledFrames.delete(handle);
+            });
+
+            configureAutomergeStoragePort(null);
+            actionHistoryStore.set({ entries: [] });
+            expect(countPendingAutomergeStorageWrites()).toBe(1);
+            expect(scheduledFrames.size).toBe(1);
+
+            if (ordering === 'deferred-after-raf') {
+                const callbacks = [...scheduledFrames.values()];
+                scheduledFrames.clear();
+                for (const callback of callbacks) {
+                    callback(0);
+                }
+                expect(countPendingAutomergeStorageWrites()).toBe(0);
+            } else {
+                expect(countPendingAutomergeStorageWrites()).toBe(1);
+            }
+
+            resetAutomergeStorageProjections('root');
+            expect(countPendingAutomergeStorageWrites()).toBe(0);
+            expect(scheduledFrames.size).toBe(0);
+
+            const { entries, next } = createActionHistoryEvictionFixtures();
+            const original = from({ slot: { count: 0 }, actionHistory: { entries } }, { actor });
+            repository.insertDoc('root', original);
+            registerCrdtStorageRuntime();
+            actionHistoryStore.hydrate();
+            expect(actionHistoryStore.value).toEqual({ entries });
+
+            const storage = createAutomergeStorage<{ count: number }>('root', 'slot');
+            storage.hydrate?.();
+            const transaction = runWithAutomergeStorageTransaction(undefined, captureAutomergeStoragePreparationScope);
+            if (transaction.status !== 'returned') {
+                throw transaction.error;
+            }
+            try {
+                const preparation = storage.prepareSet?.(transaction.value, { count: 1 });
+                if (!preparation) {
+                    throw new Error('Expected canonical Worker preparation');
+                }
+                preparation.clone();
+                const request = preparation.requestMaterialization;
+                if (!request) {
+                    throw new Error('Expected canonical Worker request');
+                }
+                await request(new AbortController().signal);
+                preparation.materialize();
+                expect(transaction.scope(preparation.stage)).toBe(true);
+                const evicted = transaction.scope(() => recordActionHistoryEntry(next));
+                expect(evicted).toEqual(['history-0']);
+                transaction.validateDocument('root', () => null);
+                transaction.commit();
+            } finally {
+                transaction.abort();
+            }
+
+            const expectedEntries = [...entries.slice(1), next];
+            expect(
+                repository.getDoc<{ slot: { count: number }; actionHistory: { entries: ActionHistoryEntry[] } }>('root')
+            ).toEqual({
+                slot: { count: 1 },
+                actionHistory: { entries: expectedEntries },
+            });
+            expect(actionHistoryStore.value).toEqual({ entries: expectedEntries });
         }
     );
 
@@ -1451,30 +1543,34 @@ describe('repository canonical Worker candidate adoption', () => {
         if (transaction.status !== 'returned') {
             throw transaction.error;
         }
-        const preparation = storage.prepareSet?.(transaction.value, { count: 1 }, (value) => store.set(value));
-        if (!preparation) {
-            throw new Error('Expected preparation');
+        try {
+            const preparation = storage.prepareSet?.(transaction.value, { count: 1 }, (value) => store.set(value));
+            if (!preparation) {
+                throw new Error('Expected preparation');
+            }
+            preparation.clone();
+            const request = preparation.requestMaterialization;
+            if (!request) {
+                throw new Error('Expected request');
+            }
+            await request(new AbortController().signal);
+            preparation.materialize();
+            expect(mocks.request).toHaveBeenCalledTimes(1);
+            expect(transaction.scope(preparation.stage)).toBe(true);
+            transaction.validateDocument('root', () => null);
+            transaction.commit();
+            release();
+            const current = repository.getDoc<Document>('root');
+            if (!current) {
+                throw new Error('Expected complete fallback publication');
+            }
+            expect(current.slot.count).toBe(1);
+            expect(Reflect.get(current, 'checkpoint')).toEqual({ records: ['subscriber checkpoint'] });
+            expect(
+                commandSourcePublicationContains(getHeads(current)[0]!, 'new-member', 'new-source', 'new-digest')
+            ).toBe(true);
+        } finally {
+            transaction.abort();
         }
-        preparation.clone();
-        const request = preparation.requestMaterialization;
-        if (!request) {
-            throw new Error('Expected request');
-        }
-        await request(new AbortController().signal);
-        preparation.materialize();
-        expect(mocks.request).toHaveBeenCalledTimes(1);
-        expect(transaction.scope(preparation.stage)).toBe(true);
-        transaction.validateDocument('root', () => null);
-        transaction.commit();
-        release();
-        const current = repository.getDoc<Document>('root');
-        if (!current) {
-            throw new Error('Expected complete fallback publication');
-        }
-        expect(current.slot.count).toBe(1);
-        expect(Reflect.get(current, 'checkpoint')).toEqual({ records: ['subscriber checkpoint'] });
-        expect(commandSourcePublicationContains(getHeads(current)[0]!, 'new-member', 'new-source', 'new-digest')).toBe(
-            true
-        );
     });
 });
