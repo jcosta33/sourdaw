@@ -57,7 +57,11 @@ export type TopologyBatchOutcome =
           outcome: 'applied';
           result: Extract<AudioGraphApplyResult, { application: 'applied' }>;
           commands: readonly AudioGraphCommand[];
-          countInMaps?: Readonly<{ loopEnabled: boolean; admittedBatch: number }>;
+          countInMaps?: Readonly<{
+              loopEnabled: boolean;
+              admittedBatch: number;
+              authoredLoopFramesMatch?: boolean;
+          }>;
       }>
     | Readonly<{ outcome: 'refused'; reason: string }>
     | Readonly<{ outcome: 'unreconciled'; reason: string }>;
@@ -100,12 +104,15 @@ function readCountInMaps(
     carriesMaps: boolean
 ):
     | Readonly<{ outcome: 'none' }>
-    | Readonly<{ outcome: 'ok'; countInMaps: { loopEnabled: boolean; admittedBatch: number } }>
+    | Readonly<{
+          outcome: 'ok';
+          countInMaps: { loopEnabled: boolean; admittedBatch: number; authoredLoopFramesMatch?: boolean };
+      }>
     | Readonly<{ outcome: 'unreconciled'; reason: string }> {
     if (!carriesMaps) {
         return { outcome: 'none' };
     }
-    const { loopEnabled, admittedBatch } = result;
+    const { loopEnabled, admittedBatch, authoredLoopFramesMatch } = result;
     if (
         typeof loopEnabled !== 'boolean' ||
         typeof admittedBatch !== 'number' ||
@@ -114,7 +121,14 @@ function readCountInMaps(
     ) {
         return { outcome: 'unreconciled', reason: 'Native topology did not report its transport maps fence' };
     }
-    return { outcome: 'ok', countInMaps: { loopEnabled, admittedBatch } };
+    const countInMaps: { loopEnabled: boolean; admittedBatch: number; authoredLoopFramesMatch?: boolean } = {
+        loopEnabled,
+        admittedBatch,
+    };
+    if (typeof authoredLoopFramesMatch === 'boolean') {
+        countInMaps.authoredLoopFramesMatch = authoredLoopFramesMatch;
+    }
+    return { outcome: 'ok', countInMaps };
 }
 
 export async function applyTopologyBatch(input: {

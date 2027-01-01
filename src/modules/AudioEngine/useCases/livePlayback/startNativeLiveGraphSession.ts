@@ -483,6 +483,9 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.orphanedBackend?.dispose();
     nativeLiveGraphSession.orphanedBackend = null;
     nativeLiveGraphSession.backend = backend;
+    nativeLiveGraphSession.loopProjection = 'unqualified';
+    nativeLiveGraphSession.preparedLoopHold = false;
+    nativeLiveGraphSession.loopFence = null;
     // Replacing backend/topology in place can outlive a running playhead feed.
     nativeEnginePlayheadFeed.rearmEpoch += 1;
     // A release owed names the replaced session's claims; the topology batch
@@ -509,6 +512,7 @@ async function installRolledSession(input: {
         ...input,
         exclusions: installed.programme.exclusions,
         projectedFlatTempoBpm: installed.programme.flatTempoBpm,
+        tempoReprojectionSafe: installed.programme.tempoReprojectionSafe,
     });
     nativeLiveGraphSession.programmeCarrier = !defersClaim && reboundStripIds.size > 0 && !shadowed;
     nativeLiveGraphSession.auditionOutputSuppressed = nativeLiveGraphSession.auditionOwner !== null;

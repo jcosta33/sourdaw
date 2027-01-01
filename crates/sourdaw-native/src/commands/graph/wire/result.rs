@@ -124,6 +124,14 @@ pub struct GraphApplyResultPayload {
     /// batch carried no `set-transport-maps`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loop_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authored_loop_frames_match: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_fallback: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_fallback_fence: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_continuity_qualified: Option<bool>,
 }
 
 /// One instance an engine start took over, as the caller reads it.
@@ -170,6 +178,10 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 
@@ -225,6 +237,10 @@ impl GraphApplyResultPayload {
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 
@@ -254,6 +270,10 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 
@@ -279,6 +299,10 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 }
