@@ -79,6 +79,7 @@
 import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 
 import {
+    type AudioGraphAddSendCommand,
     type AudioGraphCommand,
     type AudioGraphDeviceChain,
     type AudioGraphStripState,
@@ -125,6 +126,10 @@ export type LiveGraphTopologyInput = Readonly<{
      * is the whole reason the contract carries two.
      */
     soloGatedTrackIds: ReadonlySet<string>;
+    /** Strips whose direct output is muted while keeping send feeders open. */
+    directOutputMutedTrackIds?: ReadonlySet<string>;
+    /** Per-feeder send bus allowlist when solo send-audition is active. */
+    allowedSendBusIdsByTrackId?: ReadonlyMap<string, ReadonlySet<string>>;
     /** A track's VCA group master as a plain multiplier; absent means `1`. */
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
     /**
@@ -159,9 +164,10 @@ function stripState(input: {
     track: Track;
     projectTracks: readonly Track[];
     soloGatedTrackIds: ReadonlySet<string>;
+    directOutputMutedTrackIds?: ReadonlySet<string>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
 }): AudioGraphStripState {
-    const { track, projectTracks, soloGatedTrackIds, vcaMultiplierByTrackId } = input;
+    const { track, projectTracks, soloGatedTrackIds, directOutputMutedTrackIds, vcaMultiplierByTrackId } = input;
     const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
     const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
     const state: {
@@ -170,6 +176,7 @@ function stripState(input: {
         muted: boolean;
         soloGated: boolean;
         soloGateAuthoritative?: boolean;
+        directOutputMuted?: boolean;
         vcaMultiplier: number;
         soloed?: boolean;
         soloSafe?: boolean;
@@ -182,6 +189,9 @@ function stripState(input: {
         soloGateAuthoritative: true,
         vcaMultiplier,
     };
+    if (directOutputMutedTrackIds?.has(track.id)) {
+        state.directOutputMuted = true;
+    }
     if (track.soloed) {
         state.soloed = true;
     }
@@ -229,17 +239,28 @@ function createStripCommand(input: {
  * carries no `add-send` command and a lane automating it receives no writes
  * either.
  */
-function sendCommands(input: { track: Track; busStripIds: ReadonlySet<string> }): AudioGraphCommand[] {
-    const { track, busStripIds } = input;
+function sendCommands(input: {
+    track: Track;
+    busStripIds: ReadonlySet<string>;
+    allowedSendBusIdsByTrackId?: ReadonlyMap<string, ReadonlySet<string>>;
+}): AudioGraphCommand[] {
+    const { track, busStripIds, allowedSendBusIdsByTrackId } = input;
+    const allowedBusIds = allowedSendBusIdsByTrackId?.get(track.id);
     return track.sends
         .filter((send) => busStripIds.has(send.busId))
-        .map((send): AudioGraphCommand => ({
-            kind: 'add-send',
-            trackId: track.id,
-            busId: send.busId,
-            tap: send.preFader ? 'pre-fader' : 'post-fader',
-            level: send.level,
-        }));
+        .map((send): AudioGraphCommand => {
+            const command: AudioGraphAddSendCommand = {
+                kind: 'add-send',
+                trackId: track.id,
+                busId: send.busId,
+                tap: send.preFader ? 'pre-fader' : 'post-fader',
+                level: send.level,
+            };
+            if (allowedBusIds !== undefined && !allowedBusIds.has(send.busId)) {
+                return { ...command, soloGated: true };
+            }
+            return command;
+        });
 }
 
 function routingCommands(input: {
@@ -247,8 +268,9 @@ function routingCommands(input: {
     sendBusStripIds: ReadonlySet<string>;
     routingBusStripIds: ReadonlySet<string>;
     routingTrackStripIds: ReadonlySet<string>;
+    allowedSendBusIdsByTrackId?: ReadonlyMap<string, ReadonlySet<string>>;
 }): AudioGraphCommand[] {
-    const { track, sendBusStripIds, routingBusStripIds, routingTrackStripIds } = input;
+    const { track, sendBusStripIds, routingBusStripIds, routingTrackStripIds, allowedSendBusIdsByTrackId } = input;
     return [
         {
             kind: 'set-track-output',
@@ -259,7 +281,7 @@ function routingCommands(input: {
                 trackStripIds: routingTrackStripIds,
             }),
         },
-        ...sendCommands({ track, busStripIds: sendBusStripIds }),
+        ...sendCommands({ track, busStripIds: sendBusStripIds, allowedSendBusIdsByTrackId }),
     ];
 }
 
@@ -295,6 +317,7 @@ function buildTopologyStrips({
     projectTracks,
     disabledSinks,
     soloGatedTrackIds,
+    directOutputMutedTrackIds,
     vcaMultiplierByTrackId,
     programme,
     carriers,
@@ -303,6 +326,7 @@ function buildTopologyStrips({
     projectTracks: readonly Track[];
     disabledSinks: readonly Track[];
     soloGatedTrackIds: ReadonlySet<string>;
+    directOutputMutedTrackIds?: ReadonlySet<string>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
     programme: LiveGraphProgramme;
     carriers: ReadonlyMap<string, StripCarrier>;
@@ -312,7 +336,13 @@ function buildTopologyStrips({
         ...stripTracks.map((track) =>
             createStripCommand({
                 track,
-                state: stripState({ track, projectTracks, soloGatedTrackIds, vcaMultiplierByTrackId }),
+                state: stripState({
+                    track,
+                    projectTracks,
+                    soloGatedTrackIds,
+                    directOutputMutedTrackIds,
+                    vcaMultiplierByTrackId,
+                }),
                 programme,
                 carriers,
             })
@@ -327,12 +357,14 @@ function buildTopologyRoutes({
     sendBusStripIds,
     routingBusIds,
     routingTrackIds,
+    allowedSendBusIdsByTrackId,
 }: {
     stripTracks: readonly Track[];
     disabledSinks: readonly Track[];
     sendBusStripIds: ReadonlySet<string>;
     routingBusIds: ReadonlySet<string>;
     routingTrackIds: ReadonlySet<string>;
+    allowedSendBusIdsByTrackId?: ReadonlyMap<string, ReadonlySet<string>>;
 }): readonly AudioGraphCommand[] {
     return [
         ...stripTracks.flatMap((track) =>
@@ -341,6 +373,7 @@ function buildTopologyRoutes({
                 sendBusStripIds,
                 routingBusStripIds: routingBusIds,
                 routingTrackStripIds: routingTrackIds,
+                allowedSendBusIdsByTrackId,
             })
         ),
         ...disabledSinks.map((sink): AudioGraphCommand => ({
@@ -356,6 +389,8 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         stripTracks,
         projectTracks,
         soloGatedTrackIds,
+        directOutputMutedTrackIds,
+        allowedSendBusIdsByTrackId,
         vcaMultiplierByTrackId,
         attachedInstanceIds,
         transport,
@@ -389,6 +424,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         projectTracks,
         disabledSinks,
         soloGatedTrackIds,
+        directOutputMutedTrackIds,
         vcaMultiplierByTrackId,
         programme,
         carriers,
@@ -399,6 +435,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         sendBusStripIds: busStripIds,
         routingBusIds,
         routingTrackIds,
+        allowedSendBusIdsByTrackId,
     });
     const inputMonitors: AudioGraphCommand[] = [];
     if (monitor === 'audible') {

@@ -44,6 +44,12 @@ pub(in crate::commands::graph) struct MappingContext<'a> {
     pub(in crate::commands::graph) touched: &'a mut Vec<String>,
 }
 
+pub(in crate::commands::graph) struct MapAccumulators<'a> {
+    pub(in crate::commands::graph) budgets: &'a mut QueueBudgets,
+    pub(in crate::commands::graph) touched: &'a mut Vec<String>,
+    pub(in crate::commands::graph) transport_applied: &'a mut Option<TransportMapsApplied>,
+}
+
 #[allow(clippy::too_many_lines)]
 pub(in crate::commands::graph) fn map_command(
     command: &GraphCommandPayload,
@@ -51,9 +57,7 @@ pub(in crate::commands::graph) fn map_command(
     samples: &TimelineSamplePool,
     timeline_lease: Option<&str>,
     env: MapEnv<'_>,
-    budgets: &mut QueueBudgets,
-    touched: &mut Vec<String>,
-    transport_applied: &mut Option<TransportMapsApplied>,
+    accumulators: MapAccumulators<'_>,
 ) -> Result<(), GraphRefusal> {
     let MapEnv {
         sample_rate,
@@ -62,6 +66,11 @@ pub(in crate::commands::graph) fn map_command(
         levain_banks,
         ops,
     } = env;
+    let MapAccumulators {
+        budgets,
+        touched,
+        transport_applied,
+    } = accumulators;
     match command {
         GraphCommandPayload::CreateTrackStrip {
             track_id,
@@ -184,7 +193,8 @@ pub(in crate::commands::graph) fn map_command(
             bus_id,
             tap,
             level,
-        } => routing::add_send(registry, ops, track_id, bus_id, tap, level),
+            solo_gated,
+        } => routing::add_send(registry, ops, track_id, bus_id, tap, level, solo_gated),
         GraphCommandPayload::RemoveSend { track_id, bus_id } => {
             routing::remove_send(registry, ops, track_id, bus_id)
         }

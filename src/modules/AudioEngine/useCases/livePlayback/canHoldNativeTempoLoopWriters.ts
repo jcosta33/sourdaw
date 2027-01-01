@@ -35,44 +35,57 @@ function hasAutomationTargets(pass: NonNullable<typeof nativeLiveAutomationWrite
         pass.targets.length > 0 ||
         (pass.loopTargets?.length ?? 0) > 0 ||
         pass.inputs.inheritedHolds.length > 0 ||
-        (pass.inputs.inheritedStripControls?.length ?? 0) > 0
+        (pass.inputs.inheritedStripControls?.length ?? 0) > 0 ||
+        (pass.inputs.inheritedSendSoloGates?.length ?? 0) > 0
     );
 }
 
-function hasPendingAutomationTargets(
-    inputs: NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs'],
-    pending: NonNullable<NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs']['pending']>
-): boolean {
+type WriterInputs = NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs'];
+type PendingProjection = NonNullable<WriterInputs['pending']>;
+type StripValue = WriterInputs['strips'] extends ReadonlyMap<string, infer V> ? V : never;
+
+function hasPendingAutomationTargets(inputs: WriterInputs, pending: PendingProjection): boolean {
     return (
         pending.reference.length > 0 ||
         (pending.loop?.length ?? 0) > 0 ||
         pending.strips.size !== inputs.strips.size ||
-        pending.sendLevels.size !== inputs.sendLevels.size
+        pending.sendLevels.size !== inputs.sendLevels.size ||
+        (pending.sendSoloGates?.size ?? 0) !== (inputs.sendSoloGates?.size ?? 0)
     );
 }
 
-function pendingAutomationChanged(
-    inputs: NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs'],
-    pending: NonNullable<NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs']['pending']>
-): boolean {
-    for (const [id, value] of pending.strips) {
-        const previous = inputs.strips.get(id);
-        if (
-            !previous ||
-            previous.multiplier !== value.multiplier ||
-            previous.gain !== value.gain ||
-            previous.muted !== value.muted ||
-            previous.soloGated !== value.soloGated
-        ) {
-            return true;
-        }
-    }
+function stripValuesDiffer(previous: StripValue, value: StripValue): boolean {
+    return (
+        previous.multiplier !== value.multiplier ||
+        previous.gain !== value.gain ||
+        previous.muted !== value.muted ||
+        previous.soloGated !== value.soloGated ||
+        Boolean(previous.directOutputMuted) !== Boolean(value.directOutputMuted)
+    );
+}
+
+function pendingSendsChanged(inputs: WriterInputs, pending: PendingProjection): boolean {
     for (const [send, level] of pending.sendLevels) {
         if (inputs.sendLevels.get(send) !== level) {
             return true;
         }
     }
+    for (const [send, gated] of pending.sendSoloGates ?? []) {
+        if ((inputs.sendSoloGates?.get(send) ?? false) !== gated) {
+            return true;
+        }
+    }
     return false;
+}
+
+function pendingAutomationChanged(inputs: WriterInputs, pending: PendingProjection): boolean {
+    for (const [id, value] of pending.strips) {
+        const previous = inputs.strips.get(id);
+        if (!previous || stripValuesDiffer(previous, value)) {
+            return true;
+        }
+    }
+    return pendingSendsChanged(inputs, pending);
 }
 
 function hasNativeAudioCarrier(tracks: readonly Track[]): boolean {

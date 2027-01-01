@@ -26,3 +26,20 @@ export type AutomationPointSnapshot = {
  * gesture behaviour.
  */
 export type AutomationRecordingPolicy = 'suppressed';
+
+export type AutomationWritePassCompSnapshot = {
+    readonly editId: string;
+    readonly editPoints: readonly AutomationPointSnapshot[];
+    readonly passes: ReadonlyArray<{
+        readonly id: string;
+        readonly kind: 'original' | 'recorded';
+        readonly startBeat: number;
+        readonly endBeat: number;
+        readonly points: readonly AutomationPointSnapshot[];
+    }>;
+    readonly selection: ReadonlyArray<{
+        readonly passId: string;
+        readonly startBeat: number;
+        readonly endBeat: number;
+    }>;
+};

@@ -1,3 +1,4 @@
+import { setTrackVcaMultiplier as engineSetTrackVcaMultiplier } from '#/modules/AudioEngine/useCases';
 import { captureAutomationRecordingRollback } from '#/modules/Automation/useCases';
 import {
     assessLevelResolution,
@@ -78,13 +79,47 @@ export const handleSetTrackGain = createHandler<'setTrackGain'>({
         const assessment = assessRequest(action, context);
         return assessment.admitted ? null : assessment.reason;
     },
+    previewExecution: 'unsupported-external',
+    requiresAbortCompensation: false,
     // A suppressed edit cannot reach the recording maps, so snapshotting and
     // restoring them on abort would only be able to discard a pass some other
     // writer legitimately owns.
-    prepareAbort: (action) =>
-        action.payload.automationRecordingPolicy === 'suppressed'
-            ? () => undefined
-            : captureAutomationRecordingRollback(),
+    prepareAbort: (action) => {
+        const tracks = getTrackStoreState()?.tracks ?? [];
+        const track = tracks.find((candidate) => candidate.id === action.payload.trackId);
+        let vcaMemberIds: string[] | null = null;
+        let priorMultiplier = 1;
+        let priorGain: number | undefined;
+        if (track?.kind === 'vca') {
+            vcaMemberIds = tracks
+                .filter((member) => member.kind !== 'vca' && member.vcaGroupId === action.payload.trackId)
+                .map((member) => member.id);
+            if (!track.disabled) {
+                priorMultiplier = clampTrackGain(track.gain);
+            }
+        } else {
+            priorGain = track?.gain;
+        }
+        let rollbackRecording: (() => void) | null = null;
+        if (action.payload.automationRecordingPolicy !== 'suppressed') {
+            rollbackRecording = captureAutomationRecordingRollback();
+        }
+        return () => {
+            try {
+                if (vcaMemberIds !== null) {
+                    for (const memberId of vcaMemberIds) {
+                        engineSetTrackVcaMultiplier(memberId, priorMultiplier);
+                    }
+                } else if (priorGain !== undefined) {
+                    setTrackGain(action.payload.trackId, priorGain, true, {
+                        automationRecordingPolicy: 'suppressed',
+                    });
+                }
+            } finally {
+                rollbackRecording?.();
+            }
+        };
+    },
     execute: (action) => {
         const currentGain = storedGain(action.payload.trackId);
         if (currentGain === undefined || currentGain !== action.payload.expectedGain) {

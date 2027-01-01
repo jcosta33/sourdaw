@@ -1,73 +1,86 @@
-import { render, screen, act, createEvent, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
-import { canvasFont } from '#/utils/UI/canvasFont';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DEFAULT_A4_REFERENCE_HZ, MAX_A4_REFERENCE_HZ, MIN_A4_REFERENCE_HZ } from '../../../models/A4Reference';
 import { getTunerState } from '../../../stores/tunerStore';
 import { importTuningScale } from '../../../useCases/importTuningScale';
-import { setA4Reference } from '../../../useCases/setA4Reference';
 import { TunerPanel } from '../TunerPanel';
 
-// Shared sentinels — hoisted so both store mocks and the useStoreSelector mock
-// close over the SAME store references, letting the selector mock branch on
-// identity.
-const { TUNER_STORE_SENTINEL, TRACK_STORE_SENTINEL, fixtureInstances, fixtureState, fixtureTrackState, knobProps } =
-    vi.hoisted(() => {
-        const fixtureState: {
-            noteName: string;
-            octave: number;
-            cents: number;
-            confidence: number;
-            active: boolean;
-            mode: 'needle' | 'strobe' | 'poly';
-            frequency: number;
-            scaleName?: string;
-            polyStrings: { active: boolean; cents: number; confidence: number }[];
-        } = {
-            noteName: 'A',
-            octave: 4,
-            cents: 0,
-            confidence: 0.95,
-            active: true,
-            mode: 'needle',
-            frequency: 440,
-            polyStrings: [],
-        };
-        // Fixture record the tunerStore subscription resolves against. The
-        // component selects `instances[deviceId]`, so the mock runs the real
-        // selector against this record rather than returning a flat fixture.
-        const fixtureInstances: Record<string, typeof fixtureState> = { 'device-123': fixtureState };
-        // Authoritative project row for the same device. The stored reference is
-        // 432 Hz — deliberately NOT the descriptor default — so a panel reading
-        // its fallback instead of the device row shows 440 and reds.
-        const fixtureTrackState: {
-            tracks: { id: string; devices: { id: string; parameterValues: Record<string, number> }[] }[];
-        } = {
-            tracks: [
-                {
-                    id: 'track-1',
-                    devices: [{ id: 'device-123', parameterValues: { a4_hz: 432 } }],
-                },
-            ],
-        };
-        return {
-            TUNER_STORE_SENTINEL: { name: 'tunerStore' },
-            TRACK_STORE_SENTINEL: { name: 'trackStore' },
-            fixtureState,
-            fixtureInstances,
-            fixtureTrackState,
-            knobProps: { last: null as { min: number; max: number; defaultValue: number; value: number } | null },
-        };
-    });
+const {
+    TUNER_STORE_SENTINEL,
+    TRACK_STORE_SENTINEL,
+    fixtureInstances,
+    fixtureState,
+    fixtureTrackState,
+    knobProps,
+    a4ControlMocks,
+} = vi.hoisted(() => {
+    const fixtureState: {
+        noteName: string;
+        octave: number;
+        cents: number;
+        confidence: number;
+        active: boolean;
+        mode: 'needle' | 'strobe' | 'poly';
+        frequency: number;
+        scaleName?: string;
+        polyStrings: { active: boolean; cents: number; confidence: number }[];
+    } = {
+        noteName: 'A',
+        octave: 4,
+        cents: 0,
+        confidence: 0.95,
+        active: true,
+        mode: 'needle',
+        frequency: 440,
+        polyStrings: [],
+    };
+    const fixtureInstances: Record<string, typeof fixtureState> = { 'device-123': fixtureState };
+    const fixtureTrackState: {
+        tracks: { id: string; devices: { id: string; parameterValues: Record<string, number> }[] }[];
+    } = {
+        tracks: [
+            {
+                id: 'track-1',
+                devices: [{ id: 'device-123', parameterValues: { a4_hz: 432 } }],
+            },
+        ],
+    };
+    const a4ControlMocks = {
+        connect: vi.fn(() => vi.fn()),
+        change: vi.fn<(hz: number, isTransient?: boolean) => void>(),
+        cancel: vi.fn(),
+        gestureAuthority: {
+            acquire: vi.fn(() => 1),
+            isCurrent: vi.fn(() => true),
+        },
+    };
+    return {
+        TUNER_STORE_SENTINEL: { name: 'tunerStore' },
+        TRACK_STORE_SENTINEL: { name: 'trackStore' },
+        fixtureState,
+        fixtureInstances,
+        fixtureTrackState,
+        knobProps: {
+            last: null as {
+                min: number;
+                max: number;
+                defaultValue: number;
+                value: number;
+                arcOrigin?: number;
+                arcColor?: string;
+                size?: string;
+                gestureAuthority?: GestureAuthority;
+            } | null,
+        },
+        a4ControlMocks,
+    };
+});
 
-// Mock the selector subscription. Branch on the store argument: the tunerStore
-// sentinel resolves against `fixtureInstances`, the trackStore sentinel against
-// the project fixture. A subscription to any other store is a test bug —
-// surface it loudly instead of silently feeding one of the two fixtures (which
-// would mask a wrong-store subscription).
 vi.mock('#/infra/store/useStoreSelector', () => ({
     useStoreSelector: vi.fn((store: unknown, selector: (state: unknown) => unknown) => {
         if (store === TUNER_STORE_SENTINEL) {
@@ -93,24 +106,25 @@ vi.mock('../../../useCases/setDisplayMode', () => ({
     setDisplayMode: vi.fn<(...args: unknown[]) => unknown>(),
 }));
 
-vi.mock('../../../useCases/setA4Reference', () => ({
-    setA4Reference: vi.fn<(...args: unknown[]) => unknown>(),
+vi.mock('../../../useCases/createA4ReferenceControl', () => ({
+    createA4ReferenceControl: vi.fn((_deviceId: string, show: (value: number | undefined) => void) => ({
+        connect: a4ControlMocks.connect,
+        gestureAuthority: a4ControlMocks.gestureAuthority,
+        change: (hz: number, isTransient?: boolean) => {
+            a4ControlMocks.change(hz, isTransient);
+            show(isTransient ? hz : undefined);
+        },
+        cancel: () => {
+            a4ControlMocks.cancel();
+            show(undefined);
+        },
+    })),
 }));
 
 vi.mock('../../../useCases/importTuningScale', () => ({
     importTuningScale: vi.fn(),
 }));
 
-// Models the real `RotaryKnob` contract, which is a *two*-argument callback:
-// every pointer-move that crosses a step calls `onChange(value, true)` and
-// release calls it once more with `false`. A single-argument double could not
-// express the difference between a preview and a commit, so no assertion here
-// could see it. `data-testid="rotary-knob"` is the move,
-// `rotary-knob-release` is the release.
-//
-// `type="number"` rather than `range`: jsdom sanitizes a range input's value
-// against its default 0..100 bounds, which would clamp every Hz reading this
-// panel drives to 100 and make the routing assertions meaningless.
 vi.mock('#/components/daw/RotaryKnob', () => ({
     RotaryKnob: ({
         value,
@@ -118,6 +132,11 @@ vi.mock('#/components/daw/RotaryKnob', () => ({
         min,
         max,
         defaultValue,
+        arcOrigin,
+        arcColor,
+        size,
+        gestureAuthority,
+        onGestureCancel,
         'aria-label': ariaLabel,
     }: {
         value: number;
@@ -125,9 +144,23 @@ vi.mock('#/components/daw/RotaryKnob', () => ({
         min: number;
         max: number;
         defaultValue: number;
+        arcOrigin?: number;
+        arcColor?: string;
+        size?: string;
+        gestureAuthority?: GestureAuthority;
+        onGestureCancel?: () => void;
         'aria-label'?: string;
     }) => {
-        knobProps.last = { min, max, defaultValue, value };
+        knobProps.last = {
+            min,
+            max,
+            defaultValue,
+            value,
+            arcOrigin,
+            arcColor,
+            size,
+            gestureAuthority,
+        };
         return (
             <>
                 <input
@@ -140,6 +173,9 @@ vi.mock('#/components/daw/RotaryKnob', () => ({
                 <button type="button" data-testid="rotary-knob-release" onClick={() => onChange(value, false)}>
                     release
                 </button>
+                <button type="button" data-testid="rotary-knob-cancel" onClick={() => onGestureCancel?.()}>
+                    cancel
+                </button>
             </>
         );
     },
@@ -147,6 +183,12 @@ vi.mock('#/components/daw/RotaryKnob', () => ({
 
 describe('TunerPanel', () => {
     const mockDeviceId = 'device-123';
+
+    function queryNoteReadout(note: string): HTMLElement | null {
+        return screen.queryByText(
+            (_, element) => element?.tagName.toLowerCase() === 'text' && element.textContent === note
+        );
+    }
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -156,20 +198,10 @@ describe('TunerPanel', () => {
         fixtureState.mode = 'needle';
         fixtureState.active = true;
         fixtureState.cents = 0;
+        fixtureState.noteName = 'A';
+        fixtureState.octave = 4;
+        fixtureState.polyStrings = [];
     });
-
-    function renderPagingViewport(scrollHeight = 400) {
-        render(<TunerPanel deviceId={mockDeviceId} />);
-        const viewport = screen.getByRole('region', { name: 'Tuner display and settings' });
-        const scrollBy = vi.fn<(options: ScrollToOptions) => void>();
-        Object.defineProperties(viewport, {
-            clientHeight: { value: 100 },
-            scrollHeight: { value: scrollHeight },
-            scrollBy: { value: scrollBy },
-        });
-        viewport.focus();
-        return { viewport, scrollBy };
-    }
 
     it('reads its waiting-for-signal font from the app sans token on every frame', () => {
         document.documentElement.style.setProperty('--font-sans', 'Made Up Sans');
@@ -207,60 +239,15 @@ describe('TunerPanel', () => {
 
     it('should render without crashing', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByRole('region', { name: 'Scoring tuner panel' })).toBeInTheDocument();
+        expect(screen.getByRole('tabpanel')).toBeInTheDocument();
     });
 
-    it('offers a keyboard-focusable display and settings region', () => {
+    it('should render display mode tabs', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        const panel = screen.getByRole('region', { name: 'Tuner display and settings' });
-        panel.focus();
-        expect(panel).toHaveFocus();
-    });
-
-    it.each([
-        { key: 'PageDown', offset: 100 },
-        { key: 'PageUp', offset: -100 },
-    ])('scrolls one visible page immediately on $key', ({ key, offset }) => {
-        const { viewport, scrollBy } = renderPagingViewport();
-        const keydown = createEvent.keyDown(viewport, { key, cancelable: true });
-
-        fireEvent(viewport, keydown);
-
-        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: offset, behavior: 'instant' });
-        expect(keydown.defaultPrevented).toBe(true);
-    });
-
-    it.each([
-        { label: 'paging without overflow', scrollHeight: 100, key: 'PageDown', shiftKey: false },
-        { label: 'modified paging', scrollHeight: 400, key: 'PageDown', shiftKey: true },
-        { label: 'line scrolling', scrollHeight: 400, key: 'ArrowDown', shiftKey: false },
-    ])('leaves $label to the browser', ({ scrollHeight, key, shiftKey }) => {
-        const { viewport, scrollBy } = renderPagingViewport(scrollHeight);
-        const keydown = createEvent.keyDown(viewport, { key, shiftKey, cancelable: true });
-
-        fireEvent(viewport, keydown);
-
-        expect(scrollBy).not.toHaveBeenCalled();
-        expect(keydown.defaultPrevented).toBe(false);
-    });
-
-    it('leaves paging alone when the import button has focus', () => {
-        const { scrollBy } = renderPagingViewport();
-        const importButton = screen.getByRole('button', { name: 'Import Scale (.scl, .tun)' });
-        importButton.focus();
-        const keydown = createEvent.keyDown(importButton, { key: 'PageDown', cancelable: true });
-
-        fireEvent(importButton, keydown);
-
-        expect(scrollBy).not.toHaveBeenCalled();
-        expect(keydown.defaultPrevented).toBe(false);
-    });
-
-    it('should render display mode buttons', () => {
-        render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('Needle')).toBeInTheDocument();
-        expect(screen.getByText('Strobe')).toBeInTheDocument();
-        expect(screen.getByText('Poly')).toBeInTheDocument();
+        expect(screen.getByRole('tablist', { name: 'Display mode' })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Needle' })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Strobe' })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Poly' })).toBeInTheDocument();
     });
 
     it('should render reference section with knob', () => {
@@ -269,9 +256,6 @@ describe('TunerPanel', () => {
         expect(screen.getByRole('spinbutton', { name: 'Concert A reference' })).toBeInTheDocument();
     });
 
-    // The reference readout is the device's stored `a4_hz` — the same row the
-    // engine is fed — not a panel-local mirror. The fixture stores 432 while the
-    // descriptor default is 440, so reading the wrong source shows 440.
     it('reads the reference off the device parameter row, not the descriptor default', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
@@ -279,8 +263,6 @@ describe('TunerPanel', () => {
         expect(screen.queryByText(`${DEFAULT_A4_REFERENCE_HZ} Hz`)).not.toBeInTheDocument();
     });
 
-    // A device with no row in the project falls back to the descriptor default
-    // rather than to another device's reading.
     it('falls back to the descriptor default for a device absent from the project', () => {
         render(<TunerPanel deviceId="missing-device" />);
 
@@ -288,23 +270,14 @@ describe('TunerPanel', () => {
         expect(screen.queryByText('432 Hz')).not.toBeInTheDocument();
     });
 
-    // Moving the knob has to reach `setA4Reference`, which is the only path to
-    // the DSP's `a4_hz`. Whole Hz: the descriptor is continuous, so the panel is
-    // what quantises, and a fractional reading would land in the project file.
-    // A move is transient — it previews, it does not commit.
-    it('routes a knob move to setA4Reference as a transient whole number of hertz', () => {
+    it('routes a knob move to createA4ReferenceControl as a transient whole number of hertz', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
         fireEvent.change(screen.getByTestId('rotary-knob'), { target: { value: '415.6' } });
 
-        expect(setA4Reference).toHaveBeenCalledWith(mockDeviceId, 416, true);
+        expect(a4ControlMocks.change).toHaveBeenCalledWith(416, true);
     });
 
-    // The gesture, not the pointer-move, is the edit. A sweep from the stored
-    // 432 Hz down to 415 crosses three sampled steps here; every one of them
-    // must arrive transient, and exactly one commit may follow on release. The
-    // committed value is the last one dragged to (415), not the value the device
-    // row still holds.
     it('commits a drag once, on release, and previews every move before it', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
@@ -314,20 +287,15 @@ describe('TunerPanel', () => {
         }
         fireEvent.click(screen.getByTestId('rotary-knob-release'));
 
-        const calls = vi.mocked(setA4Reference).mock.calls;
-        expect(calls).toEqual([
-            [mockDeviceId, 428, true],
-            [mockDeviceId, 421, true],
-            [mockDeviceId, 415, true],
-            [mockDeviceId, 415, false],
+        expect(a4ControlMocks.change.mock.calls).toEqual([
+            [428, true],
+            [421, true],
+            [415, true],
+            [415, false],
         ]);
-        expect(calls.filter((call) => call[2] === false)).toHaveLength(1);
+        expect(a4ControlMocks.change.mock.calls.filter((call) => call[1] === false)).toHaveLength(1);
     });
 
-    // The reference readout follows the drag. The transient half of
-    // `setA4Reference` writes the engine and not the project, so the device row
-    // sits at 432 for the whole gesture — without the local preview the panel
-    // would claim 432 while the engine is already tuning to 415.
     it('shows the dragged reference while the gesture is still transient', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
@@ -337,10 +305,6 @@ describe('TunerPanel', () => {
         expect(screen.queryByText('432 Hz')).not.toBeInTheDocument();
     });
 
-    // Release hands the readout back to the authoritative device row. The
-    // fixture row never moves (the action is mocked), so the panel must fall
-    // back to 432 rather than keeping the preview alive — a preview that
-    // outlived its gesture would mask an undo or a peer edit.
     it('hands the readout back to the device row once the gesture commits', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
@@ -351,9 +315,19 @@ describe('TunerPanel', () => {
         expect(screen.queryByText('415 Hz')).not.toBeInTheDocument();
     });
 
-    // The knob's sweep is the descriptor's declared range. A wider sweep would
-    // offer readings the write door silently pins.
-    it('sweeps the declared reference range', () => {
+    it('cancels the A4 gesture and clears preview when RotaryKnob triggers onGestureCancel', () => {
+        render(<TunerPanel deviceId={mockDeviceId} />);
+
+        fireEvent.change(screen.getByTestId('rotary-knob'), { target: { value: '415' } });
+        expect(screen.getAllByText('415 Hz').length).toBeGreaterThan(0);
+
+        fireEvent.click(screen.getByTestId('rotary-knob-cancel'));
+
+        expect(a4ControlMocks.cancel).toHaveBeenCalledOnce();
+        expect(screen.getAllByText('432 Hz').length).toBeGreaterThan(0);
+    });
+
+    it('sweeps the declared reference range and anchors the arc at 440 Hz', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
         expect(knobProps.last).toEqual({
@@ -361,74 +335,56 @@ describe('TunerPanel', () => {
             max: MAX_A4_REFERENCE_HZ,
             defaultValue: DEFAULT_A4_REFERENCE_HZ,
             value: 432,
+            arcOrigin: DEFAULT_A4_REFERENCE_HZ,
+            arcColor: 'var(--color-device-scoring)',
+            size: 'panel-lg',
+            gestureAuthority: a4ControlMocks.gestureAuthority,
         });
     });
 
-    it('should display current note when active', () => {
+    it('displays note, cents, frequency, target frequency, confidence, and Tracking when active', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('A4')).toBeInTheDocument();
+        expect(screen.getByText('Tracking')).toBeInTheDocument();
+        expect(queryNoteReadout('A4')).toBeInTheDocument();
+        expect(screen.getByText('+0.0 ct')).toBeInTheDocument();
+        expect(screen.getByText('440.0 Hz', { exact: false, selector: 'text' })).toBeInTheDocument();
+        expect(screen.getByText('target 440.0 Hz')).toBeInTheDocument();
+        expect(screen.getByText('Confidence 95%')).toBeInTheDocument();
     });
 
-    it('shows frequency and confidence in the pitch readout', () => {
+    it('formats negative cents with Unicode minus and computes target Hz', () => {
+        fixtureState.frequency = 110.6;
+        fixtureState.cents = -5.6;
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('+0.0¢')).toBeInTheDocument();
-        expect(screen.getByText('Pitch')).toBeInTheDocument();
-        expect(screen.getByText('440.0 Hz')).toBeInTheDocument();
-        expect(screen.getByText('Confidence')).toBeInTheDocument();
-    });
 
-    it('should display cents value', () => {
-        render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getAllByText(/\+?0\.0/).length).toBeGreaterThan(0);
+        expect(screen.getByText('−5.6 ct')).toBeInTheDocument();
+        expect(screen.getByText(/110\.6 Hz/)).toBeInTheDocument();
+        expect(screen.getByText('target 111.0 Hz')).toBeInTheDocument();
     });
 
     it.each([
-        {
-            state: 'inactive',
-            active: false,
-            cents: 0,
-            toneClass: 'text-text-secondary',
-            note: 'Waiting for pitch',
-            expectedReadoutText: 'Waiting for pitch',
-        },
-        {
-            state: 'in-tune',
-            active: true,
-            cents: 0,
-            toneClass: 'text-[var(--color-accent-mint)]',
-            note: 'A4',
-            expectedReadoutText: '+0.0¢',
-        },
-        {
-            state: 'warning',
-            active: true,
-            cents: 6,
-            toneClass: 'text-[var(--color-state-warning)]',
-            note: 'A4',
-            expectedReadoutText: '+6.0¢',
-        },
-        {
-            state: 'danger',
-            active: true,
-            cents: -18,
-            toneClass: 'text-[var(--color-state-danger)]',
-            note: 'A4',
-            expectedReadoutText: '-18.0¢',
-        },
-    ])(
-        'routes both main readouts to the $state tone color',
-        ({ active, cents, toneClass, note, expectedReadoutText }) => {
-            fixtureState.active = active;
-            fixtureState.cents = cents;
-            render(<TunerPanel deviceId={mockDeviceId} />);
+        { cents: 0, expectedText: '+0.0 ct', expectedFill: 'var(--color-device-scoring)' },
+        { cents: 6, expectedText: '+6.0 ct', expectedFill: 'var(--color-part-amber)' },
+        { cents: -18, expectedText: '−18.0 ct', expectedFill: 'var(--color-part-red)' },
+    ])('colors the hub cents readout $expectedText using $expectedFill', ({ cents, expectedText, expectedFill }) => {
+        fixtureState.active = true;
+        fixtureState.cents = cents;
+        render(<TunerPanel deviceId={mockDeviceId} />);
 
-            const noteReadout = screen.getByText(note, { selector: 'dd, dd span' });
-            const readout = screen.getByText('Pitch status').nextElementSibling;
-            expect(noteReadout.closest('dd')).toBe(readout);
-            expect(readout).toHaveClass(toneClass);
-            expect(readout).toHaveTextContent(expectedReadoutText);
-        }
-    );
+        const centsReadout = screen.getByText(expectedText);
+        expect(centsReadout).toHaveAttribute('fill', expectedFill);
+    });
+
+    it('shows Waiting for pitch in the header and hub when inactive', () => {
+        fixtureState.active = false;
+        fixtureState.confidence = 0;
+        render(<TunerPanel deviceId={mockDeviceId} />);
+
+        expect(screen.getAllByText('Waiting for pitch')).toHaveLength(3);
+        expect(screen.getByText('Confidence 0%')).toBeInTheDocument();
+        expect(queryNoteReadout('A4')).not.toBeInTheDocument();
+        expect(screen.queryByText(/target /)).not.toBeInTheDocument();
+    });
 
     it.each([
         { confidence: Math.fround(0.3), frequency: 440, cents: 4 },
@@ -441,9 +397,10 @@ describe('TunerPanel', () => {
         fixtureState.frequency = frequency;
         fixtureState.cents = cents;
         const view = render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('Pitch status').nextElementSibling).toHaveTextContent('Pitch uncertain');
-        expect(screen.queryByText('A4')).not.toBeInTheDocument();
-        expect(screen.queryByText('440.0 Hz')).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Pitch uncertain');
+        expect(screen.getAllByText('Waiting for pitch')).toHaveLength(2);
+        expect(queryNoteReadout('A4')).not.toBeInTheDocument();
+        expect(screen.queryByText(/440\.0 Hz/)).not.toBeInTheDocument();
         view.unmount();
         fixtureState.frequency = 440;
     });
@@ -451,15 +408,15 @@ describe('TunerPanel', () => {
     it('shows an em dash for non-finite confidence', () => {
         fixtureState.confidence = Number.NaN;
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('Confidence').nextElementSibling).toHaveTextContent('—');
+        expect(screen.getByText('Confidence —')).toBeInTheDocument();
     });
 
-    it('hides the needle tip when confidence falls to the detector floor', () => {
+    it('hides the needle when confidence falls to the detector floor', () => {
         const context = document.createElement('canvas').getContext('2d');
         if (!context) {
             throw new Error('Canvas test context unavailable');
         }
-        const arc = vi.spyOn(context, 'arc');
+        const stroke = vi.spyOn(context, 'stroke');
         const frames: FrameRequestCallback[] = [];
         const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
             frames.push(callback);
@@ -467,19 +424,20 @@ describe('TunerPanel', () => {
         });
         try {
             const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            const draw = frames[0];
+            const draw = frames.at(-1);
             if (!draw) {
                 throw new Error('Needle frame missing');
             }
+            stroke.mockClear();
             draw(0);
-            expect(arc.mock.calls.some(([, , radius]) => radius === 3)).toBe(true);
-            arc.mockClear();
+            expect(stroke).toHaveBeenCalledTimes(2);
+            stroke.mockClear();
             fixtureState.confidence = Math.fround(0.3);
             view.rerender(<TunerPanel deviceId={mockDeviceId} />);
             draw(16);
-            expect(arc.mock.calls.some(([, , radius]) => radius === 3)).toBe(false);
+            expect(stroke).not.toHaveBeenCalled();
         } finally {
-            arc.mockRestore();
+            stroke.mockRestore();
             raf.mockRestore();
         }
     });
@@ -487,59 +445,40 @@ describe('TunerPanel', () => {
     it('accepts confidence just above the detector floor', () => {
         fixtureState.confidence = Math.fround(0.30000004);
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('A4')).toBeInTheDocument();
-        expect(screen.getByText('440.0 Hz')).toBeInTheDocument();
+        expect(queryNoteReadout('A4')).toBeInTheDocument();
+        expect(screen.getByText('440.0 Hz', { exact: false, selector: 'text' })).toBeInTheDocument();
     });
 
-    it('should display confidence value', () => {
-        render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('95%')).toBeInTheDocument();
-    });
-
-    // Clamp confidence to [0,1] before display so an out-of-range worklet value
-    // cannot render the confidence readout above 100% (or below 0%).
     it('clamps an above-range confidence to 100% on the confidence readout', () => {
         fixtureState.confidence = 1.2;
-        try {
-            render(<TunerPanel deviceId={mockDeviceId} />);
-            expect(screen.getByText('100%')).toBeInTheDocument();
-            expect(screen.queryByText('120%')).not.toBeInTheDocument();
-        } finally {
-            fixtureState.confidence = 0.95;
-        }
+        render(<TunerPanel deviceId={mockDeviceId} />);
+        expect(screen.getByText('Confidence 100%')).toBeInTheDocument();
+        expect(screen.queryByText('Confidence 120%')).not.toBeInTheDocument();
     });
 
     it('clamps a below-range confidence to 0% on the confidence readout', () => {
         fixtureState.confidence = -0.5;
-        try {
-            render(<TunerPanel deviceId={mockDeviceId} />);
-            expect(screen.getByText('0%')).toBeInTheDocument();
-            expect(screen.queryByText('-50%')).not.toBeInTheDocument();
-        } finally {
-            fixtureState.confidence = 0.95;
-        }
-    });
-
-    it('should render guide section', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('Guide')).toBeInTheDocument();
-        expect(screen.getByText('Tight zone')).toBeInTheDocument();
-        expect(screen.getByText('Usable zone')).toBeInTheDocument();
+        expect(screen.getByText('Confidence 0%')).toBeInTheDocument();
+        expect(screen.queryByText('Confidence -50%')).not.toBeInTheDocument();
     });
 
-    // Subscribe to this device's instance only, not the whole record.
+    it('should render guide legend', () => {
+        render(<TunerPanel deviceId={mockDeviceId} />);
+        expect(screen.getByText('Tight zone')).toBeInTheDocument();
+        expect(screen.getByText('±2 ct')).toBeInTheDocument();
+        expect(screen.getByText('Usable zone')).toBeInTheDocument();
+        expect(screen.getByText('±10 ct')).toBeInTheDocument();
+    });
+
     it('selects only this device instance from the tuner store', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
         const [storeArg, selector] = vi.mocked(useStoreSelector).mock.calls[0]!;
-        // The store identity is the tunerStore sentinel, and the selector narrows
-        // to instances[deviceId].
         expect(storeArg).toBe(TUNER_STORE_SENTINEL);
         expect(selector(fixtureInstances)).toBe(fixtureInstances[mockDeviceId]);
     });
 
-    // An unknown device falls back through getTunerState rather than re-rendering
-    // the whole panel set; the selector must not return another device.
     it('falls back to getTunerState for a device absent from the record', () => {
         render(<TunerPanel deviceId="missing-device" />);
 
@@ -551,414 +490,26 @@ describe('TunerPanel', () => {
         expect(selected).not.toBe(fixtureInstances[mockDeviceId]);
     });
 
-    // The three mode buttons expose aria-pressed reflecting the active mode.
-    it('marks the active mode button as pressed and the others as not', () => {
+    it('marks the active mode tab as selected and the others as not', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
-        expect(screen.getByRole('button', { name: 'Needle display mode' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: 'Strobe display mode' })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: 'Poly display mode' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('tab', { name: 'Needle' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tab', { name: 'Strobe' })).toHaveAttribute('aria-selected', 'false');
+        expect(screen.getByRole('tab', { name: 'Poly' })).toHaveAttribute('aria-selected', 'false');
     });
 
-    it('keeps history time-based and separates inactive and suspended intervals', () => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) {
-            throw new Error('Canvas test context unavailable');
-        }
-        const move = vi.spyOn(context, 'moveTo');
-        const line = vi.spyOn(context, 'lineTo');
-        let nextFrame: FrameRequestCallback | undefined;
-        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-            nextFrame = callback;
-            return 1;
-        });
-        const frame = (time: number): void => {
-            const callback = nextFrame;
-            if (!callback) {
-                throw new Error('History frame missing');
-            }
-            callback(time);
-        };
-        try {
-            fixtureState.mode = 'poly';
-            fixtureState.active = true;
-            fixtureState.cents = 10;
-            const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            for (let i = 0; i <= 120; i += 1) {
-                frame((i * 1000) / 120);
-            }
-            const highRefreshEnd = line.mock.calls.at(-1)?.[0];
-            expect(highRefreshEnd).toBeCloseTo(716);
-            fixtureState.active = false;
-            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
-            frame(1017);
-            frame(1034);
-            fixtureState.active = true;
-            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
-            move.mockClear();
-            line.mockClear();
-            frame(1084);
-            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01).length).toBeGreaterThanOrEqual(2);
-            move.mockClear();
-            frame(5000);
-            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01).length).toBeGreaterThanOrEqual(2);
-            view.unmount();
-
-            const oldestPositions: number[] = [];
-            for (const rate of [60, 120]) {
-                const comparison = render(<TunerPanel deviceId={mockDeviceId} />);
-                for (let i = 0; i < rate * 6; i += 1) {
-                    frame((i * 1000) / rate);
-                }
-                move.mockClear();
-                frame(6000);
-                const traceStarts = move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01);
-                expect(traceStarts.length).toBeGreaterThan(0);
-                oldestPositions.push(traceStarts[0]![0]);
-                comparison.unmount();
-            }
-            expect(oldestPositions[0]).toBeCloseTo(42);
-            expect(oldestPositions[1]).toBeCloseTo(oldestPositions[0]!);
-        } finally {
-            fixtureState.mode = 'needle';
-            fixtureState.active = true;
-            fixtureState.cents = 0;
-            raf.mockRestore();
-            move.mockRestore();
-            line.mockRestore();
-        }
-    });
-
-    it('connects normal frame jitter and clamps out-of-range history to the plot', () => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) {
-            throw new Error('Canvas test context unavailable');
-        }
-        const move = vi.spyOn(context, 'moveTo');
-        const line = vi.spyOn(context, 'lineTo');
-        let nextFrame: FrameRequestCallback | undefined;
-        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-            nextFrame = callback;
-            return 1;
-        });
-        const frame = (time: number): void => {
-            if (!nextFrame) {
-                throw new Error('History frame missing');
-            }
-            nextFrame(time);
-        };
-        try {
-            fixtureState.mode = 'poly';
-            fixtureState.active = true;
-            fixtureState.cents = 10;
-            const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            frame(0);
-            frame(16.6);
-            frame(33.5);
-            move.mockClear();
-            line.mockClear();
-            frame(50);
-            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(1);
-            expect(line.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(3);
-            expect(line.mock.calls.at(-1)?.[0]).toBeCloseTo(716);
-            fixtureState.cents = 100;
-            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
-            line.mockClear();
-            frame(67);
-            expect(line.mock.calls.at(-1)?.[1]).toBe(14);
-            fixtureState.cents = -100;
-            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
-            line.mockClear();
-            frame(84);
-            expect(line.mock.calls.at(-1)?.[1]).toBe(92);
-            view.unmount();
-        } finally {
-            fixtureState.mode = 'needle';
-            fixtureState.active = true;
-            fixtureState.cents = 0;
-            raf.mockRestore();
-            move.mockRestore();
-            line.mockRestore();
-        }
-    });
-
-    it('keeps observed same-bucket gaps and connects ordinary 25 fps samples', () => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) {
-            throw new Error('Canvas test context unavailable');
-        }
-        const move = vi.spyOn(context, 'moveTo');
-        const line = vi.spyOn(context, 'lineTo');
-        let nextFrame: FrameRequestCallback | undefined;
-        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-            nextFrame = callback;
-            return 1;
-        });
-        const frame = (time: number): void => {
-            if (!nextFrame) {
-                throw new Error('History frame missing');
-            }
-            nextFrame(time);
-        };
-        try {
-            fixtureState.mode = 'poly';
-            fixtureState.active = true;
-            fixtureState.cents = 10;
-            const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            frame(0);
-            frame(40);
-            move.mockClear();
-            line.mockClear();
-            frame(80);
-            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(1);
-            expect(line.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01).length).toBeGreaterThan(1);
-            fixtureState.active = false;
-            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
-            frame(81);
-            fixtureState.active = true;
-            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
-            frame(82);
-            move.mockClear();
-            frame(120);
-            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(2);
-            view.unmount();
-            const thirtyFps = render(<TunerPanel deviceId={mockDeviceId} />);
-            frame(0);
-            frame(100 / 3);
-            frame(200 / 3);
-            move.mockClear();
-            frame(100);
-            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(1);
-            thirtyFps.unmount();
-        } finally {
-            fixtureState.mode = 'needle';
-            fixtureState.active = true;
-            fixtureState.cents = 0;
-            raf.mockRestore();
-            move.mockRestore();
-            line.mockRestore();
-        }
-    });
-
-    it.each(['inactive', 'uncertain'])('retains a %s observation inside the same history bucket', (kind) => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) {
-            throw new Error('Canvas test context unavailable');
-        }
-        const move = vi.spyOn(context, 'moveTo');
-        let nextFrame: FrameRequestCallback | undefined;
-        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-            nextFrame = callback;
-            return 1;
-        });
-        const frame = (time: number): void => {
-            if (!nextFrame) {
-                throw new Error('History frame missing');
-            }
-            nextFrame(time);
-        };
-        try {
-            fixtureState.mode = 'poly';
-            fixtureState.active = true;
-            fixtureState.cents = 10;
-            const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            frame(0);
-            frame(17);
-            frame(34);
-            if (kind === 'inactive') {
-                fixtureState.active = false;
-            } else {
-                fixtureState.confidence = Math.fround(0.3);
-            }
-            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
-            frame(35);
-            fixtureState.active = true;
-            fixtureState.confidence = 0.95;
-            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
-            frame(36);
-            move.mockClear();
-            frame(51);
-            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(2);
-            view.unmount();
-        } finally {
-            fixtureState.mode = 'needle';
-            fixtureState.confidence = 0.95;
-            fixtureState.active = true;
-            fixtureState.cents = 0;
-            raf.mockRestore();
-            move.mockRestore();
-        }
-    });
-
-    it('leaves a suspension gap before the current history endpoint', () => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) {
-            throw new Error('Canvas test context unavailable');
-        }
-        const move = vi.spyOn(context, 'moveTo');
-        const fill = vi.spyOn(context, 'fillRect');
-        let nextFrame: FrameRequestCallback | undefined;
-        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-            nextFrame = callback;
-            return 1;
-        });
-        const frame = (time: number): void => {
-            if (!nextFrame) {
-                throw new Error('History frame missing');
-            }
-            nextFrame(time);
-        };
-        try {
-            fixtureState.mode = 'poly';
-            fixtureState.active = true;
-            fixtureState.cents = 10;
-            const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            frame(0);
-            frame(17);
-            frame(34);
-            move.mockClear();
-            fill.mockClear();
-            frame(1034);
-            const starts = move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01);
-            expect(starts).toHaveLength(2);
-            expect(starts[1]![0]).toBeCloseTo(716);
-            expect(starts[1]![0] - starts[0]![0]).toBeGreaterThan(100);
-            expect(fill).toHaveBeenCalledWith(715, expect.closeTo(44.2), 2, 2);
-            view.unmount();
-        } finally {
-            fill.mockRestore();
-            fixtureState.mode = 'needle';
-            fixtureState.active = true;
-            fixtureState.cents = 0;
-            raf.mockRestore();
-            move.mockRestore();
-        }
-    });
-
-    it('keeps compact canvas labels at readable logical size on a high-DPI display', () => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) {
-            throw new Error('Canvas test context unavailable');
-        }
-        const labels: { text: string; x: number; y: number; font: string }[] = [];
-        const fillText = vi.spyOn(context, 'fillText').mockImplementation((text, x, y) => {
-            labels.push({ text, x, y, font: context.font });
-        });
-        const width = vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(269);
-        const frames: FrameRequestCallback[] = [];
-        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-            frames.push(callback);
-            return frames.length;
-        });
-        vi.stubGlobal('devicePixelRatio', 2);
-        try {
-            const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            expect(screen.getByRole('img', { name: 'Needle tuner display' })).toHaveAttribute('width', '538');
-            expect(screen.getByRole('img', { name: 'Pitch history graph' })).toHaveAttribute('width', '538');
-            for (const callback of frames.slice()) {
-                callback(0);
-            }
-            const needleLabels = labels.filter((label) => label.font === canvasFont({ family: 'sans', sizePx: 12 }));
-            expect(needleLabels.map((label) => label.text)).toEqual(['-50', '-25', '0', '+25', '+50']);
-            for (const label of needleLabels) {
-                expect(label.x).toBeGreaterThan(15);
-                expect(label.x).toBeLessThan(254);
-                expect(label.y).toBeGreaterThanOrEqual(6);
-                expect(label.y).toBeLessThanOrEqual(106);
-            }
-            const historyLabels = labels.filter((label) => label.font === canvasFont({ family: 'sans', sizePx: 14 }));
-            expect(historyLabels.map((label) => label.text)).toEqual(['+50¢', '0¢', '−50¢', 'now', '−5s']);
-            for (const label of historyLabels) {
-                expect(label.y).toBeGreaterThan(0);
-                expect(label.y).toBeLessThanOrEqual(110);
-            }
-            view.unmount();
-        } finally {
-            vi.unstubAllGlobals();
-            raf.mockRestore();
-            width.mockRestore();
-            fillText.mockRestore();
-        }
-    });
-
-    it('recovers the needle after an extremely narrow resize', () => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) {
-            throw new Error('Canvas test context unavailable');
-        }
-        let canvasWidth = 269;
-        const width = vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockImplementation(() => canvasWidth);
-        const arc = vi.spyOn(context, 'arc').mockImplementation((_x, _y, radius) => {
-            if (radius < 0) {
-                throw new DOMException('Negative radius', 'IndexSizeError');
-            }
-        });
-        const labels = vi.spyOn(context, 'fillText');
-        const frames: FrameRequestCallback[] = [];
-        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-            frames.push(callback);
-            return frames.length;
-        });
-        const observers: ResizeObserverCallback[] = [];
-        vi.stubGlobal(
-            'ResizeObserver',
-            class {
-                constructor(callback: ResizeObserverCallback) {
-                    observers.push(callback);
-                }
-                observe(): void {}
-                disconnect(): void {}
-                unobserve(): void {}
-            }
-        );
-        try {
-            const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            const draw = frames[0];
-            const resize = observers[0];
-            if (!draw || !resize) {
-                throw new Error('Needle animation or resize observer missing');
-            }
-            draw(0);
-            expect(labels).toHaveBeenCalledWith('0', expect.any(Number), expect.any(Number));
-            labels.mockClear();
-            canvasWidth = 57;
-            resize([], {} as ResizeObserver);
-            const scheduledBefore = frames.length;
-            expect(() => draw(16)).not.toThrow();
-            expect(frames.length).toBeGreaterThan(scheduledBefore);
-            expect(labels).not.toHaveBeenCalledWith('0', expect.any(Number), expect.any(Number));
-            const nextNeedleFrame = frames[scheduledBefore];
-            if (!nextNeedleFrame) {
-                throw new Error('Needle did not schedule its next frame');
-            }
-            canvasWidth = 269;
-            resize([], {} as ResizeObserver);
-            nextNeedleFrame(32);
-            expect(labels).toHaveBeenCalledWith('0', expect.any(Number), expect.any(Number));
-            expect(arc.mock.calls.every(([, , radius]) => radius >= 0)).toBe(true);
-            view.unmount();
-        } finally {
-            vi.unstubAllGlobals();
-            raf.mockRestore();
-            labels.mockRestore();
-            arc.mockRestore();
-            width.mockRestore();
-        }
-    });
-
-    // Each tuner canvas is a labelled image for assistive tech.
-    it('labels the active display canvas for assistive tech', () => {
+    it('labels the needle canvas and renders dial scale labels and time rings', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
         expect(screen.getByRole('img', { name: 'Needle tuner display' })).toBeInTheDocument();
-        expect(screen.getByRole('img', { name: 'Pitch history graph' })).toBeInTheDocument();
+        for (const label of ['−40', '−30', '−20', '−10', '+10', '+20', '+30', '+40', 'Flat', 'Sharp']) {
+            expect(screen.getByText(label)).toBeInTheDocument();
+        }
+        for (const ringLabel of ['1 s', '2 s', '3 s', '4 s']) {
+            expect(screen.getByText(ringLabel)).toBeInTheDocument();
+        }
     });
 
-    // The needle display draws on a requestAnimationFrame idle loop (reading
-    // telemetry from refs) rather than synchronously inside a prop-dependent
-    // effect. Needle mode therefore schedules its OWN rAF loop on top of the
-    // always-present history graph; poly mode (no needle) schedules strictly
-    // fewer.
     it('drives the needle display from its own requestAnimationFrame loop', () => {
         const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
         try {
@@ -972,6 +523,7 @@ describe('TunerPanel', () => {
             render(<TunerPanel deviceId={mockDeviceId} />);
             const needleRafCount = rafSpy.mock.calls.length;
 
+            expect(polyRafCount).toBe(1);
             expect(needleRafCount).toBeGreaterThan(polyRafCount);
         } finally {
             fixtureState.mode = 'needle';
@@ -979,22 +531,63 @@ describe('TunerPanel', () => {
         }
     });
 
-    // The needle canvas backs its buffer with physical (dpr-scaled) pixels so it
-    // renders sharp on retina, like the strobe and history canvases.
     it('scales the needle canvas backing buffer by devicePixelRatio', () => {
         vi.stubGlobal('devicePixelRatio', 2);
         try {
             render(<TunerPanel deviceId={mockDeviceId} />);
             const canvas = screen.getByRole('img', { name: 'Needle tuner display' });
-            // Logical 480x200 multiplied by dpr=2.
-            expect(canvas).toHaveAttribute('width', '960');
-            expect(canvas).toHaveAttribute('height', '400');
+            expect(canvas).toHaveAttribute('width', '2336');
+            expect(canvas).toHaveAttribute('height', '1168');
         } finally {
             vi.unstubAllGlobals();
         }
     });
 
-    // A polite live region announces the read after the debounce settles.
+    it('keeps needle history running inward by the clock when inactive and breaks on pauses', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const moveTo = vi.spyOn(context, 'moveTo');
+        const lineTo = vi.spyOn(context, 'lineTo');
+        let nextFrame: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            nextFrame = callback;
+            return 1;
+        });
+        const frame = (time: number): void => {
+            if (!nextFrame) {
+                throw new Error('Needle frame missing');
+            }
+            nextFrame(time);
+        };
+        try {
+            fixtureState.mode = 'needle';
+            fixtureState.active = true;
+            fixtureState.cents = 0;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            frame(0);
+            frame(16);
+
+            fixtureState.active = false;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            moveTo.mockClear();
+            lineTo.mockClear();
+            frame(2500);
+
+            expect(moveTo).toHaveBeenCalledTimes(1);
+            expect(lineTo).toHaveBeenCalledTimes(1);
+            const yAtHalfSpan = moveTo.mock.calls[0]?.[1];
+            expect(yAtHalfSpan).toBeCloseTo(584 - (524 - (524 - 196) * 0.5), 0);
+            view.unmount();
+        } finally {
+            fixtureState.active = true;
+            raf.mockRestore();
+            moveTo.mockRestore();
+            lineTo.mockRestore();
+        }
+    });
+
     it('announces the current read through a debounced live region', () => {
         vi.useFakeTimers();
         try {
@@ -1090,8 +683,8 @@ describe('TunerPanel', () => {
     it('shows finite low confidence while marking the pitch uncertain', () => {
         fixtureState.confidence = 0.2;
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('Confidence').nextElementSibling).toHaveTextContent('20%');
-        expect(screen.getByText('Pitch status').nextElementSibling).toHaveTextContent('Pitch uncertain');
+        expect(screen.getByText('Confidence 20%')).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Pitch uncertain');
     });
 
     it.each([
@@ -1115,13 +708,9 @@ describe('TunerPanel', () => {
         fixtureState.mode = 'poly';
         fixtureState.confidence = 0.2;
         fixtureState.polyStrings = [{ active: true, cents: 5, confidence: 0.9 }];
-        try {
-            render(<TunerPanel deviceId={mockDeviceId} />);
-            expect(screen.getByTestId('tuner-poly-display')).toHaveTextContent('+5');
-            expect(screen.getByText('Pitch status').nextElementSibling).toHaveTextContent('Pitch uncertain');
-        } finally {
-            fixtureState.polyStrings = [];
-        }
+        render(<TunerPanel deviceId={mockDeviceId} />);
+        expect(screen.getByTestId('tuner-poly-display')).toHaveTextContent('+5');
+        expect(screen.getByRole('status')).toHaveTextContent('Pitch uncertain');
     });
 
     it('clears a pending direction on reversal and reacquires after a fade', () => {
@@ -1225,7 +814,7 @@ describe('TunerPanel', () => {
             fixtureState.mode = 'strobe';
             fixtureState.cents = 8;
             const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            const draw = frames[0];
+            const draw = frames.at(-1);
             if (!draw) {
                 throw new Error('Strobe frame missing');
             }
@@ -1241,30 +830,31 @@ describe('TunerPanel', () => {
         }
     });
 
-    it('displays the default temperament as 12-TET (Standard)', () => {
+    it('displays the default temperament as 12-TET with .scl or .tun hint', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('12-TET (Standard)')).toBeInTheDocument();
-        expect(screen.getByText('Standard')).toBeInTheDocument();
+        expect(screen.getByText('12-TET')).toBeInTheDocument();
+        expect(screen.getByText('.scl or .tun')).toBeInTheDocument();
+        expect(screen.queryByText('Standard')).not.toBeInTheDocument();
+        expect(screen.queryByText('Microtonal')).not.toBeInTheDocument();
     });
 
-    it('displays active temperament when state.scaleName is populated', () => {
+    it('displays active temperament when state.scaleName is populated with full-name tooltip', () => {
         fixtureState.scaleName = 'Werckmeister III';
-        try {
-            render(<TunerPanel deviceId={mockDeviceId} />);
-            expect(screen.getByText('Werckmeister III')).toBeInTheDocument();
-            expect(screen.getByText('Microtonal')).toBeInTheDocument();
-        } finally {
-            delete fixtureState.scaleName;
-        }
+        render(<TunerPanel deviceId={mockDeviceId} />);
+        const scaleLabel = screen.getByText('Werckmeister III');
+        expect(scaleLabel).toBeInTheDocument();
+        expect(scaleLabel).toHaveAttribute('title', 'Werckmeister III');
+        expect(screen.queryByText('Microtonal')).not.toBeInTheDocument();
     });
 
-    it('triggers importTuningScale on file selection and clears error on success', async () => {
+    it('triggers importTuningScale on file selection and swaps hint for alert on error', async () => {
         vi.mocked(importTuningScale).mockResolvedValueOnce({ ok: false });
         const { container } = render(<TunerPanel deviceId={mockDeviceId} />);
 
         const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
         expect(fileInput).not.toBeNull();
         expect(fileInput).toHaveAttribute('accept', '.scl,.tun');
+        expect(screen.getByText('.scl or .tun')).toBeInTheDocument();
 
         const badFile = new File(['invalid'], 'invalid.scl', { type: 'text/plain' });
         await act(async () => {
@@ -1272,6 +862,7 @@ describe('TunerPanel', () => {
         });
 
         expect(screen.getByRole('alert')).toHaveTextContent('Failed to import scale: invalid or unrepresentable file');
+        expect(screen.queryByText('.scl or .tun')).not.toBeInTheDocument();
 
         vi.mocked(importTuningScale).mockResolvedValueOnce({ ok: true, name: 'Just Intonation' });
         const validFile = new File(['! scl file\n12\n'], 'scale.scl', { type: 'text/plain' });
@@ -1281,6 +872,7 @@ describe('TunerPanel', () => {
 
         expect(importTuningScale).toHaveBeenCalledWith(mockDeviceId, 'scala', '! scl file\n12\n');
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByText('.scl or .tun')).toBeInTheDocument();
     });
 
     it('displays role="alert" with error message when importTuningScale returns false', async () => {

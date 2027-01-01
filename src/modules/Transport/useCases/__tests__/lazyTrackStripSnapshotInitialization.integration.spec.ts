@@ -374,6 +374,11 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         ['proof', 'eq_bypass', 1, 'output_gain', -6],
         ['crust', 'satAlgorithm', 1, 'satDrive', 6],
         ['grinder', 'gateEnabled', 1, 'gain', 4],
+        ['gluten', 'bypass', 1, 'threshold', -24],
+        ['levain', 'expression', 0.8, 'masterGain', 1.1],
+        ['grand-boule', 'temperament', 1, 'lidPosition', 0.5],
+        ['toaster', 'reverbDecay', 0.65, 'masterGain', 1.2],
+        ['builtin-eq', 'eq-bypass', 1, 'eq-low-gain', 3],
     ])(
         'keeps an initialized %s strip ready after a sparse persisted control write',
         (type, key, value, neighbor, neighborValue) => {
@@ -427,6 +432,110 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
             expect(ensureTrackStrips().status).toBe('ready');
         }
     );
+
+    it('keeps an initialized knead strip ready after a sparse persisted control write', () => {
+        const track = createTrack({ id: 'source', name: 'Source', kind: 'audio', withoutDefaultDevice: true });
+        const defaults = getAddedDeviceParameterValues('knead');
+        expect(defaults).toEqual({});
+        track.devices = [{ id: 'device-1', type: 'knead', name: 'Knead', bypassed: false, parameterValues: {} }];
+        installTracks([track]);
+
+        expect(ensureTrackStrips().status).toBe('ready');
+        const strip = audioEngine.getTrackStrip(track.id);
+        const liveNode = strip?.deviceNodes[0];
+        const originalDevice = runtimeGraphTopology.createWebAudioNode(track).devices[0];
+        if (!strip || !liveNode || !originalDevice) {
+            throw new Error('Expected an initialized strip and knead device');
+        }
+        const liveIds = liveNode.parameterIds;
+        expect(originalDevice.parameterIds).toEqual(liveIds);
+        expect(liveIds).toEqual([]);
+
+        persistDevicePatch('device-1', { retuneSpeed: 25 });
+        flushAutomergeStorageWrites();
+        const updated = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
+        const updatedDevice = updated?.devices[0];
+        if (!updated || !updatedDevice) {
+            throw new Error('Expected the persisted track and knead device');
+        }
+        expect(updatedDevice.parameterValues).toEqual({ retuneSpeed: 25 });
+        const compiledIds = runtimeGraphTopology.createWebAudioNode(updated).devices[0]?.parameterIds;
+        expect({ result: ensureTrackStrips(), compiledIds, liveIds }).toEqual({
+            result: { status: 'ready', externalPluginActivations: [] },
+            compiledIds: [],
+            liveIds: [],
+        });
+        expect(audioEngine.getTrackStrip(track.id)).toBe(strip);
+        expect(strip.outputId).toBe('master');
+        expect(strip.deviceNodes[0]).toBe(liveNode);
+    });
+
+    it('keeps master strip with proof and crust ready after Proof Target and Crust ceiling writes', () => {
+        const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+        const proofDefaults = getAddedDeviceParameterValues('proof');
+        const crustDefaults = getAddedDeviceParameterValues('crust');
+        if (!proofDefaults || !crustDefaults) {
+            throw new Error('Expected defaults for proof and crust');
+        }
+        expect(proofDefaults).not.toHaveProperty('target_mode');
+        expect(proofDefaults).not.toHaveProperty('target_lufs');
+
+        master.devices = [
+            {
+                id: 'proof-1',
+                type: 'proof',
+                name: 'Proof',
+                bypassed: false,
+                parameterValues: Object.fromEntries(Object.entries(proofDefaults)),
+            },
+            {
+                id: 'crust-1',
+                type: 'crust',
+                name: 'Crust',
+                bypassed: false,
+                parameterValues: Object.fromEntries(Object.entries(crustDefaults)),
+            },
+        ];
+        installTracks([master]);
+
+        expect(ensureTrackStrips()).toEqual({ status: 'ready', externalPluginActivations: [] });
+        const strip = audioEngine.getTrackStrip(master.id);
+        const proofNode = strip?.deviceNodes[0];
+        const crustNode = strip?.deviceNodes[1];
+        if (!strip || !proofNode || !crustNode) {
+            throw new Error('Expected an initialized master strip with proof and crust devices');
+        }
+        const initialProofIds = proofNode.parameterIds;
+        const initialCrustIds = crustNode.parameterIds;
+        expect(runtimeGraphTopology.createWebAudioNode(master).devices.map((device) => device.parameterIds)).toEqual([
+            initialProofIds,
+            initialCrustIds,
+        ]);
+
+        persistDevicePatch('proof-1', { target_mode: 0, target_lufs: -14 });
+        persistDevicePatch('crust-1', { ceiling: -1 });
+        flushAutomergeStorageWrites();
+
+        const updatedMaster = trackStore.value?.tracks.find((candidate) => candidate.id === master.id);
+        const updatedProof = updatedMaster?.devices[0];
+        const updatedCrust = updatedMaster?.devices[1];
+        if (!updatedMaster || !updatedProof || !updatedCrust) {
+            throw new Error('Expected persisted master devices');
+        }
+        expect(updatedProof.parameterValues).toEqual({ ...proofDefaults, target_mode: 0, target_lufs: -14 });
+        expect(updatedCrust.parameterValues).toEqual({ ...crustDefaults, ceiling: -1 });
+
+        const compiledMaster = runtimeGraphTopology.createWebAudioNode(updatedMaster);
+        expect(compiledMaster.devices.map((device) => device.parameterIds)).toEqual([initialProofIds, initialCrustIds]);
+
+        expect(ensureTrackStrips()).toEqual({ status: 'ready', externalPluginActivations: [] });
+        expect(ensureTrackStrips()).toEqual({ status: 'ready', externalPluginActivations: [] });
+        expect(audioEngine.getTrackStrip(master.id)).toBe(strip);
+        expect(strip.deviceNodes[0]).toBe(proofNode);
+        expect(strip.deviceNodes[1]).toBe(crustNode);
+        expect(proofNode.parameterIds).toEqual(initialProofIds);
+        expect(crustNode.parameterIds).toEqual(initialCrustIds);
+    });
 
     it('still rejects an already-initialized empty strip whose store track later gains builtin-eq', () => {
         const track = createTrack({

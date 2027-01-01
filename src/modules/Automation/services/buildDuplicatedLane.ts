@@ -1,4 +1,9 @@
-import { type AutomationLane, type AutomationPoint, createAutomationLane } from '../models/Automation';
+import {
+    type AutomationLane,
+    type AutomationPoint,
+    type AutomationWritePassComp,
+    createAutomationLane,
+} from '../models/Automation';
 
 function copyControlPoints(point: AutomationPoint): Pick<AutomationPoint, 'cp1' | 'cp2'> {
     const controlPoints: Pick<AutomationPoint, 'cp1' | 'cp2'> = {};
@@ -20,6 +25,54 @@ function copyControlPoints(point: AutomationPoint): Pick<AutomationPoint, 'cp1' 
  */
 function copyPoints(points: readonly AutomationPoint[]): AutomationPoint[] {
     return points.map((point) => ({ ...point, ...copyControlPoints(point) }));
+}
+
+function remintCompCopy(copy: AutomationLane, comp: AutomationWritePassComp): AutomationLane {
+    const identities = new Map<string, string>();
+
+    function remint(id: string): string {
+        const existing = identities.get(id);
+        if (existing !== undefined) {
+            return existing;
+        }
+        const fresh = crypto.randomUUID();
+        identities.set(id, fresh);
+        return fresh;
+    }
+
+    function remintPoints(points: readonly AutomationPoint[]): AutomationPoint[] {
+        return copyPoints(points).map((point) => {
+            if (point.id !== undefined) {
+                point.id = remint(point.id);
+            }
+            return point;
+        });
+    }
+
+    const reminted: AutomationLane = {
+        ...copy,
+        points: remintPoints(copy.points),
+        objects: copy.objects.map((object) => ({
+            ...object,
+            id: remint(object.id),
+            points: remintPoints(object.points),
+        })),
+        writePassComp: {
+            editId: remint(comp.editId),
+            editPoints: remintPoints(comp.editPoints),
+            passes: comp.passes.map((pass) => ({ ...pass, id: remint(pass.id), points: remintPoints(pass.points) })),
+            selection: comp.selection.map((region) => ({ ...region, passId: remint(region.passId) })),
+        },
+    };
+
+    if (copy.trimPoints !== undefined) {
+        reminted.trimPoints = remintPoints(copy.trimPoints);
+    }
+    if (copy.ghostPoints !== undefined) {
+        reminted.ghostPoints = remintPoints(copy.ghostPoints);
+    }
+
+    return reminted;
 }
 
 /**
@@ -80,6 +133,9 @@ export function buildDuplicatedLane(
     }
     if (sourceLane.ghostPoints !== undefined) {
         copy.ghostPoints = copyPoints(sourceLane.ghostPoints);
+    }
+    if (targetClipId === undefined && sourceLane.parameterId === 'gain' && sourceLane.writePassComp !== undefined) {
+        return remintCompCopy(copy, sourceLane.writePassComp);
     }
     return copy;
 }

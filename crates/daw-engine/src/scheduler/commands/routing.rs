@@ -118,6 +118,15 @@ impl AudioScheduler {
         None
     }
 
+    pub(in crate::scheduler) fn handle_set_track_direct_output_mute(
+        &mut self,
+        id: usize,
+        muted: bool,
+    ) -> Option<RetiredGraphObjects> {
+        self.timeline.set_track_direct_output_muted(id, muted);
+        None
+    }
+
     pub(in crate::scheduler) fn handle_set_track_solo(
         &mut self,
         id: usize,
@@ -349,6 +358,30 @@ impl AudioScheduler {
             })
     }
 
+    pub(in crate::scheduler) fn handle_set_send_solo_gate(
+        &mut self,
+        track_id: usize,
+        bus_id: usize,
+        gated: bool,
+        settled: bool,
+    ) -> Option<RetiredGraphObjects> {
+        self.timeline
+            .set_send_solo_gate(track_id, bus_id, gated, settled);
+        None
+    }
+
+    pub(in crate::scheduler) fn handle_set_bus_send_solo_gate(
+        &mut self,
+        source_bus_id: usize,
+        bus_id: usize,
+        gated: bool,
+        settled: bool,
+    ) -> Option<RetiredGraphObjects> {
+        self.timeline
+            .set_bus_send_solo_gate(source_bus_id, bus_id, gated, settled);
+        None
+    }
+
     pub(in crate::scheduler) fn handle_add_bus(
         &mut self,
         bus: Box<TimelineBus>,
@@ -406,6 +439,15 @@ impl AudioScheduler {
         gated: bool,
     ) -> Option<RetiredGraphObjects> {
         self.timeline.set_bus_solo_gate(id, gated);
+        None
+    }
+
+    pub(in crate::scheduler) fn handle_set_bus_direct_output_mute(
+        &mut self,
+        id: usize,
+        muted: bool,
+    ) -> Option<RetiredGraphObjects> {
+        self.timeline.set_bus_direct_output_muted(id, muted);
         None
     }
 

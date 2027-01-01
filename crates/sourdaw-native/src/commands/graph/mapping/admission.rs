@@ -4,8 +4,7 @@ use super::super::wire::{
     GraphApplyResultPayload, GraphBatchPayload, GraphCommandPayload, MAX_BATCH_COMMANDS,
 };
 use super::detectors::is_detector_edit;
-use super::map_command;
-use super::MappedBatch;
+use super::{map_command, MapAccumulators, MappedBatch};
 use crate::commands::engine_transport::TransportMapsApplied;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
@@ -135,9 +134,11 @@ pub(in crate::commands::graph) fn map_batch(
                 levain_banks: &mut *levain_banks,
                 ops: &mut ops,
             },
-            &mut budgets,
-            &mut touched,
-            &mut transport_applied,
+            MapAccumulators {
+                budgets: &mut budgets,
+                touched: &mut touched,
+                transport_applied: &mut transport_applied,
+            },
         ) {
             refusals.push((index, reason));
         } else {
