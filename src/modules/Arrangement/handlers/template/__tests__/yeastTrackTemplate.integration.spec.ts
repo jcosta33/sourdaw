@@ -68,7 +68,11 @@ function describeUnknownValue(value: unknown): string {
     ) {
         return String(value);
     }
-    return JSON.stringify(value) ?? Object.prototype.toString.call(value);
+    const serialized: unknown = JSON.stringify(value);
+    if (typeof serialized === 'string') {
+        return serialized;
+    }
+    return Object.prototype.toString.call(value);
 }
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({

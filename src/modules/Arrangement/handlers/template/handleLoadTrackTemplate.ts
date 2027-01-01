@@ -70,6 +70,7 @@ function describeCreatedTracks(
 export const handleLoadTrackTemplate = createHandler<'loadTrackTemplate'>({
     // Project writes roll back with the transaction; hosted activation runs after settlement.
     requiresAbortCompensation: false,
+    previewExecution: 'unsupported-external',
     execute: (alpha) => {
         const beforeIds = new Set(getTrackStoreState()?.tracks.map((track) => track.id) ?? []);
         loadTrackTemplate(alpha.payload.templateId);
