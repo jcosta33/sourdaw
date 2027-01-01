@@ -701,6 +701,8 @@ function serializeStripOrDeviceCommand(command: StripOrDeviceCommand): NativeGra
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
     }
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }
 
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {

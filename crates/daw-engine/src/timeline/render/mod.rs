@@ -578,4 +578,6 @@ impl TimelineGraph {
 
 #[cfg(test)]
 pub(in crate::timeline) use mix::stereo_pan_gains_with_law;
-pub(super) use mix::{pan_frame, stereo_pan_gains, sum_into};
+#[cfg(test)]
+pub(super) use mix::stereo_pan_gains;
+pub(super) use mix::{pan_frame, sum_into};

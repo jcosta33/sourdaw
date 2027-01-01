@@ -47,7 +47,6 @@ pub use strips::{
 pub(crate) use compensation::CompensationDevices;
 pub(crate) use diagnostics::{timeline_rt_diagnostics_channel, TimelineRtDiagnosticsReader};
 pub(crate) use graph::RetiredTimelineObject;
-pub(crate) use pan_law::PanLawSmoother;
 pub(crate) use render::{DeviceChain, GeneratorMix};
 pub(crate) use strips::{GateRamp, MasterFader, MonitorInput};
 
