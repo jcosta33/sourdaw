@@ -21,6 +21,7 @@ it(
                 resolve: { alias: { '#': join(root, 'src') } },
                 test: {
                     environment: 'jsdom',
+                    globals: true,
                     include: [join(fixtures, 'providerHostGuard.fixture.ts')],
                     setupFiles: [join(fixtures, 'providerHostTransports.ts'), join(root, 'src/setupTests.ts')],
                     sequence: { setupFiles: 'list' },

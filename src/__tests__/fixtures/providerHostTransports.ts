@@ -16,6 +16,6 @@ class ScriptedWebSocket {
     }
 }
 
-vi.stubGlobal('fetch', fetchTransport);
-vi.stubGlobal('XMLHttpRequest', ScriptedXmlHttpRequest);
-vi.stubGlobal('WebSocket', ScriptedWebSocket);
+globalThis.fetch = fetchTransport;
+globalThis.XMLHttpRequest = ScriptedXmlHttpRequest as unknown as typeof XMLHttpRequest;
+globalThis.WebSocket = ScriptedWebSocket as unknown as typeof WebSocket;
