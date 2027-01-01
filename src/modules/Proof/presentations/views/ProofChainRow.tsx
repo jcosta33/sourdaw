@@ -299,30 +299,48 @@ const ProofChainEndColumn = ({
 }: ProofChainEndColumnProps): ReactElement => {
     const title = kind === 'input' ? 'Input' : 'Output';
     const knobAriaLabel = kind === 'input' ? 'Input gain' : 'Output gain';
-    const patchKey = kind === 'input' ? 'inputGain' : 'outputGain';
+    const displayValue = `${formatSignedDb(gain, { showPlus: true })} dB`;
 
     return (
         <section className="proof-chain-end" aria-label={title}>
             <h2>{title}</h2>
             {kind === 'input' ? (
-                <ProofChainInputLevelsLeaf deviceId={deviceId} />
+                <>
+                    <ProofChainInputLevelsLeaf deviceId={deviceId} />
+                    <ProofChainKnob
+                        caption="Gain"
+                        ariaLabel={knobAriaLabel}
+                        displayValue={displayValue}
+                        value={gain}
+                        onChange={(value, isTransient) => onPatchChange({ key: 'inputGain', value, isTransient })}
+                        min={GAIN_TRIM_DB.min}
+                        max={GAIN_TRIM_DB.max}
+                        step={0.5}
+                        defaultValue={0}
+                        bipolar
+                        gestureOwner={gestureOwner}
+                        gestureAuthority={gestureAuthority}
+                    />
+                </>
             ) : (
-                <ProofChainOutputLevelsLeaf deviceId={deviceId} />
+                <>
+                    <ProofChainOutputLevelsLeaf deviceId={deviceId} />
+                    <ProofChainKnob
+                        caption="Gain"
+                        ariaLabel={knobAriaLabel}
+                        displayValue={displayValue}
+                        value={gain}
+                        onChange={(value, isTransient) => onPatchChange({ key: 'outputGain', value, isTransient })}
+                        min={GAIN_TRIM_DB.min}
+                        max={GAIN_TRIM_DB.max}
+                        step={0.5}
+                        defaultValue={0}
+                        bipolar
+                        gestureOwner={gestureOwner}
+                        gestureAuthority={gestureAuthority}
+                    />
+                </>
             )}
-            <ProofChainKnob
-                caption="Gain"
-                ariaLabel={knobAriaLabel}
-                displayValue={`${formatSignedDb(gain, { showPlus: true })} dB`}
-                value={gain}
-                onChange={(value, isTransient) => onPatchChange({ key: patchKey, value, isTransient })}
-                min={GAIN_TRIM_DB.min}
-                max={GAIN_TRIM_DB.max}
-                step={0.5}
-                defaultValue={0}
-                bipolar
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-            />
         </section>
     );
 };

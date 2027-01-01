@@ -1113,7 +1113,7 @@ describe('Proof cumulative disclosure in project truth', () => {
 
     it('updates the Build Dynamics Sub threshold and ratio controls independently', async () => {
         // Covers the first Dynamics-band threshold and ratio keyboard values
-        // through the real ProofDynSection.
+        // through the real ProofDynTab.
         render(<ProofPanel deviceId="a" />);
         selectSection('Dynamics');
 
