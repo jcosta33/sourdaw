@@ -1,6 +1,7 @@
-import { type TemperamentIndex } from '../../stores/grandBouleStore';
-
 import type { defaultTrackState } from '#/modules/Arrangement/stores';
+
+import { type TemperamentIndex } from '../../stores/grandBouleStore';
+import { formatVelocityCurveLabel } from '../helpers/grandBoulePianoControlsModel';
 
 /**
  * Narrow a `MidiPedalCcPayload.value` (`number | boolean`) to a continuous
@@ -71,11 +72,5 @@ export function findProjectDevice(tracks: typeof defaultTrackState.tracks, devic
 }
 
 export function velocityCurveReadout(velocityCurve: number): string {
-    if (velocityCurve < 0.95) {
-        return 'soft';
-    }
-    if (velocityCurve > 1.05) {
-        return 'hard';
-    }
-    return 'linear';
+    return formatVelocityCurveLabel(velocityCurve);
 }
