@@ -573,7 +573,7 @@ describe('ProofPanel', () => {
 
     it.each([
         ['EQ', '8-band parametric EQ frequency response'],
-        ['Metering', 'Loudness history graph'],
+        ['Metering', 'Output loudness over the last 30 seconds, against the target'],
     ])('keeps %s content inside the single scroll region', (section, surface) => {
         renderProofPanel();
         selectSection(section);
@@ -618,7 +618,7 @@ describe('ProofPanel', () => {
             ],
         ],
         ['Exciter', ['Exciter Sub drive', 'Exciter Sub blend', 'Exciter High drive', 'Exciter High blend']],
-        ['Limiter', ['Limiter ceiling', 'Master limiter ceiling']],
+        ['Limiter', ['Limiter ceiling', 'Limiter lookahead', 'Limiter release']],
     ])('exposes named %s controls', (section, names) => {
         renderProofPanel();
         selectSection(section);
@@ -1683,75 +1683,81 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 5 });
         renderProofPanel();
         const lab = within(screen.getByRole('region', { name: 'Metering controls' }));
+        const strip = within(screen.getByRole('contentinfo', { name: 'Readings' }));
         const boundaryFrame = { ...METER_FRAME, integratedLufs: -14.5, truePeakDb: -1, correlation: 0.3 };
-        const truePeakWarning = /^True Peak out of range:/;
         const correlationWarning = /^Correlation out of range:/;
 
         act(() => {
             updateProofMeters(DEVICE_ID, boundaryFrame);
             updateProofMeters('other-proof', { ...boundaryFrame, truePeakDb: -0.2, correlation: -0.5 });
         });
-        expect(lab.getByText('True Peak').parentElement).toHaveTextContent(/-1\.0\s*dBTP$/);
-        expect(lab.getByText('Correlation').parentElement).toHaveTextContent(/0\.30$/);
-        expect(lab.queryByRole('alert', { name: truePeakWarning })).not.toBeInTheDocument();
+        expect(strip.getByText('−1.0 dBTP')).not.toHaveClass('proof-strip-danger');
+        expect(lab.getByText('+0.30')).toBeInTheDocument();
         expect(lab.queryByRole('alert', { name: correlationWarning })).not.toBeInTheDocument();
 
         act(() => updateProofMeters(DEVICE_ID, { ...boundaryFrame, truePeakDb: -0.6 }));
-        expect(lab.getByRole('alert', { name: 'True Peak out of range: -0.6 dBTP' })).toHaveAttribute(
-            'aria-live',
-            'polite'
-        );
+        expect(strip.getByText('−0.6 dBTP')).toHaveClass('proof-strip-danger');
         expect(lab.queryByRole('alert', { name: correlationWarning })).not.toBeInTheDocument();
 
         act(() => updateProofMeters(DEVICE_ID, { ...boundaryFrame, correlation: 0.24 }));
-        expect(lab.queryByRole('alert', { name: truePeakWarning })).not.toBeInTheDocument();
-        expect(lab.getByRole('alert', { name: 'Correlation out of range: 0.24' })).toHaveAttribute(
+        expect(lab.getByRole('alert', { name: 'Correlation out of range: +0.24' })).toHaveAttribute(
             'aria-live',
             'polite'
         );
 
         act(() => updateProofMeters(DEVICE_ID, boundaryFrame));
+        expect(strip.getByText('−1.0 dBTP')).not.toHaveClass('proof-strip-danger');
         expect(lab.queryByRole('alert', { name: correlationWarning })).not.toBeInTheDocument();
+
+        selectSection('Limiter');
+        act(() => updateProofMeters(DEVICE_ID, { ...boundaryFrame, truePeakDb: -0.6 }));
+        expect(within(screen.getByRole('region', { name: 'Limiter' })).getByText('−0.6 dBTP')).toHaveClass(
+            'proof-lim-danger'
+        );
     });
 
-    it('places the metering plots and comparison in separate narrow grid rows', () => {
+    it('renders Loudness, Gain applied, Tonal balance, and Correlation regions in Metering', () => {
         renderProofPanel();
         selectSection('Metering');
-        const history = screen.getByLabelText('Loudness history graph');
-        const balance = screen.getByLabelText('Tonal balance display with Harman target curve');
-        const comparison = screen.getByText('Gain Applied').parentElement?.parentElement;
-        const chartColumn = history.parentElement?.parentElement;
-        const grid = chartColumn?.parentElement;
-        expect(chartColumn).toContainElement(balance);
-        expect(chartColumn).toHaveClass('min-w-0');
-        expect(comparison).toHaveClass('min-w-0');
-        expect(grid).toHaveClass('grid', 'grid-cols-1', '@3xl:grid-cols-[minmax(0,1fr)_10rem]');
-        expect(comparison?.parentElement).toBe(grid);
+        const controls = screen.getByRole('region', { name: 'Metering controls' });
+        const loudness = within(controls).getByRole('region', { name: 'Loudness' });
+        const tonal = within(controls).getByRole('region', { name: 'Tonal balance' });
+        const gain = within(controls).getByRole('region', { name: 'Gain applied' });
+        const correlation = within(controls).getByRole('region', { name: 'Correlation' });
+
+        expect(loudness).toBeInTheDocument();
+        expect(tonal).toBeInTheDocument();
+        expect(gain).toBeInTheDocument();
+        expect(correlation).toBeInTheDocument();
+        expect(loudness.parentElement).toHaveClass('proof-met-top');
+        expect(gain.parentElement).toBe(loudness.parentElement);
+        expect(tonal.parentElement).toHaveClass('proof-met-bottom');
+        expect(correlation.parentElement).toBe(tonal.parentElement);
     });
 
     it('shows signed Lab gain from live input and output only when both readings are available', () => {
         seedState({ uiLevel: 5 });
         renderProofPanel();
         const lab = within(screen.getByRole('region', { name: 'Metering controls' }));
-        const gain = lab.getByText('Gain Applied').parentElement;
+        const gain = lab.getByRole('region', { name: 'Gain applied' });
         const frame = { ...METER_FRAME, integratedLufs: -14.5 };
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -19.2, outputLufs: -15.7 }));
-        expect(lab.getByText('Input').parentElement).toHaveTextContent(/-19\.2\s*LUFS$/);
-        expect(lab.getByText('Output').parentElement).toHaveTextContent(/-15\.7\s*LUFS$/);
-        expect(gain).toHaveTextContent(/\+3\.5\s*dB$/);
+        expect(within(gain).getByText('−19.2 LUFS')).toBeInTheDocument();
+        expect(within(gain).getByText('−15.7 LUFS')).toBeInTheDocument();
+        expect(gain).toHaveTextContent(/Gain applied\+3\.5dB/);
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -12.5, outputLufs: -14.2 }));
-        expect(gain).toHaveTextContent(/-1\.7\s*dB$/);
+        expect(gain).toHaveTextContent(/Gain applied−1\.7dB/);
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -100, outputLufs: -14.2 }));
-        expect(gain).toHaveTextContent(/—\s*dB$/);
+        expect(gain).toHaveTextContent(/Gain applied—dB/);
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -12.5, outputLufs: -12.5 }));
-        expect(gain).toHaveTextContent(/Gain Applied\s*0\.0\s*dB$/);
+        expect(gain).toHaveTextContent(/Gain applied0\.0dB/);
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -12.5, outputLufs: -100 }));
-        expect(gain).toHaveTextContent(/—\s*dB$/);
+        expect(gain).toHaveTextContent(/Gain applied—dB/);
     });
 
     it('leaves the desk unrendered by a meter frame and still updates the readouts', () => {
@@ -1911,25 +1917,20 @@ describe('ProofPanel', () => {
     });
 
     it.each([3, 5] as const)('draws the saved custom target in Level %s loudness history', (uiLevel) => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) {
-            throw new Error('Expected the test canvas context');
-        }
-        const fillText = vi.spyOn(context, 'fillText');
+        seedState({
+            uiLevel,
+            patch: { ...getProofState(DEVICE_ID).patch, target: 'custom', targetLufs: -18 },
+        });
 
-        try {
-            seedState({
-                uiLevel,
-                patch: { ...getProofState(DEVICE_ID).patch, target: 'custom', targetLufs: -18 },
-            });
+        renderProofPanel();
+        selectSection('Chain');
+        const chainLoudness = screen.getByRole('region', { name: 'Loudness' });
+        expect(within(chainLoudness).getByText('Custom')).toBeInTheDocument();
+        expect(within(chainLoudness).getByText('−18 LUFS')).toBeInTheDocument();
 
-            renderProofPanel();
-            selectSection('Metering');
-
-            expect(fillText).toHaveBeenCalledWith('-18 LUFS', expect.any(Number), expect.any(Number));
-        } finally {
-            fillText.mockRestore();
-        }
+        selectSection('Metering');
+        const meteringLoudness = screen.getByRole('region', { name: 'Loudness' });
+        expect(within(meteringLoudness).getByText('Custom −18')).toBeInTheDocument();
     });
 
     // ── Fix 2: the dead EQ "Output Gain" stub knob is gone ──
@@ -1950,9 +1951,7 @@ describe('ProofPanel', () => {
         renderProofPanel();
 
         selectSection('Limiter');
-        const limiterToggle = within(screen.getByRole('region', { name: 'Limiter controls' })).getByRole('button', {
-            name: 'Limiter module',
-        });
+        const limiterToggle = screen.getByRole('button', { name: 'Limiter module' });
         expect(limiterToggle).toHaveAttribute('aria-pressed', 'true');
         fireEvent.click(limiterToggle);
 

@@ -1012,7 +1012,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         selectSection('Metering');
         fireEvent.click(
             within(screen.getByRole('region', { name: 'Metering controls' })).getByRole('button', {
-                name: 'Reset Integrated, Peak & LRA',
+                name: 'Reset loudness',
             })
         );
         expect(resetIntegrated).toHaveBeenCalledTimes(2);
@@ -1069,36 +1069,19 @@ describe('Proof cumulative disclosure in project truth', () => {
         ] as const;
         for (const module of modules) {
             selectSection(module.label);
-            const controls = screen.getByRole('region', { name: `${module.label} controls` });
-            let toggle: HTMLElement;
-            const usesTabHeaderToggle =
-                module.label === 'EQ' ||
-                module.label === 'Dynamics' ||
-                module.label === 'Imager' ||
-                module.label === 'Exciter';
-            if (usesTabHeaderToggle) {
-                toggle = screen.getByRole('button', { name: `${module.label} module` });
-            } else {
-                toggle = within(controls).getByRole('button', { name: `${module.label} module` });
-            }
-            const expectedText = (bypassed: boolean): string => {
-                if (usesTabHeaderToggle) {
-                    return module.label;
-                }
-                return bypassed ? 'OFF' : 'ON';
-            };
+            const toggle = screen.getByRole('button', { name: `${module.label} module` });
             const initialPatch = getProofState('a').patch;
             const initialParameters = trackStore.value?.tracks[0]?.devices[0]?.parameterValues;
             expect(initialPatch[module.key]).toBe(module.initial);
             expect(toggle).toHaveAttribute('aria-pressed', String(!module.initial));
-            expect(toggle).toHaveTextContent(expectedText(module.initial));
+            expect(toggle).toHaveTextContent(module.label);
 
             const bypassed = !module.initial;
             fireEvent.click(toggle);
             await waitFor(() => {
                 expect(getProofState('a').patch[module.key]).toBe(bypassed);
                 expect(toggle).toHaveAttribute('aria-pressed', String(!bypassed));
-                expect(toggle).toHaveTextContent(expectedText(bypassed));
+                expect(toggle).toHaveTextContent(module.label);
                 expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues?.[module.parameter]).toBe(
                     bypassed ? 1 : 0
                 );
@@ -1116,7 +1099,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             await waitFor(() => {
                 expect(getProofState('a').patch[module.key]).toBe(module.initial);
                 expect(toggle).toHaveAttribute('aria-pressed', String(!module.initial));
-                expect(toggle).toHaveTextContent(expectedText(module.initial));
+                expect(toggle).toHaveTextContent(module.label);
                 expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues?.[module.parameter]).toBe(
                     module.initial ? 1 : 0
                 );
@@ -1207,8 +1190,8 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(before.past).toHaveLength(1);
         render(<ProofPanel deviceId="a" />);
         selectSection('Limiter');
-        const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
-        const sliders = [ceiling, screen.getByRole('slider', { name: /^Limiter ceiling$/ })];
+        const ceiling = screen.getByRole('slider', { name: /^Limiter ceiling$/ });
+        const sliders = [ceiling];
         const assertDisplay = (value: number): void => {
             for (const slider of sliders) {
                 expect(Number(slider.getAttribute('aria-valuenow'))).toBeCloseTo(value, 12);
