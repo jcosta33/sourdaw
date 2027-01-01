@@ -551,8 +551,7 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
     }
     return page.evaluate(
         async ({ entry, name, assetHash, bufferId, digest, wav }) => {
-            const { arrangement, audio, collaboration, crdt, transport }: HydrationEntry =
-                await import(entry);
+            const { arrangement, audio, collaboration, crdt, transport }: HydrationEntry = await import(entry);
             const doc = crdt.getCrdtDoc<{
                 tracks?: { tracks: Track[] };
                 tempoMap?: { changes: { beat: number; tempo: number }[] };
