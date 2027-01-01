@@ -12,6 +12,7 @@ export {
     pendingActionConfirmationStore,
     proposePendingActionConfirmation,
     recordPendingActionExecution,
+    replacePreparedStemConfirmation,
     refreshPendingActionConfirmationApproval,
     replacePendingActionExecutions,
     supersedePendingActionConfirmation,

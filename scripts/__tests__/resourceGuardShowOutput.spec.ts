@@ -317,7 +317,7 @@ describe('resource guard --show-output', () => {
             expect(messages.at(-1)).toBe(result.output);
 
             errorSpy.mockClear();
-            expect(emitGuardedResult('node', { ...result, reason: 'timeout' })).toBe(1);
+            expect(emitGuardedResult('node', { ...result, reason: 'timeout' as const })).toBe(1);
             expect(errorSpy.mock.calls.some(([line]) => String(line).includes('"monitorStop"'))).toBe(false);
         } finally {
             errorSpy.mockRestore();

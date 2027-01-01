@@ -10,8 +10,8 @@ export type LaunchOverlay = {
     launchExiting: boolean;
 };
 
-// Outlasts LaunchScreen's 650 ms exit fade.
-const LAUNCH_EXIT_UNMOUNT_MS = 700;
+// Outlasts LaunchScreen's 200 ms exit fade.
+const LAUNCH_EXIT_UNMOUNT_MS = 250;
 
 /**
  * Under reduced motion the launch overlay drops its exit transition, so it is

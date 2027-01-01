@@ -91,11 +91,19 @@ export type BuiltinSynthAutomatedNote = {
      * the note sounds. Never call it on a voice the caller has stopped.
      */
     advance: (slice: BuiltinSynthAutomationSlice) => boolean;
+    retireAutomation: (audioTime: number) => boolean;
 };
 
 export type BuiltinSynthVoice = {
     /** Schedule one built-in synth note that follows automation of its device parameters. */
-    scheduleAutomatedNote: (input: BuiltinSynthAutomatedNoteInput) => BuiltinSynthAutomatedNote;
+    scheduleAutomatedNote: {
+        (
+            input: BuiltinSynthAutomatedNoteInput & { monitoredPitchBend: { initialCents: number } }
+        ): BuiltinSynthAutomatedNote & {
+            setPitchBend: (cents: number, audioTime: number) => void;
+        };
+        (input: BuiltinSynthAutomatedNoteInput): BuiltinSynthAutomatedNote;
+    };
     /** Schedule one live built-in synth note; the returned oscillator carries its amplitude envelope. */
     scheduleNote: (
         ctx: BaseAudioContext,
@@ -134,7 +142,7 @@ export type BuiltinSynthVoice = {
         kitGain: number,
         connectSum?: BuiltinSynthOfflineConnectSum
     ) => OscillatorNode | null;
-    /** Schedule one hit of a synthesized drum kit. */
+    /** Schedule one hit of a synthesized drum kit; false when no voice covers the pitch or the hit has no level. */
     scheduleDrumKitNote: (
         ctx: BaseAudioContext,
         destination: AudioNode,
@@ -145,7 +153,7 @@ export type BuiltinSynthVoice = {
         clipGain: number,
         kitGain: number,
         connectSum?: BuiltinSynthOfflineConnectSum
-    ) => void;
+    ) => boolean;
     /** The synthesized drum kit a drum device's kit index selects, or `null`. */
     getDrumKitDefByIndex: (index: number) => BuiltinDrumKitDef | null;
     /** The built-in synth parameters a device chain plays, defaults when it holds no built-in synth. */

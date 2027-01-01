@@ -1,10 +1,10 @@
 /**
  * What a DAWproject export→import round-trip must preserve about track
- * identity and routing (audits M-261, M-262).
+ * identity and routing.
  *
  * These go through the real serializer, the real parser and the real mapper —
- * not through either half's own contract — because both defects live in the
- * seam. Each half's existing unit specs pass today.
+ * not through either half's own contract — because the defects live in the
+ * seam.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -94,9 +94,9 @@ function buildProject(tracks: Track[]): ProjectData {
 function roundTrip(project: ProjectData): ProjectData {
     const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
     const parsed = {
-        // metadata.xml is a separate member of the archive; the mapper takes
-        // both halves, so the round-trip supplies the same title the exporter
-        // would have written.
+        // The metadata document is a separate member of the archive; the mapper
+        // takes both halves, so the round-trip supplies the same title the
+        // exporter would have written.
         meta: { title: project.meta.name, artist: '', comment: '' },
         audioAssets: new Map<string, Uint8Array>(),
         ...parseProjectXml(xml),
@@ -130,7 +130,6 @@ describe('DAWproject round-trip — track kinds (audit M-261)', () => {
         );
 
         expect(kindOf(returned, 'Mix Bus')).toBe('master');
-        // Pin the negative: the fix must not promote every track to master.
         expect(kindOf(returned, 'Guitar')).toBe('audio');
     });
 
@@ -144,7 +143,6 @@ describe('DAWproject round-trip — track kinds (audit M-261)', () => {
         );
 
         expect(kindOf(returned, 'Drum Bus')).toBe('bus');
-        // Pin the negative: the fix must not turn every track into a bus.
         expect(kindOf(returned, 'Kick')).toBe('audio');
     });
 
@@ -172,7 +170,6 @@ describe('DAWproject round-trip — output routing (audit M-262)', () => {
         const master = trackNamed(returned, 'Main Out');
         expect(master.kind).toBe('master');
         expect(master.outputId).toBe('hw_out');
-        // Exactly one master: the importer must not have synthesized a second.
         expect(returned.arrangement.tracks.filter((track) => track.kind === 'master')).toHaveLength(1);
 
         for (const name of ['Vocals', 'Bass']) {

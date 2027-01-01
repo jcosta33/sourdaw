@@ -1,7 +1,5 @@
 import { type ReactElement, useState } from 'react';
 
-import { Sparkles } from 'lucide-react';
-
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawStatusDot } from '#/components/daw/DawStatusDot';
@@ -23,6 +21,7 @@ import {
 } from '#/modules/AiRuntime/useCases';
 import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { hostedBackendQuestionIdentity } from '../../../models/Preferences';
 import { admitHostedBackendQuestion } from '../../../useCases/admitHostedBackendQuestion';
@@ -238,7 +237,7 @@ export const AiSection = (): ReactElement => {
     };
 
     return (
-        <PreferencesPage icon={<Sparkles className="size-4" />} title="AI">
+        <PreferencesPage title="AI">
             <FieldGroup label="AI execution backend">
                 <DawCompactSelect
                     value={selectedBackend}
@@ -282,9 +281,9 @@ export const AiSection = (): ReactElement => {
             {hostedProvidersAvailable ? (
                 <FieldGroup label="Hosted AI provider">
                     <p className="text-caption text-text-tertiary mb-2 leading-relaxed">
-                        Your key is sent once to create an in-memory native session. It is never saved in Preferences or
-                        included in later AI requests. This session-only key must be entered again after restarting
-                        Sourdaw.
+                        Provider settings apply when you press Connect. Your key is sent once to create an in-memory
+                        native session. It is never saved in Preferences or included in later AI requests. This
+                        session-only key must be entered again after restarting Sourdaw.
                     </p>
                     <Grid cols={2} gap={1.5} className="mb-1.5">
                         <DawCompactSelect
@@ -509,7 +508,11 @@ export const AiSection = (): ReactElement => {
                                 void saveHostedProvider();
                             }}
                         >
-                            {configurationPending ? 'Connecting…' : 'Connect'}
+                            {configurationPending ? (
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Connecting…</span>
+                            ) : (
+                                'Connect'
+                            )}
                         </Button>
                     </Row>
                     {configurationError ? (

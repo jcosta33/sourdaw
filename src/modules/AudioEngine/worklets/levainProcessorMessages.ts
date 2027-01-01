@@ -73,8 +73,6 @@
  * a later `init` with that original error: partial WASM creation is not retried.
  * A terminal buffered-replay fault follows internal initialization, so a later
  * `init` is silent even though no healthy `ready` was posted.
- *
- * ADR 0052's Message contract tables every answer by state.
  */
 
 import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
@@ -119,6 +117,8 @@ export type LevainAddLegatoTransitionMsg = {
     transitionType: string;
     dynamic: string;
     crossfadeOutMs: number;
+    /** Microphone position the recording belongs to; absent means shared. */
+    micId?: number;
 };
 
 export type LevainSampleChunkMsg = {
@@ -143,8 +143,8 @@ export type LevainZoneTableChunkMsg = {
 };
 
 /**
- * MPE per-note expression (audit MD-2). Values arrive already normalised to
- * engine units by `applyNoteExpression`, so the worklet only routes them.
+ * MPE per-note expression. Values arrive already normalised to engine units by
+ * `applyNoteExpression`, so the worklet only routes them.
  */
 export type NoteExpressionMsg = {
     type: 'noteExpression';

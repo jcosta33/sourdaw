@@ -2,11 +2,8 @@ pub mod scala;
 
 /// Concert-A reference frequency the 12-TET grid is anchored to.
 ///
-/// Rust-side owner of the A4 anchor. TS↔Rust lockstep pair: `src/utils/pitch.ts`
-/// owns the TypeScript mirror (`STANDARD_A4_HZ` there and in the restatements
-/// the no-import rule forces on `scoring/src/tuning.rs` and, inside `daw-dsp`,
-/// `crumbs/analysis/pitch.rs`, `fermenter/voice.rs`, `levain/fallback.rs`, and
-/// `grand_boule/parameters.rs`) — every copy must stay equal, and a
+/// Rust-side owner of the A4 anchor. TypeScript and the crates that cannot
+/// depend on this one restate the same value; every copy must stay equal, and a
 /// change to one is a change to all of them.
 pub const STANDARD_A4_HZ: f64 = 440.0;
 
@@ -43,8 +40,9 @@ impl Default for TuningTable {
 
 /// Why a tuning table could not be computed from a scale.
 ///
-/// `Display` is the message the frontend receives; the Scala parity fixtures
-/// match its text, so rewording a variant needs the matching TypeScript change.
+/// `Display` is the message the frontend receives; its text is part of the
+/// cross-language contract, so rewording a variant needs a matching TypeScript
+/// change.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TuningTableError {
     /// The root frequency is non-finite, zero, or negative.
@@ -98,7 +96,6 @@ impl TuningTable {
             return Ok(Self::default());
         }
 
-        // Calculate cents for each degree
         let mut degree_cents = Vec::with_capacity(count);
         for tone in tones {
             match tone {

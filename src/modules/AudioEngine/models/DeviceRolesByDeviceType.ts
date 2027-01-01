@@ -29,7 +29,7 @@ const TRANSFORM_SOURCE: DeviceRoles = { midiTransform: true, offlineSource: true
 
 /**
  * The roles of every built-in device type. Exhaustive over the vocabulary, so
- * a new built-in id fails to compile here until its row is decided (ADR 0063).
+ * a new built-in id fails to compile here until its row is decided.
  */
 const DEVICE_ROLES_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: DeviceRoles } = {
     'builtin-eq': NONE,

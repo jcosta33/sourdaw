@@ -188,6 +188,11 @@ impl Default for ExpDecayEnv {
 pub struct DrumVoice {
     pub active: bool,
     pub pad_index: u8,
+    /// MIDI channel of the hit, used by channel-scoped pad releases.
+    pub channel: u8,
+    /// Source-owned voice identity for releases that must survive same-channel
+    /// overlaps between distinct sources.
+    pub voice_id: Option<u32>,
     pub velocity: f32,
     pub age: u32,
     /// Render-time values this hit locked, or empty for an unlocked hit.
@@ -209,6 +214,8 @@ impl DrumVoice {
         Self {
             active: false,
             pad_index: 0,
+            channel: 0,
+            voice_id: None,
             velocity: 0.0,
             age: 0,
             lock_overrides: PadLockOverrides::default(),

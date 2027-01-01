@@ -1,4 +1,4 @@
-// E2E-only input of the SAME build as index.html. Direct namespace exports keep
+// E2E-only input of the SAME build as the app. Direct namespace exports keep
 // the App's stores, handlers, inspection provider and audio cache identities.
 export * as arrangement from '../../src/modules/Arrangement/stores';
 export * as midi from '../../src/modules/MIDI/stores';
@@ -13,3 +13,4 @@ export * as collaboration from '../../src/modules/Collaboration/useCases';
 export * as transport from '../../src/modules/Transport/stores';
 export * as collaborationStores from '../../src/modules/Collaboration/stores';
 export { resizeMidiNote } from '../../src/modules/MIDI/useCases';
+export { buildProjectData, applyImportedProjectData } from '../../src/modules/Project/useCases';

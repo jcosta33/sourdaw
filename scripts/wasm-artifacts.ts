@@ -2,11 +2,11 @@
 /**
  * Shared fingerprint toolkit for the generated Rust→WASM artifacts.
  *
- * The wasm-bindgen "bindgen format" (schema) is unstable: the generated `.js`
- * glue and the paired `_bg.wasm` binary carry a matching 16-hex schema id and
- * MUST be regenerated together. A hand-committed pair produced from a different
- * crate revision or a different toolchain drifts silently — the class that fired
- * as #657 and left the mismatched `daw_dsp_bg.wasm` twin behind.
+ * The wasm-bindgen "bindgen format" (schema) is unstable: the generated JavaScript
+ * glue and the paired wasm binary carry a matching 16-hex schema id and MUST be
+ * regenerated together. A hand-committed pair produced from a different crate
+ * revision or a different toolchain drifts silently, leaving a mismatched pair
+ * behind.
  *
  * This module is the single source of truth for:
  *  - which packages / crates / artifacts are fingerprinted,
@@ -15,12 +15,11 @@
  *  - extracting the embedded wasm-bindgen schema id,
  *  - reading and validating the committed manifest.
  *
- * `gen-wasm-manifest.ts` writes the manifest during `pnpm wasm:all`;
- * `verify-wasm-artifacts.ts` (`pnpm wasm:verify`) reads it back and checks the
- * committed artifacts' schema pairing, digest integrity, toolchain pins and
- * metadata. Freshness of artifacts against their crate sources is proven by the
- * required PR validation job that rebuilds affected packages and compares the
- * generated output with the committed files.
+ * The manifest generator writes the manifest during the full wasm build; the
+ * verifier reads it back and checks the committed artifacts' schema pairing,
+ * digest integrity, toolchain pins and metadata. Freshness of artifacts against
+ * their crate sources is proven by the required PR validation job that rebuilds
+ * affected packages and compares the generated output with the committed files.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -32,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { wasmToolchainPins } from './wasmToolchainPins.ts';
 import { workspaceDependencyNames, workspaceManifestFingerprintInput } from './workspaceManifestFingerprint.ts';
 
-/** Absolute path to the repository root (this file lives in `<root>/scripts`). */
+/** Absolute path to the repository root. */
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Committed manifest that pairs each package's artifacts ⇄ schema ⇄ toolchain pins. */
@@ -49,34 +48,33 @@ export type WasmToolchain = {
 export type WasmDeclarationFiles = {
     /** The public served API-surface declaration (wasm-pack output). */
     public: string;
-    /** The public raw-export declaration paired with `_bg.wasm` (wasm-pack output). */
+    /** The public raw-export declaration paired with the raw wasm binary (wasm-pack output). */
     publicBg: string;
-    /** The worklet-tree mirror, copied from `public` by the gen script. */
+    /** The worklet-tree mirror, copied from the public declaration by the generator. */
     src: string;
 };
 
 export type WasmPackageSpec = {
-    /** Package directory name under `public/wasm/`. */
+    /** Package directory name. */
     id: string;
     /** Crate directory, relative to the repo root. */
     crateDir: string;
     /**
-     * The `package.json` script that rebuilds this package. It is not derivable
-     * from `id` (`daw-dsp` builds via `wasm:dsp`, `daw-wasm-decoder` via
-     * `wasm:decoder`), and every drift message tells the reader to run it — a
-     * guessed name sends them to a script that does not exist.
+     * The build-script name that rebuilds this package. It is not derivable from
+     * `id`, and every drift message tells the reader to run it — a guessed name
+     * sends them to a script that does not exist.
      */
     buildScript: string;
     /**
      * Files that embed a wasm-bindgen schema id and must all agree. The glue
-     * `.js` and the `_bg.wasm` binary of a coherent build share one id; a
-     * mismatch is the #657 drift signature.
+     * JavaScript and the wasm binary of a coherent build share one id; a
+     * mismatch is glue/binary drift.
      */
     schemaSources: string[];
     /** Committed files fingerprinted for byte integrity, relative to the root. */
     artifacts: string[];
     /**
-     * Generated `.d.ts` files mirrored into the worklet tree, or `undefined`
+     * Generated TypeScript declaration files mirrored into the worklet tree, or `undefined`
      * for packages with no declarations (`daw-wasm-decoder`).
      */
     declarations?: WasmDeclarationFiles;
@@ -95,8 +93,8 @@ export type WasmManifest = {
 };
 
 /**
- * The four wasm packages built by `pnpm wasm:all`. `daw-wasm-decoder` has no
- * worklet glue (built `--no-typescript`, no gen script), so it fingerprints only
+ * The four wasm packages built by the full wasm build. `daw-wasm-decoder` has no
+ * worklet glue (built `--no-typescript`, no generator), so it fingerprints only
  * its served pair.
  */
 const wasmPackages: readonly WasmPackageSpec[] = [
@@ -346,13 +344,13 @@ function pathDepClosureInTree(crateDir: string, tree: WasmClosureTree): string[]
 /**
  * Repo-relative crate directories in `crateDir`'s transitive path-dependency
  * closure in the working tree, including `crateDir` itself. Only workspace path
- * deps are walked; registry deps are pinned by Cargo.lock and covered separately.
+ * deps are walked; registry deps are pinned by the cargo lockfile and covered separately.
  */
 function pathDepClosure(crateDir: string): string[] {
     return pathDepClosureInTree(crateDir, workingTreeClosureTree());
 }
 
-/** A single [[package]] entry resolved in Cargo.lock. */
+/** A single [[package]] entry resolved in the cargo lockfile. */
 type LockPackage = {
     name: string;
     version: string;
@@ -361,7 +359,7 @@ type LockPackage = {
     dependencies: string[];
 };
 
-/** The `[package] name` declared in a crate's Cargo.toml. */
+/** The `[package] name` declared in a crate manifest. */
 function readCrateName(crateDir: string, tree: WasmClosureTree): string {
     const cargoToml = tree.read(posix.join(crateDir, 'Cargo.toml')).toString('utf8');
     const match = /(?:^|\n)name = "([^"]+)"/.exec(cargoToml);
@@ -371,7 +369,7 @@ function readCrateName(crateDir: string, tree: WasmClosureTree): string {
     return firstCapture(match, `the [package] name in ${crateDir}/Cargo.toml`);
 }
 
-/** Parse Cargo.lock's [[package]] graph, indexed by crate name (a name may have several versions). */
+/** Parse the cargo lockfile's [[package]] graph, indexed by crate name (a name may have several versions). */
 function parseCargoLock(text: string): Map<string, LockPackage[]> {
     const byName = new Map<string, LockPackage[]>();
     for (const block of text.split('[[package]]').slice(1)) {
@@ -402,7 +400,7 @@ function parseCargoLock(text: string): Map<string, LockPackage[]> {
     return byName;
 }
 
-/** Resolve a Cargo.lock dependency string (`"name"` | `"name version"` | `"name version (source)"`). */
+/** Resolve a cargo lockfile dependency string (`"name"` | `"name version"` | `"name version (source)"`). */
 function resolveLockDep(byName: Map<string, LockPackage[]>, depString: string): LockPackage | undefined {
     const parts = depString.split(' ');
     const name = parts[0] ?? '';
@@ -418,7 +416,7 @@ function resolveLockDep(byName: Map<string, LockPackage[]>, depString: string): 
 }
 
 /**
- * Fingerprint only the Cargo.lock entries in `crateName`'s resolved dependency
+ * Fingerprint only the lockfile entries in `crateName`'s resolved dependency
  * closure — the crate plus every package transitively reachable through the lock
  * `dependencies` graph. A locked version/checksum change to a dependency this
  * crate actually builds against trips it; a bump confined to an unrelated crate
@@ -469,16 +467,16 @@ function lockClosureFingerprint(crateName: string, lockText: string): string {
 
 /**
  * Hash every input that determines the compiled cdylib for `crateDir`: the crate
- * and its transitive workspace path-dependency closure (each dep's `src/**` +
- * `Cargo.toml`), each crate's optional build script, the Cargo.lock entries in
- * the resolved dependency closure (the registry + path deps it actually builds
- * against — not the whole lock), and the workspace-root `Cargo.toml`. The root
- * manifest contributes only its profile tables, its workspace package table,
- * any patch/replace table, the resolver line, and the workspace dependency
+ * and its transitive workspace path-dependency closure (each dependency's source
+ * tree and crate manifest), each crate's optional build script, the lockfile
+ * entries in the resolved dependency closure (the registry and path deps it
+ * actually builds against — not the whole lock), and the workspace-root manifest.
+ * The root manifest contributes only its profile tables, its workspace package
+ * table, any patch/replace table, the resolver line, and the workspace dependency
  * entries the closure resolves, from a canonical rendering
- * (`workspaceManifestFingerprintInput`) — so `[workspace].members`, comments,
- * and unrelated entries there do not change these inputs.
- * `tests/`/`benches/` are excluded — they never reach the cdylib.
+ * (`workspaceManifestFingerprintInput`) — so workspace members, comments, and
+ * unrelated entries there do not change these inputs. Test and benchmark trees
+ * are excluded — they never reach the cdylib.
  */
 function hashCrateClosureInTree(crateDir: string, tree: WasmClosureTree): string {
     const files: string[] = [];
@@ -542,7 +540,7 @@ function changedWasmCrateClosures(baseRevision: string, headRevision: string, ro
     return changed;
 }
 
-/** The exact `wasm-bindgen` version resolved in Cargo.lock — an independent source. */
+/** The exact `wasm-bindgen` version resolved in the cargo lockfile — an independent source. */
 function wasmBindgenLockVersion(): string {
     const lock = readFileSync(absolute('Cargo.lock'), 'utf8');
     const match = /\nname = "wasm-bindgen"\nversion = "([^"]+)"/.exec(lock);
@@ -552,7 +550,7 @@ function wasmBindgenLockVersion(): string {
     return firstCapture(match, 'the wasm-bindgen version in Cargo.lock');
 }
 
-/** The rust toolchain channel pinned in rust-toolchain.toml — an independent source. */
+/** The rust toolchain channel from the toolchain pin — an independent source. */
 function rustToolchainChannel(): string {
     const toml = readFileSync(absolute('rust-toolchain.toml'), 'utf8');
     const match = /channel\s*=\s*"([^"]+)"/.exec(toml);
@@ -582,9 +580,9 @@ function packageSpec(id: string): WasmPackageSpec {
 }
 
 /**
- * Mirror the wasm-pack `.d.ts` into the worklet tree. Each `gen-*-worklet.ts`
- * calls this after writing the worklet `.js`, so the mirrored declaration stays
- * byte-identical to the wasm-pack output.
+ * Mirror the wasm-pack declarations into the worklet tree. Each worklet generator
+ * calls this after writing the worklet JavaScript, so the mirrored declaration
+ * stays byte-identical to the wasm-pack output.
  */
 function regenerateDeclarations(id: string): void {
     const spec = packageSpec(id);

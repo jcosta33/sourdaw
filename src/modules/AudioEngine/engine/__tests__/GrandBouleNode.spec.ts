@@ -17,9 +17,7 @@ describe('isGrandBouleDevice', () => {
 // without a real AudioContext / worklet module / cross-origin isolation.
 //
 // The handshake stand-in settles only when a `ready` message actually arrives,
-// because that is the property under test. The previous stand-in resolved
-// unconditionally, which is precisely why nothing here could observe that
-// `ready` was answering for the engine worker alone.
+// because that is the property under test.
 vi.mock('#/infra/audioWorklet/workletInitShared', () => ({
     ensureWorkletRegistered: vi.fn().mockResolvedValue(undefined),
     fetchWasmModule: vi.fn().mockResolvedValue({
@@ -321,15 +319,13 @@ describe('createGrandBouleNode', () => {
     it('hands the worklet its ring at construction, without waiting for the engine worker', async () => {
         await createGrandBouleNode(ctx);
 
-        // Nothing in the worklet's init depends on the engine worker having
-        // started: the ring, the dropout counters and the sync slot all exist
-        // before either side runs. Gating this on the worker's `ready` only
-        // narrowed the window in which the worklet could still be holding no
-        // ring once a render began.
+        // The worklet's init depends on nothing the engine worker produces: the
+        // ring, the dropout counters and the sync slot all exist before either
+        // side runs.
         //
         // The worklet is handed the ring SAB plus the shared dropout counters, so
-        // ring starvation is tallied instead of silently emitting silence (RT-10),
-        // plus the sync slot it publishes its render-cursor offset into — the only
+        // ring starvation is tallied instead of silently emitting silence, plus
+        // the sync slot it publishes its render-cursor offset into — the only
         // thing that tells the engine worker where the context clock stands.
         const workletInit = findInitMessage(nodePostMessage);
         const workerInit = findInitMessage(workerPostMessage);
@@ -837,8 +833,7 @@ describe('createGrandBouleNode', () => {
         // A browser without cross-origin isolation cannot host the live ring, so
         // the node refuses there. An export uses no shared memory at all, and
         // refusing it would make a project unexportable over a capability the
-        // render never touches. The gate belongs to the transport, not the
-        // factory.
+        // render never touches.
         expect({ offlineChecks, liveChecks }).toEqual({ offlineChecks: 0, liveChecks: 1 });
     });
 

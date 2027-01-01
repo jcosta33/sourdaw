@@ -727,7 +727,7 @@ fn a_humanized_true_transition_keeps_mics_at_the_same_recorded_time() {
         stage_rate_take(&mut instance, 1, 1, 451.0, 24_000.0, 12_000);
         if with_transition {
             let transition_id = add_sine(&mut instance, 1_000.0);
-            instance.add_legato_transition(2, 0, 3, transition_id, 20.0);
+            instance.add_legato_transition(2, 0, 3, transition_id, 20.0, None);
         }
         commit(&mut instance, 2);
 
@@ -880,7 +880,7 @@ fn a_true_legato_transition_crosses_into_every_mic_layer() {
         &[Take::sustain(0, MIC_0_HZ), Take::sustain(1, MIC_1_HZ)],
     );
     let transition_id = add_sine(&mut instance, TRANSITION_HZ);
-    instance.add_legato_transition(2, 0, 3, transition_id, 20.0);
+    instance.add_legato_transition(2, 0, 3, transition_id, 20.0, None);
     commit(&mut instance, 2);
 
     instance.note_on(NOTE, VELOCITY);
@@ -901,6 +901,66 @@ fn a_true_legato_transition_crosses_into_every_mic_layer() {
         transposed(MIC_0_HZ, target),
         transposed(MIC_1_HZ, target),
         "after a recorded legato transition",
+    );
+}
+
+#[test]
+fn a_two_mic_bank_plays_each_positions_own_recorded_transition() {
+    const MIC_0_TRANSITION_HZ: f32 = 1_300.0;
+    const MIC_1_TRANSITION_HZ: f32 = 2_100.0;
+    let mut instance = LevainInstance::new(SAMPLE_RATE, 8);
+    instance.set_param("mic_0_pan", -1.0);
+    instance.set_param("mic_1_pan", 1.0);
+    instance.begin_sample_bank(NEUTRAL_INSTRUMENT);
+    stage_takes(
+        &mut instance,
+        &[Take::sustain(0, MIC_0_HZ), Take::sustain(1, MIC_1_HZ)],
+    );
+    let mic_0_transition = add_sine(&mut instance, MIC_0_TRANSITION_HZ);
+    let mic_1_transition = add_sine(&mut instance, MIC_1_TRANSITION_HZ);
+    instance.add_legato_transition(2, 0, 3, mic_0_transition, 80.0, Some(0));
+    instance.add_legato_transition(2, 0, 3, mic_1_transition, 80.0, Some(1));
+    commit(&mut instance, 2);
+
+    instance.note_on(NOTE, VELOCITY);
+    render(&mut instance, SETTLE_FRAMES);
+    let target = NOTE + 2;
+    instance.note_on(target, VELOCITY);
+    let transition = render(&mut instance, 2_048);
+    let left_own = amplitude_at(&transition.left, MIC_0_TRANSITION_HZ);
+    let left_other = amplitude_at(&transition.left, MIC_1_TRANSITION_HZ);
+    let right_own = amplitude_at(&transition.right, MIC_1_TRANSITION_HZ);
+    let right_other = amplitude_at(&transition.right, MIC_0_TRANSITION_HZ);
+    assert!(
+        left_own > 0.05,
+        "mic 0's own transition must sound on the left, got {left_own}"
+    );
+    assert!(
+        right_own > 0.05,
+        "mic 1's own transition must sound on the right, got {right_own}"
+    );
+    assert!(
+        db(left_own / left_other.max(1e-12)) >= 40.0,
+        "mic 0's channel must not carry mic 1's transition: {left_other} against {left_own}"
+    );
+    assert!(
+        db(right_own / right_other.max(1e-12)) >= 40.0,
+        "mic 1's channel must not carry mic 0's transition: {right_other} against {right_own}"
+    );
+
+    render(&mut instance, 3 * SETTLE_FRAMES);
+    let out = render(&mut instance, WINDOW);
+    assert_only(
+        &out.left,
+        transposed(MIC_0_HZ, target),
+        transposed(MIC_1_HZ, target),
+        "after a per-mic recorded transition, left",
+    );
+    assert_only(
+        &out.right,
+        transposed(MIC_1_HZ, target),
+        transposed(MIC_0_HZ, target),
+        "after a per-mic recorded transition, right",
     );
 }
 

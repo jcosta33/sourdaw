@@ -31,6 +31,7 @@ import { selectTransformItems } from '../services/declarativeTransform/selectTra
 
 import { getExecutableAppActionEffect } from './executableAppActionEffects';
 import { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
+import { isYeastProcessorActionType } from './isYeastProcessorActionType';
 
 /**
  * A binding resolves only because the producing command mints an application-owned identity the
@@ -245,6 +246,24 @@ function validateDeclaredDependencies(
     return keys;
 }
 
+function hasInvalidYeastRack(
+    step: Extract<TransformStep, { kind: 'emit' }>,
+    state: WalkState,
+    values: Record<string, unknown>
+): boolean {
+    if (!isYeastProcessorActionType(step.operation)) {
+        return false;
+    }
+    const deviceId = values.deviceId;
+    const prior = state.commands.find((command) => command.stepId === step.id);
+    return (
+        typeof deviceId !== 'string' ||
+        !deviceId.trim() ||
+        deviceId.startsWith('$') ||
+        (prior !== undefined && prior.arguments.deviceId !== deviceId)
+    );
+}
+
 function emitStep(
     step: Extract<TransformStep, { kind: 'emit' }>,
     state: WalkState,
@@ -272,6 +291,9 @@ function emitStep(
     const rendered = renderArguments(step, state, context);
     if (isFailure(rendered)) {
         return rendered;
+    }
+    if (hasInvalidYeastRack(step, state, rendered.values)) {
+        return failed(`step "${step.id}" must resolve one Yeast rack`);
     }
     const key = commandKey(step.id, state.iterationPath);
     state.commands.push({

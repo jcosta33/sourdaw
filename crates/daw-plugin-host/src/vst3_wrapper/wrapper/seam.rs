@@ -238,6 +238,13 @@ impl HostedPluginRuntime for Vst3Wrapper {
         self.activated
     }
 
+    fn accepts_live_parameter_touch(&self) -> bool {
+        self.activated
+            && self.processing.wants_processing()
+            && self.processing.is_processing()
+            && self.layout_refusal.is_none()
+    }
+
     fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
         if self.activated && self.layout_refusal.is_none() {
             self.audio_ports.as_deref().map_err(|reason| *reason)
@@ -324,6 +331,25 @@ impl HostedPluginRuntime for Vst3Wrapper {
         self.has_transport = true;
     }
 
+    fn set_parameter_update_origins(&mut self, origins: &[HostParameterOrigin]) {
+        self.parameter_update_origin_count = origins.len().min(MAX_PARAMETER_QUEUES);
+        self.parameter_update_origins[..self.parameter_update_origin_count]
+            .copy_from_slice(&origins[..self.parameter_update_origin_count]);
+    }
+
+    fn acquire_parameter_on_audio_thread(&mut self, param_id: u32) -> bool {
+        if !self
+            .instance
+            .host
+            .state
+            .discard_scheduled_parameter_writes(param_id)
+        {
+            return false;
+        }
+        self.failed_writes.discard_scheduled(param_id);
+        true
+    }
+
     fn process_with_parameter_updates(
         &mut self,
         inputs: &[&[f32]],
@@ -333,6 +359,7 @@ impl HostedPluginRuntime for Vst3Wrapper {
     ) {
         self.stage_midi(&[]);
         self.process_block(inputs, outputs, num_samples, parameter_updates, None);
+        self.parameter_update_origin_count = 0;
     }
 
     fn process_with_midi_and_parameters(
@@ -345,6 +372,7 @@ impl HostedPluginRuntime for Vst3Wrapper {
     ) {
         self.stage_midi(midi_events);
         self.process_block(inputs, outputs, num_samples, parameter_updates, None);
+        self.parameter_update_origin_count = 0;
     }
 
     fn process_with_detector(
@@ -358,6 +386,7 @@ impl HostedPluginRuntime for Vst3Wrapper {
     ) {
         self.stage_midi(midi_events);
         self.process_block(inputs, outputs, num_samples, parameter_updates, detector);
+        self.parameter_update_origin_count = 0;
     }
 
     fn poll_latency_change(&mut self) -> Result<Option<u32>, PluginError> {

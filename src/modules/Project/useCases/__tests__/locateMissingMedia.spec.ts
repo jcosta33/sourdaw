@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -27,6 +28,8 @@ import { defaultMissingMediaStoreState, missingMediaStore } from '../../stores/m
 import { projectStore, defaultProjectStoreState } from '../../stores/projectStore';
 import { locateMissingMedia } from '../locateMissingMedia';
 import { verifyAudioBufferReferences } from '../projectPersistence/helpers/verifyAudioBufferReferences';
+
+fillCommittedLoopSlotsPort();
 
 const mocks = vi.hoisted(() => ({
     buffers: new Map<string, AudioBuffer>(),

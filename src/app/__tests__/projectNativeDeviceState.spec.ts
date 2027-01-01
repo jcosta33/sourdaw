@@ -1,15 +1,13 @@
 /**
  * The composition-root dispatch a native device's own `deviceState` (or
- * per-device store) projects through (#3124, #4302, #4727).
+ * per-device store) projects through: the per-device-type table
+ * `AudioDeviceRuntimeSink` calls through `projectDeviceForNativeBody`.
  *
- * `nativeBuiltinParameterNames.spec.ts` covers the parallel per-parameter
- * name table; this covers the per-device-type table `AudioDeviceRuntimeSink`
- * calls through `projectDeviceForNativeBody`. Grand Boule's arm reads both
- * sources: calibration lives in a per-device store, not in `deviceState`, so
- * a native body built fresh at Play must start on a calibrated half-pedal
- * edge (#4302) — and the tuning and preset voicing live only in the chunk
- * (#4727), so the same body must come up on the temperament and voicing the
- * project saved rather than the DSP's Equal/neutral defaults.
+ * Grand Boule's arm reads both sources: calibration lives in a per-device
+ * store, not in `deviceState`, so a native body built fresh at Play must start
+ * on a calibrated half-pedal edge — and the tuning and preset voicing live
+ * only in the chunk, so the same body must come up on the temperament and
+ * voicing the project saved rather than the DSP's Equal/neutral defaults.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,8 +52,7 @@ const MELLOW_SINGING_BLEND = {
 // The reconcile's engine half addresses the live AudioContext through
 // `ensureTrackStrip`, which does not exist under Vitest. Answering an empty
 // strip sends `resolveGrandBouleEngine` down its disconnected-handle branch, so
-// the sweep exercises the store fold this spec asserts and skips the engine;
-// the ready-engine sync is the module spec's subject.
+// the sweep exercises the store fold these tests assert and skips the engine.
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return { ...actual, ensureTrackStrip: () => ({ deviceNodes: [] }) };
@@ -99,9 +96,9 @@ describe('projectNativeDeviceState', () => {
         // morph edit carries one (`commitGrandBouleDeviceState`). The
         // calibration values must still come from the store — a chunk carrying
         // a different calibration never reaches this arm — while the chunk's
-        // tuning and voicing fold beside them. This chunk predates #4727 (it
-        // holds the morph leaves only), so the fold restores Equal and the
-        // neutral voicing, exactly what a pre-#4727 project sounded.
+        // tuning and voicing fold beside them. This chunk holds the morph
+        // leaves only, so the fold restores Equal and the neutral voicing, as
+        // an older project without the tuning leaves did.
         const deviceId = 'grand-boule-device-a';
         const store = createGrandBouleStore(deviceId);
         const state = createDefaultGrandBouleState();
@@ -141,7 +138,7 @@ describe('projectNativeDeviceState', () => {
         // reload onto Equal/neutral on the native carrier: the body is built
         // from this projection at session start and at every Play-time
         // topology rebuild, and no live-store push covers a body that does not
-        // carry the tuning yet (#4727).
+        // carry the tuning yet.
         const deviceState = {
             version: 1,
             data: {
@@ -177,11 +174,11 @@ describe('projectNativeDeviceState', () => {
     it('lets the live store win when its voicing diverges from the chunk', () => {
         // Store-wins is the capture's precedence: the store holds what the
         // user hears right now, including a preview mid-drag, while the chunk
-        // only catches up at commit. Before #4894's document-origin reconcile
-        // a peer's commit left the two genuinely diverged until reload; the
-        // projection still follows the store, the same source the live web
-        // carrier plays from — which is why the reconcile, not this arm, is
-        // what closes the window.
+        // only catches up at commit. A peer's commit can leave the two genuinely
+        // diverged until the document-origin reconcile folds the chunk back into
+        // the store; the projection still follows the store, the same source the
+        // live web carrier plays from — which is why the reconcile, not this
+        // arm, is what closes the window.
         const deviceId = 'grand-boule-divergent';
         const store = createGrandBouleStore(deviceId);
         const state = createDefaultGrandBouleState();
@@ -232,10 +229,11 @@ describe('projectNativeDeviceState', () => {
 
     it('projects the peer-committed temperament once the document-origin reconcile has closed the window (#4894)', () => {
         // The store holds temperament 1 from load; the chunk holds the peer's
-        // 5. Store-wins alone would keep projecting 1 forever — this is the
-        // stale-mirror window #4894 filed. The document-origin reconcile (the
-        // subscription's sweep) folds the chunk back into the store, and the
-        // same capture this arm performs then projects the peer's temperament.
+        // 5. Store-wins alone would keep projecting 1 forever — the
+        // stale-mirror window this test exercises. The document-origin reconcile
+        // (the subscription's sweep) folds the chunk back into the store, and
+        // the same capture this arm performs then projects the peer's
+        // temperament.
         const deviceId = 'grand-boule-reconciled';
         const deviceState = {
             version: 1,
@@ -431,9 +429,9 @@ describe('projectNativeDeviceState', () => {
 });
 
 /**
- * Built here rather than imported from Arrangement's `TrackDummy`: an app-level
- * spec reaches Arrangement only through its contract barrel, and the reconcile
- * reads the device — id, type and `deviceState` chunk — off this strip.
+ * Built here rather than imported: an app-level test reaches Arrangement only
+ * through its contract barrel, and the reconcile reads the device — id, type
+ * and `deviceState` chunk — off this strip.
  */
 function trackCarrying(deviceId: string, deviceState: NonNullable<Track['devices'][number]['deviceState']>): Track {
     return {

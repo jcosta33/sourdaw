@@ -1,5 +1,5 @@
 import { measureAgentScopeRender } from '#/modules/AudioAnalysis/useCases';
-import { renderAgentMeasurementScope, retainAgentMeasurementRenders } from '#/modules/AudioRendering/useCases';
+import { renderAgentMeasurementScope } from '#/modules/AudioRendering/useCases';
 
 import {
     describeMeasurementStop,
@@ -45,7 +45,6 @@ export type ReducedTarget = Pick<
 export type ProjectMeasurement = {
     range: MeasuredRange;
     targets: readonly ReducedTarget[];
-    /** Retention lines lead: the cap cuts from the end, and a cited render left unnamed is the worse loss. */
     warnings: readonly string[];
 };
 
@@ -89,20 +88,12 @@ async function renderAndReduce(
     if (reduction.status === 'stopped') {
         return { status: 'failed', failure: describeMeasurementStop(reduction.reason) };
     }
-    // Retained only now the measurement reports, so one that stops or throws first leaves the store as it was.
-    const retentionWarnings = retainAgentMeasurementRenders({
-        renders: rendered.targets.map((target) => ({
-            contentAddress: target.artifact.contentAddress,
-            buffer: target.buffer,
-        })),
-        sourceRevision: input.projectRevision,
-    });
     return {
         status: 'measured',
         measurement: {
             range,
             targets: reduction.reduced,
-            warnings: boundedMeasurementWarnings([...retentionWarnings, ...rendered.warnings]),
+            warnings: boundedMeasurementWarnings(rendered.warnings),
         },
     };
 }

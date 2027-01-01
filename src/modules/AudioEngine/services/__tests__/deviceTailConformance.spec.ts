@@ -15,26 +15,12 @@ import { estimateRenderTailSeconds, MAX_AUTO_TAIL_SECONDS } from '../estimateRen
  *
  * `estimateRenderTailSeconds` mirrors `DeviceTailDeclaration` structurally
  * instead of importing it, because a pure service cannot reach into another
- * module's models. That duplication is sanctioned but can drift, so this spec
+ * module's models. That duplication is sanctioned but can drift, so this test
  * feeds every real descriptor's declaration through the real evaluator.
  *
- * Review round 1 showed the original spec was too weak in two ways, and both
- * gaps hid a real defect:
- *
- *  - it only asked whether a declared tail evaluates non-zero, never whether
- *    the parameter it cites reaches any DSP. `builtin-reverb` once cited
- *    `rev-decay` while its impulse was baked fixed, reserving 8 s of dead air
- *    for "Ambient Wash" presets; today the knob re-renders the impulse (the
- *    snapshot observes the convolver buffer swap), and the declaration follows
- *    the rendered decay;
- *  - it only iterated devices that already declare a tail, so a device that
- *    *lost* its declaration was invisible. The four `builtin-synth` variants
- *    inherit nothing from the base descriptor and silently went back to a tail
- *    of zero.
- *
- * The guards below close both: a declared parameter must demonstrably move the
- * DSP, and a device with a release-like parameter must either declare a tail or
- * be listed as exempt with a reason.
+ * A declared parameter must demonstrably move the DSP, and a device with a
+ * release-like parameter must either declare a tail or be listed as exempt with
+ * a reason.
  */
 
 beforeAll(() => {
@@ -137,9 +123,8 @@ function snapshotNode(nodes: readonly object[]): string {
                 }
                 // A ConvolverNode's impulse re-render moves the DSP by swapping
                 // `buffer` — no number or AudioParam changes — so the swap's
-                // identity is the movement signal (issue #3731's rev-decay).
-                // String(value) is identical for every instance, so each buffer
-                // gets a stable per-instance id.
+                // identity is the movement signal. String(value) is identical for
+                // every instance, so each buffer gets a stable per-instance id.
                 if (key === 'buffer' && value && typeof value === 'object') {
                     let bufferId = bufferIdentityIds.get(value);
                     if (bufferId === undefined) {
@@ -162,8 +147,9 @@ function snapshotNode(nodes: readonly object[]): string {
 
 /**
  * Devices whose DSP runs outside the Web Audio graph (Rust crates, Faust, wasm)
- * cannot be driven by guard (a), so each names the file and the exact text that
- * consumes its tail parameter — and the spec opens that file and looks for it.
+ * have no Web Audio node for the parameter-movement check to snapshot, so each
+ * names the implementation and the exact text consuming its tail parameter —
+ * and the test opens that source and looks for it.
  *
  * Naming the source in prose alone would go stale silently on any Rust or Faust
  * rename; reading it turns the claim into a check.
@@ -172,13 +158,6 @@ const OFF_GRAPH_TAIL_ATTESTATION: Record<string, { file: string; consumes: strin
     // `decay` is the unitless 0..0.999 coefficient the descriptor declares, and
     // the FDN converts it to an RT60 in seconds itself via `decay_to_rt60_seconds`,
     // so the knob's full travel reaches the engine's full ~0.1..30 s range.
-    //
-    // This comment used to say the opposite — that the FDN read the value as raw
-    // seconds and the knob therefore topped out near 1 s. That was true once and
-    // is not any more; the conversion now lives at the engine boundary and both
-    // sides are pinned (`fdn.rs` tests, plus the Rust/TS parity spec). The stale
-    // wording is worth calling out because prose describing a fixed defect as
-    // live is how a closed finding gets re-opened by someone auditing comments.
     'dutch-oven': { file: 'crates/proof-chamber/src/fdn.rs', consumes: 'decay_to_rt60_seconds' },
     'faust-zita-rev1-reverb': {
         file: 'src/modules/PluginHost/useCases/faustEngine/dsp/zita-rev1.dsp',
@@ -366,7 +345,7 @@ describe('device tail declarations — descriptor/estimator conformance', () => 
                 continue;
             }
 
-            // Open the cited file. A Rust or Faust rename that orphans the
+            // A Rust or Faust rename that orphans the
             // parameter fails here instead of leaving a comment that reads true.
             const absolute = resolve(process.cwd(), attestation.file);
             if (!existsSync(absolute)) {
@@ -400,8 +379,8 @@ describe('device tail declarations — descriptor/estimator conformance', () => 
             }
         }
 
-        // A device that quietly loses its declaration — as the synth variants
-        // did — reads as "no tail" and is truncated on export.
+        // A device that quietly loses its declaration reads as "no tail" and is
+        // truncated on export.
         expect(unaccounted).toEqual([]);
     });
 
@@ -439,9 +418,9 @@ describe('device tail declarations — descriptor/estimator conformance', () => 
 
     it('declares the built-in reverb tail from its rendered impulse decay', () => {
         // `applyReverbParams` re-renders the convolver impulse from the live
-        // shape (#3731) and the decay envelope reaches -60 dB at the buffer
-        // end, so the reserved tail is exactly the declared decay span plus
-        // the honoured pre-delay.
+        // shape and the decay envelope reaches -60 dB at the buffer end, so the
+        // reserved tail is exactly the declared decay span plus the honoured
+        // pre-delay.
         expect(tailForDevice('builtin-reverb', { 'rev-decay': 8, 'rev-predelay': 0 })).toBe(8);
         expect(tailForDevice('builtin-reverb', { 'rev-decay': 0.3, 'rev-predelay': 0 })).toBe(0.3);
         // Pre-delay is honoured by the DSP and does shift the tail.

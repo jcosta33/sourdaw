@@ -28,7 +28,7 @@ import {
 } from './adjustmentEffectTypes';
 import { TrackListBandKey } from './TrackListBandKey';
 
-const MENU_ITEM_CLASS = 'px-3 text-xs cursor-pointer';
+const MENU_ITEM_CLASS = 'cursor-pointer';
 
 type TrackListAddMenuProps = {
     /** Opens the chord picker over the timeline; `opener` gets the focus back when it closes. */
@@ -52,7 +52,7 @@ const TrackTemplateItems = (): ReactElement | null => {
 
     return (
         <>
-            <DropdownMenuSeparator className="border-border/50" />
+            <DropdownMenuSeparator />
             <DawMenuSectionLabel>Templates</DawMenuSectionLabel>
             {templates.map((template) => (
                 <DropdownMenuItem
@@ -70,9 +70,9 @@ const TrackTemplateItems = (): ReactElement | null => {
 
 const HeaderRowItems = ({ onChooseChord }: { onChooseChord?: () => void }): ReactElement => (
     <>
-        <DropdownMenuSeparator className="border-border/50" />
+        <DropdownMenuSeparator />
         <DropdownMenuSub>
-            <DropdownMenuSubTrigger className={MENU_ITEM_CLASS}>Add adjustment layer</DropdownMenuSubTrigger>
+            <DropdownMenuSubTrigger className={MENU_ITEM_CLASS}>Add Adjustment Layer</DropdownMenuSubTrigger>
             <DropdownMenuSubContent loop>
                 {ADJUSTMENT_EFFECT_TYPES.map((effectType) => (
                     <DropdownMenuItem key={effectType} onClick={() => createAdjustmentLayerOfType(effectType)}>
@@ -82,11 +82,11 @@ const HeaderRowItems = ({ onChooseChord }: { onChooseChord?: () => void }): Reac
             </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuItem onClick={() => addSectionAt(playheadPositionRef.current)} className={MENU_ITEM_CLASS}>
-            Add section
+            Add Section
         </DropdownMenuItem>
         {onChooseChord ? (
             <DropdownMenuItem onClick={onChooseChord} className={MENU_ITEM_CLASS}>
-                Add chord
+                Add Chord…
             </DropdownMenuItem>
         ) : null}
     </>

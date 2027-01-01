@@ -18,7 +18,17 @@ fn both_state_chunks_round_trip_through_the_seams_single_blob() {
 
     let restored = FakeState::new();
     let mut wrapper = load(&restored, SPLIT_COMPONENT_CID);
+    restored.state_calls.lock().expect("state calls").clear();
     wrapper.set_state(&saved).expect("the blob is this host's");
+
+    assert_eq!(
+        *restored.state_calls.lock().expect("state calls"),
+        [
+            StateCall::Component,
+            StateCall::ControllerComponent,
+            StateCall::Controller,
+        ]
+    );
 
     assert_eq!(
         *restored.component_chunk.lock().expect("chunk mutex"),
@@ -211,4 +221,42 @@ fn a_blob_shorter_than_its_header_declares_is_refused() {
 fn an_empty_blob_is_refused_rather_than_read_as_two_empty_chunks() {
     assert!(decode_state(&[]).is_err());
     assert!(decode_state(b"SDV3").is_err());
+}
+
+#[test]
+fn a_refused_split_restore_does_not_reach_the_controller() {
+    let state = FakeState::new();
+    let mut wrapper = load(&state, SPLIT_COMPONENT_CID);
+    state.state_calls.lock().expect("state calls").clear();
+    state.refuses_set_state.store(true, Ordering::Release);
+
+    wrapper
+        .set_state(&encode_state(b"processor-state", b"editor-state"))
+        .expect_err("the processor refused the chunk");
+
+    assert_eq!(
+        *state.state_calls.lock().expect("state calls"),
+        [StateCall::Component]
+    );
+}
+
+#[test]
+fn an_empty_controller_chunk_preserves_the_split_controllers_state() {
+    let state = FakeState::new();
+    let mut wrapper = load(&state, SPLIT_COMPONENT_CID);
+    *state.controller_chunk.lock().expect("chunk mutex") = b"existing-editor-state".to_vec();
+    state.state_calls.lock().expect("state calls").clear();
+
+    wrapper
+        .set_state(&encode_state(b"processor-state", b""))
+        .expect("the processor takes the chunk");
+
+    assert_eq!(
+        *state.state_calls.lock().expect("state calls"),
+        [StateCall::Component, StateCall::ControllerComponent]
+    );
+    assert_eq!(
+        *state.controller_chunk.lock().expect("chunk mutex"),
+        b"existing-editor-state".to_vec()
+    );
 }

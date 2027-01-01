@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -8,11 +8,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
     AffectedUnitPlanFailure,
     BASE_UNIT_SPEC_COST_MS,
+    MAX_SELECTED_UNIT_ESTIMATED_MS,
     MAX_SELECTED_UNIT_SPECS,
+    boundAffectedUnitSelection,
     buildAffectedUnitPlan,
     classifyAffectedUnitChanges,
     estimateAffectedUnitCostMs,
+    makePlanContent,
     planAffectedUnits,
+    renderAffectedUnitAnnotations,
+    renderAffectedUnitOutputs,
+    renderAffectedUnitStepSummary,
     sealAffectedUnitPlan,
     validateValidationScopeManifest,
     type AffectedUnitPlanContent,
@@ -37,33 +43,27 @@ type FakeGraphOptions = {
     unitSpecs: readonly string[];
     selectedByPath?: Readonly<Record<string, readonly string[]>>;
     combined?: readonly string[];
+    dependencyIndex?: readonly string[];
     configDependencies?: readonly string[];
     failSelection?: boolean;
-    failPath?: string;
 };
 
 function fakeGraph(options: FakeGraphOptions) {
-    const calls = { combined: [] as string[][], perPath: [] as string[] };
+    const calls = { affected: [] as string[][] };
     const graph: AffectedUnitGraph = {
         totalUnitSpecs: options.unitSpecs.length,
         unitSpecs: options.unitSpecs,
         engineVersions: ENGINES,
         configDependencies: options.configDependencies ?? [],
-        selectForPaths: async (paths) => {
-            calls.combined.push([...paths]);
+        selectAffected: async (paths) => {
+            calls.affected.push([...paths]);
             if (options.failSelection === true) {
                 throw new Error('graph selection failed');
             }
-            const combined = options.combined ?? [];
-            return [...combined];
-        },
-        selectForPath: async (path) => {
-            calls.perPath.push(path);
-            if (options.failPath === path) {
-                throw new Error('graph path failed');
-            }
-            const selected = options.selectedByPath?.[path];
-            return selected === undefined ? [] : [...selected];
+            const selectedSpecs = [...new Set(options.combined ?? [])].sort();
+            const dependencyIndexSource = options.dependencyIndex ?? Object.keys(options.selectedByPath ?? {});
+            const dependencyIndex = [...dependencyIndexSource].sort();
+            return { selectedSpecs, dependencyIndex };
         },
         close: async () => {},
     };
@@ -73,14 +73,14 @@ function fakeGraph(options: FakeGraphOptions) {
 async function planFor(
     changes: readonly ChangedRecord[],
     options: Partial<FakeGraphOptions> & { diffSummary?: readonly string[] } = {}
-): Promise<{ content: AffectedUnitPlanContent; calls: { combined: string[][]; perPath: string[] } }> {
+): Promise<{ content: AffectedUnitPlanContent; calls: { affected: string[][] } }> {
     const { graph, calls } = fakeGraph({
         unitSpecs: options.unitSpecs ?? [],
         selectedByPath: options.selectedByPath,
         combined: options.combined,
+        dependencyIndex: options.dependencyIndex,
         configDependencies: options.configDependencies,
         failSelection: options.failSelection,
-        failPath: options.failPath,
     });
     const content = await buildAffectedUnitPlan(
         { ...IDENTITY, changes, diffSummary: options.diffSummary ?? [] },
@@ -187,8 +187,243 @@ describe('affected unit plan classification', () => {
         expect(content.scopeExclusions).toContainEqual(
             expect.objectContaining({ path: EXCLUDED_SPEC, reason: expect.stringContaining('static') })
         );
-        expect(calls.combined).toEqual([]);
-        expect(calls.perPath).toEqual([]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('keeps added documentation out of the v1 unit inputs', async () => {
+        const { content, calls } = await planFor([
+            change('docs/06-testing.md', 'A'),
+            change('README.md', 'A'),
+            change('.agents/skills/example.md', 'A'),
+        ]);
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.reasons).toEqual([
+            { code: 'outside-v1-scope', path: '.agents/skills/example.md' },
+            { code: 'outside-v1-scope', path: 'README.md' },
+            { code: 'outside-v1-scope', path: 'docs/06-testing.md' },
+        ]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        '.oxlintrc.json',
+        '.oxlint-plugins.json',
+        'oxlint-quality-baseline.json',
+        'scripts/lintSizeCeilings.json',
+        'public/legal/RELINKING.md',
+        'scripts/releaseProof.ts',
+        'scripts/releaseProofGitTree.ts',
+        'scripts/releaseProofLgplSource.ts',
+        'scripts/releaseProofSource.ts',
+        'electron/__tests__/webviewSecurity.spec.ts',
+        'scripts/__tests__/releaseProof.spec.ts',
+        'tests/e2e/outside-v1-demo.spec.ts',
+    ])('keeps proven v1-independent input %s outside the unit graph', async (path) => {
+        const classification = classifyAffectedUnitChanges([change(path)], []);
+        expect(classification.fullReasons).toEqual([]);
+        expect(classification.changedSpecs).toEqual([]);
+        expect(classification.changedSources).toEqual([]);
+        expect(classification.outsideV1Reasons).toEqual([{ code: 'outside-v1-scope', path }]);
+
+        const { content, calls } = await planFor([change(path)], { unitSpecs: [SPEC_A] });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toEqual([{ code: 'outside-v1-scope', path }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        '.oxlintrc.json',
+        'public/legal/RELINKING.md',
+        'scripts/releaseProofGitTree.ts',
+        'electron/__tests__/webviewSecurity.spec.ts',
+    ])('keeps added proven v1-independent input %s outside the unit graph', async (path) => {
+        const { content, calls } = await planFor([change(path, 'A')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [`create mode 100644 ${path}`],
+        });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toEqual([{ code: 'outside-v1-scope', path }]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        ['.oxlintrc.json', 'D'],
+        ['public/legal/RELINKING.md', 'R100'],
+        ['scripts/releaseProof.ts', 'T'],
+        ['electron/__tests__/webviewSecurity.spec.ts', 'U'],
+    ])('still routes %s with unsupported status %s to full fallback', async (path, status) => {
+        const { content, calls } = await planFor([change(path, status)], { unitSpecs: [SPEC_A] });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual(
+            expect.objectContaining({ code: 'change-status-not-modified', path, detail: status })
+        );
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        '.oxlintrc.json',
+        'public/legal/RELINKING.md',
+        'scripts/releaseProof.ts',
+        'electron/__tests__/webviewSecurity.spec.ts',
+    ])('still routes %s to full when the Vite config resolves it', async (path) => {
+        const { content, calls } = await planFor([change(path)], {
+            unitSpecs: [SPEC_A],
+            configDependencies: [path],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            { code: 'global-config-input', path, detail: 'resolved Vite config dependency' },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('still routes an unrepresented summary line on a v1-independent input to full', async () => {
+        const path = 'scripts/releaseProof.ts';
+        const summary = `mode change 100644 => 100755 ${path}`;
+        const { content } = await planFor([change(path)], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
+        expect(content.selectedSpecs).toEqual([]);
+    });
+
+    it.each([
+        'scripts/affectedUnitFixtureTool.ts',
+        'scripts/releaseProofTypes.txt',
+        'electron/security.ts',
+        'electron/__tests__/webviewSecurityHelper.ts',
+        'public/legal/RELINKING.txt',
+        'oxlint-quality-baseline.json.backup',
+    ])('keeps near-miss non-v1 source %s in the resolved graph', async (path) => {
+        const { content } = await planFor([change(path)], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path });
+    });
+
+    it('routes an uncovered electron source to not-applicable with no-covering-spec', async () => {
+        const path = 'electron/security.ts';
+        const { content, calls } = await planFor([change(path)], { unitSpecs: [SPEC_A], combined: [] });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toEqual([{ code: 'no-covering-spec', path }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.affectedCount).toBe(0);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([[path]]);
+    });
+
+    it.each([
+        ['package.json', 'global-config-input'],
+        ['pnpm-lock.yaml', 'global-config-input'],
+        ['.github/workflows/validation.yml', 'workflow-self-change'],
+        ['scripts/prAffectedUnitRules.ts', 'selector-self-change'],
+        ['src/setupTests.ts', 'test-runner-input'],
+        ['scripts/basicPitchAssets.ts', 'test-runner-input'],
+    ])('still routes protected input %s to full fallback', async (path, code) => {
+        const { content, calls } = await planFor([change(path)], { unitSpecs: [SPEC_A] });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code, path }));
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('plans a lint-tooling and arrangement change set as affected, not full', async () => {
+        const added = 'src/modules/Arrangement/presentations/helpers/commitTimelineClipDrag.ts';
+        const changedSpec = 'src/modules/Arrangement/stores/__tests__/trackStore.spec.ts';
+        const { content, calls } = await planFor(
+            [
+                change('.oxlintrc.json'),
+                change('.oxlint-plugins.json'),
+                change('oxlint-quality-baseline.json'),
+                change('scripts/lintSizeCeilings.json'),
+                change(added, 'A'),
+                change(changedSpec),
+            ],
+            {
+                unitSpecs: [changedSpec, SPEC_A],
+                selectedByPath: { [added]: [SPEC_A] },
+                combined: [SPEC_A],
+                diffSummary: [`create mode 100644 ${added}`],
+            }
+        );
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([changedSpec, SPEC_A]);
+        expect(content.reasons.filter((reason) => reason.code === 'outside-v1-scope')).toHaveLength(4);
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path: added });
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: changedSpec });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'no-covering-spec' }));
+        expect(calls.affected).toEqual([[added, changedSpec].sort()]);
+    });
+
+    it('plans a relinking and release-proof change set as not-applicable', async () => {
+        const { content, calls } = await planFor(
+            [
+                change('docs/release.md'),
+                change('public/legal/RELINKING.md'),
+                change('scripts/__tests__/releaseProof.spec.ts'),
+                change('scripts/releaseProof.ts'),
+                change('scripts/releaseProofGitTree.ts', 'A'),
+                change('scripts/releaseProofLgplSource.ts', 'A'),
+                change('scripts/releaseProofSource.ts'),
+            ],
+            {
+                unitSpecs: [SPEC_A],
+                diffSummary: [
+                    'create mode 100644 scripts/releaseProofGitTree.ts',
+                    'create mode 100644 scripts/releaseProofLgplSource.ts',
+                ],
+            }
+        );
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toHaveLength(7);
+        expect(content.reasons.every((reason) => reason.code === 'outside-v1-scope')).toBe(true);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('plans a legal-links change set as affected without the Electron spec input', async () => {
+        const electronSpec = 'electron/__tests__/webviewSecurity.spec.ts';
+        const electronSource = 'electron/security.ts';
+        const changedView = 'src/modules/WorkspaceShell/presentations/views/Prompt/LlmStatusBadge.tsx';
+        const addedView = 'src/modules/WorkspaceShell/presentations/views/Prompt/ModelLegalLinks.tsx';
+        const changedSpec = 'src/modules/WorkspaceShell/presentations/views/Prompt/__tests__/LlmStatusBadge.spec.tsx';
+        const { content, calls } = await planFor(
+            [
+                change(electronSpec),
+                change(electronSource),
+                change(changedView),
+                change(addedView, 'A'),
+                change(changedSpec),
+            ],
+            {
+                unitSpecs: [changedSpec, SPEC_A],
+                selectedByPath: {
+                    [electronSource]: [SPEC_A],
+                    [changedView]: [SPEC_A],
+                    [addedView]: [SPEC_A],
+                },
+                combined: [SPEC_A],
+                diffSummary: [`create mode 100644 ${addedView}`],
+            }
+        );
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A, changedSpec]);
+        expect(content.reasons).toContainEqual({ code: 'outside-v1-scope', path: electronSpec });
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: changedSpec });
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path: electronSource });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'no-covering-spec' }));
+        expect(calls.affected).toEqual([[electronSource, changedView, addedView, changedSpec].sort()]);
     });
 
     it.each([
@@ -205,18 +440,18 @@ describe('affected unit plan classification', () => {
         expect(content.selectedSpecs).toEqual([SPEC_A]);
         expect(content.selectedCount).toBe(1);
         expect(content.reasons).toContainEqual({ code: 'graph-affected', path });
-        expect(calls.combined).toEqual([[path]]);
-        expect(calls.perPath).toEqual([path]);
+        expect(calls.affected).toEqual([[path]]);
     });
 
-    it('routes an uncovered non-src input to full, never outside-v1-scope or not-applicable', async () => {
+    it('routes an uncovered non-src input to not-applicable with no-covering-spec, never outside-v1-scope', async () => {
         const input = 'public/unreferenced-asset.js';
         const { content, calls } = await planFor([change(input)], { unitSpecs: [SPEC_A], combined: [] });
-        expect(content.outcome).toBe('full');
+        expect(content.outcome).toBe('not-applicable');
         expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: input });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'outside-v1-scope' }));
         expect(content.selectedSpecs).toEqual([]);
-        expect(calls.combined).toEqual([[input]]);
-        expect(calls.perPath).toEqual([input]);
+        expect(content.affectedCount).toBe(0);
+        expect(calls.affected).toEqual([[input]]);
     });
 
     it('routes a change to the existing-runner excluded spec to full without selecting it', async () => {
@@ -236,6 +471,7 @@ describe('affected unit plan classification', () => {
         expect(content.outcome).toBe('affected');
         expect(content.selectedSpecs).toEqual([SPEC_A, SPEC_B]);
         expect(content.selectedCount).toBe(2);
+        expect(content.affectedCount).toBe(2);
         expect(content.totalUnitSpecs).toBe(3);
         expect(content.skippedCount).toBe(1);
         expect(content.base).toBe(BASE);
@@ -243,8 +479,7 @@ describe('affected unit plan classification', () => {
         expect(content.checkout).toBe(CHECKOUT);
         expect(content.engines).toEqual(ENGINES);
         expect(content.reasons).toContainEqual({ code: 'graph-affected', path: SOURCE });
-        expect(calls.combined).toEqual([[SOURCE]]);
-        expect(calls.perPath).toEqual([SOURCE]);
+        expect(calls.affected).toEqual([[SOURCE]]);
     });
 
     it('selects a directly changed spec explicitly even when the graph query returns nothing', async () => {
@@ -256,20 +491,112 @@ describe('affected unit plan classification', () => {
         expect(content.outcome).toBe('affected');
         expect(content.selectedSpecs).toEqual([spec]);
         expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: spec });
-        expect(calls.perPath).toEqual([]);
+        expect(content.affectedCount).toBe(1);
+        expect(calls.affected).toEqual([[spec]]);
     });
 
-    it.each(['A', 'D', 'T', 'U', 'R100', 'C100'])('routes non-M status %s to full fallback', async (status) => {
-        const { content, calls } = await planFor([change('src/added.ts', status)], {
+    it('plans an added src source through the graph and selects its covering spec', async () => {
+        const { content, calls } = await planFor([change(SOURCE, 'A')], {
+            unitSpecs: [SPEC_A, SPEC_OTHER],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [`create mode 100644 ${SOURCE}`],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.selectedCount).toBe(1);
+        expect(content.affectedCount).toBe(1);
+        expect(content.reasons).toEqual([{ code: 'graph-affected', path: SOURCE }]);
+        expect(calls.affected).toEqual([[SOURCE]]);
+    });
+
+    it('selects an added v1 unit spec directly', async () => {
+        const spec = 'src/modules/Sample/__tests__/added.spec.ts';
+        const { content, calls } = await planFor([change(spec, 'A')], {
+            unitSpecs: [spec, SPEC_OTHER],
+            diffSummary: [`create mode 100644 ${spec}`],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([spec]);
+        expect(content.reasons).toEqual([{ code: 'changed-spec-selected', path: spec }]);
+        expect(content.affectedCount).toBe(1);
+        expect(calls.affected).toEqual([[spec]]);
+    });
+
+    it('plans an added non-src input through the resolved graph', async () => {
+        const input = 'electron/affectedUnitFixture.ts';
+        const { content, calls } = await planFor([change(input, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [input]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [`create mode 100644 ${input}`],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.reasons).toEqual([{ code: 'graph-affected', path: input }]);
+        expect(calls.affected).toEqual([[input]]);
+    });
+
+    it('routes an added src source with no covering spec to not-applicable with no-covering-spec', async () => {
+        const input = 'src/modules/Sample/models/added-unreferenced.ts';
+        const { content, calls } = await planFor([change(input, 'A')], {
+            unitSpecs: [SPEC_A],
+            combined: [],
+            diffSummary: [`create mode 100644 ${input}`],
+        });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toEqual([{ code: 'no-covering-spec', path: input }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.affectedCount).toBe(0);
+        expect(calls.affected).toEqual([[input]]);
+    });
+
+    it.each([
+        ['vite.config.ts', 'global-config-input'],
+        ['src/setupTests.ts', 'test-runner-input'],
+        ['scripts/prAffectedUnitRules.ts', 'selector-self-change'],
+        ['.github/workflows/validation.yml', 'workflow-self-change'],
+        [EXCLUDED_SPEC, 'existing-runner-excluded'],
+    ])('keeps the specific full fallback for an added protected input %s', async (path, code) => {
+        const { content, calls } = await planFor([change(path, 'A')], { unitSpecs: [SPEC_A] });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code, path }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('routes an added resolved Vite config dependency to full without graph selection', async () => {
+        const leaf = 'scripts/configLeaf.ts';
+        const { content, calls } = await planFor([change(leaf, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [leaf]: [SPEC_A] },
+            combined: [SPEC_A],
+            configDependencies: ['vite.config.ts', 'scripts/configHelper.ts', leaf],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            { code: 'global-config-input', path: leaf, detail: 'resolved Vite config dependency' },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each(['D', 'T', 'U', 'R100', 'C100'])('routes non-modified status %s to full fallback', async (status) => {
+        const { content, calls } = await planFor([change('src/removed.ts', status)], {
             unitSpecs: [SPEC_A],
         });
         expect(content.outcome).toBe('full');
         expect(content.reasons).toContainEqual(
-            expect.objectContaining({ code: 'change-status-not-modified', path: 'src/added.ts', detail: status })
+            expect.objectContaining({
+                code: 'change-status-not-modified',
+                path: 'src/removed.ts',
+                detail: status,
+            })
         );
         expect(content.selectedSpecs).toEqual([]);
         expect(content.selectedCount).toBe(0);
-        expect(calls.combined).toEqual([]);
+        expect(calls.affected).toEqual([]);
     });
 
     it('keeps both sides of a rename in the classification', () => {
@@ -286,7 +613,553 @@ describe('affected unit plan classification', () => {
         expect(classification.changedSources).toEqual([]);
     });
 
-    it('routes any non-empty diff summary, including a mode change, to full fallback', async () => {
+    it.each(['100644', '100755'])(
+        'plans an added file through the graph when its create mode %s is represented',
+        async (mode) => {
+            const { content, calls } = await planFor([change(SOURCE, 'A')], {
+                unitSpecs: [SPEC_A],
+                selectedByPath: { [SOURCE]: [SPEC_A] },
+                combined: [SPEC_A],
+                diffSummary: [`create mode ${mode} ${SOURCE}`],
+            });
+            expect(content.outcome).toBe('affected');
+            expect(content.selectedSpecs).toEqual([SPEC_A]);
+            expect(content.reasons).toEqual([{ code: 'graph-affected', path: SOURCE }]);
+            expect(calls.affected).toEqual([[SOURCE]]);
+        }
+    );
+
+    it('routes a duplicate create-mode summary for one added path to full fallback', async () => {
+        const summary = `create mode 100644 ${SOURCE}`;
+        const { content, calls } = await planFor([change(SOURCE, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [summary, summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'diff-summary-change', detail: summary }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('routes contradictory create modes for one added path to full fallback', async () => {
+        const acceptedSummary = `create mode 100644 ${SOURCE}`;
+        const duplicateSummary = `create mode 100755 ${SOURCE}`;
+        const { content, calls } = await planFor([change(SOURCE, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [acceptedSummary, duplicateSummary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'diff-summary-change', detail: duplicateSummary }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        ['v1 spec', 'src/modules/Sample/__tests__/added.spec.ts'],
+        ['src source', SOURCE],
+    ])('refuses an added %s without a create-mode summary', async (_label, path) => {
+        const { content, calls } = await planFor([change(path, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            {
+                code: 'added-file-mode-unproven',
+                path,
+                detail: 'missing create mode 100644 or 100755 summary',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('refuses an added non-src input without a create-mode summary', async () => {
+        const input = 'electron/affectedUnitFixture.ts';
+        const { content, calls } = await planFor([change(input, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [input]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            {
+                code: 'added-file-mode-unproven',
+                path: input,
+                detail: 'missing create mode 100644 or 100755 summary',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        ['v1 spec', 'src/modules/Sample/__tests__/added.spec.ts'],
+        ['src source', SOURCE],
+    ])('refuses an added %s whose create-mode summary names another path', async (_label, path) => {
+        const summary = 'create mode 100644 src/modules/Sample/models/other-added.ts';
+        const { content, calls } = await planFor([change(path, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual({
+            code: 'added-file-mode-unproven',
+            path,
+            detail: 'missing create mode 100644 or 100755 summary',
+        });
+        expect(content.reasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('keeps an added symlink spec at the full fallback for its create mode 120000 summary', async () => {
+        const spec = 'src/modules/Sample/__tests__/link.spec.ts';
+        const summary = `create mode 120000 ${spec}`;
+        const { content, calls } = await planFor([change(spec, 'A')], {
+            unitSpecs: [spec, SPEC_OTHER],
+            diffSummary: [summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            { code: 'diff-summary-change', detail: summary },
+            {
+                code: 'added-file-mode-unproven',
+                path: spec,
+                detail: 'missing create mode 100644 or 100755 summary',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('routes a modified path containing a query marker to full without graph selection', async () => {
+        const path = 'src/modules/Sample/models/queried.ts?raw';
+        const { content, calls } = await planFor([change(path)], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            {
+                code: 'graph-path-unsupported',
+                path,
+                detail: 'Vitest related query treats ? and # as query or fragment',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('routes an added path containing a fragment marker to full without graph selection', async () => {
+        const path = 'src/modules/Sample/models/hashed#fragment.ts';
+        const { content, calls } = await planFor([change(path, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [`create mode 100644 ${path}`],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            {
+                code: 'graph-path-unsupported',
+                path,
+                detail: 'Vitest related query treats ? and # as query or fragment',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('does not duplicate a delete summary when the D record already forces full', () => {
+        const path = 'src/modules/Sample/models/removed.ts';
+        const classification = classifyAffectedUnitChanges([change(path, 'D')], [`delete mode 100644 ${path}`]);
+        expect(classification.fullReasons).toEqual([{ code: 'change-status-not-modified', path, detail: 'D' }]);
+    });
+
+    it('routes a duplicate delete summary for one deleted path to full fallback', () => {
+        const path = 'src/modules/Sample/models/removed.ts';
+        const summary = `delete mode 100644 ${path}`;
+        const classification = classifyAffectedUnitChanges([change(path, 'D')], [summary, summary]);
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: summary },
+            { code: 'change-status-not-modified', path, detail: 'D' },
+        ]);
+        expect(classification.changedSpecs).toEqual([]);
+        expect(classification.changedSources).toEqual([]);
+    });
+
+    it('routes contradictory delete modes for one deleted path to full fallback', () => {
+        const path = 'src/modules/Sample/models/removed.ts';
+        const acceptedSummary = `delete mode 100644 ${path}`;
+        const duplicateSummary = `delete mode 100755 ${path}`;
+        const classification = classifyAffectedUnitChanges([change(path, 'D')], [acceptedSummary, duplicateSummary]);
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: duplicateSummary },
+            { code: 'change-status-not-modified', path, detail: 'D' },
+        ]);
+        expect(classification.changedSpecs).toEqual([]);
+        expect(classification.changedSources).toEqual([]);
+    });
+
+    it('does not duplicate a rename summary when R records already force full', () => {
+        const oldPath = 'src/modules/Sample/models/old.ts';
+        const newPath = 'src/modules/Sample/models/new.ts';
+        const classification = classifyAffectedUnitChanges(
+            [change(oldPath, 'R100'), change(newPath, 'R100')],
+            [`rename ${oldPath} => ${newPath} (100%)`]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+        ]);
+    });
+
+    it('does not duplicate a copy summary when C records already force full', () => {
+        const source = 'src/modules/Sample/models/copy-source.ts';
+        const copy = 'src/modules/Sample/models/copy-target.ts';
+        const classification = classifyAffectedUnitChanges(
+            [change(source, 'C100'), change(copy, 'C100')],
+            [`copy ${source} => ${copy} (100%)`]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+    });
+
+    it('does not duplicate a brace-form rename summary when its expanded paths are represented', () => {
+        const oldPath = 'src/modules/Sample/models/old.ts';
+        const newPath = 'src/modules/Sample/models/new.ts';
+        const classification = classifyAffectedUnitChanges(
+            [change(oldPath, 'R083'), change(newPath, 'R083')],
+            ['rename src/modules/Sample/models/{old.ts => new.ts} (83%)']
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: newPath, detail: 'R083' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R083' },
+        ]);
+    });
+
+    it('consumes an empty-side brace rename summary when moving a file into a subdirectory', () => {
+        const oldPath = 'src/modules/Sample/models/alpha.ts';
+        const newPath = 'src/modules/Sample/models/sub/alpha.ts';
+        const representedSummary = 'rename src/modules/Sample/models/{ => sub}/alpha.ts (100%)';
+        const reversedSummary = 'rename src/modules/Sample/models/{sub => }/alpha.ts (100%)';
+        const changes = [change(oldPath, 'R100'), change(newPath, 'R100')];
+
+        const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
+        expect(consumed.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+        ]);
+
+        const reversed = classifyAffectedUnitChanges(changes, [representedSummary, reversedSummary]);
+        expect(reversed.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reversedSummary },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+        ]);
+    });
+
+    it('consumes an empty-side brace rename summary when moving a file out of a subdirectory', () => {
+        const oldPath = 'src/modules/Sample/models/sub/alpha.ts';
+        const newPath = 'src/modules/Sample/models/alpha.ts';
+        const representedSummary = 'rename src/modules/Sample/models/{sub => }/alpha.ts (100%)';
+        const changes = [change(oldPath, 'R100'), change(newPath, 'R100')];
+
+        const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
+        expect(consumed.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+        ]);
+
+        const duplicated = classifyAffectedUnitChanges(changes, [representedSummary, representedSummary]);
+        expect(duplicated.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: representedSummary },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+        ]);
+    });
+
+    it('keeps an extra unmatched rename summary when R records represent only another rename', () => {
+        const oldPath = 'src/modules/Sample/models/old.ts';
+        const newPath = 'src/modules/Sample/models/new.ts';
+        const matchingSummary = `rename ${oldPath} => ${newPath} (100%)`;
+        const unmatchedSummary =
+            'rename src/modules/Sample/models/extra-old.ts => src/modules/Sample/models/extra-new.ts (91%)';
+        const classification = classifyAffectedUnitChanges(
+            [change(oldPath, 'R100'), change(newPath, 'R100')],
+            [matchingSummary, unmatchedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: unmatchedSummary },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+        ]);
+    });
+
+    it('keeps an extra unmatched copy summary when C records represent only another copy', () => {
+        const source = 'src/modules/Sample/models/copy-source.ts';
+        const copy = 'src/modules/Sample/models/copy-target.ts';
+        const matchingSummary = `copy ${source} => ${copy} (100%)`;
+        const unmatchedSummary =
+            'copy src/modules/Sample/models/extra-source.ts => src/modules/Sample/models/extra-target.ts (75%)';
+        const classification = classifyAffectedUnitChanges(
+            [change(source, 'C100'), change(copy, 'C100')],
+            [matchingSummary, unmatchedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: unmatchedSummary },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+    });
+
+    it('consumes rename record endpoints per accepted summary line', () => {
+        const firstOld = 'src/modules/Sample/models/rename-a.ts';
+        const firstNew = 'src/modules/Sample/models/rename-b.ts';
+        const secondOld = 'src/modules/Sample/models/rename-c.ts';
+        const secondNew = 'src/modules/Sample/models/rename-d.ts';
+        const firstSummary = `rename ${firstOld} => ${firstNew} (100%)`;
+        const secondSummary = `rename ${secondOld} => ${secondNew} (100%)`;
+        const reusedSummary = `rename ${firstOld} => ${secondNew} (50%)`;
+        const classification = classifyAffectedUnitChanges(
+            [change(firstOld, 'R100'), change(firstNew, 'R100'), change(secondOld, 'R100'), change(secondNew, 'R100')],
+            [firstSummary, secondSummary, reusedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reusedSummary },
+            { code: 'change-status-not-modified', path: firstOld, detail: 'R100' },
+            { code: 'change-status-not-modified', path: firstNew, detail: 'R100' },
+            { code: 'change-status-not-modified', path: secondOld, detail: 'R100' },
+            { code: 'change-status-not-modified', path: secondNew, detail: 'R100' },
+        ]);
+    });
+
+    it('consumes one endpoint set for forward and reversed rename summaries', () => {
+        const oldPath = 'src/modules/Sample/models/rename-from.ts';
+        const newPath = 'src/modules/Sample/models/rename-to.ts';
+        const forwardSummary = `rename ${oldPath} => ${newPath} (100%)`;
+        const reversedSummary = `rename ${newPath} => ${oldPath} (100%)`;
+        const classification = classifyAffectedUnitChanges(
+            [change(oldPath, 'R100'), change(newPath, 'R100')],
+            [forwardSummary, reversedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reversedSummary },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+        ]);
+    });
+
+    it('consumes one endpoint set for forward and reversed copy summaries', () => {
+        const source = 'src/modules/Sample/models/copy-from.ts';
+        const copy = 'src/modules/Sample/models/copy-to.ts';
+        const forwardSummary = `copy ${source} => ${copy} (100%)`;
+        const reversedSummary = `copy ${copy} => ${source} (100%)`;
+        const classification = classifyAffectedUnitChanges(
+            [change(source, 'C100'), change(copy, 'C100')],
+            [forwardSummary, reversedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reversedSummary },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+    });
+
+    it('consumes an empty-side brace copy summary when copying a file into a subdirectory', () => {
+        const source = 'src/modules/Sample/models/alpha.ts';
+        const copy = 'src/modules/Sample/models/sub/alpha.ts';
+        const representedSummary = 'copy src/modules/Sample/models/{ => sub}/alpha.ts (100%)';
+        const reversedSummary = 'copy src/modules/Sample/models/{sub => }/alpha.ts (100%)';
+        const changes = [change(source, 'C100'), change(copy, 'C100')];
+
+        const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
+        expect(consumed.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+
+        const reversed = classifyAffectedUnitChanges(changes, [representedSummary, reversedSummary]);
+        expect(reversed.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reversedSummary },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+    });
+
+    it('consumes an empty-side brace copy summary when copying a file out of a subdirectory', () => {
+        const source = 'src/modules/Sample/models/sub/alpha.ts';
+        const copy = 'src/modules/Sample/models/alpha.ts';
+        const representedSummary = 'copy src/modules/Sample/models/{sub => }/alpha.ts (100%)';
+        const changes = [change(source, 'C100'), change(copy, 'C100')];
+
+        const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
+        expect(consumed.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+        ]);
+
+        const duplicated = classifyAffectedUnitChanges(changes, [representedSummary, representedSummary]);
+        expect(duplicated.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: representedSummary },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+        ]);
+    });
+
+    it('consumes copy record endpoints per accepted summary line', () => {
+        const firstSource = 'src/modules/Sample/models/copy-a.ts';
+        const firstCopy = 'src/modules/Sample/models/copy-b.ts';
+        const secondSource = 'src/modules/Sample/models/copy-c.ts';
+        const secondCopy = 'src/modules/Sample/models/copy-d.ts';
+        const firstSummary = `copy ${firstSource} => ${firstCopy} (100%)`;
+        const secondSummary = `copy ${secondSource} => ${secondCopy} (100%)`;
+        const reusedSummary = `copy ${firstSource} => ${secondCopy} (50%)`;
+        const classification = classifyAffectedUnitChanges(
+            [
+                change(firstSource, 'C100'),
+                change(firstCopy, 'C100'),
+                change(secondSource, 'C100'),
+                change(secondCopy, 'C100'),
+            ],
+            [firstSummary, secondSummary, reusedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reusedSummary },
+            { code: 'change-status-not-modified', path: firstSource, detail: 'C100' },
+            { code: 'change-status-not-modified', path: firstCopy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: secondSource, detail: 'C100' },
+            { code: 'change-status-not-modified', path: secondCopy, detail: 'C100' },
+        ]);
+    });
+
+    it('supports multiple copies sharing one source through endpoint counts', () => {
+        const source = 'src/modules/Sample/models/copy-shared.ts';
+        const firstCopy = 'src/modules/Sample/models/copy-first.ts';
+        const secondCopy = 'src/modules/Sample/models/copy-second.ts';
+        const firstSummary = `copy ${source} => ${firstCopy} (100%)`;
+        const secondSummary = `copy ${source} => ${secondCopy} (100%)`;
+        const classification = classifyAffectedUnitChanges(
+            [change(source, 'C100'), change(firstCopy, 'C100'), change(source, 'C100'), change(secondCopy, 'C100')],
+            [firstSummary, secondSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: firstCopy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: secondCopy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+        ]);
+    });
+
+    it.each<[string, ChangedRecord[], string]>([
+        [
+            'rename without a percentage',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename src/modules/Sample/models/old.ts => src/modules/Sample/models/new.ts',
+        ],
+        [
+            'rename with multiple arrows',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename src/modules/Sample/models/old.ts => src/modules/Sample/models/new.ts => src/modules/Sample/models/other.ts (100%)',
+        ],
+        [
+            'rename with quoted paths',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename "src/modules/Sample/models/old.ts" => "src/modules/Sample/models/new.ts" (100%)',
+        ],
+        [
+            'rename with an unclosed brace',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename src/modules/Sample/models/{old.ts => new.ts (100%)',
+        ],
+        [
+            'brace rename with multiple arrows',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename src/modules/Sample/models/{old.ts => new.ts => other.ts} (100%)',
+        ],
+        [
+            'copy without a percentage',
+            [
+                change('src/modules/Sample/models/copy-source.ts', 'C100'),
+                change('src/modules/Sample/models/copy-target.ts', 'C100'),
+            ],
+            'copy src/modules/Sample/models/copy-source.ts => src/modules/Sample/models/copy-target.ts',
+        ],
+        [
+            'copy with multiple arrows',
+            [
+                change('src/modules/Sample/models/copy-source.ts', 'C100'),
+                change('src/modules/Sample/models/copy-target.ts', 'C100'),
+            ],
+            'copy src/modules/Sample/models/copy-source.ts => src/modules/Sample/models/copy-target.ts => src/modules/Sample/models/copy-other.ts (100%)',
+        ],
+        [
+            'copy with quoted paths',
+            [
+                change('src/modules/Sample/models/copy-source.ts', 'C100'),
+                change('src/modules/Sample/models/copy-target.ts', 'C100'),
+            ],
+            'copy "src/modules/Sample/models/copy-source.ts" => "src/modules/Sample/models/copy-target.ts" (100%)',
+        ],
+    ])('keeps an unparseable %s summary as a fallback beside matching records', (_label, changes, summary) => {
+        const classification = classifyAffectedUnitChanges(changes, [summary]);
+        expect(classification.fullReasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
+    });
+
+    it.each<[string, ChangedRecord[]]>([
+        ['create mode 100644 src/modules/Sample/models/other-added.ts', [change(SOURCE, 'A')]],
+        [
+            'delete mode 100644 src/modules/Sample/models/other-deleted.ts',
+            [change('src/modules/Sample/models/deleted.ts', 'D')],
+        ],
+        ['rename src/modules/Sample/models/from.ts => src/modules/Sample/models/to.ts (100%)', [change(SOURCE, 'A')]],
+        ['copy src/modules/Sample/models/from.ts => src/modules/Sample/models/to.ts (100%)', [change(SOURCE, 'A')]],
+    ])('still falls back for an unrepresented summary line %s', (summary, changes) => {
+        const classification = classifyAffectedUnitChanges(changes, [summary]);
+        expect(classification.fullReasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
+    });
+
+    it.each(['120000', '160000'])('routes an added entry with create mode %s to full fallback', async (mode) => {
+        const summary = `create mode ${mode} ${SOURCE}`;
+        const { content, calls } = await planFor([change(SOURCE, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            { code: 'diff-summary-change', detail: summary },
+            {
+                code: 'added-file-mode-unproven',
+                path: SOURCE,
+                detail: 'missing create mode 100644 or 100755 summary',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('routes a mode-change diff summary to full fallback', async () => {
         const summary = 'mode change 100644 => 100755 src/modules/Sample/models/alpha.ts';
         const { content, calls } = await planFor([change(SOURCE)], {
             unitSpecs: [SPEC_A],
@@ -294,7 +1167,7 @@ describe('affected unit plan classification', () => {
         });
         expect(content.outcome).toBe('full');
         expect(content.reasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
-        expect(calls.combined).toEqual([]);
+        expect(calls.affected).toEqual([]);
     });
 
     it.each([
@@ -318,7 +1191,7 @@ describe('affected unit plan classification', () => {
         expect(content.outcome).toBe('full');
         expect(content.reasons).toContainEqual(expect.objectContaining({ code, path }));
         expect(content.selectedSpecs).toEqual([]);
-        expect(calls.combined).toEqual([]);
+        expect(calls.affected).toEqual([]);
     });
 
     it('routes a transitive Vite config dependency to full without graph selection', async () => {
@@ -336,60 +1209,100 @@ describe('affected unit plan classification', () => {
             detail: 'resolved Vite config dependency',
         });
         expect(content.selectedSpecs).toEqual([]);
-        expect(calls.combined).toEqual([]);
-        expect(calls.perPath).toEqual([]);
+        expect(calls.affected).toEqual([]);
     });
 
-    it('routes a changed src source with no covering spec to full, never zero success', async () => {
-        const { content } = await planFor([change('src/modules/Sample/models/unreferenced.ts')], {
+    it('routes a changed src source with no covering spec to not-applicable, never affected success', async () => {
+        const path = 'src/modules/Sample/models/unreferenced.ts';
+        const { content, calls } = await planFor([change(path)], {
             unitSpecs: [SPEC_A],
             combined: [],
         });
-        expect(content.outcome).toBe('full');
-        expect(content.reasons).toContainEqual({
-            code: 'no-covering-spec',
-            path: 'src/modules/Sample/models/unreferenced.ts',
-        });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toEqual([{ code: 'no-covering-spec', path }]);
         expect(content.selectedSpecs).toEqual([]);
         expect(content.selectedCount).toBe(0);
+        expect(content.affectedCount).toBe(0);
+        expect(calls.affected).toEqual([[path]]);
     });
 
-    it('routes a selected set over the spec-count budget to full fallback', async () => {
+    it('bounds an over-count affected set into a deterministic partial subset within both budgets', async () => {
         const specs = Array.from(
             { length: MAX_SELECTED_UNIT_SPECS + 1 },
             (_, index) => `src/budget/__tests__/spec${String(index).padStart(3, '0')}.spec.ts`
         );
         const budgetSource = 'src/budget/source.ts';
-        const { content } = await planFor([change(budgetSource)], {
+        const options = {
             unitSpecs: specs,
             selectedByPath: { [budgetSource]: specs },
             combined: specs,
-        });
-        expect(content.outcome).toBe('full');
+        };
+        const { content, calls } = await planFor([change(budgetSource)], options);
+        expect(content.outcome).toBe('partial');
+        expect(content.affectedCount).toBe(MAX_SELECTED_UNIT_SPECS + 1);
+        expect(content.selectedSpecs.length).toBeGreaterThan(0);
+        expect(content.selectedSpecs.length).toBeLessThanOrEqual(MAX_SELECTED_UNIT_SPECS);
+        expect(estimateAffectedUnitCostMs(content.selectedSpecs)).toBeLessThanOrEqual(MAX_SELECTED_UNIT_ESTIMATED_MS);
+        expect(content.selectedSpecs).toEqual([...content.selectedSpecs].sort());
+        expect(content.selectedCount).toBe(content.selectedSpecs.length);
         expect(content.reasons.map((reason) => reason.code)).toEqual(
             expect.arrayContaining(['budget-spec-count', 'budget-estimated-cost'])
         );
-        expect(content.selectedSpecs).toEqual([]);
-        expect(content.selectedCount).toBe(0);
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-selected' }));
+        expect(calls.affected).toEqual([[budgetSource]]);
+
+        const repeated = await planFor([change(budgetSource)], options);
+        expect(sealAffectedUnitPlan(repeated.content)).toEqual(sealAffectedUnitPlan(content));
     });
 
-    it('routes an over-ten-minute estimated set to full fallback', async () => {
+    it('skips a measured over-budget spec and still runs cheaper affected specs', async () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const expensiveSource = 'src/modules/AiRuntime/models/expensive-mixed.ts';
+        expect(estimateAffectedUnitCostMs([expensive])).toBe(850_000);
+        const { content, calls } = await planFor([change(expensiveSource)], {
+            unitSpecs: [expensive, SPEC_B, SPEC_A],
+            selectedByPath: { [expensiveSource]: [expensive, SPEC_B, SPEC_A] },
+            combined: [expensive, SPEC_B, SPEC_A],
+        });
+        expect(content.outcome).toBe('partial');
+        const affectedCount = content.affectedCount;
+        if (affectedCount === null) {
+            throw new Error('partial plan must carry the complete affected count');
+        }
+        expect(affectedCount).toBe(3);
+        expect(content.selectedSpecs).toEqual([SPEC_A, SPEC_B]);
+        expect(content.selectedCount).toBe(2);
+        expect(content.selectedSpecs).not.toContain(expensive);
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+        expect(estimateAffectedUnitCostMs(content.selectedSpecs)).toBeLessThanOrEqual(MAX_SELECTED_UNIT_ESTIMATED_MS);
+        expect(affectedCount - content.selectedCount).toBe(1);
+        expect(calls.affected).toEqual([[expensiveSource]]);
+    });
+
+    it('fails closed when the only affected spec exceeds the cost cap and no subset fits', async () => {
         const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
         expect(estimateAffectedUnitCostMs([expensive])).toBe(850_000);
         expect(estimateAffectedUnitCostMs(['src/not-in-duration-map.spec.ts'])).toBe(BASE_UNIT_SPEC_COST_MS);
         const expensiveSource = 'src/modules/AiRuntime/models/expensive.ts';
-        const { content } = await planFor([change(expensiveSource)], {
+        const { content, calls } = await planFor([change(expensiveSource)], {
             unitSpecs: [expensive],
             selectedByPath: { [expensiveSource]: [expensive] },
             combined: [expensive],
         });
-        expect(content.outcome).toBe('full');
-        expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
+        expect(content.outcome).toBe('error');
+        expect(content.reasons.map((reason) => reason.code)).toEqual(
+            expect.arrayContaining(['budget-estimated-cost', 'budget-subset-empty'])
+        );
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
         expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.affectedCount).toBe(1);
+        expect(calls.affected).toEqual([[expensiveSource]]);
     });
 
-    it('turns a graph selection failure into an error outcome', async () => {
-        const { content } = await planFor([change(SOURCE)], {
+    it('turns a selectAffected failure into an error outcome', async () => {
+        const { content, calls } = await planFor([change(SOURCE)], {
             unitSpecs: [SPEC_A],
             failSelection: true,
         });
@@ -398,20 +1311,141 @@ describe('affected unit plan classification', () => {
             expect.objectContaining({ code: 'graph-selection-failed', detail: 'graph selection failed' })
         );
         expect(content.selectedSpecs).toEqual([]);
+        expect(content.affectedCount).toBeNull();
+        expect(calls.affected).toEqual([[SOURCE]]);
     });
 
-    it('turns a per-path graph failure into an error outcome', async () => {
-        const { content } = await planFor([change(SOURCE)], {
+    it('plans a mixed covered and uncovered change as partial without claiming graph coverage for the uncovered source', async () => {
+        const uncovered = 'src/modules/Sample/models/uncovered.ts';
+        const { content, calls } = await planFor([change(SOURCE), change(uncovered)], {
             unitSpecs: [SPEC_A],
             selectedByPath: { [SOURCE]: [SPEC_A] },
             combined: [SPEC_A],
-            failPath: SOURCE,
+        });
+        expect(content.outcome).toBe('partial');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.selectedCount).toBe(1);
+        expect(content.affectedCount).toBe(1);
+        expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: uncovered });
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path: SOURCE });
+        expect(content.reasons).not.toContainEqual({ code: 'graph-affected', path: uncovered });
+        expect(calls.affected).toEqual([[SOURCE, uncovered].sort()]);
+    });
+
+    it('marks a changed v1 spec outside the collected population as a coverage gap in a partial plan', async () => {
+        const notCollected = 'src/modules/Sample/__tests__/notCollected.spec.ts';
+        const { content, calls } = await planFor([change(SOURCE), change(notCollected)], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('partial');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.selectedCount).toBe(1);
+        expect(content.affectedCount).toBe(1);
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-not-collected', path: notCollected });
+        expect(content.reasons).not.toContainEqual({ code: 'changed-spec-selected', path: notCollected });
+        expect(calls.affected).toEqual([[SOURCE, notCollected].sort()]);
+    });
+
+    it('plans a changed v1 spec outside the collected population alone as not-applicable', async () => {
+        const notCollected = 'src/modules/Sample/__tests__/notCollected.spec.ts';
+        const { content, calls } = await planFor([change(notCollected)], { unitSpecs: [SPEC_A] });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toEqual([{ code: 'changed-spec-not-collected', path: notCollected }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.affectedCount).toBe(0);
+        expect(calls.affected).toEqual([[notCollected]]);
+    });
+
+    it('fails closed when a changed spec is omitted by the bounded subset', async () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const source = 'src/modules/AiRuntime/models/changed-spec-budget.ts';
+        const { content, calls } = await planFor([change(expensive), change(source)], {
+            unitSpecs: [expensive, SPEC_A],
+            selectedByPath: {},
+            combined: [SPEC_A],
         });
         expect(content.outcome).toBe('error');
-        expect(content.reasons).toContainEqual(
-            expect.objectContaining({ code: 'graph-selection-failed', path: SOURCE })
-        );
+        expect(content.affectedCount).toBe(2);
         expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-budget-omitted', path: expensive });
+        expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: source });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-selected' }));
+        expect(calls.affected).toEqual([[expensive, source].sort()]);
+    });
+
+    it('fails closed with the omitted changed spec when no affected spec fits the budget', async () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const { content, calls } = await planFor([change(expensive)], {
+            unitSpecs: [expensive],
+            selectedByPath: { [expensive]: [expensive] },
+            combined: [expensive],
+        });
+        expect(content.outcome).toBe('error');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.affectedCount).toBe(1);
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-budget-omitted', path: expensive });
+        expect(content.reasons).toContainEqual({ code: 'budget-subset-empty' });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+        expect(calls.affected).toEqual([[expensive]]);
+    });
+
+    it('selects a changed spec that sorts after the path-sorted budget fill', async () => {
+        const changedSpec = 'src/budget/__tests__/zz-changed.spec.ts';
+        const defaultSpecs = Array.from(
+            { length: Math.floor(MAX_SELECTED_UNIT_ESTIMATED_MS / BASE_UNIT_SPEC_COST_MS) },
+            (_, index) => `src/budget/__tests__/spec${String(index).padStart(3, '0')}.spec.ts`
+        );
+        const specs = [...defaultSpecs, changedSpec];
+        expect([...specs].sort()).toEqual(specs);
+        const source = 'src/budget/source.ts';
+        const { content, calls } = await planFor([change(source), change(changedSpec, 'M')], {
+            unitSpecs: specs,
+            selectedByPath: { [source]: specs },
+            combined: specs,
+        });
+        expect(content.outcome).toBe('partial');
+        expect(content.affectedCount).toBe(specs.length);
+        expect(content.selectedSpecs).toContain(changedSpec);
+        expect(content.selectedSpecs).toEqual([...content.selectedSpecs].sort());
+        expect(content.selectedSpecs.length).toBeLessThanOrEqual(MAX_SELECTED_UNIT_SPECS);
+        expect(estimateAffectedUnitCostMs(content.selectedSpecs)).toBeLessThanOrEqual(MAX_SELECTED_UNIT_ESTIMATED_MS);
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: changedSpec });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
+        const completeAffected = new Set(specs);
+        expect(content.selectedSpecs.every((spec) => completeAffected.has(spec))).toBe(true);
+        expect(calls.affected).toEqual([[source, changedSpec].sort()]);
+    });
+
+    it('fails closed when more changed v1 specs than the count cap are all affected', async () => {
+        const defaultCostCapacity = Math.floor(MAX_SELECTED_UNIT_ESTIMATED_MS / BASE_UNIT_SPEC_COST_MS);
+        const specs = Array.from(
+            { length: MAX_SELECTED_UNIT_SPECS + 1 },
+            (_, index) => `src/budget/__tests__/changed${String(index).padStart(3, '0')}.spec.ts`
+        );
+        const { content, calls } = await planFor(
+            specs.map((spec) => change(spec)),
+            {
+                unitSpecs: specs,
+                combined: specs,
+            }
+        );
+        expect(content.outcome).toBe('error');
+        expect(content.affectedCount).toBe(MAX_SELECTED_UNIT_SPECS + 1);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
+        expect(content.reasons.filter((reason) => reason.code === 'changed-spec-budget-omitted')).toEqual(
+            specs.slice(defaultCostCapacity).map((path) => ({ code: 'changed-spec-budget-omitted', path }))
+        );
+        expect(calls.affected).toEqual([[...specs].sort()]);
     });
 
     it('produces a deterministic plan content and digest for the same inputs', async () => {
@@ -428,6 +1462,277 @@ describe('affected unit plan classification', () => {
         expect(manifestDigest(first.content)).toBe(sealed.digest);
         const tampered = { ...first.content, selectedSpecs: [SPEC_A] };
         expect(manifestDigest(tampered)).not.toBe(sealed.digest);
+    });
+
+    it('renders full, not-applicable and error summaries and annotations with honest failure copy', async () => {
+        const { content: fullContent } = await planFor([change('scripts/prAffectedUnitRules.ts')], {
+            unitSpecs: [SPEC_A],
+        });
+        const full = sealAffectedUnitPlan(fullContent);
+        expect(full.outcome).toBe('full');
+        expect(full.affectedCount).toBeNull();
+        const fullSummary = renderAffectedUnitStepSummary(full);
+        expect(fullSummary).toContain('required execution');
+        expect(fullSummary).toContain(
+            'A full-suite safety fallback is required. This bounded job runs no unit tests and is not a passing affected-unit result or affected success; the gate must record it as full, not affected success. The execution step fails closed without launching a full suite, and Nightly owns the complete unit suite and coverage.'
+        );
+        const fullAnnotations = renderAffectedUnitAnnotations(full);
+        expect(fullAnnotations).toHaveLength(1);
+        expect(fullAnnotations[0]).toContain('::warning title=Affected unit tests::');
+        expect(fullAnnotations[0]).toContain('Full-unit selection required');
+        expect(fullAnnotations[0]).toContain(
+            'This bounded job runs no unit tests and is not a passing affected-unit result'
+        );
+        expect(fullAnnotations[0]).toContain('the gate must record it as full, not affected success');
+        expect(fullAnnotations[0]).toContain('Nightly owns the complete unit suite');
+
+        const uncovered = 'src/modules/Sample/models/uncovered.ts';
+        const { content: notApplicableContent } = await planFor([change(uncovered)], {
+            unitSpecs: [SPEC_A],
+            combined: [],
+        });
+        const notApplicable = sealAffectedUnitPlan(notApplicableContent);
+        expect(notApplicable.outcome).toBe('not-applicable');
+        expect(notApplicable.affectedCount).toBe(0);
+        const notApplicableSummary = renderAffectedUnitStepSummary(notApplicable);
+        expect(notApplicableSummary).toContain(
+            'No v1 unit coverage was selected for these changes. The execution step runs no unit tests and fails closed; this is not a passing test result or affected success.'
+        );
+        expect(notApplicableSummary).not.toContain('No v1 `src/**` unit input changed');
+        expect(notApplicableSummary).toContain('`no-covering-spec`');
+        const notApplicableAnnotations = renderAffectedUnitAnnotations(notApplicable);
+        expect(notApplicableAnnotations).toHaveLength(1);
+        expect(notApplicableAnnotations[0]).toContain(
+            '::notice title=Affected unit tests::No v1 unit coverage was selected'
+        );
+        expect(notApplicableAnnotations[0]).toContain('not a passing test result or affected success');
+        expect(notApplicableAnnotations[0]).toContain('The gate must record it as not-applicable');
+        expect(notApplicableAnnotations[0]).toContain('Nightly owns the complete unit suite');
+
+        const { content: docsContent } = await planFor([change('README.md')], { unitSpecs: [SPEC_A] });
+        const docs = sealAffectedUnitPlan(docsContent);
+        expect(docs.outcome).toBe('not-applicable');
+        const docsSummary = renderAffectedUnitStepSummary(docs);
+        expect(docsSummary).toContain('`outside-v1-scope`');
+        expect(docsSummary).not.toContain('`no-covering-spec`');
+        expect(docsSummary).not.toContain('No v1 `src/**` unit input changed');
+
+        const { content: errorContent } = await planFor([change(SOURCE)], {
+            unitSpecs: [SPEC_A],
+            failSelection: true,
+        });
+        const error = sealAffectedUnitPlan(errorContent);
+        expect(error.outcome).toBe('error');
+        expect(renderAffectedUnitStepSummary(error)).toContain(
+            'The plan failed. The execution step fails closed; the condition is not converted into a fallback, a not-applicable result or a pass.'
+        );
+        const errorAnnotations = renderAffectedUnitAnnotations(error);
+        expect(errorAnnotations).toHaveLength(1);
+        expect(errorAnnotations[0]).toContain('::error title=Affected unit tests::');
+        expect(errorAnnotations[0]).toContain(
+            'Fail closed: the execution step runs no unit tests and launches no full suite.'
+        );
+    });
+
+    it('renders partial summaries and annotations with selected, complete and omitted counts', async () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const source = 'src/modules/AiRuntime/models/partial-budget.ts';
+        const { content: partialContent } = await planFor([change(source)], {
+            unitSpecs: [expensive, SPEC_A],
+            selectedByPath: { [source]: [expensive, SPEC_A] },
+            combined: [expensive, SPEC_A],
+        });
+        const partial = sealAffectedUnitPlan(partialContent);
+        expect(partial.outcome).toBe('partial');
+        expect(partial.selectedCount).toBe(1);
+        expect(partial.affectedCount).toBe(2);
+        const summary = renderAffectedUnitStepSummary(partial);
+        expect(summary).toContain('- **Complete affected set:** 2 v1 unit specs');
+        expect(summary).toContain('- **Omitted affected specs:** 1 (not run in this job)');
+        expect(summary).toContain(
+            '**PARTIAL selection:** the bounded job runs only the selected subset (1 of 2 complete affected v1 unit specs (1 omitted)).'
+        );
+        expect(summary).toContain('Omitted affected specs are not run here; Nightly retains completeness.');
+        expect(summary).toContain('A selected failure still fails `validation-gate`/Gate');
+        const annotations = renderAffectedUnitAnnotations(partial);
+        expect(annotations).toHaveLength(1);
+        expect(annotations[0]).toContain(
+            '::notice title=Affected unit tests::PARTIAL: selected 1 of 2 complete affected v1 unit specs (1 omitted)'
+        );
+        expect(annotations[0]).toContain('Nightly owns the complete unit suite');
+        expect(annotations[0]).toContain('Selected failures fail the Gate.');
+        expect(annotations[0]).toContain('budget-estimated-cost');
+    });
+
+    it('renders an affected selection without claiming the full suite or coverage', async () => {
+        const { content: affectedContent } = await planFor([change(SOURCE)], {
+            unitSpecs: [SPEC_A, SPEC_B],
+            selectedByPath: { [SOURCE]: [SPEC_A, SPEC_B] },
+            combined: [SPEC_A, SPEC_B],
+        });
+        const affected = sealAffectedUnitPlan(affectedContent);
+        expect(affected.outcome).toBe('affected');
+        const summary = renderAffectedUnitStepSummary(affected);
+        expect(summary).toContain(
+            '**Affected selection:** the execution step runs only the selected specs. A passing run makes no full-suite or coverage claim; Nightly owns the complete unit suite.'
+        );
+        expect(summary).not.toContain('PARTIAL');
+        const annotations = renderAffectedUnitAnnotations(affected);
+        expect(annotations).toHaveLength(1);
+        expect(annotations[0]).toContain(
+            'This selected run makes no full-suite or coverage claim; Nightly owns the complete unit suite.'
+        );
+    });
+
+    it('renders affectedCount after selectedCount and blanks unknown counts', async () => {
+        const { content: affectedContent } = await planFor([change(SOURCE)], {
+            unitSpecs: [SPEC_A, SPEC_B],
+            selectedByPath: { [SOURCE]: [SPEC_A, SPEC_B] },
+            combined: [SPEC_A, SPEC_B],
+        });
+        const affected = sealAffectedUnitPlan(affectedContent);
+        expect(affected.affectedCount).toBe(2);
+        expect(renderAffectedUnitOutputs(affected)).toBe(
+            'outcome=affected\nselectedCount=2\naffectedCount=2\ntotalUnitSpecs=2\nskippedCount=0\n'
+        );
+
+        const { content: fullContent } = await planFor([change('scripts/prAffectedUnitRules.ts')], {
+            unitSpecs: [SPEC_A],
+        });
+        const full = sealAffectedUnitPlan(fullContent);
+        expect(full.affectedCount).toBeNull();
+        expect(renderAffectedUnitOutputs(full)).toBe(
+            'outcome=full\nselectedCount=0\naffectedCount=\ntotalUnitSpecs=1\nskippedCount=1\n'
+        );
+
+        const { content: notApplicableContent } = await planFor([change('src/modules/Sample/models/uncovered.ts')], {
+            unitSpecs: [SPEC_A],
+            combined: [],
+        });
+        const notApplicable = sealAffectedUnitPlan(notApplicableContent);
+        expect(notApplicable.affectedCount).toBe(0);
+        expect(renderAffectedUnitOutputs(notApplicable)).toBe(
+            'outcome=not-applicable\nselectedCount=0\naffectedCount=0\ntotalUnitSpecs=1\nskippedCount=1\n'
+        );
+
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const source = 'src/modules/AiRuntime/models/budget-only.ts';
+        const { content: budgetErrorContent } = await planFor([change(source)], {
+            unitSpecs: [expensive],
+            selectedByPath: { [source]: [expensive] },
+            combined: [expensive],
+        });
+        const budgetError = sealAffectedUnitPlan(budgetErrorContent);
+        expect(budgetError.outcome).toBe('error');
+        expect(budgetError.affectedCount).toBe(1);
+        expect(renderAffectedUnitOutputs(budgetError)).toBe(
+            'outcome=error\nselectedCount=0\naffectedCount=1\ntotalUnitSpecs=1\nskippedCount=1\n'
+        );
+        expect(renderAffectedUnitStepSummary(budgetError)).toContain('- **Complete affected set:** 1 v1 unit specs');
+    });
+});
+
+describe('affected unit budget bounds', () => {
+    it('pins the approved selection bounds', () => {
+        expect(MAX_SELECTED_UNIT_SPECS).toBe(400);
+        expect(MAX_SELECTED_UNIT_ESTIMATED_MS).toBe(600_000);
+        expect(BASE_UNIT_SPEC_COST_MS).toBe(1_800);
+    });
+
+    it('sorts and deduplicates an in-budget affected set', () => {
+        const result = boundAffectedUnitSelection([SPEC_B, SPEC_A, SPEC_B]);
+        expect(result).toEqual({ selectedSpecs: [SPEC_A, SPEC_B], affectedCount: 2, reasons: [] });
+    });
+
+    it('skips a spec that exceeds the cost cap and keeps filling with cheaper specs', () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const result = boundAffectedUnitSelection([SPEC_B, expensive, SPEC_A]);
+        expect(result.selectedSpecs).toEqual([SPEC_A, SPEC_B]);
+        expect(result.affectedCount).toBe(3);
+        expect(result.reasons).toEqual([expect.objectContaining({ code: 'budget-estimated-cost' })]);
+        expect(estimateAffectedUnitCostMs(result.selectedSpecs)).toBeLessThanOrEqual(MAX_SELECTED_UNIT_ESTIMATED_MS);
+        expect(result.selectedSpecs).not.toContain(expensive);
+        expect(boundAffectedUnitSelection([SPEC_B, expensive, SPEC_A])).toEqual(result);
+    });
+
+    it('returns no selected specs when the only affected spec exceeds the cost cap', () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const result = boundAffectedUnitSelection([expensive]);
+        expect(result.selectedSpecs).toEqual([]);
+        expect(result.affectedCount).toBe(1);
+        expect(result.reasons).toEqual([expect.objectContaining({ code: 'budget-estimated-cost' })]);
+        expect(result.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+    });
+
+    it('prioritizes a changed spec that sorts last when the affected set exceeds the cost cap', () => {
+        const changedSpec = 'src/budget/__tests__/zz-changed.spec.ts';
+        const affectedSpecs = [
+            ...Array.from(
+                { length: Math.floor(MAX_SELECTED_UNIT_ESTIMATED_MS / BASE_UNIT_SPEC_COST_MS) },
+                (_, index) => `src/budget/__tests__/spec${String(index).padStart(3, '0')}.spec.ts`
+            ),
+            changedSpec,
+        ];
+        expect([...affectedSpecs].sort()).toEqual(affectedSpecs);
+
+        const result = boundAffectedUnitSelection(affectedSpecs, [changedSpec]);
+        expect(result.affectedCount).toBe(affectedSpecs.length);
+        expect(result.selectedSpecs).toContain(changedSpec);
+        expect(result.selectedSpecs).toEqual([...result.selectedSpecs].sort());
+        expect(result.selectedSpecs.length).toBeLessThanOrEqual(MAX_SELECTED_UNIT_SPECS);
+        expect(estimateAffectedUnitCostMs(result.selectedSpecs)).toBeLessThanOrEqual(MAX_SELECTED_UNIT_ESTIMATED_MS);
+        expect(result.reasons).toEqual([expect.objectContaining({ code: 'budget-estimated-cost' })]);
+        expect(boundAffectedUnitSelection(affectedSpecs).selectedSpecs).not.toContain(changedSpec);
+        expect(boundAffectedUnitSelection(affectedSpecs, [changedSpec])).toEqual(result);
+    });
+});
+
+describe('affected unit plan content', () => {
+    it('retains selected specs only for affected and partial and requires an honest affectedCount', () => {
+        const affected = makePlanContent('affected', [], [SPEC_B, SPEC_A, SPEC_A], IDENTITY, 3, ENGINES);
+        expect(affected.version).toBe(2);
+        expect(affected.selectedSpecs).toEqual([SPEC_A, SPEC_B]);
+        expect(affected.selectedCount).toBe(2);
+        expect(affected.affectedCount).toBe(2);
+        expect(affected.skippedCount).toBe(1);
+        expect(makePlanContent('affected', [], [SPEC_A, SPEC_B], IDENTITY, 3, ENGINES, 2).affectedCount).toBe(2);
+        expect(() => makePlanContent('affected', [], [SPEC_A, SPEC_B], IDENTITY, 3, ENGINES, 1)).toThrow(
+            'affected requires affectedCount 2, received 1'
+        );
+
+        expect(() => makePlanContent('partial', [], [SPEC_A], IDENTITY, 3, ENGINES)).toThrow(
+            'partial requires the complete affected count'
+        );
+        expect(() => makePlanContent('partial', [], [SPEC_A], IDENTITY, 3, ENGINES, null)).toThrow(
+            'partial requires the complete affected count'
+        );
+        const partial = makePlanContent('partial', [], [SPEC_A], IDENTITY, 3, ENGINES, 2);
+        expect(partial.selectedSpecs).toEqual([SPEC_A]);
+        expect(partial.affectedCount).toBe(2);
+        expect(() => makePlanContent('partial', [], [SPEC_A, SPEC_B], IDENTITY, 3, ENGINES, 1)).toThrow(
+            'partial requires affectedCount at least selectedCount 2, received 1'
+        );
+
+        const notApplicable = makePlanContent('not-applicable', [], [SPEC_A], IDENTITY, 3, ENGINES);
+        expect(notApplicable.selectedSpecs).toEqual([]);
+        expect(notApplicable.affectedCount).toBe(0);
+        expect(makePlanContent('not-applicable', [], [SPEC_A], IDENTITY, 3, ENGINES, null).affectedCount).toBeNull();
+        expect(makePlanContent('not-applicable', [], [SPEC_A], IDENTITY, 3, ENGINES, 0).affectedCount).toBe(0);
+        expect(() => makePlanContent('not-applicable', [], [SPEC_A], IDENTITY, 3, ENGINES, 1)).toThrow(
+            'not-applicable requires affectedCount null or 0, received 1'
+        );
+
+        expect(() => makePlanContent('full', [], [SPEC_A], IDENTITY, 3, ENGINES, 2)).toThrow(
+            'full requires affectedCount null, received 2'
+        );
+        const full = makePlanContent('full', [], [SPEC_A], IDENTITY, 3, ENGINES);
+        expect(full.selectedSpecs).toEqual([]);
+        expect(full.affectedCount).toBeNull();
+
+        const error = makePlanContent('error', [], [SPEC_A], IDENTITY, 3, ENGINES);
+        expect(error.selectedSpecs).toEqual([]);
+        expect(error.affectedCount).toBeNull();
+        expect(makePlanContent('error', [], [], IDENTITY, 3, ENGINES, 2).affectedCount).toBe(2);
     });
 });
 
@@ -527,6 +1832,80 @@ describe('validation scope manifest validation and error outcomes', () => {
         );
     });
 
+    it('short-circuits a guaranteed-full plan without opening Vitest', async () => {
+        const { root, head } = temporaryGitRoot();
+        writeScopeManifest(
+            root,
+            validScopeManifest({
+                checkout: head,
+                changes: [{ path: 'scripts/prAffectedUnitRules.ts', status: 'M' }],
+            })
+        );
+
+        const run = await planAffectedUnits(root, { BASE_SHA: BASE, HEAD_SHA: HEAD, GITHUB_SHA: head });
+
+        expect(run.exitCode).toBe(0);
+        expect(run.manifest.outcome).toBe('full');
+        expect(run.manifest.reasons).toEqual([
+            { code: 'selector-self-change', path: 'scripts/prAffectedUnitRules.ts' },
+        ]);
+        expect(run.manifest.totalUnitSpecs).toBeNull();
+        expect(run.manifest.affectedCount).toBeNull();
+        expect(run.manifest.selectedSpecs).toEqual([]);
+        expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-open-failed' }));
+        expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-selection-failed' }));
+    });
+
+    it('routes a resolved outside-v1 Vite config dependency to full through the planner entry point', async () => {
+        const { root, head } = temporaryGitRoot();
+        mkdirSync(join(root, 'scripts'), { recursive: true });
+        writeFileSync(join(root, 'scripts/releaseProof.ts'), 'export const releaseProofMarker = 1;\n');
+        mkdirSync(join(root, 'src'), { recursive: true });
+        writeFileSync(
+            join(root, 'src/sample.spec.ts'),
+            "it('collects the v1 unit population', () => { expect(1).toBe(1); });\n"
+        );
+        writeFileSync(
+            join(root, 'vite.config.mjs'),
+            [
+                "import { releaseProofMarker } from './scripts/releaseProof.ts';",
+                'export default {',
+                '    test: {',
+                '        globals: releaseProofMarker === 1,',
+                "        environment: 'node',",
+                "        include: ['src/**/*.spec.ts'],",
+                '        watch: false,',
+                '    },',
+                '};',
+                '',
+            ].join('\n')
+        );
+        writeScopeManifest(
+            root,
+            validScopeManifest({
+                checkout: head,
+                changes: [{ path: 'scripts/releaseProof.ts', status: 'M' }],
+            })
+        );
+
+        const run = await planAffectedUnits(root, { BASE_SHA: BASE, HEAD_SHA: HEAD, GITHUB_SHA: head });
+
+        expect(run.exitCode).toBe(0);
+        expect(run.manifest.outcome).toBe('full');
+        expect(run.manifest.reasons).toEqual([
+            {
+                code: 'global-config-input',
+                path: 'scripts/releaseProof.ts',
+                detail: 'resolved Vite config dependency',
+            },
+        ]);
+        expect(run.manifest.totalUnitSpecs).toBe(1);
+        expect(run.manifest.selectedSpecs).toEqual([]);
+        expect(run.manifest.affectedCount).toBeNull();
+        expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-open-failed' }));
+        expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-selection-failed' }));
+    }, 30_000);
+
     it('writes an error plan manifest, outputs and summary and exits non-zero', () => {
         const root = temporaryRoot();
         const invalid = validScopeManifest();
@@ -558,10 +1937,11 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(plan.selectedCount).toBe(0);
         expect(plan.reasons).toContainEqual(expect.objectContaining({ code: 'scope-manifest-digest-mismatch' }));
         expect(typeof plan.digest).toBe('string');
-        expect(readFileSync(output, 'utf8')).toMatch(/^outcome=error\n/u);
-        expect(readFileSync(output, 'utf8')).toContain('totalUnitSpecs=\n');
-        expect(readFileSync(summary, 'utf8')).toContain('shadow planning only');
-        expect(result.stdout).toContain('::error title=Affected unit selection (shadow)::');
+        expect(readFileSync(output, 'utf8')).toBe(
+            'outcome=error\nselectedCount=0\naffectedCount=\ntotalUnitSpecs=\nskippedCount=\n'
+        );
+        expect(readFileSync(summary, 'utf8')).toContain('required execution');
+        expect(result.stdout).toContain('::error title=Affected unit tests::');
     });
 
     it('writes a sealed not-applicable plan, outputs and summary and exits zero', () => {
@@ -610,19 +1990,21 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(plan.checkout).toBe(head);
         expect(plan.selectedSpecs).toEqual([]);
         expect(plan.selectedCount).toBe(0);
+        expect(plan.affectedCount).toBe(0);
         expect(plan.totalUnitSpecs).toBe(0);
         expect(plan.skippedCount).toBe(0);
         expect(plan.reasons).toContainEqual(expect.objectContaining({ code: 'outside-v1-scope', path: 'README.md' }));
         const { digest, ...content } = plan;
         expect(manifestDigest(content)).toBe(digest);
         expect(readFileSync(output, 'utf8')).toBe(
-            'outcome=not-applicable\nselectedCount=0\ntotalUnitSpecs=0\nskippedCount=0\n'
+            'outcome=not-applicable\nselectedCount=0\naffectedCount=0\ntotalUnitSpecs=0\nskippedCount=0\n'
         );
         const summaryText = readFileSync(summary, 'utf8');
-        expect(summaryText).toContain('shadow planning only');
+        expect(summaryText).toContain('required execution');
         expect(summaryText).toContain('not-applicable');
+        expect(summaryText).not.toContain('No v1 `src/**` unit input changed');
         expect(result.stdout).toContain(
-            '::notice title=Affected unit selection (shadow)::No v1 src unit input changed; not-applicable.'
+            '::notice title=Affected unit tests::No v1 unit coverage was selected (outside-v1-scope README.md); not-applicable.'
         );
-    });
+    }, 30_000);
 });

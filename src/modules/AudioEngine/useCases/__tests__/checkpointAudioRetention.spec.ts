@@ -45,7 +45,6 @@ type RetentionApi = {
     ensure: typeof import('../ensureCachedAudioBuffersDurable').ensureCachedAudioBuffersDurable;
     get: typeof import('../getCachedAudioBuffer').getCachedAudioBuffer;
     importBuffers: typeof import('../importCachedAudioBuffers').importCachedAudioBuffers;
-    read: typeof import('../readCheckpointAudioRetention').readCheckpointAudioRetention;
     release: typeof import('../releaseCheckpointAudioRetention').releaseCheckpointAudioRetention;
     collectByAge: typeof import('../garbageCollectCachedAudioBuffersByAge').garbageCollectCachedAudioBuffersByAge;
     collectBySize: typeof import('../garbageCollectCachedAudioBuffersBySize').garbageCollectCachedAudioBuffersBySize;
@@ -65,7 +64,6 @@ async function importApi(): Promise<RetentionApi> {
         ensure,
         get,
         importBuffers,
-        read,
         release,
         collectByAge,
         collectBySize,
@@ -81,7 +79,6 @@ async function importApi(): Promise<RetentionApi> {
         import('../ensureCachedAudioBuffersDurable'),
         import('../getCachedAudioBuffer'),
         import('../importCachedAudioBuffers'),
-        import('../readCheckpointAudioRetention'),
         import('../releaseCheckpointAudioRetention'),
         import('../garbageCollectCachedAudioBuffersByAge'),
         import('../garbageCollectCachedAudioBuffersBySize'),
@@ -99,7 +96,6 @@ async function importApi(): Promise<RetentionApi> {
         ensure: ensure.ensureCachedAudioBuffersDurable,
         get: get.getCachedAudioBuffer,
         importBuffers: importBuffers.importCachedAudioBuffers,
-        read: read.readCheckpointAudioRetention,
         release: release.releaseCheckpointAudioRetention,
         collectByAge: collectByAge.garbageCollectCachedAudioBuffersByAge,
         collectBySize: collectBySize.garbageCollectCachedAudioBuffersBySize,
@@ -143,73 +139,6 @@ function seedBuffer(
         ...storedMetadata(values, freezeProjectId),
         persistenceRevision: `${id}-persistence`,
     });
-}
-
-type PcmFixture = {
-    sampleRate: number;
-    channels: readonly (readonly number[])[];
-};
-
-function seedPcmBuffer(controls: FakeAudioIndexedDbControls, id: string, fixture: PcmFixture): void {
-    const channelData = fixture.channels.map((values) => new Float32Array(values));
-    const sizeInBytes = channelData.reduce((total, channel) => total + channel.byteLength, 0);
-    controls.committed.set(id, {
-        sampleRate: fixture.sampleRate,
-        numberOfChannels: channelData.length,
-        channelData,
-        lastAccessed: 100,
-        sizeInBytes,
-    });
-    controls.committedMeta.set(id, {
-        lastAccessed: 100,
-        persistenceRevision: `${id}-persistence`,
-        sizeInBytes,
-    });
-}
-
-function runtimePcm(fixture: PcmFixture): AudioBuffer {
-    const buffer = new AudioBuffer({
-        length: fixture.channels[0]!.length,
-        numberOfChannels: fixture.channels.length,
-        sampleRate: fixture.sampleRate,
-    });
-    for (const [index, values] of fixture.channels.entries()) {
-        buffer.getChannelData(index).set(values);
-    }
-    return buffer;
-}
-
-function expectRuntimePcm(actual: AudioBuffer | null | undefined, expected: PcmFixture): void {
-    if (actual === null || actual === undefined) {
-        throw new Error('Expected runtime PCM');
-    }
-    expect(actual.sampleRate).toBe(expected.sampleRate);
-    expect(actual.numberOfChannels).toBe(expected.channels.length);
-    expect(actual.length).toBe(expected.channels[0]!.length);
-    for (const [index, values] of expected.channels.entries()) {
-        expect(Array.from(actual.getChannelData(index))).toEqual(values);
-    }
-}
-
-function expectSerializedPcm(
-    actual:
-        | {
-              sampleRate: number;
-              numberOfChannels: number;
-              channelData: readonly Float32Array[];
-          }
-        | undefined,
-    expected: PcmFixture
-): void {
-    if (actual === undefined) {
-        throw new Error('Expected serialized PCM');
-    }
-    expect(actual.sampleRate).toBe(expected.sampleRate);
-    expect(actual.numberOfChannels).toBe(expected.channels.length);
-    expect(actual.channelData[0]?.length).toBe(expected.channels[0]!.length);
-    for (const [index, values] of expected.channels.entries()) {
-        expect(Array.from(actual.channelData[index] ?? [])).toEqual(values);
-    }
 }
 
 function versionKey(id: string, persistenceRevision = `${id}-persistence`): string {
@@ -424,186 +353,6 @@ describe('checkpoint audio retention', () => {
         expect(controls.committedCheckpointRetentions.get('checkpoint-a')?.ownershipToken).toBe(
             ownership.ownershipToken
         );
-    });
-
-    it('reads immutable retained PCM across ordinary replacement, restart, and caller mutation', async () => {
-        const originalPcm: PcmFixture = {
-            sampleRate: 44_100,
-            channels: [
-                [0.25, -0.5, 0.75, -1],
-                [0.125, -0.25, 0.5, -0.75],
-            ],
-        };
-        const replacementPcm: PcmFixture = {
-            sampleRate: 48_000,
-            channels: [
-                [-0.125, 0.375, -0.625, 0.875],
-                [1, -0.875, 0.625, -0.375],
-            ],
-        };
-        seedPcmBuffer(controls, 'same-id', originalPcm);
-        const api = await importApi();
-        const btoa = vi.spyOn(globalThis, 'btoa');
-        const first = await acquireCurrentRetention(api, {
-            checkpointId: 'checkpoint-a',
-            bufferIds: ['same-id'],
-        });
-        const firstBacking = controls.committedCheckpointAudioVersions.get(versionKey('same-id'));
-        const second = await acquireCurrentRetention(api, {
-            checkpointId: 'checkpoint-b',
-            bufferIds: ['same-id'],
-        });
-        expect(controls.committedCheckpointAudioVersions.size).toBe(1);
-        expect(controls.committedCheckpointAudioVersions.get(versionKey('same-id'))).toBe(firstBacking);
-        expectSerializedPcm(firstBacking, originalPcm);
-
-        const replacement = await api.importBuffers({
-            audioContext: audioContext(),
-            buffers: {},
-            decodedBuffers: { 'same-id': runtimePcm(replacementPcm) },
-            cacheIds: ['same-id'],
-        });
-        expect(replacement?.publish()).toBe(1);
-        await expect(replacement?.persist()).resolves.toBe(true);
-        const replacementReceipt = await requireDurabilityReceipt(api, ['same-id']);
-        const replacementRevision = controls.committedMeta.get('same-id')?.persistenceRevision;
-        if (typeof replacementRevision !== 'string') {
-            throw new TypeError('Expected the ordinary replacement to commit a canonical revision');
-        }
-        const third = await api.withStorageLock((scope) =>
-            api.acquire({
-                checkpointId: 'checkpoint-c',
-                projectOwnerId: PROJECT_OWNER_ID,
-                durabilityReceipt: replacementReceipt,
-                scope,
-            })
-        );
-        replacementReceipt.release();
-        expect(third).toEqual({ status: 'retained', ownershipToken: expect.any(String) });
-        if (third.status !== 'retained') {
-            throw new Error('Expected replacement retention');
-        }
-        expect(controls.committedCheckpointAudioVersions.size).toBe(2);
-        expectSerializedPcm(controls.committedCheckpointAudioVersions.get(versionKey('same-id')), originalPcm);
-        expectSerializedPcm(
-            controls.committedCheckpointAudioVersions.get(versionKey('same-id', replacementRevision)),
-            replacementPcm
-        );
-
-        vi.resetModules();
-        const reopened = await importApi();
-        const ordinary = await reopened.prepare({ audioContext: audioContext(), bufferIds: ['same-id'] });
-        expect(ordinary?.publish()).toBe(1);
-        expectRuntimePcm(reopened.get({ bufferId: 'same-id' }), replacementPcm);
-
-        const retainedA = await reopened.read({
-            checkpointId: 'checkpoint-a',
-            projectOwnerId: PROJECT_OWNER_ID,
-            ownershipToken: first.ownershipToken,
-            expectedBufferIds: ['same-id', 'same-id'],
-            audioContext: audioContext(),
-        });
-        const retainedB = await reopened.read({
-            checkpointId: 'checkpoint-b',
-            projectOwnerId: PROJECT_OWNER_ID,
-            ownershipToken: second.ownershipToken,
-            expectedBufferIds: ['same-id'],
-            audioContext: audioContext(),
-        });
-        const retainedC = await reopened.read({
-            checkpointId: 'checkpoint-c',
-            projectOwnerId: PROJECT_OWNER_ID,
-            ownershipToken: third.ownershipToken,
-            expectedBufferIds: ['same-id'],
-            audioContext: audioContext(),
-        });
-        if (retainedA.status !== 'read' || retainedB.status !== 'read' || retainedC.status !== 'read') {
-            throw new Error('Expected retained checkpoint PCM');
-        }
-        expectRuntimePcm(retainedA.decodedAudioBuffers['same-id'], originalPcm);
-        expectRuntimePcm(retainedB.decodedAudioBuffers['same-id'], originalPcm);
-        expectRuntimePcm(retainedC.decodedAudioBuffers['same-id'], replacementPcm);
-        expect(btoa).not.toHaveBeenCalled();
-
-        retainedA.decodedAudioBuffers['same-id']!.getChannelData(0)[2] = -0.25;
-        retainedA.decodedAudioBuffers['same-id']!.getChannelData(1)[3] = 0.25;
-        retainedA.decodedAudioBuffers['same-id'] = runtimeBuffer(-2);
-        const reread = await reopened.read({
-            checkpointId: 'checkpoint-a',
-            projectOwnerId: PROJECT_OWNER_ID,
-            ownershipToken: first.ownershipToken,
-            expectedBufferIds: ['same-id'],
-            audioContext: audioContext(),
-        });
-        if (reread.status !== 'read') {
-            throw new Error('Expected retained checkpoint PCM reread');
-        }
-        expectRuntimePcm(reread.decodedAudioBuffers['same-id'], originalPcm);
-
-        await reopened.release({
-            checkpointId: 'checkpoint-a',
-            projectOwnerId: PROJECT_OWNER_ID,
-            ownershipToken: first.ownershipToken,
-        });
-        expect(controls.committedCheckpointAudioVersions.has(versionKey('same-id'))).toBe(true);
-        await reopened.release({
-            checkpointId: 'checkpoint-b',
-            projectOwnerId: PROJECT_OWNER_ID,
-            ownershipToken: second.ownershipToken,
-        });
-        expect(controls.committedCheckpointAudioVersions.has(versionKey('same-id'))).toBe(false);
-        expect(controls.committedCheckpointAudioVersions.has(versionKey('same-id', replacementRevision))).toBe(true);
-        expect(btoa).not.toHaveBeenCalled();
-    });
-
-    it('returns own-property-safe decoded records and refuses before reading backing', async () => {
-        seedBuffer(controls, '__proto__', [0.25]);
-        const api = await importApi();
-        const ownership = await acquireCurrentRetention(api, {
-            checkpointId: 'prototype-checkpoint',
-            bufferIds: ['__proto__'],
-        });
-        controls.failRequestsFrom(CHECKPOINT_AUDIO_VERSION_STORE);
-        await expect(
-            api.read({
-                checkpointId: 'prototype-checkpoint',
-                projectOwnerId: PROJECT_OWNER_ID,
-                ownershipToken: 'wrong-token',
-                expectedBufferIds: ['__proto__'],
-                audioContext: audioContext(),
-            })
-        ).resolves.toEqual({ status: 'refused' });
-        await expect(
-            api.read({
-                checkpointId: 'prototype-checkpoint',
-                projectOwnerId: PROJECT_OWNER_ID,
-                ownershipToken: ownership.ownershipToken,
-                expectedBufferIds: [],
-                audioContext: audioContext(),
-            })
-        ).resolves.toEqual({ status: 'refused' });
-        controls.allowRequests();
-        const result = await api.read({
-            checkpointId: 'prototype-checkpoint',
-            projectOwnerId: PROJECT_OWNER_ID,
-            ownershipToken: ownership.ownershipToken,
-            expectedBufferIds: ['__proto__'],
-            audioContext: audioContext(),
-        });
-        expect(result.status).toBe('read');
-        expect(result.status === 'read' && Object.hasOwn(result.decodedAudioBuffers, '__proto__')).toBe(true);
-        expect(result.status === 'read' && result.decodedAudioBuffers.__proto__?.getChannelData(0)[0]).toBe(0.25);
-
-        controls.committedCheckpointAudioVersionMeta.delete(versionKey('__proto__'));
-        await expect(
-            api.read({
-                checkpointId: 'prototype-checkpoint',
-                projectOwnerId: PROJECT_OWNER_ID,
-                ownershipToken: ownership.ownershipToken,
-                expectedBufferIds: ['__proto__'],
-                audioContext: audioContext(),
-            })
-        ).rejects.toThrow(/metadata is invalid/i);
     });
 
     it('does not acquire stale disk PCM after the runtime replaces a durable buffer ID', async () => {
@@ -917,11 +666,11 @@ describe('checkpoint audio retention', () => {
         }
     });
 
-    it('preserves valid identifier whitespace and refuses noncanonical version-key bytes', async () => {
+    it('preserves valid identifier whitespace in checkpoint retention ownership', async () => {
         const spacedId = ' spaced ';
         seedBuffer(controls, spacedId);
         const api = await importApi();
-        const ownership = await acquireCurrentRetention(api, {
+        await acquireCurrentRetention(api, {
             checkpointId: ' spaced-checkpoint ',
             projectOwnerId: ' spaced-owner ',
             bufferIds: [spacedId],
@@ -929,34 +678,6 @@ describe('checkpoint audio retention', () => {
         expect(controls.committedCheckpointRetentions.get(' spaced-checkpoint ')?.versionKeys).toEqual([
             versionKey(spacedId),
         ]);
-
-        controls.committedCheckpointRetentions.set('noncanonical', {
-            schemaVersion: 2,
-            checkpointId: 'noncanonical',
-            projectOwnerId: PROJECT_OWNER_ID,
-            ownershipToken: 'token',
-            versionKeys: ['["spaced", "spaced-persistence"]'],
-        });
-        controls.failRequestsFrom(CHECKPOINT_AUDIO_VERSION_STORE);
-        await expect(
-            api.read({
-                checkpointId: 'noncanonical',
-                projectOwnerId: PROJECT_OWNER_ID,
-                ownershipToken: 'token',
-                expectedBufferIds: ['spaced'],
-                audioContext: audioContext(),
-            })
-        ).resolves.toEqual({ status: 'refused' });
-        controls.allowRequests();
-        await expect(
-            api.read({
-                checkpointId: ' spaced-checkpoint ',
-                projectOwnerId: ' spaced-owner ',
-                ownershipToken: ownership.ownershipToken,
-                expectedBufferIds: [spacedId],
-                audioContext: audioContext(),
-            })
-        ).resolves.toMatchObject({ status: 'read' });
     });
 
     it('publishes no ownership when the acquisition transaction aborts', async () => {

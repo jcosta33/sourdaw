@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_undo_history, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -18,6 +18,17 @@ async function closeBacteria(page: Page): Promise<void> {
     await expect(close).toHaveCount(0);
 }
 
+/** The Undo history lists one step for each edit the Undo and Redo keys step through. */
+async function expectUndoCount(page: Page, count: number): Promise<void> {
+    await expect(page.getByTestId('transport-undo')).toBeEnabled();
+    await open_undo_history(page);
+    const close = page.getByRole('button', { name: 'Close undo history', exact: true });
+    await expect(close).toBeVisible();
+    await expect(page.locator('[data-step-target]')).toHaveCount(count);
+    await close.click();
+    await expect(close).toHaveCount(0);
+}
+
 test('Bacteria Mix keyboard edit has its own undo and redo', async ({ page }) => {
     test.setTimeout(120000);
     await setupWorkspace(page);
@@ -30,15 +41,14 @@ test('Bacteria Mix keyboard edit has its own undo and redo', async ({ page }) =>
     await page.getByRole('menuitem', { name: 'Bacteria', exact: true }).click();
     const device = inspector.getByRole('button', { name: /^Bypass Bacteria/i });
     await expect(device).toBeVisible();
-    const history = page.getByRole('button', { name: 'Toggle undo history panel', exact: true });
-    await expect(history).toHaveText('2 undos');
+    await expectUndoCount(page, 2);
     await openBacteria(page);
     const mix = page.getByRole('slider', { name: 'Mix', exact: true });
     await expect(mix).toHaveAttribute('aria-valuenow', '1');
     await mix.focus();
     await page.keyboard.press('Home');
     await expect(mix).toHaveAttribute('aria-valuenow', '0');
-    await expect(history).toHaveText('3 undos');
+    await expectUndoCount(page, 3);
     await closeBacteria(page);
     await page.getByTestId('transport-undo').click();
     await expect(device).toBeVisible();

@@ -21,18 +21,7 @@ describe('DawPanelSurface', () => {
 
     it.each([
         ['base', ['flex', 'h-full', 'flex-col', 'bg-surface-base']],
-        [
-            'dock',
-            [
-                'flex',
-                'shrink-0',
-                'flex-col',
-                'border-t',
-                'border-border-soft',
-                'bg-surface-base',
-                'shadow-elevation-inset',
-            ],
-        ],
+        ['dock', ['flex', 'shrink-0', 'flex-col', 'daw-panel-surface', 'rounded-lg']],
         [
             'tray',
             ['contain-strict', 'flex', 'shrink-0', 'flex-col', 'border-l', 'border-border-hairline', 'bg-surface-tray'],
@@ -46,7 +35,8 @@ describe('DawPanelSurface', () => {
 
         const panel = screen.getByTestId('panel-surface');
         expect(panel).toHaveClass(...expectedClassNames);
-        expect(panel).not.toHaveClass('daw-panel-surface');
+        // Only the dock is a plate.
+        expect(panel.classList.contains('daw-panel-surface')).toBe(tone === 'dock');
     });
 
     it('renders as an aside and forwards native props, events, and styles', () => {

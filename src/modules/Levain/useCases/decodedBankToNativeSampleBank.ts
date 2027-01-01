@@ -1,25 +1,21 @@
 import { type DecodedBank, type DecodedSample } from '../repositories/sampleLoader/createDecodedBankResource';
 
 /**
- * One decoded Levain bank as the native bank store takes it (#3124).
+ * One decoded Levain bank as the native bank store takes it.
  *
  * Pure, and deliberately a translation rather than a second reading of the
- * manifest: every field below is the one the worklet's own upload protocol
- * posts for the same bank (`loadInstrumentFromManifest.ts`), including the
- * choice of sample id — the index of the file in `bank.files`, which is what
- * the worklet numbers its samples by — and the three string encodings
- * (`loopMode`, `transitionType`, `dynamic`) whose names rather than
- * discriminants cross. `commands::levain`
- * (`crates/sourdaw-native/src/commands/levain.rs`) deserializes that same
+ * manifest: every field below is the one the worklet's own upload protocol posts
+ * for the same bank, including the choice of sample id — the index of the file
+ * in `bank.files`, which is what the worklet numbers its samples by — and the
+ * three string encodings (`loopMode`, `transitionType`, `dynamic`) whose names
+ * rather than discriminants cross. The native command deserializes that same
  * vocabulary with `deny_unknown_fields` and translates it with ports of the
- * worklet's own tables, so the browser runtime and the native one sound one
- * bank instead of two readings of it.
+ * worklet's own tables, so the browser runtime and the native one sound one bank
+ * instead of two readings of it.
  *
- * The return shape is inferred rather than annotated against
- * AudioEngine's `NativeSampleBank`: a contract barrel cannot carry a type
- * (`no-usecase-type-exports-on-index`), so the weld is made where the two sides
- * actually meet — `src/app/nativeSampleBanks.ts` hands this through
- * `configureAudioDeviceRuntimeSink`, and any drift from the engine's own wire
+ * The return shape is inferred rather than annotated against the engine's
+ * `NativeSampleBank`: a contract barrel cannot carry a type, so the weld is made
+ * where the two sides actually meet, and any drift from the engine's own wire
  * model fails to compile there.
  */
 
@@ -133,13 +129,19 @@ export function decodedBankToNativeSampleBank(bank: DecodedBank) {
         };
     });
 
-    const legatoTransitions = bank.legatoTransitions.map((transition) => ({
-        sampleId: sampleIdForFile(bank, sampleIdByFile, transition.file),
-        interval: transition.interval,
-        transitionType: transition.transitionType,
-        dynamic: transition.dynamic,
-        crossfadeOutMs: transition.crossfadeOutMs,
-    }));
+    const legatoTransitions = bank.legatoTransitions.map((transition) => {
+        const translated = {
+            sampleId: sampleIdForFile(bank, sampleIdByFile, transition.file),
+            interval: transition.interval,
+            transitionType: transition.transitionType,
+            dynamic: transition.dynamic,
+            crossfadeOutMs: transition.crossfadeOutMs,
+        };
+        if (transition.micId === undefined) {
+            return translated;
+        }
+        return { ...translated, micId: transition.micId };
+    });
 
     return {
         instrumentId: bank.instrumentId,

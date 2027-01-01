@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => {
     const settledProjectId: { value: string | undefined } = {
         value: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
     };
+    const loopStationValue: { value: unknown } = { value: {} };
     return {
         tracks: { value: {} },
         markers: { value: {} },
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => {
         transport: { value: {} },
         tempoMap: { value: {} },
         takeLanes: { value: {} },
+        loopStation: loopStationValue,
         project: { value: { initialized: true, loading: false, identityPersistencePending: false } },
         settledProjectId,
     };
@@ -48,6 +50,13 @@ vi.mock('#/modules/MIDI/stores', () => ({
         },
     },
 }));
+vi.mock('#/modules/SessionLauncher/stores', () => ({
+    committedLoopStationStore: {
+        get value() {
+            return mocks.loopStation.value;
+        },
+    },
+}));
 vi.mock('#/modules/Transport/stores', () => ({
     transportStore: {
         get value() {
@@ -80,6 +89,7 @@ describe('captureSnapshot', () => {
         mocks.transport.value = { tempo: 120 };
         mocks.tempoMap.value = { changes: [] };
         mocks.takeLanes.value = { lanes: [] };
+        mocks.loopStation.value = { slots: [] };
         mocks.project.value = { initialized: true, loading: false, identityPersistencePending: false };
         mocks.settledProjectId.value = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
     });
@@ -102,8 +112,56 @@ describe('captureSnapshot', () => {
         expect(Reflect.get(parsed, 'automation')).toEqual(mocks.automation.value);
         expect(Reflect.get(parsed, 'tempoMap')).toEqual(mocks.tempoMap.value);
         expect(Reflect.get(parsed, 'takeLanes')).toEqual(mocks.takeLanes.value);
+        expect(Reflect.get(parsed, 'loopStation')).toEqual(mocks.loopStation.value);
         expect(typeof Reflect.get(parsed, 'timestamp')).toBe('number');
         expect(snapshot.size).toBe(new TextEncoder().encode(snapshot.data).byteLength);
+    });
+
+    it('captures committed loop station content and defaults it when the store is undefined', () => {
+        const slots = [
+            {
+                id: 'loop-1',
+                trackId: 'track-1',
+                row: 0,
+                column: 1,
+                lengthBeats: 4,
+                audioBufferId: 'loop-pcm',
+                layers: [
+                    {
+                        id: 'loop-pcm',
+                        layerIndex: 0,
+                        recordedAt: '2026-12-10T12:00:00.000Z',
+                        muted: false,
+                        volume: 1,
+                    },
+                ],
+                volume: 1,
+                quantize: false,
+                fadeBeats: 0.25,
+            },
+        ];
+        mocks.loopStation.value = { slots };
+
+        const captured = captureSnapshot();
+        if (!captured) {
+            throw new Error('expected a captured snapshot');
+        }
+        const parsed: unknown = JSON.parse(captured.data);
+        if (typeof parsed !== 'object' || parsed === null) {
+            throw new Error('expected a serialized snapshot object');
+        }
+        expect(Reflect.get(parsed, 'loopStation')).toEqual({ slots });
+
+        mocks.loopStation.value = undefined;
+        const fallback = captureSnapshot();
+        if (!fallback) {
+            throw new Error('expected a fallback snapshot');
+        }
+        const fallbackParsed: unknown = JSON.parse(fallback.data);
+        if (typeof fallbackParsed !== 'object' || fallbackParsed === null) {
+            throw new Error('expected a serialized fallback snapshot object');
+        }
+        expect(Reflect.get(fallbackParsed, 'loopStation')).toEqual({ slots: [] });
     });
 
     it.each([

@@ -14,6 +14,7 @@ fn playing_at(beat: f64) -> TransportState {
 fn note_off(note: u8) -> MidiNoteEvent {
     MidiNoteEvent {
         is_note_on: false,
+        voice_id: None,
         ..note_on(note)
     }
 }

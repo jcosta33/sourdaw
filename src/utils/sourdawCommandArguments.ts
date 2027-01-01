@@ -13,17 +13,14 @@
  * excluded — the Electron router appends its own emitter, and the seam routes
  * a channel-carrying call through `stream` instead.
  *
- * Two pins keep this honest: `electron/__tests__/commands.spec.ts` proves this
- * table equal to the one derived from the addon's `#[napi]` signatures, and
- * `src/utils/__tests__/desktopBridge.spec.ts` proves the seam orders arguments
- * by it.
+ * Two pins keep this honest: the table must stay equal to the one derived from
+ * the addon's `#[napi]` signatures, and the seam must order arguments by it.
  *
  * The keys restate the command names the shell owns: no import route crosses
- * from `src/` into `electron/`, so this table is the renderer realm's copy of
- * the surface `electron/commands.ts` defines. The shell branches on
- * `apply_graph_commands`, `retire_native_engine`, and `scan_plugins` by name
- * (consts there); those names appear here as keys, and the Rust-derived pin
- * above is what keeps the two realms equal.
+ * from renderer code into the shell, so this table is the renderer realm's copy
+ * of the shell's surface. The shell branches on `apply_graph_commands`,
+ * `retire_native_engine`, and `scan_plugins` by name; those names appear here
+ * as keys, and the Rust-derived pin above is what keeps the two realms equal.
  */
 export const SOURDAW_COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['abort_export_files', ['tokens']],
@@ -38,6 +35,7 @@ export const SOURDAW_COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> =
     ['arm_recording', ['instance_id', 'threshold', 'target_pad', 'max_duration_secs', 'expected_incarnation']],
     ['arm_retrospective_capture', ['track_id', 'channels']],
     ['begin_export_file', ['path']],
+    ['begin_graph_offline', ['batch', 'frames', 'sample_rate', 'render_id', 'prints_compensation_head']],
     ['begin_levain_bank', ['bank_key', 'instrument_id']],
     ['cancel_graph_offline', ['render_id']],
     ['cancel_provider_gateway_request', ['request_id']],
@@ -75,8 +73,9 @@ export const SOURDAW_COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> =
     ['list_midi_inputs', []],
     ['load_cached_whisper_model', []],
     ['load_plugin', ['plugin_id', 'instance_id', 'reload']],
-    ['load_sample', ['instance_id', 'file_path']],
+    ['load_sample', ['instance_id', 'file_path', 'expected_incarnation']],
     ['map_graph_batch', ['prior', 'batch', 'sample_rate', 'session']],
+    ['next_graph_offline_section', ['render_id']],
     ['open_midi_input', ['port_index']],
     ['open_plugin_gui', ['instance_id']],
     ['open_provider_gateway_session', ['adapter_id', 'origin', 'credential_source', 'credential']],

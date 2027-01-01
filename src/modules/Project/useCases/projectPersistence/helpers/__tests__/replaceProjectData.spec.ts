@@ -123,6 +123,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     startCrdtAutoSave: mockStartCrdtAutoSave,
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     settleProjectSwitchPluginTeardown: mockSettleProjectSwitchPluginTeardown,
     unloadPlugin: mockUnloadPlugin,
     unloadPluginsBeforeProjectSwitch: mockUnloadLoadedExternalPlugins,

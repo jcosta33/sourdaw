@@ -6,10 +6,9 @@ import { scheduleOfflineClipSource } from '../scheduleOfflineClipSource';
 import { createNullTestRenderHarness, type HarnessAudioBuffer } from './nullTestRenderHarness';
 
 /**
- * #4686: a mono clip on a centred track rendered 3.01 dB under the native
- * engine on Web Audio. The native engine plays a mono source to both outputs
- * (L = R = s) and then pans with `stereo_pan_gains` in
- * `crates/daw-engine/src/timeline.rs`; Web Audio's `StereoPannerNode` applies
+ * A mono clip on a centred track rendered 3.01 dB under the native engine on
+ * Web Audio. The native engine plays a mono source to both outputs (L = R = s)
+ * and then pans with `stereo_pan_gains`; Web Audio's `StereoPannerNode` applies
  * its one-channel law to a one-channel input unless the strip up-mixes first.
  *
  * The render is the production offline strip — `createOfflineTrackStrip` fed

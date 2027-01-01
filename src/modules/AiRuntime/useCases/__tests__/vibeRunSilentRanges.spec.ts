@@ -54,9 +54,9 @@ registerDeviceEnginePorts();
 registerSupportingServicePorts();
 
 /**
- * #4372: a planned track that carries no signal over one verification range is scheduled around it,
- * with no goal there, bound to the receipt that shows the silence; a track silent in every range is
- * left out and listed. The harness follows `vibeRunInitialBaselines.spec.ts`.
+ * A planned track that carries no signal over one verification range is scheduled around it,
+ * with no goal there, bound to the receipt that shows the silence; a track silent in every
+ * range is left out and listed.
  */
 const PROMPT = 'make this mix warmer and more open';
 const BRIEF_REVISION = 4;

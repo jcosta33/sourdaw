@@ -1,12 +1,15 @@
 /**
- * Affected-unit selection planner for the shadow PR CI increment.
+ * Affected-unit selection planner for the required PR CI execution.
  *
- * It consumes the validated v2 `pr-validation-scope.json` artifact and the resolved Vitest
- * module graph (through `prAffectedUnitGraph.ts`) and records exactly one of four outcomes:
- * affected (a non-empty, budgeted selection), full (an explicit safety fallback; this increment
- * does not execute it), not-applicable (documentation-only inputs), or error (fail the job).
- *
- * No outcome means "the unit tests passed": this increment records a plan and runs no tests.
+ * It consumes the validated v2 scope artifact and the resolved Vitest module graph and records
+ * exactly one of five outcomes:
+ * affected (a non-empty bounded selection with no coverage gap), partial (a non-empty bounded
+ * subset because the complete affected set exceeds the budget or a changed input is uncovered),
+ * full (an explicit guaranteed-full safety fallback), not-applicable (no v1 unit coverage was
+ * selected), or error (fail closed, including when affected specs exist but none fits the
+ * budget or a changed v1 spec is omitted by the bounded selection). Full and not-applicable
+ * run no tests here; Nightly owns the complete unit suite.
+ * Execution validates the sealed manifest and runs only affected or partial selections.
  */
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,6 +33,7 @@ import {
     readAffectedUnitEngineVersions,
     type AffectedUnitEngineVersions,
     type AffectedUnitGraph,
+    type AffectedUnitGraphSelection,
 } from './prAffectedUnitGraph.ts';
 import {
     AffectedUnitPlanFailure,
@@ -41,7 +45,11 @@ import {
     type AffectedUnitPlanRun,
     type ValidatedScopeManifest,
 } from './prAffectedUnitManifest.ts';
-import { budgetFallbackReasons, classifyAffectedUnitChanges } from './prAffectedUnitRules.ts';
+import {
+    boundAffectedUnitSelection,
+    classifyAffectedUnitChanges,
+    type AffectedUnitChangeClassification,
+} from './prAffectedUnitRules.ts';
 import { git } from './prValidationScopeCheckout.ts';
 
 export * from './prAffectedUnitContract.ts';
@@ -72,10 +80,75 @@ function errorRun(state: AffectedUnitPlanState, reason: AffectedUnitReason): Aff
     return { manifest: sealAffectedUnitPlan(errorContent(state, reason)), exitCode: 1 };
 }
 
+type BoundedAffectedSelection = {
+    outcome: 'affected' | 'partial' | 'error';
+    reasons: AffectedUnitReason[];
+    selectedSpecs: string[];
+    affectedCount: number;
+};
+
+function selectBoundedAffectedUnits(
+    affected: ReadonlySet<string>,
+    classification: AffectedUnitChangeClassification,
+    coverageGaps: readonly AffectedUnitReason[],
+    coveredSources: readonly AffectedUnitReason[]
+): BoundedAffectedSelection {
+    const completeAffected = [...affected].sort(compareText);
+    const bounded = boundAffectedUnitSelection(completeAffected, classification.changedSpecs);
+    const selectedSet = new Set(bounded.selectedSpecs);
+    const omittedChangedSpecs = classification.changedSpecs.filter(
+        (path) => affected.has(path) && !selectedSet.has(path)
+    );
+    const omittedChangedReasons = omittedChangedSpecs.map((path): AffectedUnitReason => ({
+        code: 'changed-spec-budget-omitted',
+        path,
+    }));
+    if (bounded.selectedSpecs.length === 0) {
+        return {
+            outcome: 'error',
+            reasons: [
+                ...bounded.reasons,
+                ...omittedChangedReasons,
+                { code: 'budget-subset-empty' },
+                ...coverageGaps,
+                ...classification.outsideV1Reasons,
+            ],
+            selectedSpecs: [],
+            affectedCount: bounded.affectedCount,
+        };
+    }
+
+    if (omittedChangedReasons.length > 0) {
+        return {
+            outcome: 'error',
+            reasons: [
+                ...bounded.reasons,
+                ...omittedChangedReasons,
+                ...coverageGaps,
+                ...classification.outsideV1Reasons,
+            ],
+            selectedSpecs: [],
+            affectedCount: bounded.affectedCount,
+        };
+    }
+
+    const reasons: AffectedUnitReason[] = [
+        ...bounded.reasons,
+        ...coverageGaps,
+        ...classification.outsideV1Reasons,
+        ...coveredSources,
+        ...classification.changedSpecs
+            .filter((path) => selectedSet.has(path))
+            .map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
+    ];
+    const outcome = bounded.reasons.length > 0 || coverageGaps.length > 0 ? 'partial' : 'affected';
+    return { outcome, reasons, selectedSpecs: bounded.selectedSpecs, affectedCount: bounded.affectedCount };
+}
+
 /**
  * Apply the v1 selection policy to an already validated manifest and one warm graph session.
- * The graph is queried once for all changed paths, then again per changed source path on the
- * same instance so a zero-covering source can be named without rebuilding the graph.
+ * The graph is queried once for all changed paths; that single selection supplies both the
+ * affected v1 specs and the resolved dependency index used for per-source completeness.
  */
 export async function buildAffectedUnitPlan(
     source: AffectedUnitPlanSource,
@@ -89,8 +162,18 @@ export async function buildAffectedUnitPlan(
     const make = (
         outcome: AffectedUnitPlanContent['outcome'],
         reasons: readonly AffectedUnitReason[],
-        selectedSpecs: readonly string[] = []
-    ) => makePlanContent(outcome, reasons, selectedSpecs, identity, graph.totalUnitSpecs, graph.engineVersions);
+        selectedSpecs: readonly string[] = [],
+        affectedCount?: number | null
+    ) =>
+        makePlanContent(
+            outcome,
+            reasons,
+            selectedSpecs,
+            identity,
+            graph.totalUnitSpecs,
+            graph.engineVersions,
+            affectedCount
+        );
 
     const classification = classifyAffectedUnitChanges(source.changes, source.diffSummary, graph.configDependencies);
 
@@ -98,66 +181,60 @@ export async function buildAffectedUnitPlan(
         return make('full', classification.fullReasons);
     }
     if (classification.changedSpecs.length === 0 && classification.changedSources.length === 0) {
-        return make('not-applicable', classification.outsideV1Reasons);
+        return make('not-applicable', classification.outsideV1Reasons, [], 0);
     }
 
     const queryPaths = [...new Set([...classification.changedSources, ...classification.changedSpecs])].sort(
         compareText
     );
-    let combined: string[];
+    let selection: AffectedUnitGraphSelection;
     try {
-        combined = await graph.selectForPaths(queryPaths);
+        selection = await graph.selectAffected(queryPaths);
     } catch (error) {
         return make('error', [{ code: 'graph-selection-failed', detail: errorDetail(error) }]);
     }
 
-    const selected = new Set(combined.filter(isV1UnitSpecPath));
-    const fullReasons: AffectedUnitReason[] = [];
+    const affected = new Set<string>();
+    for (const spec of selection.selectedSpecs) {
+        if (isV1UnitSpecPath(spec)) {
+            affected.add(spec);
+        }
+    }
 
+    const coverageGaps: AffectedUnitReason[] = [];
+    const coveredSources: AffectedUnitReason[] = [];
+    const dependencyIndex = new Set(selection.dependencyIndex);
     for (const sourcePath of classification.changedSources) {
-        let related: string[];
-        try {
-            related = await graph.selectForPath(sourcePath);
-        } catch (error) {
-            return make('error', [{ code: 'graph-selection-failed', path: sourcePath, detail: errorDetail(error) }]);
-        }
-        if (related.length === 0) {
-            fullReasons.push({ code: 'no-covering-spec', path: sourcePath });
-        }
-        for (const spec of related) {
-            if (isV1UnitSpecPath(spec)) {
-                selected.add(spec);
-            }
+        if (dependencyIndex.has(sourcePath)) {
+            coveredSources.push({ code: 'graph-affected', path: sourcePath });
+        } else {
+            coverageGaps.push({ code: 'no-covering-spec', path: sourcePath });
         }
     }
 
     for (const specPath of classification.changedSpecs) {
         if (graph.unitSpecs.includes(specPath)) {
-            selected.add(specPath);
+            affected.add(specPath);
         } else {
-            fullReasons.push({ code: 'changed-spec-not-collected', path: specPath });
+            coverageGaps.push({ code: 'changed-spec-not-collected', path: specPath });
         }
     }
 
-    if (selected.size === 0 && fullReasons.length === 0) {
-        fullReasons.push({ code: 'no-selected-specs' });
-    }
-    if (fullReasons.length > 0) {
-        return make('full', fullReasons);
-    }
-
-    const selectedSpecs = [...selected].sort(compareText);
-    const budgetReasons = budgetFallbackReasons(selectedSpecs);
-    if (budgetReasons.length > 0) {
-        return make('full', budgetReasons);
+    if (affected.size === 0) {
+        const reasons: AffectedUnitReason[] = [...coverageGaps, ...classification.outsideV1Reasons];
+        if (reasons.length === 0) {
+            reasons.push({ code: 'no-selected-specs' });
+        }
+        return make('not-applicable', reasons, [], 0);
     }
 
-    const reasons: AffectedUnitReason[] = [
-        ...classification.changedSpecs.map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
-        ...classification.changedSources.map((path): AffectedUnitReason => ({ code: 'graph-affected', path })),
-        ...classification.outsideV1Reasons,
-    ];
-    return make('affected', reasons, selectedSpecs);
+    const boundedSelection = selectBoundedAffectedUnits(affected, classification, coverageGaps, coveredSources);
+    return make(
+        boundedSelection.outcome,
+        boundedSelection.reasons,
+        boundedSelection.selectedSpecs,
+        boundedSelection.affectedCount
+    );
 }
 
 function readScopeFromDisk(root: string): ValidatedScopeManifest {
@@ -261,6 +338,19 @@ async function runScopeGraphPlan(
     return { manifest: sealAffectedUnitPlan(content), exitCode: content.outcome === 'error' ? 1 : 0 };
 }
 
+function preGraphRun(scope: ValidatedScopeManifest, state: AffectedUnitPlanState): AffectedUnitPlanRun | undefined {
+    const classification = classifyAffectedUnitChanges(scope.changes, scope.diffSummary);
+    if (classification.fullReasons.length > 0) {
+        return {
+            manifest: sealAffectedUnitPlan(
+                makePlanContent('full', classification.fullReasons, [], identityOf(state), null, state.engines)
+            ),
+            exitCode: 0,
+        };
+    }
+    return undefined;
+}
+
 /** Read the workspace artifact, bind it to the checkout, run the graph policy and seal the plan. */
 export async function planAffectedUnits(
     root: string,
@@ -275,6 +365,10 @@ export async function planAffectedUnits(
     };
     try {
         const scope = bindScope(root, env, state);
+        const preGraph = preGraphRun(scope, state);
+        if (preGraph !== undefined) {
+            return preGraph;
+        }
         return await runScopeGraphPlan(root, scope, state);
     } catch (error) {
         if (error instanceof AffectedUnitPlanFailure) {

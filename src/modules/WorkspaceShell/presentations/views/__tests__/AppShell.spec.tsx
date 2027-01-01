@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createPortal } from 'react-dom';
@@ -27,12 +27,13 @@ import {
     projectLoadFailureStore,
     type ProjectLoadFailureState,
 } from '#/modules/Project/stores';
-import { MIN_ARRANGE_COLUMN_WIDTH, SHELL_RESIZE_HANDLE_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
+import { MIN_ARRANGE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { defaultWorkspaceState, type WorkspaceState } from '../../../models/WorkspaceState';
 import { alphaNoticeStore } from '../../../stores/alphaNoticeStore';
 import { workspaceStore } from '../../../stores/workspaceStore';
+import { closeMixer } from '../../../useCases/togglePanel/panelToggles/closeMixer';
 import { setWorkspaceEventBus } from '../../../useCases/workspaceEventBus';
 import { deliverToCaptureListeners } from '../../hooks/__tests__/helpers/trustedPointerDelivery';
 import { type ActiveDevicePanel } from '../../hooks/useActiveDevicePanel';
@@ -222,6 +223,10 @@ vi.mock('#/modules/CrdtDocument/presentations/views', () => ({
     BranchManagerDialog: () => <div data-testid="branch-manager">Branch Manager</div>,
 }));
 
+vi.mock('../Transport/UnlitTitleStrip', () => ({
+    UnlitTitleStrip: () => <div data-testid="title-strip" />,
+}));
+
 vi.mock('#/modules/Fermenter/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Fermenter/presentations/views')>()),
     FermenterPanel: ({ deviceId }: { deviceId: string }) => <div data-testid="FermenterPanel">{deviceId}</div>,
@@ -298,7 +303,12 @@ vi.mock('../LaunchScreen', () => ({
 }));
 
 vi.mock('../../components/ProjectLoadingOverlay', () => ({
-    ProjectLoadingOverlay: () => <div data-testid="project-loading-overlay">Project Loading</div>,
+    ProjectLoadingOverlay: ({ titleStrip }: { titleStrip?: ReactNode }) => (
+        <div data-testid="project-loading-overlay">
+            {titleStrip}
+            Project Loading
+        </div>
+    ),
 }));
 
 // The real ones render null when idle, which cannot answer "where in the tree
@@ -722,35 +732,15 @@ describe('AppShell', () => {
         expect(useStore(actionReplayRevisionStore, 0)).toBe(0);
     });
 
-    it.each([
-        ['undo history', { undoHistoryOpen: true }, 'Undo History'],
-        ['command palette', { commandPaletteOpen: true }, 'Command Palette'],
-    ] as const)('renders and hides the %s from workspace truth', (_name, openState, accessibleName) => {
-        workspaceState = createWorkspaceState(openState);
+    it('renders and hides the command palette from workspace truth', () => {
+        workspaceState = createWorkspaceState({ commandPaletteOpen: true });
         const { unmount } = render(<AppShell>Content</AppShell>);
-        expect(screen.getByText(accessibleName)).toBeInTheDocument();
+        expect(screen.getByText('Command Palette')).toBeInTheDocument();
 
         unmount();
         workspaceState = createWorkspaceState();
         render(<AppShell>Content</AppShell>);
-        expect(screen.queryByText(accessibleName)).not.toBeInTheDocument();
-    });
-
-    it('renders UndoHistoryPanel inside the workspace row below TransportBar', () => {
-        workspaceState = createWorkspaceState({ undoHistoryOpen: true });
-        render(<AppShell>Content</AppShell>);
-
-        const transportBar = screen.getByTestId('transport-bar');
-        const mainContent = document.getElementById('main-content');
-        const heading = screen.getByText('Undo History');
-        const closeButton = screen.getByRole('button', { name: 'Close undo history' });
-
-        expect(mainContent).not.toBeNull();
-        const workspaceRow = mainContent?.closest('.relative.overflow-hidden');
-        expect(workspaceRow).not.toBeNull();
-        expect(workspaceRow).toContainElement(heading);
-        expect(workspaceRow).toContainElement(closeButton);
-        expect(workspaceRow).not.toContainElement(transportBar);
+        expect(screen.queryByText('Command Palette')).not.toBeInTheDocument();
     });
 
     it('should not render sidebar when closed', () => {
@@ -834,6 +824,47 @@ describe('AppShell', () => {
         expect(shell).not.toHaveClass('w-screen');
     });
 
+    it('pads and spaces the plates by 6px and leaves the skip link and dialogs the whole window', () => {
+        render(<AppShell>Content</AppShell>);
+        const plates = screen.getByTestId('app-shell-plates');
+        expect(plates).toHaveClass('p-[6px]', 'gap-[6px]');
+        expect(plates).toContainElement(document.getElementById('main-content'));
+        expect(screen.getByTestId('app-shell')).not.toHaveClass('p-[6px]', 'gap-[6px]');
+        expect(plates).not.toContainElement(screen.getByRole('link', { name: 'Skip to content' }));
+        expect(plates).not.toContainElement(screen.getByTestId('preferences-dialog'));
+    });
+
+    it('keeps the status footer flat, so the shell’s plates close above it without a footer plate', () => {
+        render(<AppShell>Content</AppShell>);
+
+        const plates = screen.getByTestId('app-shell-plates');
+        const footer = screen.getByRole('contentinfo', { name: 'Application status' });
+
+        expect(plates.lastElementChild).toBe(footer);
+        const fillBorderOrShadow = Array.from(footer.classList).filter((name) =>
+            /(^|:)(bg-|border|shadow|rounded|daw-)/.test(name)
+        );
+        expect(fillBorderOrShadow).toEqual([]);
+    });
+
+    it('lays the collaboration panel over the middle row, below the header, taking no place in it', async () => {
+        workspaceState = createWorkspaceState({ collaborationPanelOpen: true });
+        vi.mocked(useWorkspaceState).mockImplementation(() => workspaceState);
+        render(<AppShell>Content</AppShell>);
+
+        // The panel loads lazily, which can take longer than the default second.
+        const panel = await screen.findByTestId('collab-panel', {}, { timeout: 5000 });
+        const middleRow = Array.from(screen.getByTestId('app-shell-plates').children).find((plate) =>
+            plate.contains(document.getElementById('main-content'))
+        );
+        const layer = screen.getByTestId('shell-collaboration-layer');
+        expect(layer.parentElement).toBe(middleRow);
+        expect(layer).toContainElement(panel);
+        expect(layer).toHaveClass('absolute', 'inset-0', 'pointer-events-none', '*:pointer-events-auto');
+        // A panel taller than the row scrolls inside it.
+        expect(layer).toHaveClass('[&>[role=dialog]]:max-h-[calc(100%-3rem)]', '[&>[role=dialog]]:overflow-y-auto');
+    });
+
     it('shrinks default sidebar and inspector so the arrange column stays at least MIN_ARRANGE_COLUMN_WIDTH at 640px', () => {
         const originalInnerWidth = window.innerWidth;
         Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 640 });
@@ -863,9 +894,8 @@ describe('AppShell', () => {
             expect(inspectorWidth).toBeGreaterThan(0);
             expect(sidebarWidth).toBeLessThan(defaultWorkspaceState.sidebarWidth);
             expect(inspectorWidth).toBeLessThan(defaultWorkspaceState.inspectorWidth);
-            expect(
-                sidebarWidth + inspectorWidth + 2 * SHELL_RESIZE_HANDLE_WIDTH + MIN_ARRANGE_COLUMN_WIDTH
-            ).toBeLessThanOrEqual(640);
+            // The 6px margin on each side and the two 6px handles come off the window too.
+            expect(sidebarWidth + inspectorWidth + 2 * 6 + 2 * 6 + MIN_ARRANGE_COLUMN_WIDTH).toBeCloseTo(640, 6);
             expect(center).toHaveStyle({ minWidth: `${MIN_ARRANGE_COLUMN_WIDTH}px` });
         } finally {
             Object.defineProperty(window, 'innerWidth', {
@@ -900,17 +930,14 @@ describe('AppShell', () => {
             render(<AppShell>Content</AppShell>);
             const tablist = screen.getByRole('tablist', { name: 'Bottom dock' });
             expect(tablist).toBeInTheDocument();
-            // The Close-dock icon button must NOT be inside the tablist.
             const tabs = screen.getAllByRole('tab');
             expect(tabs.length).toBeGreaterThanOrEqual(9);
             expect(tabs.map((t) => t.textContent)).toContain('Mixer');
-            const dockHeader = screen.getByRole('button', { name: 'Close bottom dock' }).parentElement;
+            const dockHeader = tablist.closest('[data-slot="header-band"]');
             expect(dockHeader).toHaveClass('border-b', 'border-shadow-edge');
             expect(dockHeader).not.toHaveClass('bg-surface-panel');
             expect(dockHeader).not.toHaveAttribute('style');
-            expect(dockHeader).toHaveAttribute('data-slot', 'header-band');
-            expect(dockHeader).toContainElement(tablist);
-            expect(screen.getByRole('tabpanel').parentElement).toHaveClass('bg-surface-base', 'border-t');
+            expect(screen.getByRole('tabpanel').parentElement).toHaveClass('daw-panel-surface', 'rounded-lg');
         });
 
         it('marks the active tab aria-selected and the rest unselected', () => {
@@ -999,6 +1026,106 @@ describe('AppShell', () => {
 
             expect(screen.getByRole('tab', { name: 'Editor' })).toHaveAttribute('aria-selected', 'true');
             expect(screen.getByTestId('clip-view')).toBeInTheDocument();
+        });
+
+        it('reopens the dock on the Editor when the unchanged selected clip is requested after the dock was closed', () => {
+            selectedClipIdState = 'clip-1';
+            const { rerender } = render(<AppShell>Content</AppShell>);
+
+            fireEvent.click(screen.getByRole('tab', { name: 'Mixer' }));
+            expect(screen.getByRole('tab', { name: 'Mixer' })).toHaveAttribute('aria-selected', 'true');
+
+            act(() => {
+                closeMixer();
+            });
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            mockWorkspaceEventBus.on.mockClear();
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: false,
+                })
+            );
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByRole('tablist', { name: 'Bottom dock' })).not.toBeInTheDocument();
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'bottomDock.showEditor'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to bottomDock.showEditor');
+            }
+            const [, handler] = subscription;
+            act(() => handler(undefined));
+
+            expect(workspaceStore.value?.mixerOpen).toBe(true);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: true,
+                })
+            );
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('tab', { name: 'Editor' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByTestId('clip-view')).toBeInTheDocument();
+        });
+
+        it('opens the dock on the Agent tab when the Agent tab is requested while the dock is closed', () => {
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'bottomDock.showAgent'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to bottomDock.showAgent');
+            }
+            const [, handler] = subscription;
+            act(() => handler(undefined));
+
+            expect(workspaceStore.value?.mixerOpen).toBe(true);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: true }));
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('tab', { name: 'Agent' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByTestId('agent-workspace')).toBeInTheDocument();
+        });
+
+        it('lands on the Agent tab when it is requested with a clip selected and the dock closed', () => {
+            selectedClipIdState = 'clip-1';
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(screen.getByRole('tab', { name: 'Editor' })).toHaveAttribute('aria-selected', 'true');
+
+            act(() => {
+                closeMixer();
+            });
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: false }));
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByRole('tablist', { name: 'Bottom dock' })).not.toBeInTheDocument();
+
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'bottomDock.showAgent'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to bottomDock.showAgent');
+            }
+            const [, handler] = subscription;
+            act(() => handler(undefined));
+
+            expect(workspaceStore.value?.mixerOpen).toBe(true);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: true }));
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('tab', { name: 'Agent' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByTestId('agent-workspace')).toBeInTheDocument();
         });
 
         it('should fall back to the editor tab when the active Elastic tab loses audio clip eligibility', () => {
@@ -1097,9 +1224,17 @@ describe('AppShell', () => {
         it('keeps the onboarding hooks on the tabs the tour targets', () => {
             const { container } = render(<AppShell>Content</AppShell>);
 
-            for (const hook of ['setlist-tab', 'loop-station-tab', 'modulation-tab']) {
+            for (const hook of ['mixer-tab', 'setlist-tab', 'loop-station-tab', 'modulation-tab']) {
                 expect(container.querySelector(`[role="tab"][data-onboarding="${hook}"]`)).not.toBeNull();
             }
+        });
+
+        it('keeps the onboarding hook on the row that holds the dock tabs', () => {
+            const { container } = render(<AppShell>Content</AppShell>);
+
+            const tabRow = container.querySelector('[data-onboarding="dock-tabs"]');
+
+            expect(tabRow).toContainElement(screen.getByRole('tablist', { name: 'Bottom dock' }));
         });
     });
 
@@ -1542,7 +1677,7 @@ describe('AppShell', () => {
             expect(screen.queryByTestId('launch-screen')).not.toBeInTheDocument();
         });
 
-        it('should start the launch exit animation on initialization and unmount after 700 ms', () => {
+        it('should start the launch exit animation on initialization and unmount after 250 ms', () => {
             vi.useFakeTimers();
             projectState = createProjectState({ initialized: false, loading: false });
 
@@ -1556,7 +1691,7 @@ describe('AppShell', () => {
             expect(screen.getByTestId('launch-screen')).toHaveAttribute('data-exiting', 'true');
 
             act(() => {
-                vi.advanceTimersByTime(699);
+                vi.advanceTimersByTime(249);
             });
             expect(screen.getByTestId('launch-screen')).toBeInTheDocument();
 
@@ -1807,6 +1942,24 @@ describe('AppShell', () => {
             expect(screen.getByTestId('app-shell')).not.toContainElement(screen.getByTestId('confirm-dialog-host'));
         });
 
+        it('gives the loading overlay the strip that moves the window', () => {
+            projectState = createProjectState({ initialized: false, loading: true });
+
+            render(<AppShell>Content</AppShell>);
+
+            const overlay = screen.getByTestId('project-loading-overlay');
+            expect(overlay).toContainElement(screen.getByTestId('title-strip'));
+        });
+
+        it('gives the failure surface the strip that moves the window', () => {
+            projectState = createProjectState({ initialized: true, loading: false });
+            projectLoadFailureState = { message: 'gone', projectName: 'Half Finished Song' };
+
+            render(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('alertdialog')).toContainElement(screen.getByTestId('title-strip'));
+        });
+
         it('shows no failure surface on an ordinary load', () => {
             projectState = createProjectState({ initialized: true, loading: false });
 
@@ -1946,7 +2099,7 @@ describe('AppShell', () => {
         ['scoring', 'Scoring', 'TunerPanel'],
         ['yeast', 'Yeast', 'YeastPanel'],
         ['crust', 'Crust', 'CrustPanel'],
-        ['sampler', 'Sampler', 'CrumbsPanel'],
+        ['sampler', 'Crumbs', 'CrumbsPanel'],
         ['grandBoule', 'Grand Boule', 'GrandBoulePanel'],
     ] as const)('routes %s to the correct view and device instance', (kind, label, view) => {
         const deviceId = `bound-${kind}`;
@@ -1986,22 +2139,6 @@ describe('AppShell', () => {
             deprecatedLabelColor: string;
             deprecatedBorderColor: string;
         }> = [
-            {
-                label: 'Levain',
-                kind: 'levain',
-                expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
-                deprecatedLabelColor: 'text-amber-400',
-                deprecatedBorderColor: 'border-amber-500/20',
-            },
-            {
-                label: 'Bacteria',
-                kind: 'bacteria',
-                expectedLabelColor: 'text-[var(--color-accent-rose)]',
-                removedBorderColor: 'border-[var(--color-accent-rose)]/20',
-                deprecatedLabelColor: 'text-rose-400',
-                deprecatedBorderColor: 'border-rose-500/20',
-            },
             {
                 label: 'Grinder',
                 kind: 'grinder',
@@ -2043,6 +2180,22 @@ describe('AppShell', () => {
                 expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
             }
         );
+
+        it.each([
+            ['Bacteria', 'bacteria'],
+            ['Levain', 'levain'],
+        ] as const)('gives the %s window its device colour on the title mark and no accent border', (label, kind) => {
+            activeDevicePanelStateMock.activePanel = { kind, deviceId: `device-${kind}`, trackId: null };
+
+            render(<AppShell>Content</AppShell>);
+
+            const panelContainer = screen.getByRole('dialog', { name: label });
+            expect(panelContainer).toHaveAttribute('aria-modal', 'false');
+            expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(
+                `var(--color-device-${kind})`
+            );
+            expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
+        });
     });
 
     describe('project mutation refusal', () => {

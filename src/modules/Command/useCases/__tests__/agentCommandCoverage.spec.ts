@@ -152,6 +152,15 @@ describe('runtime action census', () => {
         expect(() => assertRuntimeActionCensus(['hideTrack'], [], [undoableOutsideScope], new Set())).not.toThrow();
     });
 
+    it('keeps mixer snapshot actions out of AI runtime and executable discovery', () => {
+        for (const actionType of ['editMixerSnapshot', 'applyMixerSnapshot']) {
+            expect(getRuntimeActionTypes()).not.toContain(actionType);
+            expect(getRegisteredActionTypes()).not.toContain(actionType);
+        }
+        expect(getRuntimeActionTypes()).toContain('setTrackGain');
+        expect(getRegisteredActionTypes()).toContain('setTrackGain');
+    });
+
     it('reads every undoable handler type from the production handler maps', () => {
         const undoable = getUndoableHandlerTypes();
         expect(undoable.has('addTrack')).toBe(true);

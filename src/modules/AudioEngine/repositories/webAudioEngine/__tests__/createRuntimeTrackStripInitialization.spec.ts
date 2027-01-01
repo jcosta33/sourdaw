@@ -108,6 +108,8 @@ function createFixture(initialNodes: FakeTrackNode[] = [], padBindings = new Map
         readProjectRevisionValidator: revision.projectRevisionValidator,
         readTopologyValidator: revision.topologyValidator,
         mutateRuntimeGraph: revision.mutate,
+        recordRuntimeGraphMutation: revision.recordMutation,
+        isCurrentCrumbsRetirement: () => true,
         isFallback: () => fallback,
         readTrackNode: (trackId) => nodes.get(trackId) as unknown as TrackNode | undefined,
         readToasterPadBinding: (trackId) => padBindings.get(trackId),

@@ -1,5 +1,5 @@
 use super::super::bank::{
-    legato_dynamic_id, legato_transition_type_id, loop_mode_id, LevainBankError,
+    legato_dynamic_id, legato_transition_type_id, loop_mode_id, LevainBankError, LevainBankLayout,
 };
 use super::super::store::LevainBankStore;
 use super::support::*;
@@ -135,10 +135,9 @@ fn a_duplicate_sample_id_refuses() {
     );
 }
 
-/// The three string encodings, pair by pair, against the worklet's own
-/// tables: `LEGATO_TRANSITION_TYPE_IDS` and `LEGATO_DYNAMIC_IDS` at
-/// `src/modules/AudioEngine/worklets/levainProcessor.ts` lines 48-59, and
-/// the loop-mode arm of `addZone` at lines 535-543 of the same file.
+/// The three string encodings, pair by pair, against the worklet's own tables:
+/// `LEGATO_TRANSITION_TYPE_IDS`, `LEGATO_DYNAMIC_IDS`, and the loop-mode arm of
+/// `addZone`.
 ///
 /// A name is what crosses the wire, so a table that shifted by one here
 /// would loop a zone the wrong way or pick a neighbouring dynamic layer —
@@ -169,4 +168,45 @@ fn the_string_encodings_match_the_worklets_own_tables() {
     assert_eq!(legato_dynamic_id("f"), 4);
     assert_eq!(legato_dynamic_id("ff"), 5);
     assert_eq!(legato_dynamic_id("fff"), 0, "an unknown dynamic is pp");
+}
+
+#[test]
+fn a_transition_microphone_identity_survives_the_native_layout_and_builds() {
+    let mut layout_value = one_zone_layout(SAMPLE);
+    layout_value["numMics"] = serde_json::json!(2);
+    layout_value["legatoTransitions"] = serde_json::json!([
+        {
+            "sampleId": SAMPLE,
+            "interval": 2,
+            "transitionType": "slurred",
+            "dynamic": "mf",
+            "crossfadeOutMs": 20.0,
+            "micId": 1
+        },
+        {
+            "sampleId": SAMPLE,
+            "interval": 2,
+            "transitionType": "slurred",
+            "dynamic": "mf",
+            "crossfadeOutMs": 20.0
+        }
+    ]);
+    let layout: LevainBankLayout = serde_json::from_value(layout_value)
+        .expect("a layout with mic-tagged and shared transitions reads");
+
+    assert_eq!(layout.legato_transitions[0].mic_id, Some(1));
+    assert_eq!(
+        layout.legato_transitions[1].mic_id, None,
+        "an untagged transition stays shared"
+    );
+
+    let mut store = LevainBankStore::default();
+    store.begin(BANK, "strings").expect("the bank opens");
+    store
+        .add_sample(BANK, SAMPLE, 48_000.0, 1, &pcm_bytes(&sine(48_000)))
+        .expect("the bank takes its one sample");
+    store.commit(BANK, layout).expect("the layout commits");
+    store
+        .build_instance(BANK, 48_000.0)
+        .expect("the native instance accepts a mic-tagged transition");
 }

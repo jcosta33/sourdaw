@@ -17,6 +17,7 @@ vi.mock('../../../repositories/track/updateTrack', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     findSupportedPlugin: mocks.findSupportedPlugin,
     buildPortablePluginId: (plugin: { format: string; descriptor_id?: string }) =>
         plugin.descriptor_id ? `${plugin.format}:${plugin.descriptor_id}` : undefined,

@@ -37,8 +37,7 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { handleRestoreTracks } from '../restoreTracks';
 
 // `execute` is declared as possibly async on the shared contract even though this
-// handler runs synchronously — narrow before touching handler-result fields, the
-// same way `restoreTracks.ts` itself narrows the delegated `handleRestoreTrack` call.
+// handler runs synchronously — narrow before touching handler-result fields.
 function requireSynchronousResult(
     result: void | HandlerExecutionResult | Promise<void | HandlerExecutionResult>
 ): HandlerExecutionResult {

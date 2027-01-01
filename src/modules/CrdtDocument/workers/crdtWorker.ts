@@ -57,9 +57,9 @@ type AnyShadowDoc = Record<string, unknown>;
  * `loadBundle` (when the caller marks the bundle as the state it is about to
  * install) and `mergeBundle` already materialise every document here, so
  * retaining them is free. `compactShadow` then re-encodes the replica instead of
- * the main thread encoding its own copies — the CC-8 offload. The replica is
- * only ever trusted when its per-document heads match the heads the caller
- * observed on its live documents, so a drifted replica can never be persisted.
+ * the main thread encoding its own copies. The replica is only ever trusted when
+ * its per-document heads match the heads the caller observed on its live
+ * documents, so a drifted replica can never be persisted.
  */
 const shadowDocs = new Map<string, Doc<AnyShadowDoc>>();
 
@@ -78,8 +78,6 @@ function haveSameHeads(left: Heads, right: Heads): boolean {
     const sortedRight = [...right].sort();
     return sortedLeft.every((hash, index) => hash === sortedRight[index]);
 }
-
-// ── loadBundle ────────────────────────────────────────────────────────────────
 
 function concatBytes(base: Uint8Array, chunks: readonly Uint8Array[]): Uint8Array {
     if (chunks.length === 0) {
@@ -104,7 +102,7 @@ type WorkerIncrementalEntry = { key: string; bytes: Uint8Array };
 // Order by the full `${millis}-${seqBase36}` token, not just `parseInt` of
 // its millis prefix — same-millisecond chunks must replay in `seq` order.
 // Inlined (not imported) to keep this worker's bundle free of main-thread
-// deps; mirrors `compareIncrementalKeys` in repositories/crdtPersistence.
+// deps; mirrors the repository's incremental-key comparator.
 function compareWorkerIncremental(alpha: { key: string }, b: { key: string }): number {
     const tokenA = alpha.key.split(':').pop() ?? '';
     const tokenB = b.key.split(':').pop() ?? '';
@@ -224,8 +222,6 @@ export function processLoad(
     return { compacted, rootId, documents: docs, unreadableDocIds };
 }
 
-// ── mergeBundle ───────────────────────────────────────────────────────────────
-
 function processMerge(
     current: Map<string, Uint8Array>,
     incoming: Map<string, Uint8Array>
@@ -271,8 +267,6 @@ function processMerge(
 
     return { compacted, mergedDocIds, newDocIds, documents: docs };
 }
-
-// ── compactShadow ─────────────────────────────────────────────────────────────
 
 type CompactShadowInput = {
     /** Full document saves for ids the replica does not hold (or must relearn). */
@@ -355,8 +349,6 @@ function processIncrementalEncoding(documents: readonly IncrementalEncodingInput
     }
     return encoded;
 }
-
-// ── Message dispatcher ────────────────────────────────────────────────────────
 
 type WorkerInMsg =
     | {

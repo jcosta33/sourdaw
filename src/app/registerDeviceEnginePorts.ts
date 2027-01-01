@@ -1,15 +1,22 @@
+import { bacteriaModAssignmentsProjectionPort } from '#/modules/Arrangement/ports';
 import { deviceFactoryPresetSources, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
     createAudioEngine,
     engineAttachmentTracking,
+    engineParameterAdmissionRegistry,
     nativeBodyVocabularyRegistry,
     neuralModelContent,
     registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
+import { automationDeviceBaseValuePort } from '#/modules/Automation/ports';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
-import { bacteriaParameterPersistencePort } from '#/modules/Bacteria/useCases';
+import {
+    bacteriaParameterPersistencePort,
+    readBacteriaEngineParameterValues,
+    resolveNativeBacteriaModAssignments,
+} from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { crustParameterPersistencePort } from '#/modules/Crust/useCases';
@@ -19,6 +26,8 @@ import {
     getFermenterFactoryPresets,
     mapFermenterParamToDspParam,
     mapFermenterPatchToDspPatch,
+    readFermenterAutomationParameterValues,
+    readFermenterEngineParameterValues,
 } from '#/modules/Fermenter/useCases';
 import { glutenParameterPersistencePort } from '#/modules/Gluten/useCases';
 import { applyVelocityCurve, createGrandBouleStore } from '#/modules/GrandBoule/stores';
@@ -64,10 +73,17 @@ import {
     readAppliedAutomationValue,
 } from '#/modules/Transport/useCases';
 import { readYeastRack, setActiveYeastDevice } from '#/modules/Yeast/stores';
-import { addYeastProcessor, processYeastMidi, setYeastProcessorParam, yeastPanic } from '#/modules/Yeast/useCases';
+import {
+    acceptYeastPreparedOutputNotes,
+    addYeastProcessor,
+    processYeastMidi,
+    setYeastProcessorParam,
+    yeastPanic,
+} from '#/modules/Yeast/useCases';
 
 type DeviceEnginePorts = {
     nativeBodyVocabularies: Parameters<typeof nativeBodyVocabularyRegistry.configure>[0];
+    engineParameterAdmissions: Parameters<typeof engineParameterAdmissionRegistry.configure>[0];
     runtimeParameterWriters: Parameters<typeof deviceRuntimeParameterWriters.configure>[0];
     factoryPresetSources: Parameters<typeof deviceFactoryPresetSources.configure>[0];
     liveMidiProcessor: Parameters<typeof liveMidiProcessor.configure>[0];
@@ -116,6 +132,10 @@ function buildProductionPorts(): DeviceEnginePorts {
                 addressesParameter: (paramId) => fermenterParamIds.has(paramId),
             },
         },
+        engineParameterAdmissions: {
+            fermenter: readFermenterEngineParameterValues,
+            bacteria: readBacteriaEngineParameterValues,
+        },
         runtimeParameterWriters: {
             fermenter: {
                 write: applyFermenterRuntimeParam,
@@ -126,6 +146,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         liveMidiProcessor: {
             processBlock: processYeastMidi,
             readRackProcessors: (rackId) => readYeastRack(rackId).processors,
+            acceptPreparedOutputNotes: acceptYeastPreparedOutputNotes,
         },
         notePanicParticipants: {
             settleGeneratedNotes: yeastPanic,
@@ -180,16 +201,23 @@ function buildProductionPorts(): DeviceEnginePorts {
  * processing, note releases, live state, saved racks, template content,
  * stored kit voices and the built-in synth and drum synth voices reach them
  * through ports this composition root fills. Called by `bootstrapApplication`
- * and by `main.tsx` before it first renders `App`, because `main.tsx` loads
- * the two independently and the preset browser can render before bootstrap
- * has run; registering the same ports twice is a no-op. It also builds the
- * audio engine, once, and registers it on `AudioEngineToken`, the engine's only holder.
+ * and by the app entry point before it first renders `App`, because the entry
+ * point loads the two independently and the preset browser can render before
+ * bootstrap has run; registering the same ports twice is a no-op. It also
+ * builds the audio engine, once, and registers it on `AudioEngineToken`, the
+ * engine's only holder.
  */
 export function registerDeviceEnginePorts(): void {
     productionEngine ??= createAudioEngine();
     registerAudioEngine(productionEngine);
     productionPorts ??= buildProductionPorts();
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
+    engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions, {
+        fermenter: readFermenterAutomationParameterValues,
+    });
+    automationDeviceBaseValuePort.configure(
+        (device, paramId) => engineParameterAdmissionRegistry.resolveAutomation(device)?.[paramId]
+    );
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
     deviceFactoryPresetSources.configure(productionPorts.factoryPresetSources);
     liveMidiProcessor.configure(productionPorts.liveMidiProcessor);
@@ -204,6 +232,7 @@ export function registerDeviceEnginePorts(): void {
     templateDeviceContent.configure(productionPorts.templateDeviceContent);
     storedDrumVoices.configure(productionPorts.storedDrumVoices);
     builtinSynthVoice.configure(productionPorts.builtinSynthVoice);
+    bacteriaModAssignmentsProjectionPort.configure(resolveNativeBacteriaModAssignments);
     bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
     crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
     glutenParameterPersistencePort.configure(persistBridgedDeviceParameter);

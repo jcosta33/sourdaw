@@ -1,19 +1,23 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import { isMidiTransformDevice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { readBeatAtSamples } from '#/modules/Transport/stores';
 import { DEFAULT_NOTE_VELOCITY } from '#/utils/midiData';
 
+import { type MidiNote } from '../../models/MidiNote';
 import { createWebMidiNoteKey, type ActiveNoteData } from '../../models/WebMidiTypes';
 import { memberExpressionGeneration } from '../../repositories/webMidi/memberExpressionGeneration';
 import { pendingYeastRelease } from '../../repositories/webMidi/pendingYeastRelease';
 import { type RealtimeMidiEvent } from '../../repositories/webMidi/realtimeMidiProcessorState';
+import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
 import { releaseActiveToasterNote } from '../../repositories/webMidi/releaseActiveToasterNote';
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
 import { createRecordedAdmittedMidiNote } from './createRecordedAdmittedMidiNote';
 import { hasRecordedNoteExpression } from './hasRecordedNoteExpression';
 import { isRecordingOnArmedTrack } from './isRecordingOnArmedTrack';
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
 import { releaseKeyInRemovedYeastRack } from './releaseKeyInRemovedYeastRack';
@@ -28,6 +32,14 @@ import { voiceYeastNoteOn } from './voiceYeastNoteOn';
 import { withRecordedNoteExpression } from './withRecordedNoteExpression';
 
 const { getRecordingMidiAdmission, retireRecordingMidiAdmission } = recordingMidiAdmissionPort;
+
+function isOpenedRecordingClip(clipId: string): boolean {
+    const { openedClipIds, committedClipIds, preparedCommitClipIds } = recordedControllerTakeState;
+    if (committedClipIds.has(clipId) || preparedCommitClipIds.has(clipId)) {
+        return false;
+    }
+    return activeRecordingRef.current.includes(clipId) || openedClipIds.has(clipId);
+}
 
 /** Whether a key still held went through this Yeast on this instrument track. */
 function isYeastRouteHeld(instrumentTrackId: string, yeastDeviceId: string): boolean {
@@ -107,14 +119,18 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         const targetTrackId = noteData.trackId;
         const instrumentTrackId = noteData.instrumentTrackId;
         const instrumentTrackState = deps.getTrackStoreState();
+        const targetTrack = instrumentTrackState?.tracks.find((candidate) => candidate.id === targetTrackId);
         const instrumentTrack = instrumentTrackState?.tracks.find((candidate) => candidate.id === instrumentTrackId);
 
         // The release goes through the Yeast the note-on went through, never
         // through one the chain gained since.
         const yeastDeviceId = noteData.yeastDeviceId;
-        const yeastDevice = instrumentTrack?.devices.find(
-            (device) => yeastDeviceId !== undefined && device.id === yeastDeviceId && isMidiTransformDevice(device.type)
-        );
+        const isYeastDevice = (device: { id: string; type: string }): boolean =>
+            yeastDeviceId !== undefined && device.id === yeastDeviceId && isMidiTransformDevice(device.type);
+        const yeastOnTarget = targetTrack?.devices.find(isYeastDevice);
+        const yeastOnInstrument = yeastOnTarget ? undefined : instrumentTrack?.devices.find(isYeastDevice);
+        const yeastDevice = yeastOnTarget ?? yeastOnInstrument;
+        const yeastOwnerTrackId = yeastOnTarget ? targetTrackId : instrumentTrackId;
         if (yeastDeviceId !== undefined && yeastDevice === undefined) {
             // No key-up reaches the rack, so the note's idle pump is retired
             // here: a batch it still hands back voices nothing (#5222).
@@ -189,8 +205,10 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             // release's own route and ownership (#4870).
             // The receiving instrument the note-on handler voices generated notes
             // on, so a tail generated at the release reaches the same device.
-            const toasterChildPad =
-                resolveInstrumentTrack(instrumentTrackState, targetTrackId)?.toasterChildPad ?? null;
+            let toasterChildPad = noteData.toasterChildPad;
+            if (toasterChildPad === undefined) {
+                toasterChildPad = resolveInstrumentTrack(instrumentTrackState, targetTrackId)?.toasterChildPad ?? null;
+            }
             const yeastReceiver = resolveLiveInputNoteReceiver(instrumentTrack.devices, toasterChildPad !== null);
             const voiceYeastEvents = (drainedEvents: readonly RealtimeMidiEvent[]): void => {
                 for (const event of drainedEvents) {
@@ -211,6 +229,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
                             instrumentTrackId,
                             trackDevices: instrumentTrack.devices,
                             toasterChildPad,
+                            voiceId: noteData.voiceId,
                             strip: engine.getTrackStrip(instrumentTrackId),
                             engine,
                             context,
@@ -281,13 +300,18 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
                         if (generation !== memberExpressionGeneration.current) {
                             return false;
                         }
+                        if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+                            noteData.yeastSessionEnded = true;
+                            pendingYeastRelease.releaseAll(pendingRelease);
+                            return false;
+                        }
                         if (
                             retireDrainOfRemovedYeast({
                                 noteData,
                                 yeastDeviceId: yeastDevice.id,
                                 chainDevices: deps
                                     .getTrackStoreState()
-                                    ?.tracks.find((track) => track.id === instrumentTrackId)?.devices,
+                                    ?.tracks.find((track) => track.id === yeastOwnerTrackId)?.devices,
                                 sampleFrame: Math.round(context.currentTime * context.sampleRate),
                             })
                         ) {
@@ -301,7 +325,14 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
                 // idle-pump batch: a release-triggered tail's first generated
                 // note rides this batch, and the source note's own release
                 // still flows through the pending snapshot (#4870).
-                voiceYeastEvents(processedEvents);
+                if (
+                    noteData.yeastSessionEnded === true ||
+                    isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)
+                ) {
+                    pendingYeastRelease.releaseAll(pendingRelease);
+                } else {
+                    voiceYeastEvents(processedEvents);
+                }
             } catch (error: unknown) {
                 logger.warn('[MIDI] Yeast note release failed:', error);
                 pendingYeastRelease.releaseAll(pendingRelease);
@@ -311,14 +342,18 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         }
 
         if (noteData.nativeDeviceId) {
-            void deps.sendNativeLiveMidiNote({
+            let nativeNote: Parameters<typeof deps.sendNativeLiveMidiNote>[0] = {
                 trackId: instrumentTrackId,
                 deviceId: noteData.nativeDeviceId,
                 note,
                 velocity: 0,
                 channel: noteData.channel,
                 isNoteOn: false,
-            });
+            };
+            if (noteData.nativeVoiceId !== undefined) {
+                nativeNote = { ...nativeNote, voiceId: noteData.nativeVoiceId };
+            }
+            void deps.sendNativeLiveMidiNote(nativeNote);
         }
 
         if (noteData.fermenterDeviceId) {
@@ -331,7 +366,12 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             }
         }
 
-        releaseActiveToasterNote(noteData, (trackId) => engine.getTrackStrip(trackId));
+        releaseActiveToasterNote(
+            noteData,
+            (trackId) => engine.getTrackStrip(trackId),
+            noteData.channel,
+            noteData.voiceId
+        );
 
         if (noteData.grandBouleDeviceId) {
             const strip = engine.getTrackStrip(instrumentTrackId);
@@ -359,7 +399,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             const strip = engine.getTrackStrip(instrumentTrackId);
             const deviceNode = resolveDeviceNode(strip, { deviceId: noteData.crumbsDeviceId });
             if (deviceNode?.crumbsControls) {
-                deviceNode.crumbsControls.noteOff(note, dispatchFrame, noteData.channel);
+                deviceNode.crumbsControls.noteOff(note, dispatchFrame, noteData.channel, noteData.voiceId);
             }
         }
 
@@ -371,10 +411,13 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
 
         if (noteData.osc) {
             const now = dispatchFrame / engine.context.sampleRate;
-            const synthParams = deps.getSynthParamsForTrack(targetTrackId);
+            const synthParams = deps.getSynthParamsForTrack(instrumentTrackId);
             const releaseTime = synthParams.release;
+            const envelopeHeld = noteData.monitoredSynthVoice?.retire(now) === true;
             if (noteData.osc._env) {
-                noteData.osc._env.gain.cancelScheduledValues(now);
+                if (!envelopeHeld) {
+                    noteData.osc._env.gain.cancelScheduledValues(now);
+                }
                 noteData.osc._env.gain.setTargetAtTime(0, now, releaseTime / 3);
             }
             try {
@@ -395,7 +438,13 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             const recorded = createRecordedAdmittedMidiNote(admission, eventTime);
             retireRecordingMidiAdmission(admission.id);
             if (recorded) {
-                deps.appendRecordedMidiNote({ clipId: admission.clipId, note: recorded });
+                const joinsOverdubPass =
+                    admission.overdubPlacement !== undefined && !isOpenedRecordingClip(admission.clipId);
+                if (joinsOverdubPass) {
+                    deps.bufferRecordedMidiNote({ clipId: admission.clipId, note: recorded });
+                } else {
+                    deps.appendRecordedMidiNote({ clipId: admission.clipId, note: recorded });
+                }
             }
             return;
         }
@@ -456,11 +505,14 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         // The note keeps the channel it sounded on, so stored playback bends it
         // only by that channel's recorded wheel, as the live input did.
         const channelNote = { ...midiNote, channel: noteData.channel };
-        if (!hasRecordedNoteExpression(noteData)) {
-            deps.appendRecordedMidiNote({ clipId, note: channelNote });
-            return;
+        let recordedNote: MidiNote = channelNote;
+        if (hasRecordedNoteExpression(noteData)) {
+            recordedNote = withRecordedNoteExpression(channelNote, noteData, secondsToBeats);
         }
-        const recordedNote = withRecordedNoteExpression(channelNote, noteData, secondsToBeats);
-        deps.appendRecordedMidiNote({ clipId, note: recordedNote });
+        if (isOpenedRecordingClip(clipId)) {
+            deps.appendRecordedMidiNote({ clipId, note: recordedNote });
+        } else {
+            deps.bufferRecordedMidiNote({ clipId, note: recordedNote });
+        }
     };
 });

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
     holdNextNativePreparation,
     installNativePreparationWorker,
@@ -17,6 +18,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { type CommittedLoopSlot, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { concatBundleChunks, readPortableBundleBytes } from '../../../../__tests__/portableBundleTestHelper';
@@ -566,6 +568,8 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
     registerProjectSlotProjections();
     const { registerProjectLifecycle } = await import('#/app/registerProjectLifecycle');
     registerProjectLifecycle();
+    const { initInputMonitoringProjectAccess } = await import('#/app/initInputMonitoringProjectAccess');
+    initInputMonitoringProjectAccess();
     const { registerDeviceEnginePorts } = await import('#/app/registerDeviceEnginePorts');
     registerDeviceEnginePorts();
     const { registerSupportingServicePorts } = await import('#/app/registerSupportingServicePorts');
@@ -1229,6 +1233,216 @@ describe('project directory save and cold Recent open', () => {
             const expected = stereoBuffer.getChannelData(channel).subarray(selectedFrame, selectedFrame + 6);
             expect(region).toEqual(expected);
         }
+    }, 70_000);
+
+    it('keeps an original arrangement’s committed loops when its shared track is deleted from a duplicate', async () => {
+        const runtime = await createSavedDirectoryProject();
+        const { arrangementStore } = runtime.projectStores;
+        const { trackStore } = runtime.arrangementStores;
+        const originalId = arrangementStore.value?.activeArrangementId;
+        const track = trackStore.value?.tracks.find((candidate) => candidate.kind === 'audio');
+        if (!originalId || !track) {
+            throw new Error('Expected the original arrangement and its audio track');
+        }
+        const loop = {
+            id: 'shared-loop',
+            trackId: track.id,
+            row: 0,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: 'shared-loop-pcm',
+            layers: [
+                {
+                    id: 'shared-loop-pcm',
+                    layerIndex: 0,
+                    recordedAt: '2026-12-10T12:00:00.000Z',
+                    muted: false,
+                    volume: 1,
+                },
+            ],
+            volume: 1,
+            quantize: false,
+            fadeBeats: 0.25,
+        };
+        const { committedLoopStationStore, loopStationStore } = await import('#/modules/SessionLauncher/stores');
+        committedLoopStationStore.set({ slots: [loop] });
+        loopStationStore.set({
+            ...loopStationStore.value!,
+            slots: [{ ...loop, state: 'stopped', loopCount: 0 }],
+        });
+        runtime.audio.cacheAudioBuffer({
+            buffer: makePcm(new Float32Array([0.25, -0.25])),
+            bufferId: loop.audioBufferId,
+        });
+        flushAutomergeStorageWrites();
+
+        duplicateArrangement(originalId, 'Active copy');
+        const activeId = arrangementStore.value?.activeArrangementId;
+        if (!activeId || activeId === originalId) {
+            throw new Error('Expected the duplicated active arrangement');
+        }
+        await runtime.command.executeAppAction({
+            type: 'removeTrack',
+            payload: { trackId: track.id, expectedKind: 'audio' },
+        });
+
+        expect(trackStore.value?.tracks.some((candidate) => candidate.id === track.id)).toBe(false);
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+        expect(
+            arrangementStore.value?.arrangements
+                .find((arrangement) => arrangement.id === originalId)
+                ?.tracks.tracks.some((candidate) => candidate.id === track.id)
+        ).toBe(true);
+
+        const { switchArrangement } = await import('../../../arrangement/switchArrangement');
+        await switchArrangement(originalId);
+        expect(trackStore.value?.tracks.some((candidate) => candidate.id === track.id)).toBe(true);
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+
+        expect(await runtime.project.saveProject()).toBe(true);
+        const recentKey = runtime.project.getProjectSnapshotKey(runtime.projectStores.projectStore.value!.createdAt);
+        expect(await runtime.project.loadRecentProject(recentKey)).toBe('committed');
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+
+        duplicateArrangement(originalId, 'Batch copy');
+        await runtime.command.executeAppAction({ type: 'removeAllTracks', payload: undefined });
+        expect(trackStore.value?.tracks.some((candidate) => candidate.id === track.id)).toBe(false);
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+        expect((await runtime.command.undo()).headConsumed).toBe(true);
+        expect(trackStore.value?.tracks.some((candidate) => candidate.id === track.id)).toBe(true);
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+    }, 70_000);
+
+    it('preserves an orphaned committed loop through a peer merge, save, and cold directory reopen', async () => {
+        const runtime = await createSavedDirectoryProject();
+        const { arrangementStores, automerge, audio, command, crdt, helpers, project, projectStores } = runtime;
+        const id = crdt.DOC_PREFIX_ROOT;
+        const importedTrack = arrangementStores.trackStore.value?.tracks.find(
+            (candidate) => candidate.id === runtime.clip.trackId
+        );
+        if (!importedTrack || importedTrack.kind !== 'audio') {
+            throw new Error('Expected the imported audio track');
+        }
+        type LoopPeerRoot = {
+            tracks: { tracks: Array<{ id: string }> };
+            arrangements?: {
+                arrangements: Array<{ id: string; tracks: { tracks: Array<{ id: string }> } }>;
+                activeArrangementId: string;
+            };
+            loopStation?: CommittedLoopStation;
+        };
+        const hasTrackInInactiveArrangement = (root: LoopPeerRoot): boolean => {
+            const arrangements = root.arrangements;
+            if (!arrangements) {
+                return false;
+            }
+            return arrangements.arrangements.some(
+                (arrangement) =>
+                    arrangement.id !== arrangements.activeArrangementId &&
+                    arrangement.tracks.tracks.some((track) => track.id === importedTrack.id)
+            );
+        };
+        const loopSamples = new Float32Array([0.125, -0.25, 0.375, -0.5]);
+        const loop: CommittedLoopSlot = {
+            id: 'orphan-loop',
+            trackId: importedTrack.id,
+            row: 0,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: 'orphan-loop-pcm',
+            layers: [
+                {
+                    id: 'orphan-loop-pcm',
+                    layerIndex: 0,
+                    recordedAt: '2026-12-10T12:00:00.000Z',
+                    muted: false,
+                    volume: 1,
+                },
+            ],
+            volume: 1,
+            quantize: false,
+            fadeBeats: 0.25,
+        };
+        expect(loop.audioBufferId).not.toBe(runtime.clip.audioBufferId);
+        audio.cacheAudioBuffer({ buffer: makePcm(loopSamples), bufferId: loop.audioBufferId });
+        flushAutomergeStorageWrites();
+        const baseRoot = crdt.getCrdtDoc<LoopPeerRoot>(id);
+        if (!baseRoot) {
+            throw new Error('Expected the saved project root');
+        }
+        // The fixture has no recording-capture UI. Stage the peer's completed take as its exact committed-slot
+        // document write; capture UI is exercised elsewhere. The two-peer divergence, local removeTrack, merge,
+        // save, and cold reopen below are real.
+        const writePeerLoop = (root: LoopPeerRoot): void => {
+            root.loopStation = { slots: [loop] };
+        };
+        const peer = automerge.change(
+            automerge.clone(baseRoot, { actor: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' }),
+            writePeerLoop
+        );
+        const localBase = automerge.clone(baseRoot, { actor: '11111111111111111111111111111111' });
+        crdt.replaceCrdtDocInLineage({ id, doc: localBase });
+        await command.executeAppAction({
+            type: 'removeTrack',
+            payload: { trackId: importedTrack.id, expectedKind: 'audio' },
+        });
+        flushAutomergeStorageWrites();
+        const local = crdt.getCrdtDoc<LoopPeerRoot>(id);
+        if (!local) {
+            throw new Error('Expected the local peer root');
+        }
+        expect(automerge.getActorId(local)).not.toBe(automerge.getActorId(peer));
+        const localRoot = automerge.toJS(local);
+        expect(arrangementStores.trackStore.value?.tracks.some((track) => track.id === importedTrack.id)).toBe(false);
+        expect(localRoot.tracks.tracks.some((track) => track.id === importedTrack.id)).toBe(false);
+        expect(hasTrackInInactiveArrangement(localRoot)).toBe(false);
+        const peerRoot = automerge.toJS(peer);
+        expect(peerRoot.tracks.tracks.some((track) => track.id === importedTrack.id)).toBe(true);
+        expect(peerRoot.loopStation?.slots).toEqual([loop]);
+
+        const mergedDocs = [
+            automerge.merge(automerge.clone(local), peer),
+            automerge.merge(automerge.clone(peer), local),
+        ];
+        for (const mergedDoc of mergedDocs) {
+            const mergedRoot = automerge.toJS(mergedDoc);
+            expect(mergedRoot.tracks.tracks.some((track) => track.id === importedTrack.id)).toBe(false);
+            expect(hasTrackInInactiveArrangement(mergedRoot)).toBe(false);
+            expect(mergedRoot.loopStation).toEqual({ slots: [loop] });
+        }
+        const resolved = mergedDocs[0];
+        if (!resolved) {
+            throw new Error('Expected a merged project root');
+        }
+        crdt.replaceCrdtDocInLineage({ id, doc: resolved });
+        const { committedLoopStationStore } = await import('#/modules/SessionLauncher/stores');
+        committedLoopStationStore.hydrate();
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+        project.markDirty();
+        expect(await project.saveProject()).toBe(true);
+
+        const recentKey = project.getProjectSnapshotKey(projectStores.projectStore.value!.createdAt);
+        await audio.clearRuntimeCachedAudioBuffers();
+        crdt.resetCrdtProjectAuthority('Cold orphan loop reopen');
+        helpers.resetModuleStoresToDefault();
+        expect(await project.loadRecentProject(recentKey)).toBe('committed');
+
+        expect(arrangementStores.trackStore.value?.tracks.some((track) => track.id === importedTrack.id)).toBe(false);
+        const reopenedArrangements = projectStores.arrangementStore.value;
+        if (!reopenedArrangements) {
+            throw new Error('Expected the reopened arrangement state');
+        }
+        expect(
+            reopenedArrangements.arrangements
+                .filter((arrangement) => arrangement.id !== reopenedArrangements.activeArrangementId)
+                .some((arrangement) => arrangement.tracks.tracks.some((track) => track.id === importedTrack.id))
+        ).toBe(false);
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+        const reopenedPcm = audio.getCachedAudioBuffer({ bufferId: loop.audioBufferId });
+        if (!reopenedPcm) {
+            throw new Error('Expected the orphan loop PCM after cold reopen');
+        }
+        expect(Array.from(reopenedPcm.getChannelData(0))).toEqual(Array.from(loopSamples));
     }, 70_000);
 
     it('abandons a held PCM read when a newer project opens without publishing any of its buffers', async () => {
@@ -2365,6 +2579,177 @@ describe('project directory save and cold Recent open', () => {
         const { audioBufferCache } = await import('#/modules/AudioEngine/stores');
         const exported = await audioBufferCache.exportBuffers([freezeId]);
         expect(exported[freezeId]?.freezeProjectId).toBe(runtime.projectStores.projectStore.value?.createdAt);
+    }, 70_000);
+
+    it('restores saved CLAP detector intent and its history when the plug-in is absent', async () => {
+        const runtime = await createSavedDirectoryProject();
+        const { createStereoPanner, createAnalyser, createChannelSplitter } = createMockAudioContext();
+        Object.assign(runtime.audio.readAudioEngine().context, {
+            createStereoPanner,
+            createAnalyser,
+            createChannelSplitter,
+        });
+        vi.stubGlobal(
+            'AudioWorkletNode',
+            class extends AudioWorkletNode {
+                constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+                    super(context, name, options);
+                    Object.assign(this.port, { close: vi.fn() });
+                }
+            }
+        );
+        const targetTrackId = 'detector-programme';
+        const targetDeviceId = 'detector-device';
+        const pluginId = 'harness-fx-clap';
+        const descriptorId = 'com.sourdaw.harness-fx.detector';
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: targetTrackId, kind: 'audio', name: 'Detector programme' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'restoreDevice',
+            payload: {
+                trackId: targetTrackId,
+                deviceIndex: 0,
+                deviceSnapshot: {
+                    id: targetDeviceId,
+                    type: 'external-plugin',
+                    name: 'HarnessFx',
+                    bypassed: false,
+                    parameterValues: {},
+                    externalPluginId: pluginId,
+                },
+            },
+        });
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const older = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(JSON.parse(older.snapshot)).not.toHaveProperty('clapDetectorRoute');
+
+        const stock = {
+            id: 'stock-sidechain',
+            sourceTrackId: runtime.clip.trackId,
+            targetTrackId: 'stock-programme',
+            targetDeviceId: 'stock-compressor',
+            targetParameterId: 'threshold',
+            gain: 1,
+        };
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: stock.targetTrackId, kind: 'audio', name: 'Stock programme' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'restoreDevice',
+            payload: {
+                trackId: stock.targetTrackId,
+                deviceIndex: 0,
+                deviceSnapshot: {
+                    id: stock.targetDeviceId,
+                    type: 'builtin-sidechain-compressor',
+                    name: 'Stock compressor',
+                    bypassed: true,
+                    parameterValues: {},
+                },
+            },
+        });
+        await runtime.command.executeAppAction({
+            type: 'addSidechainRoute',
+            payload: {
+                routeId: stock.id,
+                sourceTrackId: stock.sourceTrackId,
+                targetTrackId: stock.targetTrackId,
+                targetDeviceId: stock.targetDeviceId,
+            },
+        });
+        const route = {
+            id: 'detector-key',
+            sourceTrackId: runtime.clip.trackId,
+            targetTrackId,
+            targetDeviceId,
+            clapDetector: { pluginId, descriptorId, sourceChannel: 'right' as const, portId: 47 },
+        };
+        await runtime.command.executeAppAction({
+            type: 'addSidechainRoute',
+            payload: {
+                routeId: route.id,
+                sourceTrackId: route.sourceTrackId,
+                targetTrackId,
+                targetDeviceId,
+                clapDetector: route.clapDetector,
+            },
+        });
+        const readRoute = () => {
+            const raw = runtime.crdt.getCrdtDoc<{ sidechainRoutes?: { clapDetectorRoute?: unknown } }>(
+                runtime.crdt.DOC_PREFIX_ROOT
+            );
+            if (!raw) {
+                throw new Error('Expected the actual raw project root');
+            }
+            return runtime.automerge.toJS(raw).sidechainRoutes?.clapDetectorRoute;
+        };
+        expect(readRoute()).toEqual(route);
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({ label: 'Add CLAP detector route' });
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toBeUndefined();
+        await runtime.command.redo();
+        expect(readRoute()).toEqual(route);
+        expect(await runtime.project.saveProject()).toBe(true);
+        const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(JSON.parse(saved.snapshot)).toMatchObject({ clapDetectorRoute: route, sidechainRoutes: [stock] });
+        runtime.command.stampSessionUndoWitness();
+        expect(sessionStorage.getItem('sourdaw-undo-session')).toBeTruthy();
+        clearHandlerRegistry();
+        runtime.command.registerProductionCommandHandlers(runtime.handlerMaps);
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({ label: 'Add CLAP detector route' });
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        runtime.crdt.resetCrdtProjectAuthority('Boot');
+        runtime.helpers.resetModuleStoresToDefault();
+        clearHandlerRegistry();
+        runtime.command.registerProductionCommandHandlers(runtime.handlerMaps, { deferSessionRestore: true });
+        expect(await runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })).toBe(true);
+        expect(runtime.project.getDurableProjectOwnerId()).toBe(runtime.projectId);
+        const { sidechainStore } = await import('#/modules/Routing/stores');
+        expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        expect(readRoute()).toEqual(route);
+        await expect(
+            runtime.command.executeAppAction({
+                type: 'setTrackOutput',
+                payload: { trackId: targetTrackId, outputId: route.sourceTrackId },
+            })
+        ).rejects.toMatchObject({ name: 'AppActionConflictError' });
+        expect(
+            runtime.arrangementStores.trackStore.value?.tracks.find(({ id }) => id === targetTrackId)?.outputId
+        ).not.toBe(route.sourceTrackId);
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value?.routes).toEqual([stock]);
+        await runtime.command.redo();
+        expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        expect(readRoute()).toEqual(route);
+
+        const removal = {
+            routeId: route.id,
+            sourceTrackId: route.sourceTrackId,
+            targetTrackId: route.targetTrackId,
+            targetDeviceId: route.targetDeviceId,
+            clapDetector: route.clapDetector,
+        };
+        await runtime.command.executeAppAction({
+            type: 'removeSidechainRoute',
+            payload: removal,
+        });
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value).toEqual({ routes: [stock] });
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({
+            label: 'Remove CLAP detector route',
+            action: { type: 'removeSidechainRoute', payload: removal },
+            inverseAction: { type: 'addSidechainRoute', payload: removal },
+        });
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toEqual(route);
+        expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        await runtime.command.redo();
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value).toEqual({ routes: [stock] });
     }, 70_000);
 
     it('keeps real saved clip Undo and Redo executable after a directory boot reopen', async () => {

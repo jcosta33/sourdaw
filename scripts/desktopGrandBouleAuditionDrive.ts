@@ -362,9 +362,8 @@ async function heldTrial(
             .waitFor({ state: 'attached' });
         trace.mark('read-carrier');
         const nativeBefore =
-            (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
-                'Engine: native running'
-            ) === true;
+            (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith('Engine: native running') ===
+            true;
         if (kind === 'close') {
             trace.mark('focus-close');
             const close = editor.getByRole('button', { name: 'Close Grand Boule', exact: true });
@@ -390,7 +389,7 @@ async function heldTrial(
         if (nativeBefore) {
             trace.mark('read-carrier');
             nativeCarrier =
-                (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
+                (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith(
                     'Engine: native running'
                 ) === true;
         }

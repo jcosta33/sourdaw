@@ -174,7 +174,7 @@ describe('ArrangementBar', () => {
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
         // Section menu exposes Rename / Move Left / Move Right / Delete.
-        expect(screen.getByText('Rename')).toBeInTheDocument();
+        expect(screen.getByText('Rename…')).toBeInTheDocument();
         expect(screen.getByText('Delete')).toBeInTheDocument();
     });
 
@@ -205,7 +205,7 @@ describe('ArrangementBar', () => {
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
 
-        expect(screen.getByText('Rename').closest('[role="menu"]')).not.toBeNull();
+        expect(screen.getByText('Rename…').closest('[role="menu"]')).not.toBeNull();
     });
 
     it('starts rename, commits the trimmed name on blur, and clears editing', () => {
@@ -213,9 +213,9 @@ describe('ArrangementBar', () => {
         const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
-        const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input, { target: { value: '  Chorus  ' } });
         fireEvent.blur(input);
         expect(executeUserAppAction).toHaveBeenCalledWith({
@@ -229,8 +229,8 @@ describe('ArrangementBar', () => {
         const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        fireEvent.click(screen.getByText('Rename'));
-        const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        fireEvent.click(screen.getByText('Rename…'));
+        const input = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input, { target: { value: '   ' } });
         fireEvent.blur(input);
         expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -241,9 +241,9 @@ describe('ArrangementBar', () => {
         const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
-        const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input, { target: { value: 'Verse' } });
         fireEvent.keyDown(input, { key: 'Enter' });
         expect(executeUserAppAction).toHaveBeenCalledWith({
@@ -253,8 +253,8 @@ describe('ArrangementBar', () => {
 
         // Re-open rename then Escape must not commit a change.
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        fireEvent.click(screen.getByText('Rename'));
-        const input2 = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        fireEvent.click(screen.getByText('Rename…'));
+        const input2 = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input2, { target: { value: 'Ignore' } });
         fireEvent.keyDown(input2, { key: 'Escape' });
         // Still only the single Enter-driven rename dispatch.
@@ -275,7 +275,7 @@ describe('ArrangementBar', () => {
                 clientX: 50,
                 clientY: 10,
             });
-            const rename = screen.getByRole('button', { name: 'Rename' });
+            const rename = screen.getByRole('button', { name: 'Rename…' });
             act(() => rename.focus());
             fireEvent.click(rename);
         } else {
@@ -388,6 +388,14 @@ describe('ArrangementBar', () => {
         render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
         fireEvent.contextMenu(screen.getByTitle('Intro'), { clientX: 50, clientY: 10 });
     };
+
+    it('fills a colour chip from its colour', () => {
+        openIntroMenu(SECTION_COLORS[0]);
+
+        const chip = screen.getByRole('button', { name: 'Set color sage' });
+
+        expect(chip.style.getPropertyValue('--signal')).toBe(liftSignalColor(SECTION_COLORS[1]));
+    });
 
     it('sets the section colour from a swatch called by its name and closes the menu', () => {
         openIntroMenu(SECTION_COLORS[0]);
@@ -838,7 +846,7 @@ describe('ArrangementBar', () => {
             fireEvent.mouseMove(window, { clientX: 90 });
             fireEvent.mouseUp(window);
 
-            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename…');
             expect(executeUserAppAction).not.toHaveBeenCalled();
         });
 
@@ -898,7 +906,7 @@ describe('ArrangementBar', () => {
             fireEvent.mouseMove(window, { clientX: 28 });
             holdFor(500);
 
-            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename…');
             fireEvent.mouseMove(window, { clientX: 60 });
             fireEvent.mouseUp(window);
             expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -980,7 +988,7 @@ describe('ArrangementBar', () => {
             fireEvent.contextMenu(intro, { clientX: 25, clientY: 12 });
             const menu = screen.getByRole('menu');
 
-            fireEvent.pointerDown(screen.getByRole('button', { name: 'Rename' }), {
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Rename…' }), {
                 ...touch,
                 clientX: 100,
                 clientY: 60,
@@ -1203,7 +1211,7 @@ describe('ArrangementBar', () => {
 
             fireEvent.contextMenu(screen.getByTitle('Verse'), { clientX: 160, clientY: 10 });
 
-            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename…');
         });
     });
 });

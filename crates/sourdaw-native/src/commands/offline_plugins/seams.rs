@@ -88,6 +88,11 @@ pub(crate) struct OfflinePluginSeams {
     /// so a test can cancel the render while it waits there.
     #[cfg(test)]
     pub(crate) before_runtime_gate: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Run once a sectioned begin has settled its renderer and passed its last
+    /// pre-session cancel check, before the session is registered, so a test
+    /// can cancel in the window the registration must close.
+    #[cfg(test)]
+    pub(crate) after_settle: Option<AfterMapping>,
 }
 
 impl OfflinePluginSeams {
@@ -128,6 +133,8 @@ impl OfflinePluginSeams {
             before_re_read: None,
             #[cfg(test)]
             before_runtime_gate: None,
+            #[cfg(test)]
+            after_settle: None,
         }
     }
 }

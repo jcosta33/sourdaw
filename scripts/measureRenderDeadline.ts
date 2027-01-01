@@ -2,17 +2,17 @@
  * Does the web target miss the audio render deadline, and can we catch it in the act?
  *
  * The budget an `AudioWorkletProcessor` has to render 128 frames at 48 kHz is
- * 128 / 48_000 = 2.667 ms of wall clock. `crates/daw-dsp/benches/quantum.rs`
+ * 128 / 48_000 = 2.667 ms of wall clock. The device-DSP cost measurement
  * measures what a quantum of device DSP *costs* against that budget. This
  * harness measures something different and strictly stronger: whether the
  * deadline is actually *missed*, observed from outside the render thread.
  *
  * "Its compute exceeds the budget" and "it misses the deadline" are different
- * claims. quantum.rs establishes the first. This establishes the second.
+ * claims. The cost measurement establishes the first. This establishes the second.
  *
  * `AudioContext.renderCapacity` does not exist on this target — do not re-probe
  * ---------------------------------------------------------------------------
- * The spec's `AudioRenderCapacity` interface (`peakLoad`, `averageLoad`,
+ * The Web Audio `AudioRenderCapacity` interface (`peakLoad`, `averageLoad`,
  * `underrunRatio`) is the obvious instrument for this, and it is not available.
  * Measured 2026-08-02, all on macOS 15 / arm64:
  *
@@ -30,8 +30,8 @@
  * constructed instance, in both secure and insecure contexts. The experimental
  * flags do move the surface — they add `renderQuantumSize` and `playoutStats` —
  * so the probe is sensitive; `renderCapacity` simply is not there. Chromium
- * carries `third_party/blink/renderer/modules/webaudio/audio_render_capacity.cc`
- * in tree, but nothing in a shipping build exposes it to script.
+ * carries the render-capacity implementation in tree, but nothing in a shipping
+ * build exposes it to script.
  *
  * What we use instead, and what it means
  * --------------------------------------
@@ -46,7 +46,7 @@
  *
  * A non-zero `underrunEvents` is a *deadline observation*, not a cost estimate:
  * the sink pulled on the real-time clock and the render thread was not ready.
- * That is the claim quantum.rs could not make.
+ * That is the claim the cost measurement could not make.
  *
  * What it does NOT establish. It does not prove a specific loudspeaker audibly
  * glitched. Chromium reports these counters whether the sink is a hardware
@@ -97,8 +97,8 @@
  * This measurement is load-robust in a way its sibling is not, and the
  * difference is structural rather than a difference in care.
  *
- * `crates/daw-dsp/benches/quantum.rs` and the cost table time a spinning worker
- * at normal thread priority, so contention lands directly in the number: that
+ * The device-DSP cost measurement times a spinning worker at normal thread
+ * priority, so contention lands directly in the number: that
  * harness published a 17.9 ms p99 against a 1.1 ms median at 1-minute load 25.
  * This harness instead reads the sink's own frame accounting, driven by the
  * render thread, which the OS schedules at real-time priority — a run here at
@@ -106,7 +106,7 @@
  * 929 overload events, indistinguishable from an idle-machine run.
  *
  * Same machine, opposite load-sensitivity, for a structural reason. Do not
- * conclude from the cost table's load guard that this one is missing a guard,
+ * conclude from the cost measurement's load guard that this one is missing a guard,
  * or vice versa; the control leg below is this harness's equivalent, and it
  * measures contamination directly instead of predicting it from a proxy.
  *
@@ -134,14 +134,14 @@
  * unconditionally fails the control leg. Neither verdict survives alone.
  *
  * PLATFORM leg — pins `playbackStats` present and `renderCapacity` absent.
- *   The presence pin is what keeps the absence assertion honest (ADR 0015 §4):
+ *   The presence pin is what keeps the absence assertion honest:
  *   if Chrome renames `playbackStats` this reds instead of quietly passing. If
  *   Chrome ever ships `renderCapacity` it also reds — the signal to throw this
  *   harness away and use the better instrument.
  *
- * Usage: `pnpm audio:deadline` (add `--headed` to watch it). A number without
- * its machine is not a measurement, so the report prints the host CPU, the load
- * average it ran under, the browser build, and the sample rate it actually got.
+ * Run with `--headed` to watch it. A number without its machine is not a
+ * measurement, so the report prints the host CPU, the load average it ran under,
+ * the browser build, and the sample rate it actually got.
  */
 
 import { arch, cpus, loadavg, platform, release } from 'node:os';
@@ -172,18 +172,11 @@ const OVERLOAD_MAX_REALTIME_RATIO = 0.5;
 /**
  * Load average per logical core above which the report carries a warning.
  *
- * **Advisory only — it does not gate the run.** It was a refusing pre-flight
- * for one revision, at half a core, by analogy with the cost-table harness.
- * That was the wrong proxy: at this ceiling of 6.00 it rejected a run at load
- * 22.10 that went on to produce a control leg at 1.0001 of real time with zero
- * underruns and 929 overload events. The render thread is scheduled at
- * real-time priority, so this instrument does not degrade with load the way a
- * spinning-worker clock does — see the header.
- *
- * So the number is worth printing (a reader deserves to know what the box was
- * doing) and worth flagging, but `CONTROL_MIN_REALTIME_RATIO` is what decides
- * whether a run counts. Do not turn this back into a gate, and do not widen the
- * control threshold to compensate for anything.
+ * **Advisory only — it does not gate the run.** The render thread is scheduled at real-time
+ * priority, so this instrument does not degrade with load the way a spinning-worker clock does.
+ * So the number is worth printing (a reader deserves to know what the box was doing) and worth
+ * flagging, but `CONTROL_MIN_REALTIME_RATIO` is what decides whether a run counts. Do not turn
+ * this back into a gate, and do not widen the control threshold to compensate for anything.
  */
 const ADVISORY_LOAD_PER_CORE = 0.5;
 
@@ -195,8 +188,8 @@ const EXIT_NOT_MEASURED = 2;
  * The origin the probe page is served from. It must be a secure context:
  * `BaseAudioContext.audioWorklet` is `[SecureContext]`, and on a plain http
  * origin it reads `undefined` rather than throwing, which looks exactly like a
- * missing feature and cost an hour the first time. Requests are answered by a
- * route handler, so nothing leaves the machine and no dev server is needed.
+ * missing feature. Requests are answered by a route handler, so nothing leaves
+ * the machine and no dev server is needed.
  */
 const PROBE_ORIGIN = 'https://render-deadline-probe.invalid';
 const PROBE_HTML = '<!doctype html><meta charset="utf-8"><title>render deadline probe</title><body></body>';

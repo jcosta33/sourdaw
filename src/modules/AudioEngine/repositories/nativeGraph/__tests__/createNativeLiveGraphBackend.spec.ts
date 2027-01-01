@@ -54,6 +54,8 @@ function stubTransport(applyGraphCommands: NativeGraphTransport['applyGraphComma
         commitLevainBank: unexpected('commit_levain_bank'),
         releaseLevainBank: unexpected('release_levain_bank'),
         renderGraphOffline: unexpected('render_graph_offline'),
+        beginGraphOffline: unexpected('begin_graph_offline'),
+        nextGraphOfflineSection: unexpected('next_graph_offline_section'),
         mapGraphBatch: unexpected('map_graph_batch'),
     });
 }
@@ -120,6 +122,52 @@ describe('createNativeLiveGraphBackend', () => {
             'set-transport',
             'chase-midi-channel',
         ]);
+        backend.dispose();
+    });
+
+    it('requires a matching callback placement for a hosted Touch instead of promoting ring admission', async () => {
+        const touch = {
+            kind: 'hosted-parameter-touch',
+            target: { kind: 'device-parameter', trackId: 'track', deviceId: 'device', parameterId: '4' },
+            instanceId: 'instance',
+            generation: 55,
+            gesture: 1,
+            operation: 'acquire',
+            value: 0.7,
+        } as const;
+        const receipt = {
+            instanceId: 'instance',
+            generation: 55,
+            gesture: 1,
+            operation: 'acquire',
+            disposition: 'applied',
+            frame: 36_000,
+            loopWraps: 2,
+            beat: 7,
+            sampleRate: 48_000,
+        } as const;
+        const response = {
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 1,
+            reports: [],
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+            admittedBatch: 4,
+        };
+        const applyGraphCommands = vi.fn().mockResolvedValue({ ...response, hostedParameterTouches: [receipt] });
+        const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands) });
+        await expect(backend.apply({ schemaVersion: 1, commands: [touch] })).resolves.toMatchObject({
+            hostedParameterTouches: [receipt],
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+            admittedBatch: 4,
+        });
+        expect(applyGraphCommands.mock.calls[0]?.[0].batch.commands).toEqual([touch]);
+        applyGraphCommands.mockResolvedValue(response);
+        await expect(backend.apply({ schemaVersion: 1, commands: [touch] })).rejects.toThrow(
+            'matching callback result'
+        );
+        applyGraphCommands.mockResolvedValue({ ...response, hostedParameterTouches: [{ ...receipt, gesture: 2 }] });
+        await expect(backend.apply({ schemaVersion: 1, commands: [touch] })).rejects.toThrow('different request');
         backend.dispose();
     });
 
@@ -659,6 +707,8 @@ describe('createNativeLiveGraphBackend', () => {
                 releaseLevainBank: () => Promise.reject(new Error('unexpected release_levain_bank')),
                 registerTimelineSample: () => Promise.reject(new Error('unexpected register_timeline_sample')),
                 renderGraphOffline: () => Promise.reject(new Error('unexpected render_graph_offline')),
+                beginGraphOffline: () => Promise.reject(new Error('unexpected begin_graph_offline')),
+                nextGraphOfflineSection: () => Promise.reject(new Error('unexpected next_graph_offline_section')),
                 mapGraphBatch: () => Promise.reject(new Error('unexpected map_graph_batch')),
             });
         }
@@ -785,6 +835,8 @@ function claimTransport(calls: string[]): NativeGraphTransport {
         },
         registerTimelineSample: () => Promise.reject(new Error('unexpected register_timeline_sample')),
         renderGraphOffline: () => Promise.reject(new Error('unexpected render_graph_offline')),
+        beginGraphOffline: () => Promise.reject(new Error('unexpected begin_graph_offline')),
+        nextGraphOfflineSection: () => Promise.reject(new Error('unexpected next_graph_offline_section')),
         mapGraphBatch: () => Promise.reject(new Error('unexpected map_graph_batch')),
     });
 }

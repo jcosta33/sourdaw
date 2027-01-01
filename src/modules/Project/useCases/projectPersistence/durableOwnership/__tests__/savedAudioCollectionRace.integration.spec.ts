@@ -15,7 +15,9 @@ import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stor
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 const CREATED_AT = 1_700_000_000_000;
-const PCM = new Float32Array([0, 1, -1, 0]);
+const PCM_SOURCE = new Float32Array([0, 1, -1, 0]);
+// PCM16 codes normalize by 32768, so a source at ±1 decodes as ±32767 / 32768.
+const PCM = new Float32Array([0, 0x7fff / 0x8000, -0x7fff / 0x8000, 0]);
 const AUDIO_DATABASE_NAME = 'sourdaw-audio';
 const AUDIO_BUFFER_STORE_NAME = 'buffers';
 const PROJECT_AUDIO_STORAGE_LOCK_NAME = 'sourdaw:project-audio-storage';
@@ -74,7 +76,7 @@ function decodeMonoWave(bytes: ArrayBuffer): AudioBuffer {
     const sampleCount = view.getUint32(40, true) / Int16Array.BYTES_PER_ELEMENT;
     const channel = new Float32Array(sampleCount);
     for (let index = 0; index < sampleCount; index++) {
-        channel[index] = view.getInt16(44 + index * Int16Array.BYTES_PER_ELEMENT, true) / 0x7fff;
+        channel[index] = view.getInt16(44 + index * Int16Array.BYTES_PER_ELEMENT, true) / 0x8000;
     }
     return {
         copyFromChannel: (destination: Float32Array, _channelNumber: number, startInChannel = 0) => {
@@ -336,15 +338,18 @@ describe('saved audio collection race', () => {
         });
 
         reportStage('importAudioFile:start');
-        await expect(arrangement.importAudioFile(makeMonoWave(PCM), { shouldContinue: () => true })).resolves.toBe(
-            'completed'
-        );
+        await expect(
+            arrangement.importAudioFile(makeMonoWave(PCM_SOURCE), { shouldContinue: () => true })
+        ).resolves.toBe('completed');
         reportStage('importAudioFile:done');
         const importedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
         const bufferId = importedClip?.audioBufferId;
         if (!bufferId) {
             throw new Error('Expected the real import path to publish an audio clip.');
         }
+        const importedSamples = audio.getCachedAudioBuffer({ bufferId })?.getChannelData(0);
+        expect(importedSamples).toEqual(PCM);
+        expect(importedSamples?.[1]).toBe(0x7fff / 0x8000);
 
         const censusObserved = deferred<Awaited<ReturnType<typeof project.collectDurableOwnedAudioBufferIds>>>();
         const releaseCapturedCensus = deferred<void>();

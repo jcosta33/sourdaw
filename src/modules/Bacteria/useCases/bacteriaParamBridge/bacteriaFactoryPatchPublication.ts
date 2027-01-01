@@ -1,8 +1,9 @@
 import { type Device } from '#/modules/Arrangement/stores';
+import { matchesDevicePatchState } from '#/modules/Arrangement/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
-import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction } from '../../events/bacteriaAppActions';
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '../../models/BacteriaFactoryPatchDeviceState';
 
 type Payload = BacteriaFactoryPatchAction['payload'];
 type PendingPublication = { payload: Payload; identity: string };
@@ -24,9 +25,13 @@ function matches(device: Device): boolean {
     if (!publication || publication.identity !== captureProjectIdentity()) {
         return false;
     }
-    const { after } = publication.payload;
+    const { after, deviceStateDataKeys } = publication.payload;
     return (
-        valuesEqual(after.deviceState, device.deviceState ?? null) &&
+        matchesDevicePatchState(
+            device.deviceState ?? null,
+            after.deviceState,
+            resolveBacteriaFactoryPatchDeviceStateDataKeys(deviceStateDataKeys)
+        ) &&
         Object.entries(after.parameterValues).every(([key, value]) => (device.parameterValues[key] ?? null) === value)
     );
 }

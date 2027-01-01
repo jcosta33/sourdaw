@@ -22,6 +22,7 @@ export type RollbackLocalRoot = {
     doc: Doc<unknown>;
     pendingRelabelFrom?: string | null;
     existingDetachedTarget?: DetachedRootTarget | null;
+    preservesLivePlayback?: boolean;
 };
 
 export type OwnedProject = StoredProject & {
@@ -128,10 +129,16 @@ async function applySavedRollbackResult({
 }): Promise<RollbackReconcileOutcome> {
     let updatedHeads: Map<string, string[]> | undefined;
     const savedStored = storedProjectSnapshot.fromSnapshot(saved);
+    const preservedRoot =
+        rollbackLocalRoot.preservesLivePlayback === true && saved.authority.rootLineage === rollbackLocalRoot.branchId
+            ? rollbackLocalRoot.doc
+            : undefined;
     let finalStored = savedStored;
     const reloaded = await automergeRepository.loadAll({
         bundle: savedStored.bundle,
         allowUnreadableNonRoot: true,
+        preservesLivePlayback: preservedRoot !== undefined,
+        preservedRoot,
         shouldCommit: canCommit,
         onInstalled: (heads, workerUnreadableDocIds) => {
             updatedHeads = heads;

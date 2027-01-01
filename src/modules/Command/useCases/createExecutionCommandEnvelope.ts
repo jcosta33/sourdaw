@@ -190,6 +190,7 @@ const seedMaterializerByActionType: {
     removeShortMidiOverlaps: leaveSeedUnminted,
     createDrumPreviewBranches: leaveSeedUnminted,
     deleteDrumPreviewBranches: leaveSeedUnminted,
+    pruneUnreachableYeastRacks: leaveSeedUnminted,
     copyMidiArticulations: leaveSeedUnminted,
     restoreMidiClipNotes: leaveSeedUnminted,
     quantizeNoteLengths: leaveSeedUnminted,
@@ -266,6 +267,7 @@ const seedMaterializerByActionType: {
     thinAutomation: leaveSeedUnminted,
     quantizeAutomation: leaveSeedUnminted,
     restoreAutomationLanePoints: leaveSeedUnminted,
+    recordHostedParameterTouch: leaveSeedUnminted,
     restoreAutomationPointPresence: leaveSeedUnminted,
     loadPreset: leaveSeedUnminted,
     restorePresetDeviceChain: leaveSeedUnminted,
@@ -279,6 +281,8 @@ const seedMaterializerByActionType: {
     restoreClipLoopLength: leaveSeedUnminted,
     createGrooveTemplate: leaveSeedUnminted,
     renameGrooveTemplate: leaveSeedUnminted,
+    editMixerSnapshot: leaveSeedUnminted,
+    applyMixerSnapshot: leaveSeedUnminted,
     restoreGrooveTemplateName: leaveSeedUnminted,
     deleteGrooveTemplate: leaveSeedUnminted,
     restoreDeletedGrooveTemplate: leaveSeedUnminted,
@@ -391,6 +395,7 @@ const seedMaterializerByActionType: {
     searchSamples: leaveSeedUnminted,
     createCompGroup: leaveSeedUnminted,
     togglePunchRecording: leaveSeedUnminted,
+    editLoopStationSlot: leaveSeedUnminted,
     toggleLoopRecord: leaveSeedUnminted,
     triggerScene: leaveSeedUnminted,
     nextSetlistItem: leaveSeedUnminted,
@@ -441,6 +446,10 @@ const seedMaterializerByActionType: {
     discardRecording: leaveSeedUnminted,
     restoreRecording: leaveSeedUnminted,
     appendOverdubControllers: leaveSeedUnminted,
+    addMidiFx: leaveSeedUnminted,
+    removeMidiFx: leaveSeedUnminted,
+    bypassMidiFx: leaveSeedUnminted,
+    updateMidiFxParam: leaveSeedUnminted,
     removeOverdubControllers: leaveSeedUnminted,
 };
 
@@ -469,8 +478,12 @@ function getPayloadRecord(action: AppAction): Readonly<Record<string, unknown>> 
 function withCompiledMintedIds(
     operation: string,
     argumentsValue: Readonly<Record<string, unknown>>,
-    assigned: readonly CommandApplicationAssignedId[]
+    assigned: readonly CommandApplicationAssignedId[],
+    source: string
 ): readonly CommandApplicationAssignedId[] {
+    if (operation === 'addYeastProcessor' && source !== 'prompt') {
+        return assigned;
+    }
     const minted = readHandlerMintedApplicationIds(operation, argumentsValue).filter(
         (entry) => !assigned.some((existing) => existing.argument === entry.argument)
     );
@@ -493,7 +506,8 @@ export function createExecutionCommandEnvelope(input: CreateExecutionCommandEnve
         applicationAssignedIds: withCompiledMintedIds(
             materialized.action.type,
             argumentsValue,
-            identityMaterialized.applicationAssignedIds
+            identityMaterialized.applicationAssignedIds,
+            source
         ),
         availableDeviceVersions: commandDeviceVersionsPort.capture({
             argumentsValue,

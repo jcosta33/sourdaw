@@ -9,9 +9,11 @@ import { getVersionedCommandArgumentsDigest } from '../getVersionedCommandArgume
 import { materializeCommandApplicationIds } from '../materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
+import { recordedHistoryExecutionContext } from '../recordedHistoryExecutionContext';
 
 import { admitPreparedBatchActions } from './admission';
 import { compensationRefusal } from './compensationRefusal';
+import { createBatchDescribedActions, type BatchDescribedActions } from './describedActions';
 
 import type {
     AppAction,
@@ -55,10 +57,7 @@ function materializationContext(input: {
         context = { ...context, undoEntryId };
     }
     const recordedRedo = input.recordedRedos.get(input.action);
-    if (recordedRedo !== undefined) {
-        context = { ...context, recordedRedo };
-    }
-    return context;
+    return { ...context, ...recordedHistoryExecutionContext(undoEntryId, recordedRedo) };
 }
 
 function materializeAdmissionBatchActions(input: {
@@ -127,10 +126,7 @@ function canonicalMaterializationContext(input: {
         context = { ...context, undoEntryId };
     }
     const recordedRedo = input.recordedRedos.get(input.requestedAction);
-    if (recordedRedo !== undefined) {
-        context = { ...context, recordedRedo };
-    }
-    return context;
+    return { ...context, ...recordedHistoryExecutionContext(undoEntryId, recordedRedo) };
 }
 
 function envelopeRejectsAction(input: {
@@ -330,20 +326,22 @@ function prepareActionBatchCommands(input: {
     recordedRedos: ReadonlyMap<AppAction, HandlerValidationContext['recordedRedo']>;
     undoEntryIds: readonly string[] | undefined;
     options: ExecuteAppActionBatchOptions | undefined;
+    describedActions: BatchDescribedActions;
 }): { status: 'ready'; preparedActions: PreparedBatchAction[] } | { status: 'rejected'; reason: string } {
     const canonicalActions = input.canonicalizedActions.map((candidate) => candidate.action);
     const preparedActions: PreparedBatchAction[] = [];
     for (const [index, canonicalized] of input.canonicalizedActions.entries()) {
         const { handler } = canonicalized;
         const action = canonicalized.action;
-        let context: HandlerValidationContext = {
+        const recordedRedo = input.recordedRedos.get(canonicalized.requestedAction);
+        const context: HandlerValidationContext = {
             actions: canonicalActions,
             actionIndex: index,
             signal: input.options?.signal,
+            ...recordedHistoryExecutionContext(input.undoEntryIds?.[index], recordedRedo),
         };
-        const recordedRedo = input.recordedRedos.get(canonicalized.requestedAction);
-        if (recordedRedo) {
-            context = { ...context, recordedRedo };
+        if (handler.undoable || handler.executionKind === 'runtime') {
+            input.describedActions.track(action, handler);
         }
         const described = describeBatchAction(action, handler, context);
         if (described.status === 'rejected') {
@@ -367,6 +365,7 @@ function prepareActionBatchCommands(input: {
         preparedActions.push({
             action: command.action,
             requestedAction: canonicalized.requestedAction,
+            recordedRedo,
             afterAbort: null,
             afterCommit: null,
             afterAmbiguousCommit: null,
@@ -448,6 +447,7 @@ export type PreparedAppActionBatch = {
     preparedActions: PreparedBatchAction[];
     batchValidation: ReadyBatchValidation;
     productionBriefAdmission: ReturnType<typeof productionBriefAdmissionPort.capture>;
+    describedActions: BatchDescribedActions;
 };
 
 function initialBatchRejection(input: {
@@ -487,11 +487,30 @@ function executionGateOutcome(
     return { kind: 'ready', batchValidation: validation.batchValidation };
 }
 
+function releaseOnThrow<Result>(release: () => void, run: () => Result): Result {
+    try {
+        return run();
+    } catch (error) {
+        release();
+        throw error;
+    }
+}
+
+async function releaseOnReject<Result>(release: () => void, run: () => Promise<Result>): Promise<Result> {
+    try {
+        return await run();
+    } catch (error) {
+        release();
+        throw error;
+    }
+}
+
 export async function prepareAppActionBatch(input: {
     actions: readonly AppAction[];
     options: ExecuteAppActionBatchOptions | undefined;
 }): Promise<{ kind: 'result'; result: ExecuteAppActionBatchResult } | ({ kind: 'ready' } & PreparedAppActionBatch)> {
     const { undoEntryIds } = input.options ?? {};
+    const describedActions = createBatchDescribedActions();
     const recordedRedos = captureRecordedRedos(input.actions, input.options);
     const initialRejection = initialBatchRejection(input);
     if (initialRejection) {
@@ -531,24 +550,32 @@ export async function prepareAppActionBatch(input: {
     if (!productionBriefAdmission.allowsCurrent()) {
         return { kind: 'result', result: productionBriefConflict() };
     }
-    const prepared = prepareActionBatchCommands({
-        canonicalizedActions: canonicalized.canonicalizedActions,
-        recordedRedos,
-        undoEntryIds,
-        options: input.options,
-    });
+    const prepared = releaseOnThrow(describedActions.releaseAll, () =>
+        prepareActionBatchCommands({
+            canonicalizedActions: canonicalized.canonicalizedActions,
+            recordedRedos,
+            undoEntryIds,
+            options: input.options,
+            describedActions,
+        })
+    );
     if (prepared.status === 'rejected') {
+        describedActions.releaseAll();
         return { kind: 'result', result: rejectedResult(prepared.reason) };
     }
     if (prepared.preparedActions.length === 0) {
+        describedActions.releaseAll();
         return { kind: 'result', result: { status: 'no-op', actions: [] } };
     }
-    const admitted = await admitPreparedBatchActions({
-        preparedActions: prepared.preparedActions,
-        options: input.options,
-        undoEntryIds,
-    });
+    const admitted = await releaseOnReject(describedActions.releaseAll, () =>
+        admitPreparedBatchActions({
+            preparedActions: prepared.preparedActions,
+            options: input.options,
+            undoEntryIds,
+        })
+    );
     if (admitted.kind === 'result') {
+        describedActions.releaseAll();
         return admitted;
     }
     return {
@@ -556,5 +583,6 @@ export async function prepareAppActionBatch(input: {
         preparedActions: prepared.preparedActions,
         batchValidation: gate.batchValidation,
         productionBriefAdmission,
+        describedActions,
     };
 }

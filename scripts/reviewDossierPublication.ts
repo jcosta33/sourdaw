@@ -1,9 +1,9 @@
 /**
- * Publication bridge for the durable review-dossier record (#2999; ADR 0054).
+ * Publication bridge for the durable review-dossier record.
  *
  * The trusted publisher derives the canonical record itself, from the review document's `draws`,
- * comments, event and approval evidence plus the bundle's `risk-plan.json`; no caller document
- * carries the record. `buildReviewDossier` assembles that record, or recognizes the head's
+ * comments, event and approval evidence plus the bundle's risk plan; no caller document carries
+ * the record. `buildReviewDossier` assembles that record, or recognizes the head's
  * already-persisted record and replays it unchanged so a retried publication is idempotent. Both
  * paths bind the record's identity and risk classes to the plan, its comment findings to the review
  * document, and its recommendation to the document's event.
@@ -27,15 +27,15 @@ type ReviewDossierComment = { path: string; line: number; side: 'LEFT' | 'RIGHT'
 type ReviewRecommendation = 'approve' | 'request-changes';
 type ReviewDossierBuildInput = {
     plan: ReviewRiskPlan;
-    /** The bundle's `dossier.json` value when the file exists, or undefined. */
+    /** The bundle's persisted dossier value when present, or undefined. */
     persisted: unknown;
     draws: readonly ReviewDraw[] | undefined;
     evidence: readonly { observable: string; verification: string; observed: string }[];
     comments: readonly ReviewDossierComment[];
     recommendation: ReviewRecommendation;
-    /** The bounded same-model fallback reason supplied in review.json, when one was supplied. */
+    /** An optional stored historical same-model reason supplied in the review document. */
     modelExhaustion?: string;
-    /** Author-matched model tokens admitted by the older exhaustion fallback; absent otherwise. */
+    /** Author-matched model tokens that carried the optional stored reason; absent otherwise. */
     authorMatchedModels?: readonly string[];
 };
 type ReviewDossierPublication = { dossier: ReviewDossier; canonical: string; fromPersisted: boolean };
@@ -57,7 +57,7 @@ function describeValue(value: unknown): string {
 }
 
 /**
- * The head's persisted canonical record, or undefined when `dossier.json` holds anything else — a
+ * The head's persisted canonical record, or undefined when the bundle's stored dossier holds anything else — a
  * retired caller input is no record and is replaced by the derived one. The check keys on the format
  * field alone: a value claiming the canonical format must validate in full, chain digests included,
  * so a tampered record fails closed with its own corruption error instead of being replaced.
@@ -74,8 +74,8 @@ export function persistedReviewDossier(raw: unknown): ReviewDossier | undefined 
 
 /**
  * The exhaustion fields a dossier build input carries for the live authorship fences. An opted-in
- * blind-session base records no exhaustion, so it gets none even when review.json carries a reason;
- * the policy is read only for an author-matched model that needs the older fallback.
+ * blind-session base records no exhaustion even when the review document carries a reason; otherwise the
+ * optional stored reason is attached to author-matched models.
  */
 export function exhaustionFallbackInput(
     document: Pick<ReviewDocument, 'reviewerModel' | 'draws' | 'modelExhaustion'>,

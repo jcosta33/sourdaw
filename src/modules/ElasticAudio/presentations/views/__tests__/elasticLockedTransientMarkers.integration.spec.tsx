@@ -40,7 +40,6 @@ import {
     toggleWarpMarkerLock,
 } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -89,6 +88,7 @@ import { initElasticEditorSelectionFollow } from '../../../useCases/elasticAudio
 import { openElasticEditor } from '../../../useCases/elasticAudio/openElasticEditor';
 import { setElasticRootIdentityProvider } from '../../../useCases/elasticAudio/setElasticRootIdentityProvider';
 import { setElasticSensitivity } from '../../../useCases/elasticAudio/setElasticSensitivity';
+import { getElasticAudioHandlers } from '../../../useCases/getElasticAudioHandlers';
 import { ElasticEditorPanel } from '../ElasticEditorPanel';
 
 beforeEach(() => {
@@ -251,7 +251,7 @@ function expectCanonicalWarpAbsence(): void {
     expect(warpStateStore.value?.states[CLIP_ID]).toBeUndefined();
 }
 
-/** The editor's waveform paint frames are requested from `ElasticEditorPanel.tsx`; no other frame is. */
+/** The editor's waveform paint frames are the only frames requested from the editor component. */
 function requestedByEditorPaint(): boolean {
     const limit = Error.stackTraceLimit;
     Error.stackTraceLimit = Infinity;
@@ -413,7 +413,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         clipSelectionStore.set(defaultClipSelectionState);
         clearHandlerRegistry();
         clearUndoHistory();
-        registerHandlerMap({ ...getArrangementHandlers(), ...getFinalFeatureHandlers() });
+        registerHandlerMap({ ...getArrangementHandlers(), ...getElasticAudioHandlers() });
         projectStore.set({ ...defaultProjectStoreState, initialized: true, loading: false });
         worker.mockImplementation(async ({ channels, sampleRate, sensitivity }) => {
             const copied = structuredClone(channels, {
@@ -1244,7 +1244,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             clearHandlerRegistry();
             registerHandlerMap({
                 ...getArrangementHandlers(),
-                ...getFinalFeatureHandlers(),
+                ...getElasticAudioHandlers(),
                 detectTransients: { ...actualHandler, execute: refuse },
             });
             await expect(setElasticSensitivity(0.9)).resolves.toBeUndefined();
@@ -1263,7 +1263,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             });
             injectDependencies(notifyUser, { eventBus });
             clearHandlerRegistry();
-            registerHandlerMap({ ...getArrangementHandlers(), ...getFinalFeatureHandlers() });
+            registerHandlerMap({ ...getArrangementHandlers(), ...getElasticAudioHandlers() });
             await setElasticSensitivity(0.4);
             expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(notices.filter((notice) => notice.level === 'error' || notice.level === 'warning')).toEqual([]);
@@ -1713,7 +1713,6 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(original);
         expect(getWarpState(CLIP_ID)).toEqual(originalProjection);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
-        // Simulate a concurrent edit while Detect holds its frame.
         addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
         toggleHeldMarker(CLIP_ID, lockedMarker.id);
         // A direct write on purpose: an action would queue behind the Detect that is holding its frame.
@@ -1804,7 +1803,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(additions).toHaveLength(1);
             expect(additions[0]?.actor).toBe(actor);
             const dependencies = additions[0]?.deps ?? [];
-            expect([...dependencies].sort()).toEqual([...previousHeads, ...ownHeads].sort());
+            expect([...dependencies].sort()).toEqual([...previousHeads].sort());
             const after = structuredClone(rawWarpState());
             expect(after.markers).toHaveLength(4);
             const created = after.markers.filter((marker) => !retainedIds.includes(marker.id));

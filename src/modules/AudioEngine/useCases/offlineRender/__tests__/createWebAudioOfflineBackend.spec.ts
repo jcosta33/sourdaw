@@ -172,6 +172,38 @@ describe('createWebAudioOfflineBackend', () => {
         expect(strip?.postFaderGain.gain.value).toBe(1);
     });
 
+    it('honors an explicit open solo gate while another strip is marked soloed', async () => {
+        const { backend } = backendUnderTest();
+
+        await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 'lead',
+                    name: 'Lead',
+                    state: { ...REST, soloed: true },
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'create-bus-strip',
+                    busId: 'bus',
+                    name: 'Downstream bus',
+                    state: REST,
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+            ],
+        });
+
+        expect(backend.getTrackStrip('lead')?.preFaderTap.gain.value).toBe(1);
+        expect(backend.getTrackStrip('bus')?.preFaderTap.gain.value).toBe(1);
+        backend.dispose();
+    });
+
     it('taps a pre-fader send ahead of the fader and a post-fader send after the panner', async () => {
         const { backend } = backendUnderTest();
 

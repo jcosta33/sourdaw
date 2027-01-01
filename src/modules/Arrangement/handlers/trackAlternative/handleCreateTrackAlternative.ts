@@ -6,6 +6,8 @@ import { setTrackStoreState } from '../../useCases/setTrackStoreState';
 import { hasAnyProjectEntityIdCollision, hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isCreateTrackAlternativeSessionEntry } from './isTrackAlternativeSessionEntries';
+
 type TrackState = NonNullable<ReturnType<typeof getTrackStoreState>>;
 type Track = TrackState['tracks'][number];
 type Clip = Track['clips'][number];
@@ -245,5 +247,6 @@ export const handleCreateTrackAlternative = createHandler<'createTrackAlternativ
             },
         };
     },
+    validateSessionEntry: isCreateTrackAlternativeSessionEntry,
     undoable: true,
 });

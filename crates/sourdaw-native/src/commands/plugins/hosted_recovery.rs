@@ -403,6 +403,7 @@ fn inspect_retained_runtime(
         tail_samples,
         tail_sequence,
         engine_plugin_id,
+        parameter_event_generation: runtime.parameter_event_generation(),
     };
     Ok((instance, read_live_parameters))
 }

@@ -539,6 +539,7 @@ pub(crate) fn spawn_audio_thread_with_diagnostics(
                 answer_project_or_capture::<PlatformInputBackend>(
                     &mut streams.project_take,
                     streams.sample_rate,
+                    None,
                     &mut streams.capture,
                     &mut streams.pending_capture,
                     command,

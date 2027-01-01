@@ -8,6 +8,7 @@ import { isExactClipSnapshot as isClipSnapshot } from '../../stores/isExactClipS
 import { clipSplitSource } from '../../useCases/clipEditing/clipSplitSource';
 import { isClipRestoreOrderSnapshot } from '../../useCases/clipEditing/isClipRestoreOrderSnapshot';
 import { projectClipSplitSourceWindow } from '../../useCases/clipEditing/projectClipSplitSourceWindow';
+import { selectedTimeRangeDeletionInput } from '../../useCases/clipEditing/selectedTimeRangeDeletionInput';
 import { retiredTakeSourceMatches } from '../../useCases/comping/retiredTakeSourceMatches';
 import { clipSatelliteStateCodec } from '../../useCases/timeOperations/clipSatelliteStateCodec';
 import { isReKeyLaneTransition } from '../../useCases/timeOperations/isReKeyLaneTransition';
@@ -19,6 +20,7 @@ import { hasFiniteNumbers } from './hasFiniteNumbers';
 import { isClipSplitOrderSnapshot } from './isClipSplitOrderSnapshot';
 import { isRemoveClipSessionPayload } from './isRemoveClipSessionPayload';
 import { splitLeftSourceMatches } from './splitLeftSourceMatches';
+import { selectedRangeTouchesOnlyTrackIds } from './validateSelectedRangeDeletePlan';
 
 import type { Clip } from '../../stores/trackStore';
 import type { undoRippleDelete } from '../../useCases/rippleDelete/undoRippleDelete';
@@ -523,6 +525,55 @@ export function isDuplicateTimeRangeSessionEntry(entry: HandlerSessionActionEntr
     );
 }
 
+function isValidSelectedTrackIds(trackIds: unknown): trackIds is readonly string[] {
+    return (
+        Array.isArray(trackIds) &&
+        trackIds.length > 0 &&
+        trackIds.every((id) => selectedTimeRangeDeletionInput.isTrimmedTrackId(id)) &&
+        new Set(trackIds).size === trackIds.length
+    );
+}
+
+function hasMatchingDeleteTimeScope(
+    action: { startBeat: number; endBeat: number; trackIds?: readonly string[] },
+    inversePlan: Record<string, unknown>,
+    redoPlan: Record<string, unknown>
+): boolean {
+    if (action.trackIds === undefined) {
+        return inversePlan.scope === 'global' && redoPlan.scope === 'global';
+    }
+    return (
+        isValidSelectedTrackIds(action.trackIds) &&
+        inversePlan.scope === 'selected-range' &&
+        redoPlan.scope === 'selected-range' &&
+        selectedRangeTouchesOnlyTrackIds(inversePlan, action.trackIds, {
+            startBeat: action.startBeat,
+            endBeat: action.endBeat,
+        })
+    );
+}
+
+function hasValidDeleteTimePlans(
+    action: { startBeat: number; endBeat: number; trackIds?: readonly string[] },
+    inversePlan: unknown,
+    redoPlan: unknown
+): boolean {
+    if (
+        !timeOperationRestorePlan.isValid(inversePlan, action) ||
+        !timeOperationRestorePlan.isValid(redoPlan, action) ||
+        !isRecord(inversePlan) ||
+        !isRecord(redoPlan) ||
+        !hasMatchingDeleteTimeScope(action, inversePlan, redoPlan)
+    ) {
+        return false;
+    }
+    try {
+        return valuesEqual(reverseRestorePlan(inversePlan), redoPlan);
+    } catch {
+        return false;
+    }
+}
+
 export function isDeleteTimeSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'deleteTime' ||
@@ -532,27 +583,13 @@ export function isDeleteTimeSessionEntry(entry: HandlerSessionActionEntry): bool
         return false;
     }
     const action = entry.action.payload;
-    const inverse = entry.inverseAction.payload;
-    const redo = entry.redoAction.payload;
-    const inversePlan: unknown = inverse.plan;
-    const redoPlan: unknown = redo.plan;
     if (
         !Number.isFinite(action.startBeat) ||
         !Number.isFinite(action.endBeat) ||
         action.startBeat < 0 ||
-        action.endBeat <= action.startBeat ||
-        !timeOperationRestorePlan.isValid(inversePlan, action) ||
-        !timeOperationRestorePlan.isValid(redoPlan, action) ||
-        !isRecord(inversePlan) ||
-        inversePlan.scope !== 'global' ||
-        !isRecord(redoPlan) ||
-        redoPlan.scope !== 'global'
+        action.endBeat <= action.startBeat
     ) {
         return false;
     }
-    try {
-        return valuesEqual(reverseRestorePlan(inversePlan), redoPlan);
-    } catch {
-        return false;
-    }
+    return hasValidDeleteTimePlans(action, entry.inverseAction.payload.plan, entry.redoAction.payload.plan);
 }

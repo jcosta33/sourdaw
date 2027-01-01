@@ -74,7 +74,6 @@ const RECEIPT_TERM_CITERS: Readonly<Record<string, readonly string[]>> = {
     nextCursor: ['device.factory-manifest.read'],
     'tool-receipt-too-large': ['device.factory-manifest.read'],
     'no-reference-loaded': ['analysis.compareReference'],
-    commandId: ['command.batch.propose'],
 };
 
 /**

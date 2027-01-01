@@ -65,6 +65,10 @@ vi.mock('../../../stores/yeastStore', () => ({
     // The panel's device stays in the project when a test moves the pin to another project device.
     yeastDeviceIdsInProjectOrder: () => ['yeast-panel-device', storeMock.activeDeviceId],
     readAllYeastRacks: () => [storeMock.yeastState ?? { processors: [], uiLevel: 1 }],
+    readAllYeastRackEntries: () => [
+        { deviceId: storeMock.activeDeviceId, state: storeMock.yeastState ?? { processors: [], uiLevel: 1 } },
+    ],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 
 vi.mock('../../../engine/yeastRuntime', async (importOriginal) => ({

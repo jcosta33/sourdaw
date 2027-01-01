@@ -1,2 +1,2 @@
 export { fermenterStore } from './fermenterStore';
-export { acquireFermenterTelemetry } from './fermenterTelemetryStore';
+export { acquireFermenterTelemetry, updateNativeFermenterTelemetry } from './fermenterTelemetryStore';

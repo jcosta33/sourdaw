@@ -136,6 +136,24 @@ describe('playMacro', () => {
         expect(executeAppActionMock).not.toHaveBeenCalled();
     });
 
+    it.each<Macro['actions'][number]>([
+        { type: 'editMixerSnapshot', payload: { kind: 'save' } },
+        {
+            type: 'applyMixerSnapshot',
+            payload: {
+                kind: 'replay',
+                expected: [{ trackId: 'track-1', gain: 1, pan: 0, muted: false, soloed: false }],
+                replacement: [{ trackId: 'track-1', gain: 0.5, pan: 0, muted: true, soloed: true }],
+            },
+        },
+    ])('refuses a saved macro containing $type before dispatching any step', async (action) => {
+        const saved: Macro = { ...macro, actions: [...macro.actions, action] };
+        macroStore.set({ macros: [saved], recording: false, currentRecording: [] });
+
+        await expect(playMacro(saved.id)).rejects.toThrow('Mixer snapshots belong to the current project.');
+        expect(executeAppActionMock).not.toHaveBeenCalled();
+    });
+
     it('names the automation refusal first when a Levain edit precedes it', async () => {
         const saved: Macro = { ...macro, actions: [levainIdentity, automationInsertion] };
         macroStore.set({ macros: [saved], recording: false, currentRecording: [] });

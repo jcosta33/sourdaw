@@ -9,12 +9,10 @@ import {
 /**
  * The behaviour both Grand Boule hosts inherit rather than implement.
  *
- * `grandBouleDispatchParity.spec.ts` proves the Worker and the offline processor
- * both route through this module; these are the properties that then hold for
- * both. Asserted here because neither host can exercise them cleanly on its own —
- * the Worker's producer loop is capped at `TARGET_AHEAD` frames ahead of a read
- * head nothing advances in a test, so it cannot be driven far enough to observe
- * what a panic dropped.
+ * These are the properties both hosts then hold. Asserted here because neither
+ * host can exercise them cleanly on its own — the Worker's producer loop is
+ * capped at `TARGET_AHEAD` frames ahead of a read head nothing advances in a
+ * test, so it cannot be driven far enough to observe what a panic dropped.
  */
 
 type EngineCall = { method: string; args: readonly unknown[] };
@@ -91,9 +89,8 @@ describe('an unrecognised message', () => {
         // the rest of the render — its `{type:'error'}` reply arrives after
         // `ready` has settled and is dropped as 'late'. One stray message would
         // silently produce exactly the silent export this transport exists to
-        // eliminate. The old worker's switch had no `default` and ignored
-        // unknowns; that is the behaviour to keep at runtime. The `never` arm is
-        // still there, and it is what fails the build.
+        // eliminate. The `never` arm is still there, and it is what fails the
+        // build.
         const unknown = { type: 'shutdown' } as unknown as GrandBouleDispatchMsg;
         expect(() => receive(instance, queue, unknown, { startFrame: 0, endFrame: 128 })).not.toThrow();
         expect(calls).toEqual([]);

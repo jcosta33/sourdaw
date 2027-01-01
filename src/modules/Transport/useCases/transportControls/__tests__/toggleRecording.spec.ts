@@ -143,7 +143,6 @@ vi.mock('../../../stores/tempoMapStore', () => ({
     tempoMapStore: mocks.tempoMapStore,
 }));
 
-// Side-effecting collaborators of the count-in / recording paths.
 vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: mocks.ensureTrackStrips }));
 vi.mock('../startPlayback', () => ({
     startPlayback: async (onRoll?: (contextSeconds: number, beat: number) => void) => {
@@ -188,6 +187,7 @@ vi.mock('#/modules/AudioEngine/stores', async (importOriginal) => ({
     readNativeClapAuxReturnRecordingRefusal: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getCachedAudioBuffer: vi.fn(() => null),
     ensureCachedAudioBuffersDurable: vi.fn(),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),
     AudioEngineToken: {
@@ -258,8 +258,8 @@ describe('toggleRecording', () => {
             return Promise.resolve(true);
         });
         mocks.stopAudioRecording.mockResolvedValue(undefined);
-        // `startPlayback` now resolves when the transport has actually rolled,
-        // and the recording path waits on it; the default here is a roll that
+        // `startPlayback` resolves when the transport has actually rolled, and
+        // the recording path waits on it; the default here is a roll that
         // costs nothing.
         mocks.startPlayback.mockImplementation(async (onRoll) => {
             onRoll?.(audioClock.currentTime, 0);
@@ -583,7 +583,7 @@ describe('toggleRecording', () => {
         toggleRecording();
 
         // Count-in clicks are still scheduled (resume is best-effort), but the
-        // rejection is no longer dropped — the user is warned to re-arm.
+        // rejection is not dropped — the user is warned to re-arm.
         expect(mocks.scheduleClick).toHaveBeenCalled();
         await vi.waitFor(() => {
             expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('suspended'), 'warning');
@@ -889,8 +889,8 @@ describe('toggleRecording', () => {
 
     it('places a take engaged mid-play on hardware latency alone, with no roll to wait for', async () => {
         // Record engaged while the transport is already rolling never calls
-        // `startPlayback`, so there is no wait to subtract: the placement is the
-        // 20 ms of hardware latency it always was — 4 - 0.02 * 2 at 120 BPM.
+        // `startPlayback`, so there is no wait to subtract: the placement is
+        // just the 20 ms of hardware latency — 4 - 0.02 * 2 at 120 BPM.
         const recordingClip = {
             id: 'clip-recording',
             trackId: 'track-audio',
@@ -1307,19 +1307,14 @@ describe('toggleRecording', () => {
         toggleRecording();
 
         expect(mocks.stopActiveRecording).toHaveBeenCalledOnce();
-        // Does not attempt to arm a new recording.
         expect(mocks.startAudioRecording).not.toHaveBeenCalled();
     });
 
     it('punch-in rolls the transport and leaves the record window to the scheduler', async () => {
-        // Was: "punch-in starts recording and playback even when no audio tracks
-        // are armed". That is the defect in audit M-255 — a recording opened
-        // here is anchored at the playhead rather than punchInBeat, and it makes
-        // the scheduler's punch-in gate (`!isRecording`) fail, so its punch-out
-        // branch never fires either. Record now arms the punch: the transport
-        // rolls and the region governs both ends. See
-        // `punchRecordArming.spec.ts` for the negatives that keep this from
-        // degenerating into "punch enabled means never record".
+        // Record arms the punch: the transport rolls and the region governs
+        // both ends. Opening a recording here would anchor it at the playhead
+        // rather than punchInBeat and fail the scheduler's punch-in gate
+        // (`!isRecording`), so its punch-out branch would never fire either.
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             isPlaying: false,
@@ -1371,9 +1366,9 @@ describe('toggleRecording', () => {
     it('refuses to record — without throwing — when the track store snapshot is null', async () => {
         // A null track store degrades to "no armed take target is knowable"
         // rather than throwing on the optional-chain; the admission guard
-        // (#3679) refuses the gesture and warns, and nothing recording-shaped
-        // starts. Punch is off here: this case is about the null store, and
-        // an armed punch region hands the record window to the scheduler (M-255).
+        // refuses the gesture and warns, and nothing recording-shaped starts.
+        // Punch is off here: this case is about the null store, and an armed
+        // punch region hands the record window to the scheduler.
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             isPlaying: true,
@@ -1394,7 +1389,7 @@ describe('toggleRecording', () => {
         // The buffer-ready callback can race ahead of startRecording() populating
         // the clip list. The `if (recClip)` guard must keep it a no-op rather than
         // caching a buffer for a clip that does not exist yet. Punch off: this
-        // case is about the callback race, not the punch region (M-255).
+        // case is about the callback race, not the punch region.
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             isPlaying: true,
@@ -1440,8 +1435,7 @@ describe('toggleRecording', () => {
             startBeat: 10,
             endBeat: 10,
         };
-        // Punch off: this case is about the tempo fallback, not the punch
-        // region (M-255).
+        // Punch off: this case is about the tempo fallback, not the punch region.
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             tempo: 60,
@@ -1483,10 +1477,10 @@ describe('toggleRecording', () => {
     });
 
     describe('recording admission (#3679)', () => {
-        // Record with nothing armed used to engage a recording transport that
-        // had no take target: no armed tracks, no recorder, `isRecording: true`,
-        // playback rolling. The admission guard refuses the gesture with
-        // arm-a-track guidance instead.
+        // Without the admission guard, Record with nothing armed would engage a
+        // recording transport with no take target: no armed tracks, no recorder,
+        // `isRecording: true`, playback rolling. The guard refuses the gesture
+        // with arm-a-track guidance instead.
         it('refuses the record gesture with arm guidance when no track is armed', async () => {
             vi.mocked(getTransportState).mockReturnValue({
                 ...defaultTransportState,

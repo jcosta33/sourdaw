@@ -1,4 +1,5 @@
 import { handleAddYeastProcessor } from '../handlers/addYeastProcessor';
+import { handlePruneUnreachableYeastRacks } from '../handlers/pruneUnreachableYeastRacks';
 import { handleRemoveYeastProcessor } from '../handlers/removeYeastProcessor';
 import { handleReorderYeastProcessor } from '../handlers/reorderYeastProcessor';
 import { handleSetYeastArpPattern } from '../handlers/setYeastArpPattern';
@@ -19,5 +20,6 @@ export function getYeastHandlers() {
         addYeastProcessor: handleAddYeastProcessor,
         removeYeastProcessor: handleRemoveYeastProcessor,
         reorderYeastProcessor: handleReorderYeastProcessor,
+        pruneUnreachableYeastRacks: handlePruneUnreachableYeastRacks,
     };
 }

@@ -13,9 +13,12 @@ import { sanitizeAgentRunState } from './sanitizeAgentRunState';
 
 import type { AgentRunState } from '../../models/AgentRun';
 
+const runStorage = createAgentRunLocalStorage();
+const hasDurableRunStorage = runStorage.isSupported();
+
 export const agentRunStore = createStore<AgentRunState>({
     initialData: createEmptyAgentRunState(),
-    storage: createAgentRunLocalStorage(),
+    storage: { ...runStorage, isSupported: () => hasDurableRunStorage },
     sanitize: sanitizeAgentRunState,
 });
 
@@ -39,7 +42,7 @@ export function assertRecoveryLedgersFit(state: AgentRunState): void {
     }
 }
 
-export function persistAgentRunState(state: AgentRunState, now: number = Date.now()): void {
+function prepareAgentRunState(state: AgentRunState, now: number): AgentRunState {
     assertRecoveryLedgersFit(state);
     const requestedPreparedStemRecoveries = state.preparedStemImportRecoveryLedger ?? [];
     const retainedState = applyAgentRunRetention(state, now);
@@ -63,8 +66,26 @@ export function persistAgentRunState(state: AgentRunState, now: number = Date.no
     ) {
         throw new Error('Agent run prepared-stem recovery ledger contains invalid or duplicate recovery capsules');
     }
-    if (!agentRunStore.trySet(sanitizedState)) {
+    return sanitizedState;
+}
+
+export function persistAgentRunState(state: AgentRunState, now: number = Date.now()): void {
+    if (!agentRunStore.trySet(prepareAgentRunState(state, now))) {
         throw new Error('Agent run state could not be persisted locally');
+    }
+}
+
+export class AgentRunAtomicPersistenceError extends Error {}
+
+export function persistAgentRunStateAtomically(state: AgentRunState, now: number = Date.now()): void {
+    if (!hasDurableRunStorage) {
+        throw new AgentRunAtomicPersistenceError('Durable agent run storage is unavailable');
+    }
+    const prepared = prepareAgentRunState(state, now);
+    try {
+        agentRunStore.set(prepared);
+    } catch (error) {
+        throw new AgentRunAtomicPersistenceError('Agent run state could not be persisted locally', { cause: error });
     }
 }
 

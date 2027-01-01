@@ -471,9 +471,18 @@ describe('verified artifact return', () => {
         archive.end();
         const zip = Buffer.concat(chunks);
         const central = zip.readUInt32LE(zip.length - 6);
-        expect(readHostedArtifactZip(zip).get('one.txt')?.toString()).toBe('streamed');
-        zip.writeUInt32LE(0, central - 12);
-        expect(() => readHostedArtifactZip(zip)).toThrow('data descriptor disagrees');
+        expect(zip.readUInt32LE(central)).toBe(0x02014b50);
+        expect(zip.readUInt32LE(0)).toBe(0x04034b50);
+        // fflate 0.8.4 streamed Zip omits the data-descriptor bit in central flags while emitting a descriptor; align for a valid archive.
+        zip.writeUInt16LE(zip.readUInt16LE(6), central + 8);
+        const pristineZip = Buffer.from(zip);
+        expect(readHostedArtifactZip(pristineZip).get('one.txt')?.toString()).toBe('streamed');
+        const mismatchedFlags = Buffer.from(pristineZip);
+        mismatchedFlags.writeUInt16LE(mismatchedFlags.readUInt16LE(6) ^ 8, central + 8);
+        expect(() => readHostedArtifactZip(mismatchedFlags)).toThrow('ZIP local and central metadata disagree');
+        const corruptDescriptor = Buffer.from(pristineZip);
+        corruptDescriptor.writeUInt32LE(0, central - 12);
+        expect(() => readHostedArtifactZip(corruptDescriptor)).toThrow('data descriptor disagrees');
     });
     it('bounds the compressed ZIP before parsing', () => {
         expect(() => readHostedArtifactZip(Buffer.alloc(10 * 1024 * 1024 + 1))).toThrow('ZIP size');

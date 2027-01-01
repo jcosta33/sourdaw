@@ -3,6 +3,7 @@ import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } fr
 import { isBuiltinSynthDevice } from '../../models/NoteInputKindByDeviceType';
 import { isEngineHostedPluginDeviceType } from '../../repositories/deviceStrategy/isEngineHostedPluginDeviceType';
 import { type TailDeclarationLike } from '../../services/estimateRenderTailSeconds';
+import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
 
 import { type HostedTailSamplesByInstanceId, readHostedPluginTail } from './hostedPluginTail';
 
@@ -175,14 +176,21 @@ export function projectDeviceTails({
     hostedTailSamplesByInstanceId,
     engineSampleRate,
 }: ProjectDeviceTailsInput) {
-    const projected = devices.map((device) => ({
-        id: device.id,
-        type: device.type,
-        parameterValues: device.parameterValues,
-        deviceState: device.deviceState,
-        bypassed: device.bypassed,
-        tail: deviceTail(device, tailForDeviceType, hostedTailSamplesByInstanceId, engineSampleRate),
-    }));
+    const projected = devices.map((device) => {
+        const admittedParameterValues = engineParameterAdmissionRegistry.resolve(device);
+        let resolvedDevice: DeviceChainEntry = device;
+        if (admittedParameterValues !== device.parameterValues) {
+            resolvedDevice = { ...device, parameterValues: admittedParameterValues };
+        }
+        return {
+            id: resolvedDevice.id,
+            type: resolvedDevice.type,
+            parameterValues: resolvedDevice.parameterValues,
+            deviceState: resolvedDevice.deviceState,
+            bypassed: resolvedDevice.bypassed,
+            tail: deviceTail(resolvedDevice, tailForDeviceType, hostedTailSamplesByInstanceId, engineSampleRate),
+        };
+    });
 
     const { automatedParameterIds, automatedReleases } = collectAutomatedTails(
         projected,

@@ -8,45 +8,14 @@ import {
     type MasterDisplayAnalysers,
 } from '../../repositories/webAudioEngine/createMasterDisplayAnalysers';
 import { nativeEnginePlayheadFeed } from '../livePlayback/nativeEnginePlayheadFeedState';
-import { nativeLiveGraphSession } from '../livePlayback/nativeLiveGraphSessionState';
 
+import { isNativeMasterFeedActive, nativeMasterDisplayFeed as state } from './nativeMasterDisplayFeedState';
 import { readAudioEngine } from './readAudioEngine';
 
 const NATIVE_MASTER_PCM_FEED_ID = 'audio-engine/native-master-pcm-display';
 const MAX_POLL_FRAMES = 8_192;
 const PUMP_IDLE_TIMEOUT_MS = 250;
-
-type MasterFeedState = {
-    composite: MasterDisplayAnalysers | null;
-    running: boolean;
-    epoch: number;
-    readInFlight: boolean;
-    resetInFlight: boolean;
-    pendingRustReset: boolean;
-    observedFeedEpoch: number;
-    observedRearmEpoch: number;
-    lastConsumerAt: number;
-    leftBuffer: Float32Array | null;
-    rightBuffer: Float32Array | null;
-};
-
-const state: MasterFeedState = {
-    composite: null,
-    running: false,
-    epoch: 0,
-    readInFlight: false,
-    resetInFlight: false,
-    pendingRustReset: false,
-    observedFeedEpoch: -1,
-    observedRearmEpoch: -1,
-    lastConsumerAt: 0,
-    leftBuffer: null,
-    rightBuffer: null,
-};
-
-function isNativeMasterFeedActive(): boolean {
-    return nativeLiveGraphSession.audibleCarrier && nativeEnginePlayheadFeed.running;
-}
+const RESET_WARN_INTERVAL_MS = 10_000;
 
 function isPumpIdle(): boolean {
     return performance.now() - state.lastConsumerAt > PUMP_IDLE_TIMEOUT_MS;
@@ -57,6 +26,7 @@ function stopPump(): void {
         animationScheduler.unregister(NATIVE_MASTER_PCM_FEED_ID);
     }
     state.running = false;
+    state.lastPcmWriteAt = null;
     // Invalidate outstanding read/reset completions. `readInFlight` and
     // `resetInFlight` clear only in their own `.finally`, so a retired request
     // can never overlap a same-kind operation of a new run.
@@ -68,6 +38,7 @@ function disposeComposite(): void {
         state.composite.dispose();
     }
     state.composite = null;
+    state.lastPcmWriteAt = null;
 }
 
 function hasDiscontinuityChanged(): boolean {
@@ -88,6 +59,18 @@ function syncDiscontinuityIfNeeded(): void {
     state.epoch += 1;
     state.pendingRustReset = true;
     state.composite.ring.flush();
+    state.lastPcmWriteAt = null;
+}
+
+function reportResetFailure(error: unknown): void {
+    const now = performance.now();
+
+    if (state.lastResetWarnAt !== null && now - state.lastResetWarnAt < RESET_WARN_INTERVAL_MS) {
+        return;
+    }
+
+    state.lastResetWarnAt = now;
+    logger.warn('[AudioEngine] native master PCM ring reset failed:', error);
 }
 
 function runRustResetStep(): void {
@@ -102,11 +85,12 @@ function runRustResetStep(): void {
             // normal reads; otherwise `pendingRustReset` stays set for a retry.
             if (state.epoch === epoch && state.running) {
                 state.pendingRustReset = false;
+                state.lastResetWarnAt = null;
             }
             return;
         })
         .catch((error: unknown) => {
-            logger.warn('[AudioEngine] native master PCM ring reset failed:', error);
+            reportResetFailure(error);
         })
         .finally(() => {
             state.resetInFlight = false;
@@ -149,6 +133,7 @@ function startNormalReadIfReady(composite: MasterDisplayAnalysers): void {
                 isNativeMasterFeedActive()
             ) {
                 composite.ring.write(left, right, chunk.frames, chunk.sampleRate);
+                state.lastPcmWriteAt = performance.now();
             }
             return;
         })
@@ -200,9 +185,11 @@ function startPump(composite: MasterDisplayAnalysers): void {
     // Cold start / restart after idle: drain the Rust rings the callback filled
     // while nobody read them before issuing any normal PCM poll.
     state.pendingRustReset = true;
+    state.lastResetWarnAt = null;
     state.epoch += 1;
     state.running = true;
     composite.ring.flush();
+    state.lastPcmWriteAt = null;
     animationScheduler.register(NATIVE_MASTER_PCM_FEED_ID, pollMasterPcmOnce);
 }
 
@@ -218,6 +205,7 @@ function startPump(composite: MasterDisplayAnalysers): void {
  */
 export function getNativeMasterDisplayAnalysers(): MasterDisplayAnalysers | null {
     if (!isNativeMasterFeedActive()) {
+        state.failedCompositeContext = null;
         if (state.running) {
             stopPump();
         }
@@ -230,13 +218,19 @@ export function getNativeMasterDisplayAnalysers(): MasterDisplayAnalysers | null
         disposeComposite();
     }
 
+    if (state.failedCompositeContext === engine.context) {
+        return null;
+    }
+
     let composite = state.composite;
     if (!composite) {
         composite = createMasterDisplayAnalysers(engine);
         if (!composite) {
+            state.failedCompositeContext = engine.context;
             return null;
         }
         state.composite = composite;
+        state.failedCompositeContext = null;
     }
 
     state.lastConsumerAt = performance.now();

@@ -9,6 +9,7 @@ Public surface: `presentations/views/index.ts` only. This is a pure presentation
 ## Key Subsystems
 
 - **Mixer Panel Container:** `MixerPanel` mounts into the Workspace AppShell, coordinating track channel strips, scrolling, and master bus layouts.
+- **Dock Actions:** `MixerDockActions` mounts in the dock's tab row while the Mixer tab is active: the solo count with Clear, and the mixer menu (strip sections and width, VCA, snapshots, Mix Health).
 - **Channel Strip Components:** `ExpandedChannelStrip`, `MasterChannelStrip`, `IOSection`, `DeviceChainSection`, `MidiFxSection`, `SendsSection`, `MixerLevelReadout`, `MixerPopupMenu`.
 - **Interaction Hooks:** `useChannelStripActions` (dispatches fader, pan, mute, solo gestures to Command handlers), `useTracks` (reads reactive trackStore and effective audibility), `useWorkspaceState`.
 - **Mix Health Diagnostics:** `MixHealthDialog` computes headroom, clipping warnings, and bus hierarchy integrity.
@@ -18,11 +19,3 @@ Public surface: `presentations/views/index.ts` only. This is a pure presentation
 - **Strict Presentation Isolation:** Never mutate `trackStore` directly from mixer UI components; all user actions must dispatch through Command actions.
 - **Meter Decoupling:** Level meters consume animation-frame streams from `Metering`, never querying AudioWorklets or blocking the main thread.
 - **Master Bus Rules:** The master channel strip enforces dedicated master routing without sends or hardware input selectors.
-
-## Verification
-
-Locally run only the exact changed spec or filtered Rust test.
-
-```bash
-pnpm guard --profile focused -- pnpm test:run <changed-spec>
-```

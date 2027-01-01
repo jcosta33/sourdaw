@@ -14,7 +14,12 @@ import { type OfflineRenderOptions } from './types';
  * compensation sit ahead of the requested window. The engine has already
  * dropped the depth it holds the master to.
  */
-export type NativeOfflineRender = { buffer: AudioBuffer; compensationHeadFrameCount: number };
+export type NativeOfflineRender = {
+    buffer: AudioBuffer;
+    compensationHeadFrameCount: number;
+    /** The native render filled only the export's output window already. */
+    cropped?: boolean;
+};
 
 /**
  * The native render's own printed head. Its programme delays the master by less than
@@ -74,8 +79,10 @@ export async function tryNativeOfflineRender(
     // the capture, so the selection and the programme admit the same devices.
     const hostedPluginRuntime = readNativeOfflineHostedRuntime(input.loadedExternalInstanceIds);
     const selection = await selectOfflineRenderEngine({
-        // The exact count the native render requests below, so an export past
-        // its ceiling stays on Web Audio instead of failing there.
+        // The exact count the native render requests below, so a frame count
+        // past the native selection gate's u32 wire bound stays on Web Audio
+        // instead of failing there. The one-shot bound is not a length limit:
+        // longer programmes use the sectioned render.
         frameCount,
         renderableTracks: allRenderableTracks,
         scheduledTracks,
@@ -118,9 +125,17 @@ export async function tryNativeOfflineRender(
             abortSignal,
             hostedPluginRuntime,
             printsCompensationHead: plan.printsCompensationHead,
+            // The mixdown's output window starts after the timeline history
+            // and the programme head the engine holds. The backend streams
+            // sections into a destination of the output range alone and drops
+            // the rest in bounded pieces.
+            outputWindow: {
+                startFrame: compensationHeadFrameCount + input.historyFrameCount,
+                frameCount: input.outputFrameCount,
+            },
         });
         if (native.outcome === 'rendered') {
-            return { buffer: native.buffer, compensationHeadFrameCount };
+            return { buffer: native.buffer, compensationHeadFrameCount: 0, cropped: true };
         }
         onWarning?.(`The native engine declined this export (${native.reason}); rendering through Web Audio.`);
     } else if (selection.degraded) {

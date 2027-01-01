@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useId, useRef } from 'react';
 
 import { useThemeRevision } from '#/components/useThemeRevision';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { isWindowHidden } from '#/utils/DOM/windowVisibility';
 
 import { getMasterBars, getMasterBarsKeyLeft, type MasterKeyBox } from './masterBars';
 import { createMasterDisplayCanvas, type MasterDisplayCanvas } from './masterDisplayCanvas';
@@ -83,7 +84,7 @@ export function useMasterDisplayDrawing(drawing: MasterDisplayDrawing): void {
 
         const look = (): void => {
             canvas.look({ isSelected: isSelectedRef.current, isForcedColors: forcedColors.matches });
-            frames.redraw();
+            frames.redraw(isWindowHidden());
         };
         const shape = (): void => {
             const keyLeft = getMasterBarsKeyLeft({
@@ -92,7 +93,7 @@ export function useMasterDisplayDrawing(drawing: MasterDisplayDrawing): void {
                 barsTop: box.clientHeight - room,
             });
             canvas.shape({ bars: getMasterBars(keyLeft), room, devicePixelRatio: getDevicePixelRatio() });
-            frames.redraw();
+            frames.redraw(isWindowHidden());
         };
         runningRef.current = { canvas, frames, shape };
 
@@ -108,7 +109,7 @@ export function useMasterDisplayDrawing(drawing: MasterDisplayDrawing): void {
             frames.step(frameTime, {
                 isSelected: isSelectedRef.current,
                 prefersReducedMotion: reducedMotion.matches,
-                isHidden: document.hidden,
+                isHidden: isWindowHidden(),
             });
         });
 
@@ -137,6 +138,6 @@ export function useMasterDisplayDrawing(drawing: MasterDisplayDrawing): void {
         }
         const isForcedColors = window.matchMedia('(forced-colors: active)').matches;
         running.canvas.look({ isSelected, isForcedColors });
-        running.frames.redraw();
+        running.frames.redraw(isWindowHidden());
     }, [isSelected, themeRevision]);
 }

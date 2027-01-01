@@ -1,19 +1,95 @@
 import { test, expect } from './e2eTest';
-import { setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+test.describe('Session view — slot and key layout', () => {
+    test.beforeEach(async ({ page }) => {
+        test.setTimeout(120000);
+        await setupWorkspace(page);
+        await launch_new_project(page);
+
+        await page.keyboard.press(`${MOD}+k`);
+        await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
+        await page.getByRole('option', { name: 'Add MIDI Track' }).click();
+        const timeline = page.getByLabel('Timeline editor surface');
+        await timeline.click({ button: 'right', position: { x: 300, y: 30 } });
+        await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
+
+        await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
+        await page.locator('#bottom-dock-tab-session').click();
+    });
+
+    test('clips and keys take their drawn sizes', async ({ page }) => {
+        const clip = page.getByRole('button', { name: /^MIDI 1 scene 1 - / });
+        const sceneKey = page.getByRole('button', { name: 'Launch scene 1' });
+        const stopAll = page.getByRole('button', { name: 'Stop all clips' });
+
+        await expect(clip).toBeVisible();
+        expect(await clip.boundingBox()).toMatchObject({ width: 102, height: 40 });
+        expect(await sceneKey.boundingBox()).toMatchObject({ width: 74, height: 40 });
+        expect(await stopAll.boundingBox()).toMatchObject({ width: 74, height: 26 });
+    });
+
+    test('a focused key or clip partly under the column heads is brought into view', async ({ page }) => {
+        const heads = page.getByRole('list', { name: 'Session tracks' });
+        const clip = page.getByRole('button', { name: /^MIDI 1 scene 1 - / });
+        const firstKey = page.getByRole('button', { name: 'Launch scene 1' });
+
+        for (const target of [firstKey, clip]) {
+            await target.blur();
+            // Far enough to put the top of the first scene behind the heads, while it stays in the scroller.
+            await heads.evaluate((list) => {
+                list.parentElement?.parentElement?.scrollTo({ top: 30 });
+            });
+            const headsBox = await heads.boundingBox();
+            const headsFoot = (headsBox?.y ?? 0) + (headsBox?.height ?? 0);
+            expect((await target.boundingBox())?.y).toBeLessThan(headsFoot);
+
+            await target.focus();
+
+            expect((await target.boundingBox())?.y).toBeGreaterThanOrEqual(headsFoot);
+        }
+    });
+
+    test('a focused clip partly under the scene keys is brought into view', async ({ page }) => {
+        const heads = page.getByRole('list', { name: 'Session tracks' });
+        const clip = page.getByRole('button', { name: /^MIDI 1 scene 1 - / });
+        const firstKey = page.getByRole('button', { name: 'Launch scene 1' });
+
+        // Narrow the grid's scroller so one column can be scrolled behind the keys.
+        await page.keyboard.press(`${MOD}+k`);
+        await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
+        await page.getByRole('option', { name: 'Add MIDI Track' }).click();
+        await expect(heads.getByRole('listitem')).toHaveCount(2);
+        await heads.evaluate((list) => {
+            const scroller = list.parentElement?.parentElement;
+            if (scroller) {
+                scroller.style.width = '250px';
+                scroller.scrollTo({ left: 40 });
+            }
+        });
+        const keyBox = await firstKey.boundingBox();
+        const keysEdge = (keyBox?.x ?? 0) + (keyBox?.width ?? 0);
+        expect((await clip.boundingBox())?.x).toBeLessThan(keysEdge);
+
+        await clip.focus();
+
+        expect((await clip.boundingBox())?.x).toBeGreaterThanOrEqual(keysEdge);
+    });
+});
 
 test.describe('Session view — clip launcher', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'EDM' }).click();
         await wait_for_workspace_ready(page);
     });
 
     test('enabling Session + Arrangement dual view shows session grid', async ({ page }) => {
-        const dualView = page.getByTestId('toggle-dual-view');
-        await dualView.click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         // Scene launch buttons should appear.
@@ -22,7 +98,7 @@ test.describe('Session view — clip launcher', () => {
     });
 
     test('session view shows 8 scene launch buttons', async ({ page }) => {
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         for (let i = 1; i <= 8; i += 1) {
@@ -32,7 +108,7 @@ test.describe('Session view — clip launcher', () => {
     });
 
     test('clicking a scene launch button does not crash', async ({ page }) => {
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         const scene1 = page.getByRole('button', { name: 'Launch scene 1' });
@@ -44,15 +120,14 @@ test.describe('Session view — clip launcher', () => {
     });
 
     test('disabling dual view hides session grid', async ({ page }) => {
-        const dualView = page.getByTestId('toggle-dual-view');
-        await dualView.click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         // Scene buttons visible.
         await expect(page.getByRole('button', { name: 'Launch scene 1' })).toBeVisible();
 
         // Disable.
-        await dualView.click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         // Scene buttons should be gone.
@@ -60,7 +135,7 @@ test.describe('Session view — clip launcher', () => {
     });
 
     test('session view coexists with transport controls', async ({ page }) => {
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         await expect(page.getByRole('button', { name: 'Launch scene 1' })).toBeVisible();

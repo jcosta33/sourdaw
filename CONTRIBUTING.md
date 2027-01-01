@@ -9,29 +9,30 @@ less likely to make the DAW behave like a different DAW by accident.
   changes.
 - Preserve real-time audio safety, project integrity, deterministic undo, and
   existing module boundaries.
-- Do not include credentials, generated bundles, private project files, or other
-  local-only material in a contribution.
+- Do not include credentials, private project files, or other local-only material
+  in a contribution. Keep untracked local build output, such as `dist/` and
+  packaged desktop installers, out of commits.
+- Commit generated artifacts that the repository tracks when your change affects
+  them (for example, the WASM packages under `public/wasm/`). See the
+  [generation rules](./.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 - Update public documentation when a supported behavior or limitation changes.
 
 ## Checks
 
-Run only checks that can fail because of the files you changed. Examples:
+Pull request CI owns checking. Follow the
+[delivery workflow](./.agents/skills/delivery-orchestration/SKILL.md) for local-check,
+resource-guard, and manual-testing guidance; Nightly owns the complete unit suite, end-to-end
+train and coverage. Include the CI result in the pull request evidence and describe known
+limitations plainly.
 
-- Markdown or other formatting: `pnpm format <changed-files>`
-- A focused test: `pnpm guard --profile focused -- pnpm test:run <file-or-narrow-directory>`
-- E2E code: the nightly owns the E2E suite.
-- Rust code: `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` and
-  `pnpm cargo:fmt --package <crate>`
-
-There is no generic `pnpm test` script. A broad check is not a substitute for
-choosing the checks affected by the change.
+There is no generic `pnpm test` script. Required CI selects its scope from the changed paths.
 
 ## Pull requests
 
 Create a focused branch and open a focused GitHub pull request. Complete the
 [pull request template](./.github/pull_request_template.md), link the relevant
-issue when one exists, and include evidence from the affected checks. Describe
-known limitations plainly.
+issue when one exists, and include the CI result (and any optional human
+verification). Describe known limitations plainly.
 
 For security issues, use the process in [SECURITY.md](./SECURITY.md), not a public
 issue.

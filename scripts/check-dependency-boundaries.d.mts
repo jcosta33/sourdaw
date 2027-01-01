@@ -62,6 +62,7 @@ export function gateVerdict(
     cruise: Cruise | Row[],
     repositoryRoot?: string
 ): { current: Row[]; novel: Row[]; stale: Row[] };
+export function validateWarningCensus(mainCruise: Cruise | null, repositoryRoot?: string): boolean;
 export function moduleTiersVerdict(input: { rows: ModuleTierRow[]; manifest: Manifest }): {
     ok: boolean;
     novel: ModuleTierRow[];

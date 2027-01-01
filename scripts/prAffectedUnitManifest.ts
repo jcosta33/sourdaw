@@ -122,6 +122,7 @@ export function renderAffectedUnitOutputs(manifest: AffectedUnitPlanManifest): s
     return [
         `outcome=${manifest.outcome}`,
         `selectedCount=${outputValue(manifest.selectedCount)}`,
+        `affectedCount=${outputValue(manifest.affectedCount)}`,
         `totalUnitSpecs=${outputValue(manifest.totalUnitSpecs)}`,
         `skippedCount=${outputValue(manifest.skippedCount)}`,
         '',
@@ -134,18 +135,34 @@ function reasonLine(reason: AffectedUnitReason): string {
     return `- \`${reason.code}\`${path}${detail}`;
 }
 
+function partialCounts(manifest: AffectedUnitPlanManifest): string {
+    if (manifest.affectedCount === null) {
+        return `${manifest.selectedCount} selected affected v1 unit specs (complete affected count unavailable)`;
+    }
+    const omitted = manifest.affectedCount - manifest.selectedCount;
+    return `${manifest.selectedCount} of ${manifest.affectedCount} complete affected v1 unit specs (${omitted} omitted)`;
+}
+
 export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest): string {
     const lines: string[] = [];
-    lines.push('## Affected unit selection — shadow planning only');
+    lines.push('## Affected unit selection — required execution');
     lines.push('');
     lines.push(
-        '**Shadow only:** this job plans a possible affected-unit selection. It runs no unit tests, is not in `validation-gate`, and makes no unit-test or coverage claim. Nightly remains the complete unit-suite and coverage authority.'
+        '**Required PR check:** the execution step runs only an `affected` selection or a bounded `partial` subset, and a selected or partial failure fails `validation-gate`/Gate. `not-applicable` and `full` run no unit tests here and fail closed; `full` and `error` never launch a full suite. Nightly owns the complete unit suite and coverage. A passing selected or partial run makes no full-suite or coverage claim.'
     );
     lines.push('');
     lines.push(`- **Outcome:** \`${manifest.outcome}\``);
     lines.push(
         `- **Selected:** ${outputValue(manifest.selectedCount)} of ${outputValue(manifest.totalUnitSpecs)} v1 unit specs`
     );
+    if (manifest.affectedCount !== null) {
+        lines.push(`- **Complete affected set:** ${manifest.affectedCount} v1 unit specs`);
+    }
+    if (manifest.outcome === 'partial' && manifest.affectedCount !== null) {
+        lines.push(
+            `- **Omitted affected specs:** ${manifest.affectedCount - manifest.selectedCount} (not run in this job)`
+        );
+    }
     lines.push(`- **Skipped by this plan:** ${outputValue(manifest.skippedCount)}`);
     lines.push(`- **Base:** \`${manifest.base}\``);
     lines.push(`- **Head:** \`${manifest.head}\``);
@@ -153,15 +170,29 @@ export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest
     lines.push(`- **Engines:** vitest ${manifest.engines.vitest}, vite ${manifest.engines.vite}`);
     if (manifest.outcome === 'not-applicable') {
         lines.push('');
-        lines.push('No v1 `src/**` unit input changed. This is not a passing test result.');
+        lines.push(
+            'No v1 unit coverage was selected for these changes. The execution step runs no unit tests and fails closed; this is not a passing test result or affected success. The reasons below distinguish documentation or other outside-v1 input changes from changed inputs with no covering v1 unit spec. The gate must record it as not-applicable, not affected success. Nightly owns the complete unit suite and coverage.'
+        );
+    } else if (manifest.outcome === 'partial') {
+        lines.push('');
+        lines.push(
+            `**PARTIAL selection:** the bounded job runs only the selected subset (${partialCounts(manifest)}). Omitted affected specs are not run here; Nightly retains completeness. A selected failure still fails \`validation-gate\`/Gate, and no full suite is launched.`
+        );
     } else if (manifest.outcome === 'full') {
         lines.push('');
         lines.push(
-            'A safety fallback is required. This shadow increment does not execute a full fallback, so no unit tests ran.'
+            'A full-suite safety fallback is required. This bounded job runs no unit tests and is not a passing affected-unit result or affected success; the gate must record it as full, not affected success. The execution step fails closed without launching a full suite, and Nightly owns the complete unit suite and coverage.'
         );
     } else if (manifest.outcome === 'error') {
         lines.push('');
-        lines.push('The plan failed. This job fails; the condition is not converted into a fallback or a pass.');
+        lines.push(
+            'The plan failed. The execution step fails closed; the condition is not converted into a fallback, a not-applicable result or a pass.'
+        );
+    } else {
+        lines.push('');
+        lines.push(
+            '**Affected selection:** the execution step runs only the selected specs. A passing run makes no full-suite or coverage claim; Nightly owns the complete unit suite.'
+        );
     }
     lines.push('');
     lines.push('### Reasons');
@@ -196,25 +227,34 @@ function workflowCommandData(text: string): string {
 }
 
 export function renderAffectedUnitAnnotations(manifest: AffectedUnitPlanManifest): string[] {
-    const title = 'Affected unit selection (shadow)';
+    const title = 'Affected unit tests';
     const reasons = manifest.reasons
         .map((reason) => (reason.path === undefined ? reason.code : `${reason.code} ${reason.path}`))
         .join(', ');
     if (manifest.outcome === 'error') {
         const detail = manifest.reasons.map((reason) => reason.detail ?? reason.code).join('; ');
-        return [`::error title=${title}::${workflowCommandData(oneLine(detail))}`];
+        return [
+            `::error title=${title}::${workflowCommandData(oneLine(detail))} Fail closed: the execution step runs no unit tests and launches no full suite.`,
+        ];
     }
     if (manifest.outcome === 'full') {
+        const detail = reasons === '' ? '' : ` (${workflowCommandData(oneLine(reasons))})`;
         return [
-            `::warning title=${title}::Full fallback required (${workflowCommandData(oneLine(reasons))}). Shadow planning only: no unit tests ran.`,
+            `::warning title=${title}::Full-unit selection required${detail}. This bounded job runs no unit tests and is not a passing affected-unit result; the gate must record it as full, not affected success. Nightly owns the complete unit suite.`,
         ];
     }
     if (manifest.outcome === 'not-applicable') {
+        const detail = reasons === '' ? '' : ` (${workflowCommandData(oneLine(reasons))})`;
         return [
-            `::notice title=${title}::No v1 src unit input changed; not-applicable. Shadow planning only: no unit tests ran.`,
+            `::notice title=${title}::No v1 unit coverage was selected${detail}; not-applicable. No unit tests were run; this is not a passing test result or affected success. The gate must record it as not-applicable. Nightly owns the complete unit suite.`,
+        ];
+    }
+    if (manifest.outcome === 'partial') {
+        return [
+            `::notice title=${title}::PARTIAL: selected ${partialCounts(manifest)} (${workflowCommandData(oneLine(reasons))}). The execution step runs only the bounded selected subset; omitted affected specs are not run here and Nightly owns the complete unit suite. Selected failures fail the Gate.`,
         ];
     }
     return [
-        `::notice title=${title}::Selected ${manifest.selectedCount} of ${outputValue(manifest.totalUnitSpecs)} v1 unit specs (${workflowCommandData(oneLine(reasons))}). Shadow planning only: no unit tests ran.`,
+        `::notice title=${title}::Selected ${manifest.selectedCount} of ${outputValue(manifest.totalUnitSpecs)} v1 unit specs (${workflowCommandData(oneLine(reasons))}). The execution step runs only these selected specs and fails the Gate on failure. This selected run makes no full-suite or coverage claim; Nightly owns the complete unit suite.`,
     ];
 }

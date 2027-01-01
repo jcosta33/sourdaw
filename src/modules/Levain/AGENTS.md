@@ -17,11 +17,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 - `INSTRUMENT_IDS` is the runtime source-of-truth; unknown or misspelled IDs in saved projects must be caught early before issuing network requests.
 - Decoded sample banks are cached in memory pools; AudioWorklet/WASM triggers playback from pre-allocated buffers without blocking the audio thread.
-
-## Verification
-
-Locally run only the exact changed spec or filtered Rust test.
-
-- `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
-- `pnpm guard --profile focused -- pnpm cargo:test --package daw-dsp levain`
-- PR CI checks module boundaries; inspect that result after cross-module changes.

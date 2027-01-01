@@ -68,7 +68,7 @@ describe('prepareClipSatelliteStateRestore', () => {
     });
 
     it('accepts a legacy stretch mode in the plan and restores its mapped canonical mode', () => {
-        // An undo plan serialized before the pre-ADR 0024 modes were retired
+        // An undo plan serialized before the legacy modes were retired
         // still carries `complex`. The acceptance path maps it onto the
         // canonical vocabulary at validation, so the restore replays in
         // canonical terms instead of refusing the whole plan — and the revert

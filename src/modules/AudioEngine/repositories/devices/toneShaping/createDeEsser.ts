@@ -27,7 +27,7 @@ export const DEESSER_ENVELOPE_Q = Math.SQRT1_2;
  * full Range is engaged. The previous ratio-shaped law reduced `7/8` per unit
  * of overshoot and floored its control at `1 − 7/8`, but the envelope itself
  * cannot pass 1, so the floor sat beyond reach: a declared 12 dB rendered
- * about 2 dB and a declared 30 dB about 0.2 dB (#4263). A saturating knee
+ * about 2 dB and a declared 30 dB about 0.2 dB. A saturating knee
  * keeps the declared limit reachable; 0.15 puts full depth at envelope 0.25
  * on the default −20 dB threshold — a −8 dBFS sine peak, well inside sibilant
  * levels but clear of ordinary singing.
@@ -42,7 +42,7 @@ export const DEESSER_ENGAGEMENT_OVERSHOOT = 0.15;
 const CURVE_POINTS = 4095;
 
 /**
- * Split-band de-esser (issue #3735). One bandpass feeds three taps:
+ * Split-band de-esser. One bandpass feeds three taps:
  *
  *  - the band's series control gain, whose AudioParam (intrinsic 1) is driven
  *    down audio-rate by the reduction control, followed by the wet gain
@@ -68,11 +68,11 @@ const CURVE_POINTS = 4095;
  * The graph deliberately contains no DynamicsCompressorNode. Measured on
  * Chromium (the only render target), that node delays everything through it
  * by a fixed 6 ms look-ahead *and* applies a fixed, threshold-dependent
- * makeup gain — `(1/Saturate(1,k))^0.6` in Blink's `dynamics_compressor.cc`
- * — even to signals far below threshold. Both properties are platform
+ * makeup gain — `(1/Saturate(1,k))^0.6` in Blink — even to signals far below
+ * threshold. Both properties are platform
  * behavior, not spec: a split-band cancellation summed against the
  * compressor's output can neither time-align nor level-match, which is the
- * idle comb error this file's previous topology shipped. The sidechain nodes
+ * idle comb error the previous topology shipped. The sidechain nodes
  * (WaveShaper, BiquadFilter, GainNode, ConstantSourceNode) are all defined
  * by the Web Audio spec formulas, so the law above renders identically
  * everywhere and the taps stay sample-aligned with no compensation delay.
@@ -89,7 +89,7 @@ export function createDeEsser(ctx: BaseAudioContext): OfflineDeviceNode {
     // engaged band must land on gain `w` (the declared Range), and the output
     // subtracts the taps' weight from unity, so `1 − (1 − w) = w`. With
     // `w = 10^(range/20)` a tap weight of `w` rendered `1 − w·engagement` —
-    // over-reducing shallow ranges and barely touching deep ones (#4263).
+    // over-reducing shallow ranges and barely touching deep ones.
     const defaultReductionWeight = 1 - dbToGain(DEFAULT_DEESSER_RANGE_DB);
     // The band's series gain element: intrinsic 1, driven down by the
     // reduction curve. An AudioParam sums its intrinsic value with its

@@ -49,8 +49,7 @@ const NOTE_BEAT = 4;
 
 /**
  * Mirrors what the scheduler actually does for a note at `NOTE_BEAT`:
- * `beatToSamples(changes, beat, transport.tempo, sampleRate)`
- * (scheduleMidiNotes.ts, processLiveYeastTrackBlock.ts).
+ * `beatToSamples(changes, beat, transport.tempo, sampleRate)`.
  */
 function scheduledNoteSamples(): number {
     return beatToSamples(tempoMapRef.value?.changes ?? [], NOTE_BEAT, transportRef.value!.tempo, SAMPLE_RATE);
@@ -152,9 +151,8 @@ describe('setTempo with a tempo map present', () => {
             // value. Assigning 111 to tc-a would silently move the readout to
             // 120.5 — the control would never converge on what was typed.
             //
-            // Returning `no-write` made `executeAppAction` abort the transaction
-            // and return normally, so an AI caller reported the action as
-            // dispatched while nothing changed. The refusal is a typed error.
+            // The refusal is a typed error so `executeAppAction` cannot report the
+            // action as dispatched while nothing changed.
             expect(() => setTempo({ bpm: 111 })).toThrowError(/tempo ramp/i);
             expect(governingChangeTempos()).toEqual([90, 130]);
         });

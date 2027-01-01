@@ -4,9 +4,64 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { getFermenterFactoryPresets } from '#/modules/Fermenter/useCases';
 
 import { getPluginById } from '../../models/DeviceParameter';
+import { type DevicePreset, type SoundPreset } from '../../models/SoundPreset';
 import { getFactoryPresets } from '../soundPresetLibrary';
 
 registerDeviceEnginePorts();
+
+// Fermenter reads these macro slots through its own patch bridge while its
+// descriptor declares no macro parameters.
+const FERMENTER_OWNER_READ_MACRO_IDS = new Set([
+    'macro0',
+    'macro1',
+    'macro2',
+    'macro3',
+    'macro4',
+    'macro5',
+    'macro6',
+    'macro7',
+]);
+
+function findUndeclaredParameterIds(presets: readonly SoundPreset[]): string[] {
+    const failures: string[] = [];
+
+    for (const preset of presets) {
+        for (const device of preset.devices) {
+            const descriptor = getPluginById(device.type);
+            if (descriptor === undefined) {
+                continue;
+            }
+
+            const declaredIds = new Set(descriptor.parameters.map((parameter) => parameter.id));
+            for (const parameterId of Object.keys(device.parameterValues)) {
+                if (declaredIds.has(parameterId)) {
+                    continue;
+                }
+                if (device.type === 'fermenter' && FERMENTER_OWNER_READ_MACRO_IDS.has(parameterId)) {
+                    continue;
+                }
+
+                failures.push(`${preset.id} / ${device.name} (${device.type}) / ${parameterId}`);
+            }
+        }
+    }
+
+    return failures;
+}
+
+function makePresetFixture(id: string, ...devices: DevicePreset[]): SoundPreset {
+    return {
+        id,
+        name: id,
+        category: 'fx',
+        description: 'Synthetic fixture for the descriptor parameter guard',
+        trackKind: 'midi',
+        devices,
+        tags: [],
+        author: 'Fixture',
+        isFactory: true,
+    };
+}
 
 describe('soundPresetLibrary', () => {
     it('should export getFactoryPresets', () => {
@@ -33,8 +88,8 @@ describe('soundPresetLibrary', () => {
             .sort();
         expect(duplicatedIds).toEqual([]);
 
-        // Presence pin (ADR 0015): a dedupe that dropped the drum kits outright
-        // would also be a defect, so each kit must appear exactly once.
+        // Presence pin: a dedupe that dropped the drum kits outright would also
+        // be a defect, so each kit must appear exactly once.
         const drumKitIds = [
             'factory-drumkit-808',
             'factory-drumkit-analog',
@@ -78,6 +133,109 @@ describe('soundPresetLibrary', () => {
     });
 });
 
+describe('factory preset parameter descriptor guard', () => {
+    it('refuses an undeclared parameter id on a descriptor-backed device', () => {
+        const preset = makePresetFixture('reverb-typo', {
+            type: 'builtin-reverb',
+            name: 'Reverb',
+            parameterValues: { 'rev-decay': 2, 'rev-decayy': 2 },
+        });
+
+        expect(findUndeclaredParameterIds([preset])).toEqual(['reverb-typo / Reverb (builtin-reverb) / rev-decayy']);
+    });
+
+    it('allows declared parameter ids and the Fermenter owner-read macro slots', () => {
+        const reverb = makePresetFixture('reverb-declared', {
+            type: 'builtin-reverb',
+            name: 'Reverb',
+            parameterValues: { 'rev-decay': 2, 'rev-mix': 0.3 },
+        });
+        const fermenter = makePresetFixture('fermenter-macros', {
+            type: 'fermenter',
+            name: 'Fermenter',
+            parameterValues: {
+                oscLevel: 0.8,
+                macro0: 0,
+                macro1: 0,
+                macro2: 0,
+                macro3: 0,
+                macro4: 0,
+                macro5: 0,
+                macro6: 0,
+                macro7: 0,
+            },
+        });
+
+        expect(findUndeclaredParameterIds([reverb, fermenter])).toEqual([]);
+    });
+
+    it('skips a device whose type has no descriptor', () => {
+        const preset = makePresetFixture('unregistered-device', {
+            type: 'builtin-not-a-plugin',
+            name: 'Unregistered',
+            parameterValues: { anything: 1 },
+        });
+
+        expect(getPluginById('builtin-not-a-plugin')).toBeUndefined();
+        expect(findUndeclaredParameterIds([preset])).toEqual([]);
+    });
+
+    it('keeps the Fermenter macro allowlist exact and scoped to Fermenter', () => {
+        const macro8 = makePresetFixture('fermenter-macro8', {
+            type: 'fermenter',
+            name: 'Fermenter',
+            parameterValues: { oscLevel: 0.8, macro8: 0 },
+        });
+        const typo = makePresetFixture('fermenter-typo', {
+            type: 'fermenter',
+            name: 'Fermenter',
+            parameterValues: { oscLevl: 0.8 },
+        });
+        const otherDevice = makePresetFixture('reverb-macro', {
+            type: 'builtin-reverb',
+            name: 'Reverb',
+            parameterValues: { 'rev-decay': 2, macro0: 0 },
+        });
+
+        expect(findUndeclaredParameterIds([macro8, typo, otherDevice])).toEqual([
+            'fermenter-macro8 / Fermenter (fermenter) / macro8',
+            'fermenter-typo / Fermenter (fermenter) / oscLevl',
+            'reverb-macro / Reverb (builtin-reverb) / macro0',
+        ]);
+    });
+
+    it('reports an undeclared parameter id on a later device of a multi-device preset', () => {
+        const preset = makePresetFixture(
+            'multi-device',
+            {
+                type: 'builtin-reverb',
+                name: 'First Reverb',
+                parameterValues: { 'rev-decay': 2 },
+            },
+            {
+                type: 'builtin-reverb',
+                name: 'Second Reverb',
+                parameterValues: { 'rev-decay': 2, 'rev-decayy': 2 },
+            }
+        );
+
+        expect(findUndeclaredParameterIds([preset])).toEqual([
+            'multi-device / Second Reverb (builtin-reverb) / rev-decayy',
+        ]);
+    });
+
+    it('resolves a legacy device type through getPluginById', () => {
+        const preset = makePresetFixture('legacy-drum-kit', {
+            type: 'drum-kit',
+            name: 'Legacy Drum Kit',
+            parameterValues: { level: 0.8, kit: 0 },
+        });
+
+        expect(getPluginById('drum-kit')).toBeDefined();
+        expect(findUndeclaredParameterIds([preset])).toEqual(['legacy-drum-kit / Legacy Drum Kit (drum-kit) / kit']);
+    });
+});
+
 describe('getFactoryPresets platform cache', () => {
     beforeEach(() => {
         vi.resetModules();
@@ -115,5 +273,31 @@ describe('getFactoryPresets platform cache', () => {
         // its sampler shortcut is the one native-only catalogue entry.
         expect(nativePresetIds.filter((id) => !webPresetIds.has(id))).toEqual(['sampler-default']);
         expect(webPresets.every(({ id }) => nativePresetIds.includes(id))).toBe(true);
+    });
+
+    it('keeps factory preset parameter ids declared or in the named Fermenter owner-read macro set', async () => {
+        const { getFactoryPresets: freshGetFactoryPresets } = await import('../soundPresetLibrary');
+        const { registerDeviceEnginePorts: registerFreshDeviceEnginePorts } =
+            await import('#/app/registerDeviceEnginePorts');
+        registerFreshDeviceEnginePorts();
+
+        const webPresets = freshGetFactoryPresets();
+        (globalThis.window as unknown as Record<string, unknown>).sourdaw = {};
+        const nativePresets = freshGetFactoryPresets();
+
+        const webPresetIds = new Set(webPresets.map((preset) => preset.id));
+        const nativeOnlyPresets = nativePresets.filter((preset) => !webPresetIds.has(preset.id));
+        const factoryPresets = [...webPresets, ...nativeOnlyPresets];
+
+        expect(factoryPresets.some((preset) => preset.id === 'sampler-default')).toBe(true);
+        expect(factoryPresets.some((preset) => preset.devices.some((device) => device.type === 'fermenter'))).toBe(
+            true
+        );
+
+        const undeclaredParameterIds = findUndeclaredParameterIds(factoryPresets);
+        expect(
+            undeclaredParameterIds,
+            'every stored factory preset parameter id must be declared by its device descriptor, except Fermenter owner-read macro slots'
+        ).toEqual([]);
     });
 });

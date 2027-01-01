@@ -83,6 +83,15 @@ function isNonEmptyId(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0;
 }
 
+/**
+ * A selected track id must name a stored track exactly, without padding.
+ * Stored ids themselves only need to be non-empty; a hydrated document may
+ * already carry an id with whitespace that the request must match verbatim.
+ */
+function isTrimmedTrackId(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0 && value.trim() === value;
+}
+
 function isFiniteNumber(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
 }
@@ -99,7 +108,7 @@ function validateTrackIds(value: unknown): readonly string[] | null {
     const seen = new Set<string>();
     const trackIds: string[] = [];
     for (const trackId of value) {
-        if (!isNonEmptyId(trackId) || seen.has(trackId)) {
+        if (!isTrimmedTrackId(trackId) || seen.has(trackId)) {
             return null;
         }
         seen.add(trackId);
@@ -451,6 +460,7 @@ export const selectedTimeRangeDeletionInput = {
     hasExactKeys,
     isUnknownArray,
     isNonEmptyId,
+    isTrimmedTrackId,
     validateInput,
     validateStore,
     resolveRequestedOwners,

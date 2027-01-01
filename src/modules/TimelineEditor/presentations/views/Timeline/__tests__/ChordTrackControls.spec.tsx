@@ -50,41 +50,37 @@ describe('ChordTrackControls', () => {
         render(controls(0, enabled));
         openOptions(enabled);
 
-        expect(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' })).toHaveAttribute(
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' })).toHaveAttribute(
             'aria-checked',
             String(enabled)
         );
     });
 
-    it('insets the plain options to the left edge of the check item', () => {
+    it('starts the plain option labels at the same x as the check item label', () => {
         render(controls(1));
         openOptions();
 
         const items = [screen.getByRole('menuitemcheckbox'), ...screen.getAllByRole('menuitem')];
         expect(items).toHaveLength(3);
         for (const item of items) {
-            expect(item).toHaveClass('pl-8');
+            expect(item).toHaveClass('pl-[26px]');
         }
     });
 
-    it('draws the key as on, with the lamp line, while harmonic following is on', () => {
-        render(controls(0, true));
+    it.each([true, false])('draws the key as idle, with no lit icon, while harmonic following is %s', (enabled) => {
+        render(controls(0, enabled));
 
-        expect(getOptionsKey(true)).toHaveClass('daw-key-on', 'daw-lamp-line');
-    });
-
-    it('draws the key as idle, with no lamp line, while harmonic following is off', () => {
-        render(controls(0, false));
-
-        expect(getOptionsKey(false)).not.toHaveClass('daw-key-on');
-        expect(getOptionsKey(false)).not.toHaveClass('daw-lamp-line');
+        expect(getOptionsKey(enabled)).toHaveClass('bg-timeline-chord-chip');
+        expect(getOptionsKey(enabled)).not.toHaveClass('daw-key-on');
+        expect(getOptionsKey(enabled)).not.toHaveClass('daw-lamp-icon');
     });
 
     it.each([
-        ['draws the following dot while the picker is closed', false, 1],
-        ['draws no following dot while the picker keeps the key shown', true, 0],
-    ])('%s', (_name, showAddMenu, dots) => {
-        const { container } = render(controls(0, true, vi.fn(), showAddMenu));
+        ['draws the following dot while following is on and the picker is closed', true, false, 1],
+        ['draws no following dot while following is off', false, false, 0],
+        ['draws no following dot while the picker keeps the key shown', true, true, 0],
+    ])('%s', (_name, enabled, showAddMenu, dots) => {
+        const { container } = render(controls(0, enabled, vi.fn(), showAddMenu));
 
         expect(container.querySelectorAll('span.rounded-full[aria-hidden="true"]')).toHaveLength(dots);
     });
@@ -103,7 +99,7 @@ describe('ChordTrackControls', () => {
         render(controls(0, false, onToggleEnabled));
         openOptions();
 
-        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' }));
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' }));
 
         expect(onToggleEnabled).toHaveBeenCalledOnce();
     });

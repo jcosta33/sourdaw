@@ -149,6 +149,20 @@ describe('resourceGuard CLI and budgets', () => {
         expect(hasExplicitTarget(['test:run', 'scripts/__tests__/resourceGuard.spec.ts'])).toBe(true);
         expect(hasExplicitTarget(['run', 'scripts'])).toBe(false);
     });
+
+    it.each([
+        ['node', ['scripts/sharedE2eBuild.ts', 'build'], 5632],
+        ['node', ['scripts/sharedE2eBuild.ts', 'prepare'], 4096],
+        ['node', ['scripts/sharedE2eBuild.ts'], 4096],
+        ['node', ['scripts/sharedE2eBuild.ts', 'build', '--extra'], 4096],
+        ['node', ['other/sharedE2eBuild.ts', 'build'], 4096],
+        ['node', ['/tmp/scripts/sharedE2eBuild.ts', 'build'], 4096],
+        ['node', ['scripts/other.ts', 'build'], 4096],
+        ['pnpm', ['test:e2e'], 8192],
+        ['pnpm', ['test:e2e:browser-ai-webgpu-admission'], 5632],
+    ] as const)('resolves the measured budget only for %s %j', (command, args, budgetMiB) => {
+        expect(resolveDefaultMaxRssBytes({ profile: 'focused', command, args })).toBe(budgetMiB * MIB);
+    });
 });
 
 describe('resourceGuard host parsing helpers', () => {

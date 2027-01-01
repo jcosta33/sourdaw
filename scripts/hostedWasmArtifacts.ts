@@ -53,6 +53,7 @@ export const generators: Readonly<Record<string, string>> = {
     'proof-chamber': 'scripts/gen-proof-chamber-worklet.ts',
     'daw-dsp': 'scripts/gen-daw-dsp-worklet.ts',
 };
+
 type Command = (command: string, args: string[]) => void;
 type Capture = (command: string, args: string[]) => string;
 type BuildIdentity = {
@@ -80,7 +81,7 @@ type BuildReceipt = BuildIdentity & {
     files: Record<string, string>;
 };
 function packageSpec(id: string) {
-    if (!supportedIds.some((supported) => supported === id)) {
+    if (!(supportedIds as readonly string[]).includes(id)) {
         throw new Error(`Unsupported hosted WASM package: ${id}`);
     }
     const spec = wasmArtifacts.packages.find((candidate) => candidate.id === id);

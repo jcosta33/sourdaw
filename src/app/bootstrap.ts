@@ -10,6 +10,7 @@ import {
     completeMixAnalysis,
     getAgentCapabilityCatalog,
     failMixAnalysis,
+    initDiscardedUndoTracking,
     initializeVoiceInputAvailability,
     recoverInterruptedAgentRuns,
     recoverRetainedSectionRenderEffects,
@@ -42,6 +43,7 @@ import {
     captureDeviceParameterRuntimeWriteAuthority,
     buildLevainZoneTables,
     updateDeviceParam,
+    engineParameterAdmissionRegistry,
     updateDevicePatch,
     getAudioContext,
     getCompensationDelay,
@@ -62,13 +64,13 @@ import {
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
-import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
+import { configureCollaborationAssetOwner, configureSharedProjectOpener } from '#/modules/Collaboration/ports';
 import {
     canExecuteCommandBatch,
     canMutateBranchMetadata,
     configureDurableAssetCommitProof,
     getAssetTransfer,
-    leaveSession,
+    leaveSessionForProjectSwitch,
 } from '#/modules/Collaboration/useCases';
 import { registerMidiTransforms } from '#/modules/Command/stores';
 import {
@@ -120,8 +122,10 @@ import {
     initMissingMediaTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
+    openSharedProject,
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
+import { loopStationProjectRevisionStore } from '#/modules/SessionLauncher/stores';
 import { resetLoopStationForProject, stopLoopsForRemovedTrack } from '#/modules/SessionLauncher/useCases';
 import { setSetlistEventBus } from '#/modules/Setlist/useCases';
 import {
@@ -140,7 +144,7 @@ import {
     repairRuntimeGraphFromProject,
     forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
-import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
+import { setWorkspaceEventBus, startWindowVisibilityObservation } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
 import { configureYeastRuntime, processRealtimeMidiInput, teardownYeastRuntime } from '#/modules/Yeast/useCases';
 import { logCapabilities } from '#/utils/capabilities';
@@ -157,8 +161,11 @@ import { getProductionCommandHandlerMaps } from './getProductionCommandHandlerMa
 import { initAudioBufferCacheAccess } from './initAudioBufferCacheAccess';
 import { initCrumbsModePush } from './initCrumbsModePush';
 import { initDeviceStateReconciliation } from './initDeviceStateReconciliation';
+import { initHostedPluginTouchRecording } from './initHostedPluginTouchRecording';
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
+import { initYeastRackReachability } from './initYeastRackReachability';
+import { installExternalFileDropGuard } from './installExternalFileDropGuard';
 import { registerCommandPorts } from './registerCommandPorts';
 import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
@@ -213,6 +220,7 @@ function registerCorePorts(): void {
     configureDurableAssetCommitProof({
         getDisposition: getVersionedCommandBatchCommitDisposition,
     });
+    configureSharedProjectOpener({ openSharedProject });
 }
 
 function recoverInterruptedAgentWork(): void {
@@ -290,7 +298,7 @@ function configureProjectTimeAndIdentity(): void {
     });
     configureProjectOriginalMediaPort();
     setProjectIdentityTransitionDependencies({
-        leaveCollaborationSession: leaveSession,
+        leaveCollaborationSession: leaveSessionForProjectSwitch,
         resumeDurableAssetOwnerHandoffsAfterProjectLoad: async (authority) => {
             const isCurrentOwner = () =>
                 !authority.signal.aborted && authority.isCurrent() && getDurableProjectOwnerId() === authority.ownerId;
@@ -314,6 +322,9 @@ function configureProjectTimeAndIdentity(): void {
 }
 
 function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => void): void {
+    const stopWindowVisibility = startWindowVisibilityObservation();
+    const disposeExternalFileDropGuard = installExternalFileDropGuard();
+
     function disposeYeastRealtimeBridge(): void {
         disposeWebMidiRealtimeProcessor();
         teardownYeastRuntime();
@@ -335,6 +346,8 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     // Disposer is wired to HMR so a hot reload does not stack duplicate handlers.
     const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger });
     import.meta.hot?.dispose(() => {
+        stopWindowVisibility();
+        disposeExternalFileDropGuard();
         disposeGlobalErrorHandlers();
         window.removeEventListener('beforeunload', handleBeforeUnload);
         disposeYeastRealtimeBridge();
@@ -398,6 +411,7 @@ function configureDeviceControlDependencies(): void {
     registerCompoundModulationRestore();
 
     setModulationDependencies({
+        resolveAutomationValues: engineParameterAdmissionRegistry.resolveAutomation,
         updateDeviceParam,
         getPluginParamRange: (deviceType, paramId) => {
             const descriptor = getPluginById(deviceType);
@@ -499,11 +513,13 @@ function startProjectObservers(): void {
     initStalenessDetection();
     initTimelineViewReconciliation();
     initElasticEditorSelectionFollow();
+    initYeastRackReachability();
+    initDiscardedUndoTracking();
 
     // Registered for the life of the process, so deadline-evidence reading has
     // main-thread long-task coverage from startup regardless of what is mounted.
     startMainThreadLongTaskObservation();
-    initProjectDirtyTracking();
+    initProjectDirtyTracking(loopStationProjectRevisionStore.subscribe);
     initMissingMediaTracking();
     initGrooveTemplateDirtyTracking();
     // Edits made inside a hosted plugin's own editor never pass through this app,
@@ -544,6 +560,7 @@ export function bootstrapApplication(): void {
     initInputMonitoringProjectAccess();
     installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor);
     configureDeviceControlDependencies();
+    initHostedPluginTouchRecording();
     configureDeviceRuntimeSink();
     registerCommandHandlers();
     startDeviceStateSubscribers();

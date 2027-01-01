@@ -63,9 +63,26 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 
 type WireCommand = Record<string, unknown> & { kind: string };
 
+/** Small enough to exercise the sectioned pull across several replies. */
+const SECTION_REPLY_FRAMES = 4096;
+/** The partial first data section the render must carry into the next reply. */
+const PARTIAL_SECTION_REPLY_FRAMES = 7;
+const HOSTED_TONE_SAMPLE = 0.25;
+
+type SectionedRender = {
+    remainingFrames: number;
+    emptyHeadSections: number;
+    firstDataSection: boolean;
+};
+
 const bridgeState = {
     wireCommands: [] as WireCommand[],
     renderSampleRates: [] as number[],
+    renderFrames: [] as number[],
+    printsCompensationHead: [] as boolean[],
+    sectionedRenders: new Map<string, SectionedRender>(),
+    emptyHeadPulls: 0,
+    dataSectionPulls: 0,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -103,17 +120,63 @@ function handleInvoke(command: string, positional: unknown[]): Promise<unknown> 
     if (command === 'timeline_sample_lifecycle') {
         return Promise.resolve(lifecycleReceipt(positional[0]));
     }
+    if (command === 'begin_graph_offline') {
+        const frames = typeof positional[1] === 'number' ? positional[1] : 0;
+        const sampleRate = typeof positional[2] === 'number' ? positional[2] : 0;
+        const renderId = typeof positional[3] === 'string' ? positional[3] : '';
+        const printsCompensationHead = positional[4] === true;
+        bridgeState.renderSampleRates.push(sampleRate);
+        bridgeState.renderFrames.push(frames);
+        bridgeState.printsCompensationHead.push(printsCompensationHead);
+        bridgeState.sectionedRenders.set(renderId, {
+            remainingFrames: frames,
+            emptyHeadSections: printsCompensationHead ? 1 : 0,
+            firstDataSection: true,
+        });
+        return Promise.resolve({ frames });
+    }
+    if (command === 'cancel_graph_offline') {
+        bridgeState.sectionedRenders.delete(typeof positional[0] === 'string' ? positional[0] : '');
+        return Promise.resolve({});
+    }
     return Promise.resolve({});
 }
 
 function handleBinaryResponse(command: string, positional: unknown[]): Promise<Uint8Array> {
+    if (command === 'next_graph_offline_section') {
+        const renderId = typeof positional[0] === 'string' ? positional[0] : '';
+        const session = bridgeState.sectionedRenders.get(renderId);
+        if (session === undefined) {
+            return Promise.reject(new Error(`no sectioned offline render for ${renderId}`));
+        }
+        if (session.emptyHeadSections > 0) {
+            session.emptyHeadSections -= 1;
+            bridgeState.emptyHeadPulls += 1;
+            return Promise.resolve(new Uint8Array(0));
+        }
+        if (session.remainingFrames <= 0) {
+            bridgeState.sectionedRenders.delete(renderId);
+            return Promise.reject(new Error(`sectioned offline render ${renderId} was already complete`));
+        }
+        const replyLimit = session.firstDataSection ? PARTIAL_SECTION_REPLY_FRAMES : SECTION_REPLY_FRAMES;
+        const frames = Math.min(replyLimit, session.remainingFrames);
+        session.firstDataSection = false;
+        session.remainingFrames -= frames;
+        if (session.remainingFrames === 0) {
+            bridgeState.sectionedRenders.delete(renderId);
+        }
+        bridgeState.dataSectionPulls += 1;
+        const interleaved = new Float32Array(frames * 2).fill(HOSTED_TONE_SAMPLE);
+        return Promise.resolve(new Uint8Array(interleaved.buffer));
+    }
     if (command !== 'render_graph_offline') {
-        return Promise.resolve(new Uint8Array());
+        return Promise.reject(new Error(`nativeHostedFreezeBounce does not model binary command ${command}`));
     }
     const frames = typeof positional[1] === 'number' ? positional[1] : 0;
     const sampleRate = typeof positional[2] === 'number' ? positional[2] : 0;
     bridgeState.renderSampleRates.push(sampleRate);
-    const interleaved = new Float32Array(frames * 2).fill(0.25);
+    bridgeState.renderFrames.push(frames);
+    const interleaved = new Float32Array(frames * 2).fill(HOSTED_TONE_SAMPLE);
     return Promise.resolve(new Uint8Array(interleaved.buffer));
 }
 
@@ -194,6 +257,21 @@ class StubAudioBuffer {
     copyToChannel(source: Float32Array, channel: number, startInChannel = 0): void {
         this.getChannelData(channel).set(source, startInChannel);
     }
+}
+
+function cachedNativeBuffer(): AudioBuffer {
+    const [cacheCall] = mocks.cacheAudioBuffer.mock.calls;
+    if (cacheCall === undefined) {
+        throw new Error('the hosted render cached no audio buffer');
+    }
+    return cacheCall[0].buffer;
+}
+
+function expectCachedNativeTone(): void {
+    const buffer = cachedNativeBuffer();
+    expect(buffer.length).toBeGreaterThan(0);
+    expect(buffer.numberOfChannels).toBe(2);
+    expect(buffer.getChannelData(0).some((sample) => Math.abs(sample) > 0)).toBe(true);
 }
 
 function seedHostedPluginStores(): void {
@@ -306,6 +384,11 @@ describe('Freeze and Bounce with a native-only hosted effect (#9692)', () => {
         vi.clearAllMocks();
         bridgeState.wireCommands.length = 0;
         bridgeState.renderSampleRates.length = 0;
+        bridgeState.renderFrames.length = 0;
+        bridgeState.printsCompensationHead.length = 0;
+        bridgeState.sectionedRenders.clear();
+        bridgeState.emptyHeadPulls = 0;
+        bridgeState.dataSectionPulls = 0;
         vi.stubGlobal('AudioBuffer', StubAudioBuffer);
         installDesktopBridge();
         fillAudioEngineToken();
@@ -363,7 +446,12 @@ describe('Freeze and Bounce with a native-only hosted effect (#9692)', () => {
             })
         ).toBe(true);
         expect(bridgeState.renderSampleRates).toHaveLength(1);
+        expect(bridgeState.renderFrames[0]).toBeGreaterThan(0);
+        expect(bridgeState.printsCompensationHead).toEqual([true]);
+        expect(bridgeState.emptyHeadPulls).toBe(1);
+        expect(bridgeState.dataSectionPulls).toBeGreaterThan(1);
         expect(mocks.cacheAudioBuffer).toHaveBeenCalledTimes(1);
+        expectCachedNativeTone();
         const frozen = trackStore.value?.tracks.find((item) => item.id === 'track-1');
         expect(frozen?.freezeState.status).toBe('frozen');
         expect(notifyUser).not.toHaveBeenCalledWith(
@@ -375,7 +463,12 @@ describe('Freeze and Bounce with a native-only hosted effect (#9692)', () => {
     });
 
     it('bounces the track to a new track carrying native audio without the native-only refusal', async () => {
-        const didBounce = await bounceToNewTrack('track-1', { deferUndoEntry: () => {} });
+        let publishBounce: (() => void) | undefined;
+        const didBounce = await bounceToNewTrack('track-1', {
+            deferUndoEntry: (publish) => {
+                publishBounce = publish;
+            },
+        });
 
         expect(
             didBounce,
@@ -386,10 +479,17 @@ describe('Freeze and Bounce with a native-only hosted effect (#9692)', () => {
             })
         ).toBe(true);
         expect(bridgeState.renderSampleRates).toHaveLength(1);
+        expect(bridgeState.printsCompensationHead).toEqual([true]);
+        expect(bridgeState.emptyHeadPulls).toBe(1);
+        expect(bridgeState.dataSectionPulls).toBeGreaterThan(1);
         expect(writeBounceTracks).toHaveBeenCalledTimes(1);
         const bouncedClipArg = vi.mocked(writeBounceTracks).mock.calls[0]?.[0].bouncedClip;
         expect(bouncedClipArg?.type).toBe('audio');
         expect(bouncedClipArg?.audioBufferId).toBeTruthy();
+        expect(publishBounce).toBeDefined();
+        publishBounce?.();
+        expect(mocks.cacheAudioBuffer).toHaveBeenCalledTimes(1);
+        expectCachedNativeTone();
         expect(notifyUser).not.toHaveBeenCalledWith(
             expect.stringContaining('which only the native engine can render'),
             expect.anything()

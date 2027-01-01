@@ -11,6 +11,7 @@ import { chordTrackStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { getTimelineMinimapDisplayHeight } from '#/utils/TimelineMinimap/timelineMinimapHeight';
 
+import { hasUserArrangeTracks } from '../helpers/hasUserArrangeTracks';
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
 import { getArrangementMinimumHeight } from './arrangementLayout';
@@ -46,7 +47,7 @@ export const useArrangementMinimumHeight = (): number => {
     const { sections } = useStore(markerStore, { markers: [], sections: [] });
     const showHiddenTracks = useStore(timelineEditingStore, defaultTimelineEditingState).showHiddenTracks;
 
-    const hasUserTracks = tracks.some((track) => track.kind !== 'master' && track.kind !== 'folder');
+    const hasUserTracks = hasUserArrangeTracks(tracks);
     if (mode === 'automation' || !hasUserTracks) {
         return 0;
     }

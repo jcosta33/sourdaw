@@ -18,6 +18,11 @@ type SaveProjectBeforeReplacementOptions = {
     shouldContinue?: () => boolean;
     targetRecentKey?: string;
     targetRecentProjectId?: string;
+    /**
+     * True when the route already asked about leaving the open project's branches before calling
+     * this pre-save. A branch added since is still asked about before the reset switches.
+     */
+    branchLossAlreadyApproved?: boolean;
 };
 
 /**
@@ -52,9 +57,9 @@ async function confirmLeavingUnsavedProject(
     const projectIdentity = captureProjectIdentity();
     const projectName = project?.name ?? 'this project';
     const leave = await confirmUser({
-        title: `Leave "${projectName}" without saving?`,
-        message: `Some changes to "${projectName}" could not be saved. If you continue, they are lost.`,
-        confirmLabel: "Don't Save",
+        title: `Leave “${projectName}” without saving?`,
+        fate: { removes: { what: 'Your unsaved changes' }, undo: 'Not possible' },
+        confirmLabel: 'Don’t save',
         cancelLabel: 'Cancel',
         variant: 'danger',
     });
@@ -112,12 +117,20 @@ async function settleCollidingRecentProject(
     return confirmLeavingUnsavedProject(shouldContinue);
 }
 
+async function branchLossStopsReplacement(
+    branchLossAlreadyApproved: boolean,
+    shouldContinue: (() => boolean) | undefined
+): Promise<boolean> {
+    return !branchLossAlreadyApproved && (await confirmBranchLoss({ shouldContinue })) === 'stay';
+}
+
 export async function saveProjectBeforeReplacement({
     shouldContinue,
     targetRecentKey,
     targetRecentProjectId,
+    branchLossAlreadyApproved = false,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
-    if ((await confirmBranchLoss({ shouldContinue })) === 'stay') {
+    if (await branchLossStopsReplacement(branchLossAlreadyApproved, shouldContinue)) {
         return 'stay';
     }
     if (isCollidingDistinctRecent(targetRecentKey, targetRecentProjectId)) {

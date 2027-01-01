@@ -3,9 +3,9 @@ import { dirname, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-const APP_FONTS_PATH = 'src/styles/appFonts.css';
+import { readStylesheet } from '../testing/readStylesheet';
 
-const readStylesheet = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
+const APP_FONTS_PATH = 'src/styles/appFonts.css';
 
 const mainStylesheet = readStylesheet('src/styles/main.css');
 const tokensStylesheet = readStylesheet('src/styles/tokens.css');

@@ -10,7 +10,7 @@ export type WasmDecoded = {
     free: () => void;
 };
 
-/** Public surface of the generated `daw_wasm_decoder.js` glue module. */
+/** Public surface of the generated decoder glue module. */
 export type WasmDecoderModule = {
     default: () => Promise<unknown>;
     decode_audio_bytes: (bytes: Uint8Array) => WasmDecoded;

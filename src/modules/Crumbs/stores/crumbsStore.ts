@@ -1,8 +1,4 @@
-/**
- * Unified Crumbs state store.
- * Holds sample metadata, mode, envelope, filter, and playback state.
- * Reactive — UI subscribes via useStore from #/infra/store/useStore.
- */
+/** Reactive Crumbs state store. */
 
 import { createStore } from '#/infra/store/createStore';
 import { valuesEqual } from '#/utils/structuralEquality';
@@ -12,6 +8,8 @@ import {
     CRUMBS_PERSISTED_PARAM_IDS,
     type CrumbsPersistedParamId,
 } from '../models/CrumbsParameterMap';
+
+import { telemetryOwners, telemetryReservations } from './crumbsTelemetryOwners';
 
 import type {
     EnvelopeParams,
@@ -39,6 +37,8 @@ export type CrumbsState = {
     tune: number;
     pan: number;
     isLoading: boolean;
+    /** The waveform of `activeSample` has been asked for and not yet answered. */
+    isReadingWaveform: boolean;
     activeVoices: number;
     peakLeft: number;
     peakRight: number;
@@ -68,6 +68,7 @@ export const defaultCrumbsState: CrumbsState = {
     tune: 0,
     pan: 0,
     isLoading: false,
+    isReadingWaveform: false,
     activeVoices: 0,
     peakLeft: 0,
     peakRight: 0,
@@ -136,7 +137,20 @@ export function setActiveSample(instanceId: string, sample: SampleMeta): void {
                 waveformPeaks,
                 rootNote: sample.detectedRoot ?? 60,
                 isLoading: false,
+                isReadingWaveform: false,
             },
+        };
+    });
+}
+
+export function setReadingWaveform(instanceId: string, isReadingWaveform: boolean): void {
+    crumbsStore.update((s) => {
+        if (!s || !s[instanceId]) {
+            return s;
+        }
+        return {
+            ...s,
+            [instanceId]: { ...s[instanceId], isReadingWaveform },
         };
     });
 }
@@ -211,10 +225,10 @@ export function setLoopParams(instanceId: string, mode?: LoopMode, start?: numbe
 }
 
 /**
- * Valid master-gain range for the Crumbs engine. The Rust `set_param`
- * (`crates/daw-dsp/src/crumbs/engine.rs`) does `master_gain.set(value)` with no
- * clamp, so an out-of-range value would reach the engine unbounded. Bound it here
- * at the single source of truth so every caller — not just the UI Knob — is safe.
+ * Valid master-gain range for the Crumbs engine. The engine's `set_param`
+ * stores `master_gain` without a clamp, so an out-of-range value would reach
+ * the engine unbounded. Bound it here at the single source of truth so every
+ * caller — not just the UI Knob — is safe.
  */
 const MASTER_GAIN_MIN = 0;
 const MASTER_GAIN_MAX = 2;
@@ -296,19 +310,15 @@ export function setVoiceStack(instanceId: string, updates: Partial<VoiceStackPar
 }
 
 /**
- * Write one persisted knob parameter onto a device's session state.
- *
- * The single store-side entry point for the ten parameters that ride
- * `Device.parameterValues`, addressed by their descriptor id rather than by a
- * per-knob setter. The per-knob setters above stay for the callers that already
- * use them; this one exists because the write path and the read-back path have to
- * resolve a parameter id to a field the *same* way, and two hand-written switch
- * statements are two chances to disagree.
+ * Write one persisted knob parameter onto a device's session state, addressed
+ * by its descriptor id rather than by a per-knob setter. The write path and
+ * the read-back path must resolve a parameter id to a field the same way, and
+ * two hand-written switches are two chances to disagree.
  *
  * No clamping here. `setDeviceParameter` clamps against the declared range on the
- * commit path, and the transient path is previewing a value the knob already
- * bounded to that same range; clamping again against a second, hand-copied bound
- * is how `setMasterGain`'s 0..2 came to disagree with the descriptor's 0..1.
+ * commit path, and the transient path previews a value the knob already bounded
+ * to that same range; a second, hand-copied bound is how `setMasterGain`'s 0..2
+ * came to disagree with the descriptor's 0..1.
  */
 export function applyCrumbsParamValue(instanceId: string, paramId: CrumbsPersistedParamId, value: number): void {
     const target = CRUMBS_PARAM_TARGETS[paramId];
@@ -381,6 +391,8 @@ export function replaceCrumbsProjectParameters(
 }
 
 export function removeInstance(instanceId: string): void {
+    telemetryOwners.delete(instanceId);
+    telemetryReservations.delete(instanceId);
     activeParamPreviews.delete(instanceId);
     crumbsStore.update((s) => {
         if (!s) {

@@ -113,8 +113,7 @@ type MakePortOptions = {
     commitError?: string;
     /**
      * Model the processor's own commit timing: `commitSampleBank` clears the
-     * pending token synchronously (as `_completeSampleBankLoad` does,
-     * levainProcessor.ts ~:285-291) but the test emits the terminal
+     * pending token synchronously, but the test emits the terminal
      * `sampleBankLoaded` itself, later — so a race between an abort and that
      * still-unset reply can be driven deterministically instead of via timers.
      */
@@ -124,9 +123,7 @@ type MakePortOptions = {
      * disposing or has faulted — it never answers a matched
      * `abortSampleBank` with its own `sampleBankError`, so a test can prove
      * the handshake settles from the out-of-band `disposed`/`error` message
-     * alone, not from the ordinary abort-races-a-reply path already covered
-     * by "aborts the active worklet transaction while waiting for its commit
-     * acknowledgement".
+     * alone, not from the ordinary abort-races-a-reply path.
      */
     silenceAbortReply?: boolean;
     /**
@@ -144,7 +141,7 @@ type MakePortOptions = {
      * Model a processor that faulted before any load registered on this port:
      * the `error` it posted then reached no listener, so it answers a
      * `beginSampleBank` or a `releaseRetiredBank` by posting that fault again
-     * (levainProcessor.ts `_answerAfterFault`) and nothing else.
+     * and nothing else.
      */
     faultedBeforeLoad?: string;
     /**
@@ -170,12 +167,11 @@ type MakePortOptions = {
 type ChunkTally = { unanswered: number; peak: number };
 
 /**
- * A fake worklet port modelled on `levainProcessor.ts`'s own token bookkeeping
- * (~:178, ~:285-343, ~:513-517): it tracks the one load token it considers
- * pending and only answers a matched `abortSampleBank` — exactly like the
- * real processor's `abortSampleBank` case, which is a no-op once
- * `_bankLoadToken` no longer matches (already committed, or a different
- * load).
+ * A fake worklet port modelled on the processor's own token bookkeeping: it
+ * tracks the one load token it considers pending and only answers a matched
+ * `abortSampleBank` — exactly like the real processor's abort case, which is a
+ * no-op once the load token no longer matches (already committed, or a
+ * different load).
  */
 function makePort(options: MakePortOptions = {}): FakePort {
     const listeners = new Set<(event: MessageEvent<unknown>) => void>();
@@ -684,6 +680,25 @@ describe('loadInstrumentFromManifest', () => {
         }
     });
 
+    it('reports the recordings of the bank it loads', async () => {
+        const onBankSummary = vi.fn();
+
+        await loadInstrumentFromManifest({
+            manifestUrl: '/m.json',
+            buildZoneTables,
+            basePath: '/base',
+            expectedInstrumentId: 'violin-1',
+            nodePort: makePort(),
+            onBankSummary,
+        });
+
+        expect(onBankSummary).toHaveBeenCalledExactlyOnceWith({
+            instrumentId: 'violin-1',
+            recordings: [{ articulationId: 0, rootNote: 60, loKey: 0, hiKey: 127, loVel: 0, hiVel: 127, take: 0 }],
+            recordedSlurs: false,
+        });
+    });
+
     it('builds the zone map for a normal (un-aborted) load', async () => {
         const port = makePort();
 
@@ -792,7 +807,7 @@ describe('loadInstrumentFromManifest', () => {
         const messages = port.postMessage.mock.calls.map(([message]) => message as Record<string, unknown>);
         const uploaded = messages.filter((message) => message.type === 'beginSample');
         // The transition's PCM is a second file the bank would otherwise never
-        // fetch: the zone list only names `a.wav`.
+        // fetch: the zone list only names the main sample.
         expect(uploaded).toHaveLength(2);
         const transitionSampleId = uploaded[1]!.sampleId;
 
@@ -806,6 +821,53 @@ describe('loadInstrumentFromManifest', () => {
             crossfadeOutMs: 80,
         });
         expect(registered[0]).not.toHaveProperty('crossfadeInMs');
+    });
+
+    it('carries a microphone position on a tagged transition and omits it on a shared one', async () => {
+        const port = makePort();
+        const manifest = {
+            ...MANIFEST,
+            legatoTransitions: [
+                {
+                    file: 'slur-room.wav',
+                    interval: 2,
+                    transitionType: 'slurred',
+                    dynamic: 'mf',
+                    crossfadeOutMs: 80,
+                    micId: 0,
+                },
+                {
+                    file: 'slur-shared.wav',
+                    interval: 2,
+                    transitionType: 'slurred',
+                    dynamic: 'mf',
+                    crossfadeOutMs: 80,
+                },
+            ],
+        };
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockResolvedValue({
+                ok: true,
+                status: 200,
+                json: () => Promise.resolve(manifest),
+            })
+        );
+
+        await loadInstrumentFromManifest({
+            manifestUrl: '/m.json',
+            buildZoneTables,
+            basePath: '/base',
+            expectedInstrumentId: 'violin-1',
+            nodePort: port,
+        });
+
+        const registered = port.postMessage.mock.calls
+            .map(([message]) => message as Record<string, unknown>)
+            .filter((message) => message.type === 'addLegatoTransition');
+        expect(registered).toHaveLength(2);
+        expect(registered[0]).toMatchObject({ micId: 0 });
+        expect(registered[1]).not.toHaveProperty('micId');
     });
 
     it('posts no legato transition for a bank that authors none', async () => {
@@ -2291,20 +2353,12 @@ describe('loadInstrumentFromManifest', () => {
             expect(bank?.micPositions).toEqual(['close', 'room']);
         });
 
-        // "abort after commitSampleBank while the fake worklet has not committed;
-        // it answers the abort with sampleBankError → rejects with the abort
-        // reason" is the same scenario the pre-existing
-        // 'aborts the active worklet transaction while waiting for its commit
-        // acknowledgement' test above already covers — its sequence didn't
-        // change, only `makePort`'s abort handling gained the answer that now
-        // drives its rejection.
-
         it.each(['disposed', 'error'] as const)(
             'rejects without a pending promise when the worklet reports %s after the abort',
             async (type) => {
                 // `silenceAbortReply` keeps the port from also answering the
-                // abort itself with `sampleBankError` (that race is already
-                // covered above) — the load must settle only from `type`.
+                // abort itself with `sampleBankError`; the load must settle only
+                // from `type`.
                 const port = makePort({ autoComplete: false, silenceAbortReply: true });
                 const controller = new AbortController();
                 const pending = loadInstrumentFromManifest({

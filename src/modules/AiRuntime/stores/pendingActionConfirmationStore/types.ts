@@ -180,6 +180,10 @@ export type PendingActionConfirmationState = {
 
 export type PendingActionResourceLease = {
     bytes: number;
+    partitionPreparedStems?: (actions: ExecutableRuntimeAction[]) => {
+        kept: PendingActionResourceLease | null;
+        excluded: PendingActionResourceLease | null;
+    } | null;
     prepareForCommit?: (commandBatch?: PendingCommandBatch) => void | Promise<void>;
     protect?: () => void;
     commit?: () => void | Promise<void>;

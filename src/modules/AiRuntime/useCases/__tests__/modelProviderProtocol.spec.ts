@@ -490,8 +490,8 @@ describe('model provider protocol', () => {
         expect(result.schemaVersion).toBe(MODEL_PROVIDER_PROTOCOL_SCHEMA_VERSION);
 
         // createSession's resultForFinish never assigns `remoteDisclosure` on its own result, and
-        // createModelProviderStreamWriter returns that result unchanged; only a caller such as
-        // streamHostedModelText.ts merges the {requestId, categories, retention} shape in afterward.
+        // createModelProviderStreamWriter returns that result unchanged; only a caller such as the
+        // hosted stream path merges the {requestId, categories, retention} shape in afterward.
         const remoteDisclosure = remoteTransmissionDisclosure.issue({
             categories: REMOTE_TEXT_AGENT_DATA_CATEGORIES,
             correlationId: 'correlation-1',

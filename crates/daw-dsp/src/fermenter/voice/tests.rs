@@ -97,8 +97,7 @@ fn render_left(
     out
 }
 
-/// Normalized-autocorrelation pitch estimate, the same probe
-/// `tests/fermenter_karplus_glide.rs` uses: the lag maximizing correlation
+/// Normalized-autocorrelation pitch estimate: the lag maximizing correlation
 /// inside a ±25% window around `expected`.
 fn estimated_frequency(samples: &[f32], expected: f32) -> f32 {
     let min_lag = (SAMPLE_RATE / (expected * 1.25)) as usize;
@@ -165,7 +164,7 @@ fn note_on_clears_expression_so_a_recycled_voice_starts_neutral() {
     assert_eq!(voice.expr_slide, -1.0);
 
     // Voice stealing hands the same struct to a different MIDI note, so a
-    // stale bend would detune an unrelated note (audit MD-2).
+    // stale bend would detune an unrelated note.
     voice.note_on(60, 0, 0.8, note_frequency(60), 48_000.0);
     assert_eq!(voice.expr_bend_semitones, 0.0);
     assert_eq!(voice.expr_pressure, 0.0);
@@ -186,8 +185,6 @@ fn set_expression_clamps_to_the_documented_ranges() {
     assert_eq!(voice.expr_slide, -1.0);
 }
 
-// ── Pitch controls must reach every engine (#3712) ─────────────────────
-//
 // String (3) read `current_freq` and Sampler (6) a rate frozen at note-on,
 // so Coarse/Fine and pitch modulation rendered bit-identically at any
 // setting on those two engines. Every assertion here measures the rendered
@@ -296,8 +293,8 @@ fn sampler_engine_follows_a_bend_on_a_held_note() {
     assert_ratio(after, before, 1.498_307, 0.02, "Sampler held-note bend +7");
 }
 
-/// Engines 0 and 1 always consumed the computed pitch; the fix must not
-/// have moved them. Coarse +12 stays an octave on both.
+/// Positive control: engines 0 and 1 must keep following coarse. Coarse +12
+/// stays an octave on both.
 #[test]
 fn wavetable_and_polyblep_engines_keep_responding_to_coarse() {
     let tables = [
@@ -315,8 +312,6 @@ fn wavetable_and_polyblep_engines_keep_responding_to_coarse() {
     }
 }
 
-// ── FM must render even when a unison count is retained (#3713) ────────
-//
 // The unison bank owns WavetableOsc voices, but the render branch took
 // `has_unison` before it ever looked at the engine — so a patch that was
 // wavetable with Voices 2 and then switched to FM kept rendering the
@@ -438,4 +433,313 @@ fn switching_a_unison_patch_to_fm_still_renders_fm() {
         "fixture: plain FM at one voice must render audible output"
     );
     assert!(peak_delta(&fm_l, &fm_r) == 0.0, "plain FM must render mono");
+}
+
+// Sync and Formant read an oscillator's phase. On several engines that phase
+// belonged to an oscillator the render branch had not ticked, so it stayed at
+// zero for the whole note: Sync became gain*(1 - amount) and Formant became
+// gain*(1 + 0.5*amount). These probes render the audio and compare it with a
+// fresh identical voice whose warp is off.
+
+const WARP_SYNC: u8 = 1;
+const WARP_FORMANT: u8 = 5;
+
+/// Render the measurement window of a fresh voice for one engine and unison
+/// count, with the chosen time-domain warp.
+fn render_warped(engine: u8, unison_voices: usize, warp_mode: u8, warp_amount: f32) -> Vec<f32> {
+    let tables = [
+        Wavetable::sine(),
+        Wavetable::saw(),
+        Wavetable::square(),
+        Wavetable::triangle(),
+    ];
+    let mut voice = sounding_voice(engine, 69);
+    voice.set_unison(unison_voices, 15.0, 0.5);
+    let mod_matrix = ModMatrix::new();
+    let params = VoiceParams {
+        tables: &tables,
+        base_cutoff: 18_000.0,
+        resonance: 0.5,
+        filter_mode: FilterMode::Lowpass,
+        filter_drive: 0.0,
+        filter_keytrack: 0.0,
+        lfo_rate: 0.0,
+        lfo_shape: 0,
+        lfo_filter_amount: 0.0,
+        mod_matrix: &mod_matrix,
+        sample_rate: SAMPLE_RATE,
+        osc_level: 0.8,
+        osc_coarse: 0.0,
+        osc_fine: 0.0,
+        filter_model: 0,
+        mseg_to_filter: 0.0,
+        seq_rate: 4.0,
+        seq_to_pitch: 0.0,
+        per_voice_drive: 0.0,
+        warp_mode,
+        warp_amount,
+        audio_mod_rate: 0.0,
+        audio_mod_depth: 0.0,
+        audio_mod_target: 0,
+        chaos_amount: 0.0,
+        chaos_speed: 1.0,
+    };
+    let mut left = vec![0.0f32; BLOCK];
+    let mut right = vec![0.0f32; BLOCK];
+    let mut out = Vec::with_capacity((WARMUP_BLOCKS + MEASURE_BLOCKS) * BLOCK);
+    for _ in 0..WARMUP_BLOCKS + MEASURE_BLOCKS {
+        left.fill(0.0);
+        right.fill(0.0);
+        voice.render(&mut left, &mut right, &params);
+        out.extend_from_slice(&left);
+    }
+    out
+}
+
+fn warp_rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
+}
+
+fn warp_rms_difference(left: &[f32], right: &[f32]) -> f32 {
+    assert_eq!(left.len(), right.len());
+    (left
+        .iter()
+        .zip(right)
+        .map(|(a, b)| {
+            let difference = a - b;
+            difference * difference
+        })
+        .sum::<f32>()
+        / left.len() as f32)
+        .sqrt()
+}
+
+/// Sync at full amount must still make sound on every engine: with a frozen
+/// phase it is exactly `input * (1 - 1) == 0`. Wavetable and one-voice Analog
+/// are the positive controls that already worked.
+#[test]
+fn time_domain_sync_keeps_sounding_on_every_engine() {
+    let mut silent = Vec::new();
+    for engine in 0..=6 {
+        for unison_voices in [1_usize, 4] {
+            let label = format!("engine {engine}, unison {unison_voices}");
+            let baseline = render_warped(engine, unison_voices, 0, 0.0);
+            let baseline_rms = warp_rms(&baseline[WARMUP_BLOCKS * BLOCK..]);
+            assert!(
+                baseline_rms > 1e-3,
+                "fixture: {label} must sound with warp off; RMS {baseline_rms}"
+            );
+
+            let sync = render_warped(engine, unison_voices, WARP_SYNC, 1.0);
+            let sync_rms = warp_rms(&sync[WARMUP_BLOCKS * BLOCK..]);
+            if sync_rms < baseline_rms * 0.05 {
+                silent.push(format!(
+                    "{label}: Sync RMS {sync_rms:.6} against warp-off RMS {baseline_rms:.6}"
+                ));
+            }
+        }
+    }
+
+    assert!(
+        silent.is_empty(),
+        "Sync at amount 1.0 collapsed to silence, so its phase never moved: {}",
+        silent.join("; ")
+    );
+}
+
+/// Formant at full amount must change the timbre, not merely raise gain. With
+/// a frozen phase at zero it is exactly `input * 1.5`; a moving phase
+/// modulates the input instead. The comparison is rendered audio against the
+/// same voice with warp off, scaled by that frozen-phase gain.
+#[test]
+fn time_domain_formant_changes_the_tone_on_every_engine() {
+    let mut gain_only = Vec::new();
+    for engine in 0..=6 {
+        for unison_voices in [1_usize, 4] {
+            let label = format!("engine {engine}, unison {unison_voices}");
+            let baseline = render_warped(engine, unison_voices, 0, 0.0);
+            let baseline_window = &baseline[WARMUP_BLOCKS * BLOCK..];
+            let baseline_rms = warp_rms(baseline_window);
+            assert!(
+                baseline_rms > 1e-3,
+                "fixture: {label} must sound with warp off; RMS {baseline_rms}"
+            );
+
+            let formant = render_warped(engine, unison_voices, WARP_FORMANT, 1.0);
+            let formant_window = &formant[WARMUP_BLOCKS * BLOCK..];
+            let formant_rms = warp_rms(formant_window);
+            assert!(
+                formant_rms > 1e-4,
+                "fixture: {label} Formant must sound; RMS {formant_rms}"
+            );
+
+            let frozen_phase: Vec<f32> =
+                baseline_window.iter().map(|sample| sample * 1.5).collect();
+            let difference_rms = warp_rms_difference(formant_window, &frozen_phase);
+            if difference_rms < baseline_rms * 0.02 {
+                gain_only.push(format!(
+                    "{label}: difference RMS {difference_rms:.6} against warp-off RMS \
+                     {baseline_rms:.6}"
+                ));
+            }
+        }
+    }
+
+    assert!(
+        gain_only.is_empty(),
+        "Formant at amount 1.0 was only a 1.5x gain, so its phase never moved: {}",
+        gain_only.join("; ")
+    );
+}
+
+// The panel and descriptor draw Resonance over 0.5–20 (Q) and Cutoff over
+// 20 Hz–20 kHz on a logarithmic control. Three model laws ignored the top of
+// that travel: Moog's ladder clamped Q to 4, Diode's clamped it to 1 (so the
+// default of 1 was already its maximum), and Formant mapped cutoff linearly
+// to 5000 Hz, pinning every value above it to "U". These probes render the
+// same note through the voice and require audio to differ at every step of
+// the travel; the models whose laws already used the full span stay in the
+// loop as controls.
+
+/// Render one note through `filter_model` at the given cutoff and resonance.
+fn render_filter(
+    tables: &[Wavetable],
+    filter_model: u8,
+    base_cutoff: f32,
+    resonance: f32,
+    blocks: usize,
+) -> Vec<f32> {
+    let mut voice = sounding_voice(0, 69);
+    let mod_matrix = ModMatrix::new();
+    let params = VoiceParams {
+        tables,
+        base_cutoff,
+        resonance,
+        filter_mode: FilterMode::Lowpass,
+        filter_drive: 0.0,
+        filter_keytrack: 0.0,
+        lfo_rate: 0.0,
+        lfo_shape: 0,
+        lfo_filter_amount: 0.0,
+        mod_matrix: &mod_matrix,
+        sample_rate: SAMPLE_RATE,
+        osc_level: 0.8,
+        osc_coarse: 0.0,
+        osc_fine: 0.0,
+        filter_model,
+        mseg_to_filter: 0.0,
+        seq_rate: 4.0,
+        seq_to_pitch: 0.0,
+        per_voice_drive: 0.0,
+        warp_mode: 0,
+        warp_amount: 0.0,
+        audio_mod_rate: 0.0,
+        audio_mod_depth: 0.0,
+        audio_mod_target: 0,
+        chaos_amount: 0.0,
+        chaos_speed: 1.0,
+    };
+    let mut left = vec![0.0f32; BLOCK];
+    let mut right = vec![0.0f32; BLOCK];
+    let mut out = Vec::with_capacity(blocks * BLOCK);
+    for _ in 0..blocks {
+        left.fill(0.0);
+        right.fill(0.0);
+        voice.render(&mut left, &mut right, &params);
+        out.extend_from_slice(&left);
+    }
+    out
+}
+
+#[test]
+fn filter_knob_travel_resonance_stays_live_through_the_whole_travel() {
+    let tables = [
+        Wavetable::sine(),
+        Wavetable::saw(),
+        Wavetable::square(),
+        Wavetable::triangle(),
+    ];
+    const FILTER_MODELS: [&str; 6] = ["SVF", "Moog", "Diode", "Formant", "MS-20", "SEM"];
+    let blocks = WARMUP_BLOCKS + MEASURE_BLOCKS;
+
+    for (model, name) in FILTER_MODELS.iter().enumerate() {
+        let levels = [0.5_f32, 1.0, 4.0, 10.0, 20.0];
+        let renders: Vec<Vec<f32>> = levels
+            .iter()
+            .map(|resonance| render_filter(&tables, model as u8, 1_000.0, *resonance, blocks))
+            .collect();
+        for (index, pair) in renders.windows(2).enumerate() {
+            let delta = peak_delta(&pair[0], &pair[1]);
+            assert!(
+                delta > 1e-4,
+                "{name}: Resonance {} and {} must sound different, peak delta {delta}",
+                levels[index],
+                levels[index + 1]
+            );
+        }
+    }
+}
+
+#[test]
+fn filter_knob_travel_formant_cutoff_stays_live_across_the_span() {
+    let tables = [
+        Wavetable::sine(),
+        Wavetable::saw(),
+        Wavetable::square(),
+        Wavetable::triangle(),
+    ];
+    let blocks = WARMUP_BLOCKS + MEASURE_BLOCKS;
+    let cutoffs = [
+        20.0_f32,
+        200.0,
+        (20.0_f32 * 20_000.0).sqrt(),
+        2_000.0,
+        5_000.0,
+        10_000.0,
+        20_000.0,
+    ];
+    let renders: Vec<Vec<f32>> = cutoffs
+        .iter()
+        .map(|cutoff| render_filter(&tables, 3, *cutoff, 1.0, blocks))
+        .collect();
+
+    for (index, pair) in renders.windows(2).enumerate() {
+        let delta = peak_delta(&pair[0], &pair[1]);
+        assert!(
+            delta > 1e-4,
+            "Formant: Cutoff {} Hz and {} Hz must sound different, peak delta {delta}",
+            cutoffs[index],
+            cutoffs[index + 1]
+        );
+    }
+}
+
+#[test]
+fn filter_knob_travel_default_and_top_resonance_stay_audible() {
+    let tables = [
+        Wavetable::sine(),
+        Wavetable::saw(),
+        Wavetable::square(),
+        Wavetable::triangle(),
+    ];
+    const FILTER_MODELS: [&str; 6] = ["SVF", "Moog", "Diode", "Formant", "MS-20", "SEM"];
+    let blocks = WARMUP_BLOCKS + MEASURE_BLOCKS;
+
+    for (model, name) in FILTER_MODELS.iter().enumerate() {
+        for resonance in [1.0_f32, 20.0] {
+            let rendered = render_filter(&tables, model as u8, 1_000.0, resonance, blocks);
+            let window = &rendered[WARMUP_BLOCKS * BLOCK..];
+            let rms = (window.iter().map(|sample| sample * sample).sum::<f32>()
+                / window.len() as f32)
+                .sqrt();
+            assert!(
+                window.iter().all(|sample| sample.is_finite()),
+                "{name}: Resonance {resonance} produced a non-finite sample"
+            );
+            assert!(
+                rms > 1e-3,
+                "{name}: Resonance {resonance} fell silent; RMS {rms}"
+            );
+        }
+    }
 }

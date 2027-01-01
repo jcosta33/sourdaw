@@ -14,13 +14,14 @@ description: >-
 
 ## Purpose
 
-A green test is evidence only when it would have gone red had the subject broken. This skill covers what a test asserts, what it waits on, what it doubles, and how its run is read. File placement, import paths, and mock-seam mechanics belong to [testing-file-layout](../testing-file-layout/SKILL.md).
+A green test is evidence only when it would have gone red had the subject broken. This skill covers what a test asserts, what it waits on, what it doubles, and how its run is read. File placement, import paths, and mock-seam mechanics belong to the testing-file-layout skill.
 
 ## Core rules
 
 ### 1. A test must fail when its subject breaks
 
-Name the mutation that turns the case red: revert the behavioural hunk or apply one targeted change, then run the named spec. A case that stays green under that mutation observes nothing.
+Name the mutation that turns the case red: revert the behavioural hunk or apply one targeted change,
+then push so PR CI runs the named spec. A case that stays green under that mutation observes nothing.
 
 **Why:** a pass alone does not establish that the test observes its claim.
 
@@ -46,7 +47,7 @@ A UI case never wraps its body in `if (await locator.isVisible().catch(() => fal
 
 Choose inputs that a plausible wrong implementation fails. Use unsorted distinct values for an order statistic, unequal frame counts for an accumulation, and competing rows for a carry or tolerance rule. Include the cases that must stay rejected when loosening a validator.
 
-For code-level tests, draw fixtures from the module's shared dummy factory in `src/modules/<Module>/__tests__/` where one exists, not from a shipped device, preset, project or other feature data unless that feature is the subject. Listening-test scenarios are exempt: they use their sole template fixture.
+For code-level tests, draw fixtures from the owning module's shared dummy factory in its module-root `__tests__` where one exists, not from a shipped device, preset, project or other feature data unless that feature is the subject. Listening-test scenarios are exempt: they use their sole template fixture.
 
 **Why:** sorted, equal or lone inputs let the wrong algorithm return the same answer; a product fixture drawn from a shipped feature couples the case to content the subject does not own.
 
@@ -58,7 +59,13 @@ Replace hardware, OS I/O, hosted services, the desktop bridge and an injectable'
 
 ### 7. Reproduce a defect with a red test before the fix
 
-For a behavior change or bug fix, write or update the focused test before changing production code. Run it and observe it fail on the intended assertion. Make the production change, rerun the same test, and observe it pass. Paste both outputs with the verification evidence.
+For a behavior change or bug fix, write or update the focused test before changing production code.
+State the intended failing assertion and the hosted job that is expected to execute it. PR CI's
+affected-unit job observes only the specs its affected-unit selection contract picks; script specs
+outside that affected-unit population are generally covered by scheduled Nightly or another
+explicitly selected hosted job. Do not claim that PR CI observed a fail or pass unless the relevant
+hosted run actually selected and executed the spec. Cite the observed run, assertion result and any
+selection or coverage limits; if no qualifying hosted run exists yet, say so.
 
 Correct invalid tests and surface any defects they expose. Never change production solely to satisfy a bad test. Rule 1 probes the case's failure sensitivity during review.
 
@@ -68,28 +75,29 @@ For transport, scheduling and automation, assert frame or sample positions and p
 
 **Why:** wall-clock time varies by machine; the sample on which a change takes effect is the contract.
 
-### 9. Run through the wrapper and the guard
+### 9. Run through the CI wrapper
 
-Maintained E2E lives in `tests/e2e/`, asserts user-visible outcomes, and runs with one Playwright worker (`playwright.config.ts`). Commands:
+Maintained E2E lives in the end-to-end test folder, asserts user-visible outcomes, and runs with one Playwright worker (set in the Playwright config). Execution:
 
-```bash
-pnpm guard --profile focused -- pnpm test:run <spec>
-pnpm guard --profile broad -- pnpm test:e2e <spec>
-```
+PR CI runs unit probes through `pnpm test:run` and the bounded affected-unit job, and Nightly runs
+the complete unit suite and end-to-end shards. Every maintained configuration uses the wrapper,
+never bare Vitest run.
 
-Use `pnpm test:run` for every probe, never bare `vitest run`.
+**Why:** the Vitest zero-test guard fails a run that collected no case or executed no assertion; bare Vitest exits zero.
 
-**Why:** `scripts/runVitestZeroTestGuard.ts` fails a run that collected no case or executed no assertion; bare Vitest exits zero.
-
-**Enforced by:** `pnpm test:run`, `pnpm guard` and `playwright.config.ts`.
+**Enforced by:** `pnpm test:run` and the Playwright config.
 
 ### 10. A check can pass without observing
 
-Read what the run executed, not its exit code. A `cargo test <filter>` that matches nothing exits 0, so check the `running N tests` line. Never grep linter output to decide pass or fail; use the exit code. Under `set -o pipefail`, `grep -q` can fail a healthy producer on SIGPIPE; capture first, then match. `pnpm guard` prints no child output on success, so add `--show-output` and require the tool's own summary (`Test Files`, `Tests`, `test result:`).
+Read what the CI run executed, not its exit code. A `cargo test <filter>` that matches nothing exits
+0, so check the `running N tests` line in the job log. Never grep linter output to decide pass or
+fail; use the exit code. Under `set -o pipefail`, `grep -q` can fail a healthy producer on SIGPIPE;
+capture first, then match. Read the tool's own summary (`Test Files`, `Tests`, `test result:`) in
+the job log.
 
 **Why:** each of these reports green while observing nothing.
 
-**Enforced by:** `scripts/runVitestZeroTestGuard.ts` (Vitest only; does not catch zero-test `cargo test` filters, shell pipelines, or grepped linter output).
+**Enforced by:** the Vitest zero-test guard (Vitest only; does not catch zero-test `cargo test` filters, shell pipelines, or grepped linter output).
 
 ### 11. Prefix-dependent inverses need real grouped replay
 
@@ -111,6 +119,6 @@ A test reporter or diagnostic harness must write bounded failure details (error 
 
 ### 14. Compose whole-case deadlines from sequential child timeouts and reject child errors
 
-When a test spawns sequential child processes with per-child timeouts, enumerate every child call and compute the outer case deadline from the sum of those child timeouts plus fixture and cleanup headroom — never a smaller arbitrary wall-clock constant. Verify the composed deadline also fits inside any outer guard or job timeout. Assert each child returned no spawn or timeout error (`result.error === undefined`) before checking exit status or output; lowering the child timeout to `1` ms must fail that assertion rather than pass or fail only downstream. Raising a parent deadline never excuses swallowing a child error.
+When a test spawns sequential child processes with per-child timeouts, enumerate every child call and compute the outer case deadline from the sum of those child timeouts plus fixture and cleanup headroom — never a smaller arbitrary wall-clock constant. Verify the composed deadline also fits inside the job timeout. Assert each child returned no spawn or timeout error (`result.error === undefined`) before checking exit status or output; lowering the child timeout to `1` ms must fail that assertion rather than pass or fail only downstream. Raising a parent deadline never excuses swallowing a child error.
 
 **Why:** an outer deadline shorter than the sum of valid child timeouts aborts slow-but-healthy runs without naming the child cause, while checking only exit status or stdout can mask spawn and timeout errors.

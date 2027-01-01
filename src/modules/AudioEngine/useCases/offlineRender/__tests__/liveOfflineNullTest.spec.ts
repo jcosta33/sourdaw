@@ -1,30 +1,17 @@
 /**
- * ═══════════════════════════════════════════════════════════════════════════
- *  Live / offline null test — SPEC-render-parity-instrumentation AC-1
- * ═══════════════════════════════════════════════════════════════════════════
- *
- *  BUDGET: residual peak ≤ −90 dBFS.
- *  Anything above −60 dBFS is a defect, not tolerance.
- *
- * ── Why those two numbers ─────────────────────────────────────────────────
+ * Live / offline null test — residual peak no higher than −90 dBFS; anything
+ * above −60 dBFS is a defect, not tolerance.
  *
  * −90 dBFS is round-off. Both legs run the same arithmetic on `Float32Array`
  * storage, so a residual can only come from operations being *ordered*
- * differently — a gain folded before a clamp instead of after, a summing node
- * inserted on one side. f32 carries ~24 significant bits, so accumulated
- * round-off over a chain of this depth stays comfortably under −120 dBFS; −90
- * is 30 dB of headroom over that and still 3 dB below the noise floor of a
- * 16-bit master. A residual above it is a level, a law or a topology that
+ * differently. A residual above it is a level, a law or a topology that
  * differs, not arithmetic.
  *
- * −60 dBFS is audible. It is roughly the noise floor of a cassette, and a
- * residual at that level in a bounce is a difference a listener can hear on a
- * quiet passage. There is no device for which "the export differs from playback
- * by an audible amount" is acceptable, so the budget is never widened to admit
- * one. **If a device cannot meet this, that is the finding.** Report it; do not
- * raise the number, do not add a per-device tolerance table, and do not narrow
- * the measured region to exclude where it fails. Every one of those turns an
- * instrument into decoration, which is what ADR 0015 exists to stop.
+ * −60 dBFS is audible. There is no device for which "the export differs from
+ * playback by an audible amount" is acceptable, so the budget is never widened
+ * to admit one. **If a device cannot meet this, that is the finding.** Report
+ * it; do not raise the number, do not add a per-device tolerance table, and do
+ * not narrow the measured region to exclude where it fails.
  *
  * ── What is measured ──────────────────────────────────────────────────────
  *
@@ -32,29 +19,15 @@
  *
  *   live     `new TrackNode(...)` — the class `createWebAudioEngine` builds a
  *            channel strip with — plus the real live writers a user's mixer
- *            moves reach: `addDevice`, `updateParam`, `updateBypass`,
- *            `setGain`, `setPan`, `setMute`.
+ *            moves reach: `addDevice`, `updateParam`, `updateBypass`, `setGain`,
+ *            `setPan`, `setMute`.
  *   offline  `createOfflineTrackStrip(...)` — what an export builds, through
  *            the real `buildDeviceChain` and the real device registry.
  *
- * Neither is stubbed. That is the whole point of the file: the existing
- * live/offline parity specs stub one side and compare call shapes, so
- * `toasterLiveOfflineParity.spec.ts` never constructs a live strip at all and a
- * projection that is wrong but self-consistent passes it. This subtracts audio.
- *
- * It does **not** replace that spec, and AC-1's word "replaces" should be read
- * as an ambition rather than a description. `toasterLiveOfflineParity.spec.ts`
- * still exists and still stubs `getTrackStrip`, and deleting it now would remove
- * the only coverage Toaster's projection has — for the reason in the scope note
- * below, this file cannot yet take it over.
- *
- * Web Audio itself is modelled — see `nullTestRenderHarness.ts` for exactly
- * what that model does and does not cover, and why the model cancels out of a
- * subtraction where both legs run through it.
+ * Neither is stubbed. A projection that is wrong but self-consistent passes a
+ * call-shape check; this subtracts audio.
  *
  * ── How much of "two independent implementations" this really is ──────────
- *
- * Two different answers, and conflating them overstates the result:
  *
  * **The strip is two implementations.** `TrackNode`'s constructor and
  * `createOfflineTrackStrip` are separately-written node graphs with different
@@ -66,93 +39,79 @@
  * `createOfflineDeviceNode` — the same function `createWebAudioDevice` calls —
  * and `createFilter`, `createGainDevice`, `createEq` and `createDistortion` all
  * ignore the `device` argument that distinguishes the two call sites. What
- * genuinely differs is (a) chain topology, which `rebuildChain` and
- * `buildDeviceChain` build independently, and (b) whether `applyParams` is
- * called on the offline side at all. The batch-versus-per-parameter difference
- * noted at `renderLive` can only produce a divergence for an applier with
- * cross-parameter coupling, and none of the four has any. Do not cite a green
- * device-chain null as evidence that two device builders agree; cite it as
- * evidence that the topology agrees and the parameters arrive.
+ * genuinely differs is chain topology, which `rebuildChain` and
+ * `buildDeviceChain` build independently. The live leg applies parameters one at
+ * a time and the offline leg hands `applyParams` the whole record, but that
+ * batch-versus-per-parameter difference can only produce a divergence for an
+ * applier with cross-parameter coupling; none of the four fixtured devices has
+ * any. Do not cite a green device-chain null as evidence that two device
+ * builders agree; cite it as evidence that the topology agrees and the
+ * parameters arrive.
  *
  * ── What this instrument does not cover ───────────────────────────────────
  *
- * Written down because a green file this size invites over-trust. None of the
- * following is measured here, and a claim about any of it needs another
- * instrument:
+ * A green file this size invites over-trust. None of the following is measured
+ * here, and a claim about any of it needs another instrument:
  *
  *   - **Four of the nineteen builtin device types** are fixtured — gain, filter,
- *     EQ and distortion, the ones whose nodes this harness models. The other
- *     fifteen need a compressor, delay line, convolver or oscillator first, and
- *     **no wasm device is fixtured at all** (Fermenter, Toaster, Levain, Grand
- *     Boule, Grinder, Gluten, Proof, Bacteria, Knead, Crumbs). The devices whose
- *     live/offline divergence motivated this phase are all in that second group.
+ *     EQ and distortion, the ones whose nodes the test's Web Audio harness
+ *     models. The other fifteen need a compressor, delay line, convolver or
+ *     oscillator first, and **no wasm device is fixtured at all**. The devices
+ *     whose live/offline divergence motivated this work are all in that second
+ *     group.
  *   - **The path an automated parameter takes between two writes.** The fader
- *     fixtures at the foot of this file measure where a `ramp-to`, `smoothed`
- *     or `hold` sequence comes to *rest*, which is what a bounce of a settled
- *     mixer owes. A lane gliding across a render is a different property, with
- *     its own specs (`automationScheduling`, `offlineVcaGainParity`) — the one
+ *     fixtures below measure where a `ramp-to`, `smoothed` or
+ *     `hold` sequence comes to *rest*, which is what a bounce of a settled mixer
+ *     owes. A lane gliding across a render is a different property; the one
  *     exception is a clip's fade envelope, which is walked because a fade is a
  *     shape rather than a resting value.
  *   - **How live automation reaches the native engine.** Every write in this
  *     file is placed by an offline render, which bakes the whole pass into one
- *     batch. The live session instead feeds the engine's eight-slot queue a
- *     window at a time off the transport clock, and that delivery — the
- *     window, the cursor, the loop seam, a refused batch — is measured in
- *     `livePlayback/__tests__/nativeLiveAutomationWriter.spec.ts` and against
- *     this same export in `renderOfflineNativeParity.spec.ts`.
+ *     batch. The live session instead feeds the engine an eight-slot queue a
+ *     window at a time off the transport clock, and that delivery — the window,
+ *     the cursor, the loop seam, a refused batch — is not measured here.
  *   - **VCA multipliers, `honorMuted` and `contributesAudio`.** Every fixture
  *     here is built with the mixdown's settings.
- *   - **Live mute parity.** `renderLive` calls `setMute`, but every
- *     live/offline fixture keeps `muted: false` — the live gate never closes,
- *     so a live mute law gating the wrong node would pass this file. The one
- *     muted fixture runs contract-vs-reference, where both legs bake mute
- *     through the same `createOfflineTrackStrip` code and cannot see it
- *     either. Pinning it needs a keeper strip on the live leg first.
+ *   - **Live mute parity.** `renderLive` calls `setMute`, but every live/offline
+ *     fixture keeps `muted: false` — the live gate never closes, so a live mute
+ *     law gating the wrong node would pass these tests. The one muted fixture runs
+ *     contract-vs-reference, where both legs bake mute through the same
+ *     `createOfflineTrackStrip` code and cannot see it either.
  *   - **The master chain and adjustment layers.** The most a fixture routes is
  *     three strips and a send into one master gain.
  *   - **Note timing, comping and render tails.** One audio clip with its two
- *     user fades is fixtured, and one looped clip covers a non-final
- *     iteration's unfaded seam; nothing MIDI is.
- *     `offlineNoteScheduleTiming.spec.ts` covers the note path.
- *   - **Stretch beyond one constant rate.** A half-speed clip is fixtured,
- *     once whole and once looped, so the seam's destination-vs-source duration
- *     law is measured in both the masked and the unmasked direction; a rate
- *     that *changes* across a render is not, and neither is a stretched clip
- *     whose material runs out under it.
+ *     user fades is fixtured, and one looped clip covers a non-final iteration's
+ *     unfaded seam; nothing MIDI is.
+ *   - **Stretch beyond one constant rate.** A half-speed clip is fixtured, once
+ *     whole and once looped; a rate that *changes* across a render is not, and
+ *     neither is a stretched clip whose material runs out under it.
  *
  * ── Fixture constraints ───────────────────────────────────────────────────
  *
  * **No Yeast.** Its generators phase-lock to the first block they see, so two
  * renders of one project differ for reasons unrelated to anything under test.
- * A null test that is nondeterministic for a known unrelated reason is worse
- * than no null test. The one-clock work that fixes it is a later phase; until
- * it lands, Yeast stays out of every fixture here.
  *
- * **Deterministic devices only.** The fixture chain is builtin Web Audio
- * devices whose output is a pure function of their parameters. Devices with an
- * internal LFO, a delay line or a WASM engine are not fixtured here — not
- * because they are exempt, but because the harness models no node for them and
- * refuses to build one rather than silently rendering them as pass-throughs.
- * Extending this to them means extending the harness first.
+ * **Deterministic devices only.** The fixture chain is builtin Web Audio devices
+ * whose output is a pure function of their parameters. Devices with an internal
+ * LFO, a delay line or a WASM engine are not fixtured here — not because they
+ * are exempt, but because the harness models no node for them and refuses to
+ * build one rather than silently rendering them as pass-throughs. Extending this
+ * to them means extending the harness first.
  *
  * ── The backend axis ──────────────────────────────────────────────────────
  *
  * The two legs above vary *which construction path* built the graph, with one
  * renderer underneath. The third leg varies the renderer: it nulls backend A
- * against backend B over the same fixture table, so that when the Rust engine
- * becomes the desktop backend the question "does the native render sound like
- * the web render?" is asked by an instrument that already exists and is already
- * known to be sharp, rather than by one written after the fact to fit whatever
- * the new backend happens to produce.
+ * against backend B over the same fixture table, so the question "does the
+ * native render sound like the web render?" is asked by an instrument that
+ * already exists and is already known to be sharp.
  *
- * Two occupants sit in the backend B slot, and they answer different questions.
- *
- * A **stand-in** reaches the same renderer through the seam, and its teeth are
- * the perturbed half: it is handed divergences of the exact magnitudes the
- * sharpness probes below already prove visible, and the leg is required to go
- * **red**. A comparison harness that cannot fail is decoration. Both states are
- * asserted — perturbed reds, and the same fixture through an agreeing stand-in
- * nulls.
+ * Two occupants sit in the backend B slot, answering different questions. A
+ * **stand-in** reaches the same renderer through the seam, and its teeth are the
+ * perturbed half: it is handed divergences of the exact magnitudes the sharpness
+ * probes already prove visible, and the leg is required to go **red**. Both
+ * states are asserted — perturbed reds, and the same fixture through an agreeing
+ * stand-in nulls.
  *
  * The **contract-backed backend** is the offline renderer behind
  * `AudioGraphBackend`, the seam the native engine will implement. It is not an
@@ -201,9 +160,9 @@ import {
 const SAMPLE_RATE = 48_000;
 const RENDER_FRAMES = 24_000;
 
-/** SPEC-render-parity-instrumentation AC-1. Do not raise. */
+/** The residual budget. Do not raise. */
 const RESIDUAL_BUDGET_DBFS = -90;
-/** Above this a residual is audible. AC-1 calls it a defect, not tolerance. */
+/** Above this a residual is audible. It is a defect, not tolerance. */
 const RESIDUAL_DEFECT_DBFS = -60;
 /** The one track every leg builds. */
 const FIXTURE_TRACK_ID = 'track-1';
@@ -347,9 +306,9 @@ function scaleBuffer(buffer: RenderedBuffer, scale: number): RenderedBuffer {
  * any device built, so a signal-level pin passes happily on a fixture whose
  * `type` is a typo: the device is absent from *both* graphs, the two silences
  * of it agree, and the null comes back `-Infinity`. Live drops an unrecognised
- * type by returning bare from `addDevice` (`TrackNode.ts:663-665`) and offline
- * drops it through `buildDeviceChain`'s catch-and-`continue`, so nothing else
- * in either runtime will complain.
+ * type by returning bare from `addDevice` and offline drops it through
+ * `buildDeviceChain`'s catch-and-`continue`, so nothing else in either runtime
+ * will complain.
  */
 function assertDevicesBuilt(input: { leg: string; expected: string[]; built: string[] }): void {
     const missing = input.expected.filter((id) => !input.built.includes(id));
@@ -368,8 +327,8 @@ function assertDevicesBuilt(input: { leg: string; expected: string[]; built: str
  * is how they arrive live — `WebAudioEngine.updateDeviceParam` forwards a single
  * `(deviceId, paramId, value)` per store change. The offline leg hands
  * `applyParams` the whole `parameterValues` record at construction. Those are
- * two different call patterns into the same appliers; see the scope note in the
- * file header for how little that can diverge by for the fixtured devices.
+ * two different call patterns into the same appliers, and for the fixtured
+ * devices they can diverge very little.
  */
 async function renderLive(fixture: TrackFixture, options: RenderOptions = {}): Promise<LegRender> {
     const context = newContext();
@@ -401,8 +360,8 @@ async function renderLive(fixture: TrackFixture, options: RenderOptions = {}): P
     trackNode.setPan(fixture.pan);
     trackNode.setMute(fixture.muted);
 
-    // `updateBypass` coalesces its rebuild into a microtask (TrackNode §88.3);
-    // rendering before it runs would measure the pre-bypass graph.
+    // `updateBypass` coalesces its rebuild into a microtask; rendering before it
+    // runs would measure the pre-bypass graph.
     await Promise.resolve();
     await Promise.resolve();
 
@@ -474,9 +433,9 @@ async function nullTestFixture(fixture: TrackFixture): Promise<NullTestResult> {
 }
 
 /**
- * Every assertion in this file goes through here so no fixture can pass by
- * being silent on both sides, and so a failure reports the number rather than
- * just the verdict.
+ * Every assertion here goes through this helper so no fixture can pass by being
+ * silent on both sides, and so a failure reports the number rather than just the
+ * verdict.
  */
 function expectNull(result: NullTestResult): void {
     expect(result.signalPeakDbfs).toBeGreaterThan(-40);
@@ -492,14 +451,13 @@ const BASE_TRACK: TrackFixture = { name: 'Fixture', gain: 0.8, pan: 0, muted: fa
 /**
  * The fixture device population, in one place.
  *
- * Every device any test in this file renders comes from here, and the coverage
+ * Every device any test here renders comes from here, and the coverage
  * guards below enumerate *this table* rather than a list written beside them.
- * That is ADR 0015 rule 2 turned on the harness's own coverage check: a census
- * whose population and whose expectation come from two different places tests
- * nothing, and a list of four device names sitting next to six `it`s that build
- * their own fixtures inline is exactly that. Adding an entry here forces it
- * through the audibility and homogeneity guards; adding a device anywhere else
- * is what the guards are meant to make impossible.
+ * A census whose population and whose expectation come from two different
+ * places tests nothing, and a list of four device names sitting next to six
+ * `it`s that build their own fixtures inline is exactly that. Adding an entry
+ * here forces it through the audibility and homogeneity guards; adding a device
+ * anywhere else is what the guards are meant to make impossible.
  *
  * Parameter values are deliberately away from every factory default, so a chain
  * built from a constructor's own state instead of the project's cannot null.
@@ -540,18 +498,12 @@ const FIXTURE_DEVICE_ENTRIES = Object.entries(FIXTURE_DEVICES);
 /**
  * The strip and chain configurations rendered by more than one leg.
  *
- * These were literals inside the tests below until the backend leg started
- * sweeping the same population, and two hand-maintained copies of a fixture is
- * the same defect the `FIXTURE_DEVICES` comment above describes: they drift on
- * the first edit, nothing goes red, and the backend leg's "same population, one
- * axis changed" attribution quietly stops being true. One definition, two
- * consumers.
+ * Two hand-maintained copies of a fixture drift on the first edit, nothing goes
+ * red, and the backend leg's "same population, one axis changed" attribution
+ * quietly stops being true. One definition, two consumers.
  *
- * The extraction is mechanical and nothing else moved. Every assertion, every
- * budget and every comment in the legs below is where it was; only the fixture
- * expression each test passes changed, from a literal to the name of that same
- * literal. Nothing mutates these objects — the perturbed backend leg copies
- * before it changes anything — so sharing them cannot couple two legs' results.
+ * Nothing mutates these objects — the perturbed backend leg copies before it
+ * changes anything — so sharing them cannot couple two legs' results.
  */
 const SHARED_FIXTURES = {
     unityStrip: { ...BASE_TRACK, gain: 1 },
@@ -588,7 +540,7 @@ describe('live/offline null test — the strip itself', () => {
     });
 
     it('nulls a strip whose stored gain sits above the fader ceiling', async () => {
-        // FX-7: live clamps in `TrackNode.setGain`, offline in
+        // Live clamps in `TrackNode.setGain`, offline in
         // `createOfflineTrackStrip`. A project carrying gain above +6 dB — importers and
         // older files do — is where the two laws can part.
         expectNull(await nullTestFixture(SHARED_FIXTURES.faderAboveCeiling));
@@ -621,27 +573,26 @@ describe('live/offline null test — deterministic device chains', () => {
 
 describe('live/offline null test — the instrument can fail', () => {
     /**
-     * ADR 0015 rule 1: a guard ships with the mutation that reds it, and rule 2
-     * wants that mutation committed rather than run once.
+     * A guard ships with the mutation that reds it, and that mutation is
+     * committed rather than run once.
      *
      * The break is chosen to be *representative*, not convenient. A hand-injected
      * DC offset would prove only that subtraction works. What is injected here is
-     * the symptom this whole phase exists to find: **the offline path rendering a
+     * the symptom this instrument exists to find: **the offline path rendering a
      * device from its constructor's own defaults instead of from the project's
      * stored configuration** — the symptom the Toaster export had when it
      * rendered `ToasterEngine::new`'s kit rather than the user's pads, and the
      * Levain export had when it built an engine with no sample zones.
      *
      * **The seam is not the same seam, and the difference matters.** The
-     * Toaster/Levain defects live at the wasm registry split — live through
-     * `engine/wasmDeviceRegistry.ts`, offline through
-     * `nativeDspDeviceFactories.ts`, the "two registries, not one builder with a
-     * flag" `buildDeviceChain.ts:227` names. On the builtin path there is no
-     * second registry, so that bug class structurally cannot occur where this
-     * break is injected. What is demonstrated is that the instrument detects the
-     * symptom at realistic magnitude, not that it is watching the seam the
-     * original defects came through. Watching that seam needs wasm devices in the
-     * fixture set, which needs a harness that can run them.
+     * Toaster/Levain defects live at the wasm registry split — live through one
+     * registry, offline through another, not one builder with a flag. On the
+     * builtin path there is no second registry, so that bug class structurally
+     * cannot occur where this break is injected. What is demonstrated is that
+     * the instrument detects the symptom at realistic magnitude, not that it is
+     * watching the seam the original defects came through. Watching that seam
+     * needs wasm devices in the fixture set, which needs a harness that can run
+     * them.
      *
      * The mutation: `WebAudioDeviceStrategy.createWebAudioDevice` — reached only
      * by the offline registry — stops applying `device.parameterValues`. The
@@ -709,7 +660,7 @@ describe('live/offline null test — the instrument can fail', () => {
         // Both legs carry real signal, so the residual is a divergence and not
         // one side having gone silent.
         expect(result.signalPeakDbfs).toBeGreaterThan(-40);
-        // The two claims AC-1 separates: it breaks the budget, and it breaks it
+        // The two claims this test separates: it breaks the budget, and it breaks it
         // by an amount a listener would hear. Measured at −9.97 dBFS against a
         // −11.40 dBFS signal — the difference is louder than the programme.
         expect(result.residualPeakDbfs).toBeGreaterThan(RESIDUAL_BUDGET_DBFS);
@@ -744,9 +695,9 @@ describe('live/offline null test — the instrument can fail', () => {
     });
 
     /**
-     * The presence pin proper (F3): a device type *neither* runtime recognises.
+     * The presence pin proper: a device type *neither* runtime recognises.
      * Live returns bare from `addDevice` when no factory and no wasm descriptor
-     * claims the type (`TrackNode.ts:663-665`); offline degrades it away. A
+     * claims the type; offline degrades it away. A
      * signal-level pin cannot see this, because the strip still carries the
      * fixture at roughly −11 dBFS either way — measured `residual -Infinity,
      * signal -11.06 dBFS`, fully green. Only asserting the device is *present*
@@ -764,8 +715,8 @@ describe('live/offline null test — the instrument can fail', () => {
      * `connect()` models one argument and one kind of destination. Both refusals
      * matter because the silent alternatives are indistinguishable from correct
      * audio: an indexed connect would collapse onto input 0, and a connect to an
-     * `AudioParam` would create no edge. Production does both —
-     * `connectOfflineSidechainRoutes.ts:70` connects to input 1.
+     * `AudioParam` would create no edge. Production does both: a sidechain route
+     * connects to input 1.
      */
     it('refuses the connect forms it does not model', () => {
         const context = newContext();
@@ -777,8 +728,8 @@ describe('live/offline null test — the instrument can fail', () => {
     });
 
     /**
-     * The harness's other failure mode is the one ADR 0015 rule 4 warns about:
-     * a null against two silent buffers. `expectNull` pins the signal for
+     * The harness's other failure mode: a null against two silent buffers.
+     * `expectNull` pins the signal for
      * exactly that reason, and this proves the pin is load-bearing rather than
      * ornamental.
      */
@@ -799,10 +750,10 @@ describe('live/offline null test — the instrument can fail', () => {
 describe('live/offline null test — the instrument is sharp enough to matter', () => {
     /**
      * A null test is only as good as the resolution of the thing measuring it,
-     * and every clean assertion in this file would stay green if the harness
+     * and every clean assertion here would stay green if the harness
      * quietly went blind — a `BiquadFilterNode` degraded to a pass-through
      * nulls perfectly against another pass-through. These probes are the
-     * presence pin for the instrument itself (ADR 0015 rule 4): they inject a
+     * presence pin for the instrument itself: they inject a
      * divergence of known, deliberately tiny size and require the budget to
      * catch it. They red if the harness stops modelling the node, if a
      * parameter stops reaching it, or if someone widens the budget.
@@ -814,8 +765,8 @@ describe('live/offline null test — the instrument is sharp enough to matter', 
         const offline = await renderOffline({ ...BASE_TRACK, gain: 0.501 });
         const result = nullTest({ a: live.buffer, b: offline.buffer });
 
-        // Measured −69.1 dBFS: over the budget, and still 9 dB below the point
-        // AC-1 calls audible. The budget catches divergences nobody could hear.
+        // Measured −69.1 dBFS: over the budget, and still 9 dB below the audible
+        // line. The budget catches divergences nobody could hear.
         expect(result.residualPeakDbfs).toBeGreaterThan(RESIDUAL_BUDGET_DBFS);
         expect(result.residualPeakDbfs).toBeLessThan(RESIDUAL_DEFECT_DBFS);
     });
@@ -876,7 +827,7 @@ describe('live/offline null test — the instrument is sharp enough to matter', 
      * distortion fixture's distance from a bare strip only falls from −0.94
      * dBFS to −16.37 dBFS — comfortably past the −25 threshold. So the guard
      * stays green while the only non-linear node in the harness does nothing,
-     * and every device the file covers collapses to filters and multiplies.
+     * and every device the harness covers collapses to filters and multiplies.
      *
      * Homogeneity is the property that separates them. A chain of gains,
      * biquads and panners is linear, so scaling the input scales the output
@@ -917,10 +868,10 @@ describe('live/offline null test — the instrument is sharp enough to matter', 
 
 describe('live/offline null test — determinism', () => {
     /**
-     * Survey stop condition 1: if a fixture is not reproducible run to run, the
-     * "prove parity by null test" premise of this phase fails and needs
-     * replacing. This is the check that would catch it, and it is why Yeast is
-     * excluded from the fixture set rather than merely untested.
+     * If a fixture is not reproducible run to run, the "prove parity by null
+     * test" premise fails and needs replacing. This is the check that would
+     * catch it, and it is why Yeast is excluded from the fixture set rather
+     * than merely untested.
      */
     it('renders the same samples twice from the same fixture', async () => {
         const fixture: TrackFixture = {
@@ -939,10 +890,6 @@ describe('live/offline null test — determinism', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// The backend axis
-// ---------------------------------------------------------------------------
-
 /**
  * The seam a real backend B occupies.
  *
@@ -951,14 +898,14 @@ describe('live/offline null test — determinism', () => {
  * `renderLive` and `renderOffline` are assignable as written — which is the
  * point. A backend is anything that can turn a track configuration into
  * samples, and the native engine will be swapped in by writing one more object
- * of this type. Nothing below reaches past it, so the swap touches this file in
- * exactly one place.
+ * of this type. Nothing below reaches past it, so the swap touches only the
+ * seam.
  *
  * `LegRender` rather than a bare buffer because the presence pin has to survive
  * the abstraction: a backend that silently rendered without a fixtured device
  * nulls perfectly against another backend that did the same. Both of today's
  * renderers call `assertDevicesBuilt` internally, and relying on that would
- * make the guard a convention rather than a contract — a D1 backend that simply
+ * make the guard a convention rather than a contract — a backend that simply
  * did not call it would lose the pin with nothing to notice. So the seam
  * re-checks it, on both legs, from the ids the backend reports.
  */
@@ -1188,7 +1135,7 @@ type BackendDivergence = {
  * The magnitudes are not re-derived and not chosen to be comfortably large:
  * they are one part in five hundred of a fader, 1 Hz in 2400 of a cutoff, and
  * one fifty-thousandth of full scale of a pan position — the exact quantities
- * this file already proves the −90 dBFS budget can see. Reusing them is what
+ * the sharpness probes above prove the −90 dBFS budget can see. Reusing them is what
  * makes the red half a statement about the *instrument's resolution at the
  * backend seam* rather than a statement that subtraction works.
  *
@@ -1235,8 +1182,8 @@ describe('live/offline null test — the backend axis', () => {
      * Pinning `-Infinity` would look stronger and would be a trap: two genuinely
      * independent backends cannot be bit-identical, so the first real backend B
      * would force this assertion to be *loosened* — and a budget that gets
-     * loosened to admit the thing it was measuring is the exact failure the file
-     * header refuses. −90 dBFS is the number backend B has to meet, so −90 dBFS
+     * loosened to admit the thing it was measuring is the exact failure this
+     * instrument refuses. −90 dBFS is the number backend B has to meet, so −90 dBFS
      * is the number asserted, from the day the seam exists. Nondeterminism in
      * backend A is caught by the determinism leg above, which does pin
      * `-Infinity` and is entitled to.
@@ -1353,7 +1300,7 @@ describe('live/offline null test — the backend axis', () => {
      *
      * Both of today's renderers refuse internally, so nothing in the leg above
      * can distinguish a seam that re-checks from one that trusts. This backend
-     * renders correct audio and reports no devices — exactly what a D1 backend
+     * renders correct audio and reports no devices — exactly what a backend
      * that forgot the internal guard looks like — and the null it would produce
      * against backend A is a clean one. `nullTestBackends` has to be what
      * refuses it.
@@ -1412,7 +1359,7 @@ describe('live/offline null test — the backend axis', () => {
      * `renderThroughContract` that quietly rendered a bare strip, dropped the
      * device chain, or ignored the parameter writes would null perfectly
      * against backend A on most of the fixture table. Handing the *contract*
-     * backend the three divergences this file already proves visible is what
+     * backend the three divergences the sharpness probes already prove visible is what
      * makes its green half a measurement — and the same two claims are asserted,
      * so a red for a gross reason cannot be read as a red for the injected one.
      */
@@ -1437,15 +1384,9 @@ describe('live/offline null test — the backend axis', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// The four contract gaps: sends and solo, bus chains, automation writes, clips
-// ---------------------------------------------------------------------------
-
 /**
- * Everything above this line renders **one strip**, and that is the shape of the
- * blind spot #2099 records: the four behaviors the `AudioGraphBackend` contract
- * was widened to carry (jcosta33/sourdaw#2085) are exactly the four a
- * single-strip fixture cannot reach.
+ * Everything above this line renders **one strip**, the blind spot the four
+ * behaviors the `AudioGraphBackend` contract was widened to carry cannot reach.
  *
  * Each fixture below is built the same way the contract legs above are — a
  * reference graph assembled from the production builders, and the same graph
@@ -1473,10 +1414,6 @@ function expectPerturbedRed(input: { result: NullTestResult; band: ResidualBand;
     expect(result.residualPeakDbfs).toBeLessThan(band === 'inaudible' ? RESIDUAL_DEFECT_DBFS : 0);
 }
 
-// ---------------------------------------------------------------------------
-// Gap 1 and 2: the pre-fader send tap, the solo gate, and a bus with a chain
-// ---------------------------------------------------------------------------
-
 const KEEPER_TRACK_ID = 'track-2';
 const SEND_BUS_ID = 'bus-1';
 /**
@@ -1490,8 +1427,8 @@ const KEEPER_SIGNAL_SCALE = 0.5;
  *
  * The `keeper` exists so the presence pin survives the variant under test: a
  * solo-gated source renders digital silence through both its output and its
- * send, and a null taken against two silences is the failure ADR 0015 rule 4
- * names. A second strip straight to master keeps real programme in both legs
+ * send, and a null taken against two silences is the failure this instrument exists to
+ * refuse. A second strip straight to master keeps real programme in both legs
  * while the gate does its work.
  */
 type GraphFixture = {
@@ -1499,7 +1436,7 @@ type GraphFixture = {
     source: TrackFixture & { soloGated: boolean };
     /** A second strip straight to master, so a gated source cannot silence the render. */
     keeper: TrackFixture;
-    /** The bus the send feeds. It carries its own device chain — #2085 §2. */
+    /** The bus the send feeds. It carries its own device chain. */
     bus: TrackFixture;
     /** Stored linear send level, tapped pre-fader. */
     sendLevel: number;
@@ -1720,7 +1657,7 @@ const SEND_GRAPH_DIVERGENCES: Array<{
 }> = [
     {
         // The defect the whole fixture exists for. The native strip has one
-        // `muted` flag applied post-fader (#2085 §1), so a backend that folded
+        // `muted` flag applied post-fader, so a backend that folded
         // solo into it puts the gate downstream of the send tap and a non-soloed
         // track keeps feeding its cue bus at full level.
         //
@@ -1783,10 +1720,6 @@ describe('live/offline null test — sends, solo gates and bus chains', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// Gap 3: cancel-and-replace automation, and the hold
-// ---------------------------------------------------------------------------
-
 /**
  * A fader written by something other than a step, and what a backend that got
  * one thing wrong would have written instead.
@@ -1794,8 +1727,7 @@ describe('live/offline null test — sends, solo gates and bus chains', () => {
  * These render on a **settled** context, which is what makes them measurable at
  * all: the harness collapses each timeline to the value it comes to rest on, so
  * what is compared is where a cancel-and-replace sequence *ends up*, against a
- * strip built at that level directly. See the automation notes in
- * `nullTestRenderHarness`.
+ * strip built at that level directly.
  */
 const FADER_AUTOMATION_FIXTURES: Array<{
     name: string;
@@ -1925,10 +1857,6 @@ describe('live/offline null test — automation writes across the backend seam',
         );
     });
 });
-
-// ---------------------------------------------------------------------------
-// Gap 4: a scheduled clip, with the fades that keep its edges from clicking
-// ---------------------------------------------------------------------------
 
 /** The clip's material. Deterministic, broadband, and asymmetric across channels. */
 const CLIP_MATERIAL = createFixtureAudioBuffer({ frames: RENDER_FRAMES, sampleRate: SAMPLE_RATE });
@@ -2296,11 +2224,10 @@ const LOOPED_CLIP_DIVERGENCES: Array<{ name: string; misread: LoopedClipMisread;
         band: 'audible',
     },
     {
-        // The clip's source offset class (#2217): a runtime that enters the
+        // The clip's source offset class: a runtime that enters the
         // material at its head instead of the offset the clip names plays a
-        // quarter second of the wrong material, on every iteration. The unit
-        // specs pin the projection's arithmetic; this keeps the class
-        // observable against a rendered frame.
+        // quarter second of the wrong material, on every iteration. This keeps
+        // the class observable against a rendered frame.
         name: 'enters each iteration at the head of the material',
         misread: (fixture) => ({
             ...fixture,
@@ -2500,38 +2427,33 @@ describe('live/offline null test — a looped clip', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// The native backend leg (D3.b, #2215)
-// ---------------------------------------------------------------------------
-
 /**
- * The first genuinely second renderer in the backend B slot: `daw-engine`'s
+ * The first genuinely second renderer in the backend B slot: the native
  * timeline graph, reached through the **production** native backend —
  * `createNativeOfflineGraphBackend`, whose serializer
  * (`serializeAudioGraphCommandBatch`) is the unit this leg exists to prove.
  * Only the transport differs from the desktop path: production crosses the
  * Electron bridge to `map_graph_batch` and `render_graph_offline`, this leg
  * calls the same addon methods in-process. Everything law-bearing — the wire
- * spellings, the PCM interleave, the mapping probe, the wire-fed reports —
- * is the same code the app ships, so a residual here is a defect in that
- * code or in the native render, never in a test-only reimplementation.
+ * spellings, the PCM interleave, the mapping probe, the wire-fed reports — is
+ * the same code the app ships, so a residual here is a defect in that code or
+ * in the native render, never in a test-only reimplementation.
  *
  * ── The skip law ──────────────────────────────────────────────────────────
  *
- * The leg needs the built addon (`node scripts/buildNativeAddon.ts`), which a
- * fresh checkout does not have, so it may skip — **observably**. Three guards
- * keep the skip honest:
+ * The leg needs the built addon, which a fresh checkout does not have, so it
+ * may skip — **observably**. Three guards keep the skip honest:
  *
- *   1. an always-run anchor test proves the probed path sits beside the
- *      crate's own `Cargo.toml`, so a refactor that moves the artifact cannot
- *      turn "present" into a permanent false "absent";
+ *   1. an always-run anchor test proves the probed path sits beside the crate
+ *      that builds it, so a refactor that moves the artifact cannot turn
+ *      "present" into a permanent false "absent";
  *   2. an always-run consistency test proves the host was constructed exactly
  *      when the artifact exists, so a load that silently failed cannot read
  *      as an absence;
  *   3. the host is constructed at module scope, so an addon that is present
  *      but broken fails the whole file rather than skipping the leg.
  *
- * ── Fixture scoping (AC-4) ────────────────────────────────────────────────
+ * ── Fixture scoping ───────────────────────────────────────────────────────
  *
  * Recorded here, where the fixtures are declared, because every constraint is
  * a refusal or a modelling gap and not a preference:
@@ -2563,7 +2485,7 @@ const { createNativeOfflineGraphBackend } =
     await import('../../../repositories/nativeGraph/createNativeOfflineGraphBackend');
 const { NATIVE_ADDON_FILE } = await import('../../../../../../electron/native');
 
-/** The napi surface this leg drives — `SourdawNative` in `addon/mod.rs`. */
+/** The napi surface this leg drives — `SourdawNative`. */
 type NativeHostAddon = {
     timelineSampleLifecycle: (request: unknown) => Promise<unknown>;
     registerTimelineMaterial: (
@@ -2581,6 +2503,15 @@ type NativeHostAddon = {
         pcm: Uint8Array
     ) => Promise<unknown>;
     renderGraphOffline: (batch: NativeGraphWireBatch, frames: number, sampleRate: number) => Promise<Uint8Array>;
+    beginGraphOffline: (
+        batch: NativeGraphWireBatch,
+        frames: number,
+        sampleRate: number,
+        renderId: string,
+        printsCompensationHead?: boolean
+    ) => Promise<unknown>;
+    nextGraphOfflineSection: (renderId: string) => Promise<Uint8Array>;
+    cancelGraphOffline: (renderId: string) => Promise<unknown>;
     mapGraphBatch: (
         prior: unknown,
         batch: NativeGraphWireBatch,
@@ -2591,16 +2522,16 @@ type NativeHostAddon = {
 
 const NATIVE_CRATE_DIR = join(
     dirname(fileURLToPath(import.meta.url)),
-    '..', // __tests__
-    '..', // offlineRender
-    '..', // useCases
-    '..', // AudioEngine
-    '..', // modules
-    '..', // src
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
     'crates',
     'sourdaw-native'
 );
-/** Where `scripts/buildNativeAddon.ts` puts the artifact (`electron/native.ts` law). */
+/** Where the native addon build puts the artifact. */
 const NATIVE_ADDON_PATH = join(NATIVE_CRATE_DIR, NATIVE_ADDON_FILE);
 
 const nativeAddonPresent = existsSync(NATIVE_ADDON_PATH);
@@ -2633,7 +2564,7 @@ function requireNativeHost(): NativeHostAddon {
  * minus the wire. `applyGraphCommands` throws because the offline null test
  * must never touch the live engine — reaching it here would mean the offline
  * backend regressed into starting CPAL, which is the exact property
- * `createNativeOfflineGraphBackend`'s header promises it will not.
+ * `createNativeOfflineGraphBackend` promises it will not.
  */
 function inProcessNativeTransport(host: NativeHostAddon): NativeGraphTransport {
     return {
@@ -2657,6 +2588,21 @@ function inProcessNativeTransport(host: NativeHostAddon): NativeGraphTransport {
         },
         async renderGraphOffline(input) {
             return host.renderGraphOffline(input.batch, input.frames, input.sampleRate);
+        },
+        async beginGraphOffline(input) {
+            return host.beginGraphOffline(
+                input.batch,
+                input.frames,
+                input.sampleRate,
+                input.renderId,
+                input.printsCompensationHead ?? false
+            );
+        },
+        async nextGraphOfflineSection(input) {
+            return host.nextGraphOfflineSection(input.renderId);
+        },
+        async cancelGraphOfflineRender(renderId) {
+            await host.cancelGraphOffline(renderId);
         },
         async mapGraphBatch(input) {
             return host.mapGraphBatch(input.prior, input.batch, input.sampleRate, input.session ?? null);
@@ -2779,7 +2725,7 @@ function nativeLegStripCommands(input: {
     ];
 }
 
-/** `SEND_GRAPH_BASE`, device-free per the scoping note, programme clip-fed. */
+/** `SEND_GRAPH_BASE`: device-free strips, programme arriving as a clip. */
 const NATIVE_SEND_GRAPH_BASE: GraphFixture = {
     source: { name: 'Source', gain: 0.74, pan: -18, muted: false, soloGated: false, devices: [] },
     keeper: { name: 'Keeper', gain: 0.55, pan: 22, muted: false, devices: [] },
@@ -2803,7 +2749,7 @@ function nativeLegSendGraphCommands(fixture: GraphFixture): AudioGraphCommand[] 
  * pre-fader tap would keep the bus feed steady. Web taps the strip's output
  * node, native taps after gain, mute and pan — both after the panner, which is
  * the contract's tap law (`AudioGraphSendTap`). Times land on integral frames
- * at 48 kHz per the scoping note.
+ * at 48 kHz.
  */
 function nativeLegPostFaderSendGraphCommands(fixture: GraphFixture): AudioGraphCommand[] {
     return [
@@ -2902,7 +2848,7 @@ async function nullTestNativeLeg(input: {
 const NATIVE_LEG_FIXTURES: Array<[string, AudioGraphCommand[]]> = [
     ['a bare strip at unity', nativeLegStripCommands({ gain: 1, pan: 0 })],
     ['a shaped strip, fader off unity and panned', nativeLegStripCommands({ gain: 0.8, pan: 18 })],
-    // Varispeed (#3068): the same rate reaches `ClipPlayback.playback_rate`
+    // Varispeed: the same rate reaches `ClipPlayback.playback_rate`
     // and an `AudioBufferSourceNode.playbackRate` on both legs, so a stretched
     // clip nulls exactly like an unstretched one. Longer material because a
     // sped-up clip consumes source faster than the destination span it fills.
@@ -2910,7 +2856,7 @@ const NATIVE_LEG_FIXTURES: Array<[string, AudioGraphCommand[]]> = [
         'a clip played at 1.5x on both legs',
         nativeLegStripCommands({ gain: 1, pan: 0, playbackRate: 1.5, material: LONG_CLIP_MATERIAL }),
     ],
-    // FX-7 across the runtime boundary: web clamps in `createOfflineTrackStrip`,
+    // The fader clamp across the runtime boundary: web clamps in `createOfflineTrackStrip`,
     // native in `map_batch`'s level law. Same projects carry gain > 1.
     ['a strip with legal make-up gain', nativeLegStripCommands({ gain: faderParity.cases.boost.input, pan: 0 })],
     [
@@ -2983,9 +2929,9 @@ const NATIVE_LEG_FIXTURES: Array<[string, AudioGraphCommand[]]> = [
 describe('live/offline null test — the native backend leg', () => {
     /**
      * Skip-law guard 1: the probed path is anchored to the crate that builds
-     * the artifact. If `sourdaw-native.node` moves, this fails on every
-     * machine — with or without a built addon — instead of the leg silently
-     * skipping forever because it probes a path nothing writes to anymore.
+     * the artifact. If the artifact moves, this fails on every machine — with
+     * or without a built addon — instead of the leg silently skipping forever
+     * because it probes a path nothing writes to anymore.
      */
     it('anchors the addon probe to the crate that builds the artifact', () => {
         expect(existsSync(join(NATIVE_CRATE_DIR, 'Cargo.toml'))).toBe(true);
@@ -3079,7 +3025,7 @@ describe('live/offline null test — the native backend leg', () => {
         });
 
         /**
-         * The rate itself, not merely its presence (#3068): the same
+         * The rate itself, not merely its presence: the same
          * one-part-in-five-hundred perturbation the fader and clip-gain reds
          * above apply, here on `playbackRate`, so a native leg that dropped
          * the rate or rounded it away cannot pass by admitting the command.
@@ -3118,7 +3064,7 @@ describe('live/offline null test — the native backend leg', () => {
 
         /**
          * The refusals that scope the fixture set, pinned against the real
-         * addon so the scoping note above is a measured contract rather than
+         * addon so the fixture constraints are a measured contract rather than
          * a comment. Each arrives as a *rejected result* — the contract's
          * vocabulary — carrying the native side's own reason.
          */

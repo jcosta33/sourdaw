@@ -148,6 +148,10 @@ function documentTrackIds(): string[] {
     return doc.tracks.tracks.map((candidate) => candidate.id);
 }
 
+function documentTrack(trackId: string): Track | undefined {
+    return getCrdtDoc<RootDocument>('root')?.tracks.tracks.find((track) => track.id === trackId);
+}
+
 function storeTrackIds(): string[] | undefined {
     return trackStore.value?.tracks.map((candidate) => candidate.id);
 }
@@ -448,5 +452,82 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
 
         expect(documentTrackIds()).toEqual(['track-a', 'track-c']);
         expect(storeTrackIds()).toEqual(['track-a', 'track-c']);
+    });
+
+    it('clears and restores a surviving source MIDI route when its destination is removed', async () => {
+        seedTracks([
+            dummyTrack({ id: 'track-src', name: 'Arp', kind: 'midi', midiOutputTrackId: 'track-dst' }),
+            dummyTrack({ id: 'track-dst', name: 'Piano', kind: 'midi' }),
+        ]);
+
+        await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-dst' } }, { source: 'manual' });
+        expect(track('track-dst')).toBeUndefined();
+        expect(track('track-src')?.midiOutputTrackId).toBeNull();
+
+        await undo();
+        expect(track('track-dst')).toBeDefined();
+        expect(track('track-src')?.midiOutputTrackId).toBe('track-dst');
+
+        await redo();
+        expect(track('track-dst')).toBeUndefined();
+        expect(track('track-src')?.midiOutputTrackId).toBeNull();
+    });
+
+    it('refuses to undo a destination removal that would close a MIDI output cycle', async () => {
+        seedTracks([
+            dummyTrack({ id: 'track-a', name: 'Arp', kind: 'midi', midiOutputTrackId: 'track-b' }),
+            dummyTrack({ id: 'track-b', name: 'Piano', kind: 'midi', midiOutputTrackId: 'track-c' }),
+            dummyTrack({ id: 'track-c', name: 'Strings', kind: 'midi' }),
+        ]);
+
+        await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-b' } }, { source: 'manual' });
+        expect(track('track-b')).toBeUndefined();
+        expect(track('track-a')?.midiOutputTrackId).toBeNull();
+
+        applyPeerChange((doc) => {
+            peerTrack(doc, 'track-c').midiOutputTrackId = 'track-a';
+        });
+        notifyUserMock.mockClear();
+
+        const result = await undo();
+
+        expect(result.headConsumed).toBe(false);
+        expect(documentTrackIds()).toEqual(['track-a', 'track-c']);
+        expect(track('track-b')).toBeUndefined();
+        expect(track('track-a')?.midiOutputTrackId).toBeNull();
+        expect(track('track-c')?.midiOutputTrackId).toBe('track-a');
+        expect(documentTrack('track-b')).toBeUndefined();
+        expect(documentTrack('track-a')?.midiOutputTrackId).toBeNull();
+        expect(documentTrack('track-c')?.midiOutputTrackId).toBe('track-a');
+        expect(notifyUserMock).toHaveBeenCalledWith(
+            'Cannot undo "Remove track "Piano"": project state has changed',
+            'warning'
+        );
+    });
+
+    it('refuses to undo a removal when the restored MIDI route points at a concurrently deleted track', async () => {
+        seedTracks([
+            dummyTrack({ id: 'track-src', name: 'Arp', kind: 'midi' }),
+            dummyTrack({ id: 'track-dst', name: 'Piano', kind: 'midi', midiOutputTrackId: 'track-out' }),
+            dummyTrack({ id: 'track-out', name: 'Strings', kind: 'midi' }),
+        ]);
+
+        await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-dst' } }, { source: 'manual' });
+        expect(track('track-dst')).toBeUndefined();
+        deletePeerTrack('track-out');
+        expect(track('track-out')).toBeUndefined();
+        notifyUserMock.mockClear();
+
+        const result = await undo();
+
+        expect(result.headConsumed).toBe(false);
+        expect(documentTrackIds()).toEqual(['track-src']);
+        expect(documentTrack('track-dst')).toBeUndefined();
+        expect(track('track-dst')).toBeUndefined();
+        expect(track('track-src')?.midiOutputTrackId).toBeNull();
+        expect(notifyUserMock).toHaveBeenCalledWith(
+            'Cannot undo "Remove track "Piano"": project state has changed',
+            'warning'
+        );
     });
 });

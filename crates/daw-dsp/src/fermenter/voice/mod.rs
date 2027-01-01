@@ -27,10 +27,9 @@ mod tests;
 /// site for why it is unreachable in the current gate and why it is still here.
 const MIN_BALANCE_SUM: f32 = 1e-6;
 
-// 12-TET anchor, restated per the TS↔Rust lockstep rule (daw-dsp has no edge
-// to the owners): `daw_core::tuning::STANDARD_A4_HZ`/`A4_MIDI_NOTE`/
-// `SEMITONES_PER_OCTAVE` own the Rust figures and `src/utils/pitch.ts` owns
-// the TypeScript ones; every copy must stay equal.
+// 12-TET anchor, restated per the TS↔Rust lockstep rule (no crate edge
+// exists to the owners): every copy of these three constants must agree on
+// the A4 anchor.
 
 /// Concert-A reference frequency the 12-TET grid is anchored to.
 const STANDARD_A4_HZ: f32 = 440.0;
@@ -42,7 +41,7 @@ const SEMITONES_PER_OCTAVE: f32 = 12.0;
 /// Equal-tempered frequency of a MIDI note, A4 = 440 Hz.
 ///
 /// Shared so that the pitch a note glides *to* and the pitch a later note glides
-/// *from* are computed by one expression: `Layer` records a played note's
+/// *from* are computed by one expression: `MasterSynth` records a played note's
 /// frequency as the next glide's origin, and an origin that disagreed with the
 /// destination formula by even a rounding step would put an audible sub-cent
 /// ramp on a note that should have snapped.
@@ -84,9 +83,9 @@ pub struct Voice {
     pub active: bool,
     pub note: u8,
     /// MIDI channel this voice was triggered on. Together with `note` and
-    /// `held` this is the voice's per-note expression address (audit MD-2):
-    /// under MPE each sounding note owns its own member channel, so two
-    /// simultaneous voices at the same pitch are told apart by channel.
+    /// `held` this is the voice's per-note expression address: under MPE each
+    /// sounding note owns its own member channel, so two simultaneous voices at
+    /// the same pitch are told apart by channel.
     pub channel: u8,
     /// True from note-on until note-off. A voice whose release tail is still
     /// ringing stays `active` but is no longer `held`, so a same-pitch
@@ -115,6 +114,10 @@ pub struct Voice {
     lfo: Lfo,
     audio_lfo: Lfo, // Second LFO for audio-rate modulation (up to 5000 Hz)
     spectral_warp: SpectralWarp,
+    /// Fundamental phase the time-domain warp reads on engines that render
+    /// through no single oscillator of their own (FM, String, Granular,
+    /// Additive, Sampler).
+    warp_phase: f32,
     mseg: Mseg,
     step_seq: StepSequencer,
     lorenz: LorenzMod,
@@ -123,27 +126,20 @@ pub struct Voice {
     // Engine selection: 0=wavetable, 1=polyblep, 2=FM, 3=karplus-strong, 4=granular, 5=additive, 6=sampler
     pub engine: u8,
 
-    // Portamento / glide
     target_freq: f32,
     current_freq: f32,
     glide_coeff: f32,
 
-    // Noise mix
     noise_level: f32,
 
-    // Unison params
     unison_voices: usize,
     unison_detune: f32,
     unison_spread: f32,
 
-    // Analog drift simulation
     drift_phase: f32,
     drift_value: f32,
     drift_amount: f32, // 0-1, maps to 0-5 cents of random drift
 
-    // MPE per-note expression (audit MD-2). Continuous, per-voice, held for the
-    // note's whole lifetime. Every neutral default is the identity, so a note
-    // that carries no expression renders exactly as it did before.
     /// Member-channel pitch bend in semitones (MPE member default range ±48).
     expr_bend_semitones: f32,
     /// Channel pressure, 0..1. Adds gain on top of velocity.
@@ -151,7 +147,6 @@ pub struct Voice {
     /// Timbre / CC74 slide, bipolar -1..1 with 0 neutral. Scales filter cutoff.
     expr_slide: f32,
 
-    // Stealing fade
     steal_fade: f32,
     stealing: bool,
 }
@@ -185,6 +180,7 @@ impl Voice {
             lfo: Lfo::new(),
             audio_lfo: Lfo::new(),
             spectral_warp: SpectralWarp::new(),
+            warp_phase: 0.0,
             mseg: Mseg::new(sample_rate),
             step_seq: StepSequencer::new(),
             lorenz: LorenzMod::new(),
@@ -215,13 +211,10 @@ impl Voice {
     ///
     /// `glide_origin` is the pitch the note's glide starts from, and it is a
     /// parameter rather than a separate setter so that **there is no way to
-    /// start a note without stating it**. It used to be its own
-    /// `set_glide_origin` call that `Layer::note_on_with_channel` made just
-    /// before this one, which left `current_freq`'s 440 Hz construction seed
-    /// reachable by any second call site that forgot the extra step — silently,
-    /// only under glide, and only in the polyphonic cases nobody catches by ear.
-    /// That is exactly how the original defect survived, so the shape that
-    /// allowed it is gone rather than merely unused.
+    /// start a note without stating it**. A separate setter leaves the
+    /// `current_freq` construction seed reachable by any call site that forgets
+    /// the extra step — silently, only under glide, and only in the polyphonic
+    /// cases nobody catches by ear.
     pub fn note_on(
         &mut self,
         note: u8,
@@ -253,6 +246,7 @@ impl Voice {
         self.osc.reset_phase();
         self.polyblep_osc.reset_phase();
         self.unison_osc.reset_phase();
+        self.warp_phase = 0.0;
         self.amp_env = Envelope::new(sample_rate);
         self.filter_env = Envelope::new(sample_rate);
         // Start the envelopes — they begin in Attack state
@@ -445,7 +439,7 @@ impl Voice {
         self.polyblep_osc.set_pulse_width(pw);
     }
 
-    /// Apply MPE per-note expression to this sounding voice (audit MD-2).
+    /// Apply MPE per-note expression to this sounding voice.
     ///
     /// `bend_semitones` is the member-channel pitch bend, `pressure` the
     /// channel pressure in 0..1 and `slide` the CC74 timbre in -1..1 with 0
@@ -470,7 +464,7 @@ impl Voice {
     pub fn note_off(&mut self) {
         // The voice keeps rendering its release tail, so `active` stays true —
         // but it is no longer the note the player is holding, and per-note
-        // expression must stop addressing it (audit MD-2).
+        // expression must stop addressing it.
         self.held = false;
         self.amp_env.note_off();
         self.filter_env.note_off();

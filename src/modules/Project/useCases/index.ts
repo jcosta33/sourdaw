@@ -1,4 +1,4 @@
-// Project/useCases — public contract surface for cross-module project access.
+// Public contract surface for cross-module project access.
 export { newProject } from './projectPersistence/newProject';
 export { discardProjectChanges } from './projectPersistence/discardProjectChanges';
 export { getProjectSnapshotKey } from './projectPersistence/getProjectSnapshotKey';
@@ -9,6 +9,7 @@ export { captureArrangementMediaAuthority } from './captureArrangementMediaAutho
 export { prepareProjectSaveSnapshot } from './projectPersistence/saveProject/prepareProjectSaveSnapshot';
 export { saveProject } from './projectPersistence/saveProject/saveProject';
 export { saveProjectBeforeReplacement } from './projectPersistence/saveProject/saveProjectBeforeReplacement';
+export { settleOutgoingProject } from './projectPersistence/saveProject/settleOutgoingProject';
 export { confirmBranchLoss } from './projectPersistence/saveProject/confirmBranchLoss';
 export { pendingProjectReplacements } from './projectPersistence/pendingProjectReplacements';
 export { markDirty } from './projectPersistence/saveProject/markDirty';
@@ -16,6 +17,7 @@ export { initGrooveTemplateDirtyTracking } from './projectPersistence/saveProjec
 export { initProjectDirtyTracking } from './projectPersistence/saveProject/initProjectDirtyTracking';
 export { initPluginStateDirtyTracking } from './projectPersistence/saveProject/initPluginStateDirtyTracking';
 export { loadProject } from './projectPersistence/loadProject';
+export { openSharedProject } from './projectPersistence/openSharedProject';
 export { setProjectIdentityTransitionDependencies } from './projectPersistence/projectIdentityTransitionDependencies';
 export { projectLifecycleRegistry } from './projectPersistence/projectLifecycleRegistry';
 export { resetProjectStoresForProject } from './projectPersistence/resetProjectStoresForProject';
@@ -66,22 +68,23 @@ export { getDurableProjectOwnerId } from './getDurableProjectOwnerId';
 export { exportProjectFile } from './projectPersistence/fileIO/exportProjectFile';
 export { pickAndImportProjectFile } from './projectPersistence/fileIO/pickAndImportProjectFile';
 
-export { buildProjectData } from './projectPersistence/fileIO/buildProjectData'; // interchange contract (ADR 0011)
-export { applyImportedProjectData } from './projectPersistence/fileIO/applyImportedProjectData'; // interchange contract (ADR 0011)
-export { runProjectLoadTransaction } from './projectPersistence/helpers/runProjectLoadTransaction'; // interchange contract (ADR 0011)
+export { buildProjectData } from './projectPersistence/fileIO/buildProjectData'; // interchange contract
+export { applyImportedProjectData } from './projectPersistence/fileIO/applyImportedProjectData'; // interchange contract
+export { runProjectLoadTransaction } from './projectPersistence/helpers/runProjectLoadTransaction'; // interchange contract
 
 export { verifyAudioBufferReferences } from './projectPersistence/helpers/verifyAudioBufferReferences';
 export { initMissingMediaTracking } from './projectPersistence/helpers/initMissingMediaTracking';
 export { reportMissingMediaAfterReplay } from './reportMissingMediaAfterReplay';
 
 export { getRecentProjects, recentProjectChanges } from './recentProjects/helpers';
+export { SAVED_PROJECT_NAVIGATION_LABELS } from './savedProjectNavigationLabels';
 export { isOpenProjectKey } from './recentProjects/isOpenProjectKey';
 export { listStoredProjects } from './recentProjects/listStoredProjects';
 export { loadRecentProject } from './recentProjects/loadRecentProject';
 export { collectDurableOwnedAudioBufferIds } from './projectPersistence/durableOwnership/collectDurableOwnedAudioBufferIds';
 export { collectTrackStateAudioBufferIds } from './projectPersistence/helpers/collectTrackStateAudioBufferIds';
 
-export { isNativeProjectRuntimeAvailable } from './isNativeProjectRuntimeAvailable'; // export-runtime check (ADR 0011 W4)
+export { isNativeProjectRuntimeAvailable } from './isNativeProjectRuntimeAvailable'; // export-runtime check
 
 export { agentAssetFileBoundary } from './agentAssetFileBoundary';
 
@@ -93,3 +96,10 @@ export { describeProductionBriefChange } from './describeProductionBriefChange';
 export { getProductionBriefUpdateLimits } from './getProductionBriefUpdateLimits';
 export { resolveMusicalContentReadScope } from './resolveMusicalContentReadScope';
 export { musicalContentBindingIsCurrent } from './musicalContentBindingIsCurrent';
+export { readYeastDeviceControls } from './readYeastDeviceControls';
+
+export { readYeastCommandGrounding } from './readYeastCommandGrounding';
+export { parseYeastCommandArpPattern } from './parseYeastCommandArpPattern';
+export { isYeastCommandScalarValue } from './isYeastCommandScalarValue';
+
+export { isSameYeastCommandSnapshot } from './isSameYeastCommandSnapshot';

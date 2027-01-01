@@ -2,7 +2,7 @@
 type: adr
 id: 0057
 title: Fresh review draws stay within the economy and standard tiers
-status: superseded by 0071 for general review
+status: superseded by 0071 for general review; partially superseded by 0080 (the reviewer-model diversity, exhaustion, and public-attribution clauses)
 date: 2026-11-11
 owner: The Sourdaw team
 supersedes:

@@ -433,31 +433,24 @@ export function main(): void {
     const authorityBuf = readFileSync(resolve(root, 'scripts/assets/canonical-mark.png'));
     const authority = decodePng(authorityBuf);
 
-    // Render 480x480 canonical pixel buffer (opaque)
     const canonical480Pixels = renderCanonical480(authority);
     const canonical480Png = encodePng(480, 480, canonical480Pixels);
 
-    // Save public/icon.png and sourdaw.png
     writeFileSync(resolve(root, 'public/icon.png'), canonical480Png);
     writeFileSync(resolve(root, 'sourdaw.png'), canonical480Png);
 
-    // Render 480x480 transparent pixel buffer with tactile shadow
     const transparent480Pixels = renderTransparent480(authority);
     const transparent480Png = encodePng(480, 480, transparent480Pixels);
     writeFileSync(resolve(root, 'public/icon-transparent.png'), transparent480Png);
 
-    // Render master 1024 directly from the transparent authority mark (opaque)
     const master1024Pixels = renderMaster1024(authority);
 
-    // Render master 1024 transparent with tactile shadow
     const master1024TransparentPixels = renderMaster1024Transparent(authority);
 
-    // Size pixel cache for high-precision area-averaging (opaque)
     const pixelCache = new Map<number, Buffer>();
     pixelCache.set(1024, master1024Pixels);
     pixelCache.set(480, canonical480Pixels);
 
-    // Size pixel cache for high-precision area-averaging (transparent)
     const transparentPixelCache = new Map<number, Buffer>();
     transparentPixelCache.set(1024, master1024TransparentPixels);
     transparentPixelCache.set(480, transparent480Pixels);

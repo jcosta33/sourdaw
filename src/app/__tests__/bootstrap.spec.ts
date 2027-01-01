@@ -2,7 +2,10 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { createMappedDeviceParameterGesture } from '#/modules/Arrangement/useCases';
 import { nativeGlutenModulation } from '#/modules/AudioEngine/ports';
-import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import {
+    captureDeviceParameterRuntimeWriteAuthority,
+    engineParameterAdmissionRegistry,
+} from '#/modules/AudioEngine/useCases';
 import {
     cancelModulationRedelivery,
     captureTouchAutomationRecordingAuthority,
@@ -96,8 +99,11 @@ const callbackWiring = vi.hoisted(() => {
         prepareCrumbsEngine: vi.fn(),
         captureOfflineLevain: vi.fn(),
         acquireFermenterTelemetry: vi.fn(() => ({ publish: vi.fn(), release: vi.fn() })),
+        updateNativeFermenterTelemetry: vi.fn(),
         updateCrustMeters: vi.fn<(deviceId: string, meters: Record<string, unknown>) => void>(),
         deleteCrustMeters: vi.fn<(deviceId: string) => void>(),
+        deleteGlutenMeters: vi.fn<(deviceId: string) => void>(),
+        clearGlutenDevicePreviews: vi.fn<(deviceId: string) => void>(),
         updateBacteriaMeters: vi.fn(),
         beforeUnloadSpy: vi.spyOn(window, 'addEventListener'),
     };
@@ -195,8 +201,17 @@ type RuntimeSinkUnderTest = {
         }) => void;
         release: () => void;
     };
+    updateNativeFermenterTelemetry: (
+        readings: Readonly<
+            Record<
+                string,
+                { peakL: number; peakR: number; scopeBuffer: Float32Array; activeVoices?: number | undefined }
+            >
+        >
+    ) => void;
     updateCrustMeters: (deviceId: string, meters: Record<string, unknown>) => void;
     deleteCrustMeters: (deviceId: string) => void;
+    deleteGlutenMeters: (deviceId: string) => void;
     updateBacteriaMeters: (
         deviceId: string,
         meters: { inputDb: number; outputDb: number; bandLevels: number[]; latency: number }
@@ -258,6 +273,8 @@ const {
     updateTunerTelemetryMock,
     canExecuteCommandBatchMock,
     configureCollaborationAssetOwnerMock,
+    configureSharedProjectOpenerMock,
+    openSharedProjectMock,
     configureProjectOriginalMediaMock,
     originalMediaMocks,
     configureDurableAssetCommitProofMock,
@@ -349,6 +366,8 @@ const {
         configureCommandBatchIdempotencyMock: vi.fn(),
         canExecuteCommandBatchMock: vi.fn(() => true),
         configureCollaborationAssetOwnerMock: vi.fn(),
+        configureSharedProjectOpenerMock: vi.fn(),
+        openSharedProjectMock: vi.fn(),
         configureProjectOriginalMediaMock: vi.fn(),
         originalMediaMocks: { capture: vi.fn(), restore: vi.fn(), activate: vi.fn() },
         configureDurableAssetCommitProofMock: vi.fn<(provider: DurableAssetCommitProofProvider) => void>(),
@@ -490,6 +509,8 @@ const {
     };
 });
 
+vi.mock('../initHostedPluginTouchRecording', () => ({ initHostedPluginTouchRecording: vi.fn() }));
+
 vi.mock('#/infra/logger/runtimeLogger', () => ({ setRuntimeLogger: noop }));
 
 vi.mock('#/modules/AgentAdapters/useCases', () => ({
@@ -516,6 +537,7 @@ vi.mock('#/modules/AiRuntime/useCases', () => ({
     getProjectContext: noop,
     getAiOrganizationHandlers: sentinelHandlers('AiOrganization'),
     initializeVoiceInputAvailability: noop,
+    initDiscardedUndoTracking: noop,
     setVoiceToggleEventBus: noop,
 }));
 
@@ -546,6 +568,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     compileLoadPresetActions: noop,
     applyDevicePatchState: () => false,
     captureDevicePatchCommitValidation: () => null,
+    matchesDevicePatchState: noop,
     changesTrackOutsideDevicePlan: () => false,
     getPlannedDevicePatchState: () => null,
     getAutomationParameterRange: getAutomationParameterRangeMock,
@@ -577,6 +600,9 @@ vi.mock('#/modules/AudioAnalysis/useCases', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    engineParameterAdmissionRegistry: {
+        resolveAutomation: (device: { parameterValues: Readonly<Record<string, number>> }) => device.parameterValues,
+    },
     buildLevainZoneTables: buildLevainZoneTablesMock,
     captureDeviceParameterRuntimeWriteAuthority: vi.fn(() => {
         throw new Error('bootstrap wiring fixture does not capture device parameter write authority');
@@ -589,6 +615,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getToasterDeviceControls: noop,
     ensureTrackStrip: noop,
     getTrackStrip: noop,
+    findPadOutputHost: noop,
     writeNativeBuiltinParameters: noop,
     updateDevicePatch: noop,
     getAudioContext: callbackWiring.getAudioContext,
@@ -606,6 +633,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     initEngineDeviceCollaborators: initEngineDeviceCollaboratorsMock,
     recordNativeChainReleases: recordNativeChainReleasesMock,
     isTunerTelemetryNativelyOwned: isTunerTelemetryNativelyOwnedMock,
+    isNativeDeviceTelemetryOwned: vi.fn(() => false),
     startMainThreadLongTaskObservation: noop,
 }));
 
@@ -655,12 +683,13 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
     configureDurableAssetCommitProof: configureDurableAssetCommitProofMock,
     getCollaborationHandlers: sentinelHandlers('Collaboration'),
     getAssetTransfer: getAssetTransferMock,
-    leaveSession: noop,
+    leaveSessionForProjectSwitch: noop,
     restoreProjectOriginalMedia: originalMediaMocks.restore,
 }));
 
 vi.mock('#/modules/Collaboration/ports', () => ({
     configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
+    configureSharedProjectOpener: configureSharedProjectOpenerMock,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -715,6 +744,7 @@ vi.mock('#/modules/ControlSurface/useCases', () => ({
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     actionHistoryStore: actionHistoryStoreMock,
     agentProjectRepairStateStore: { value: null, subscribe: vi.fn() },
+    captureProjectRootIdentity: captureProjectRootIdentityMock,
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
@@ -723,8 +753,11 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectIdentity: captureProjectIdentityMock,
     captureProjectRootIdentity: captureProjectRootIdentityMock,
     subscribeToActiveRootInstallations: loopStationWiring.subscribeToActiveRootInstallations,
+    subscribeToProjectStoreProjections: () => noop,
     captureProjectRevision: captureProjectRevisionMock,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: settledProjectRevisionMatchesLiveIgnoringSaveWritesMock,
+    whenProjectLoadsSettled: () => Promise.resolve(),
+    waitForBranchTransitionSettlement: () => null,
     createCommandPreviewWorkspace: noop,
     createCommandRecoveryWorkspace: noop,
     getCrdtDoc: noop,
@@ -747,6 +780,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 }));
 
 vi.mock('#/modules/ElasticAudio/useCases', () => ({
+    getElasticAudioHandlers: sentinelHandlers('ElasticAudio'),
     setElasticRootIdentityProvider: elasticRootMocks.install,
     setElasticSensitivityRootIdentityCapture: setElasticSensitivityRootIdentityCaptureMock,
     initElasticEditorSelectionFollow: initElasticEditorSelectionFollowMock,
@@ -777,7 +811,10 @@ vi.mock('#/modules/Bacteria/useCases', async (importOriginal) => ({
     getBacteriaHandlers: sentinelHandlers('Bacteria'),
 }));
 
-vi.mock('#/modules/Fermenter/stores', () => ({ acquireFermenterTelemetry: callbackWiring.acquireFermenterTelemetry }));
+vi.mock('#/modules/Fermenter/stores', () => ({
+    acquireFermenterTelemetry: callbackWiring.acquireFermenterTelemetry,
+    updateNativeFermenterTelemetry: callbackWiring.updateNativeFermenterTelemetry,
+}));
 
 vi.mock('#/modules/Fermenter/useCases', () => ({
     getFermenterHandlers: sentinelHandlers('Fermenter'),
@@ -793,6 +830,7 @@ vi.mock('#/modules/Crust/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/Gluten/useCases', () => ({
     getGlutenHandlers: sentinelHandlers('Gluten'),
+    clearGlutenDevicePreviews: callbackWiring.clearGlutenDevicePreviews,
 }));
 
 vi.mock('#/modules/Grinder/useCases', () => ({
@@ -805,7 +843,7 @@ vi.mock('#/modules/Grinder/useCases', () => ({
 
 vi.mock('#/modules/Gluten/stores', () => ({
     updateGlutenMeters: noop,
-    deleteGlutenMeters: noop,
+    deleteGlutenMeters: callbackWiring.deleteGlutenMeters,
 }));
 
 vi.mock('#/modules/GrandBoule/useCases', () => ({
@@ -870,6 +908,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     getExternalPluginContractVersionForCommand: callbackWiring.getExternalPluginContractVersionForCommand,
     getPluginHostHandlers: sentinelHandlers('PluginHost'),
     registerReleasedStripReportSink: registerReleasedStripReportSinkMock,
@@ -892,6 +931,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     initMissingMediaTracking: noop,
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
+    openSharedProject: openSharedProjectMock,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
     setProjectIdentityTransitionDependencies: setProjectIdentityTransitionDependenciesMock,
 }));
@@ -997,6 +1037,7 @@ vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     getWorkspaceHandlers: sentinelHandlers('Workspace'),
     getScratchPadHandlers: sentinelHandlers('ScratchPad'),
     setWorkspaceEventBus: noop,
+    startWindowVisibilityObservation: () => noop,
 }));
 
 vi.mock('#/modules/Yeast/stores', () => ({
@@ -1246,6 +1287,7 @@ describe('bootstrap', () => {
         'Project',
         'VersionControl',
         'DawProject',
+        'ElasticAudio',
         'FinalFeature',
         'CvGate',
         'Bacteria',
@@ -1370,6 +1412,12 @@ describe('bootstrap', () => {
     it('gives Collaboration only Project-owned settled identity reads', () => {
         expect(configureCollaborationAssetOwnerMock).toHaveBeenCalledExactlyOnceWith({
             captureOwnerId: getDurableProjectOwnerIdMock,
+        });
+    });
+
+    it('fills the shared project opener port with Project', () => {
+        expect(configureSharedProjectOpenerMock).toHaveBeenCalledExactlyOnceWith({
+            openSharedProject: openSharedProjectMock,
         });
     });
 
@@ -2141,6 +2189,12 @@ describe('bootstrap', () => {
             return call[0];
         }
 
+        it('wires automation value resolution into modulation', () => {
+            expect(getModulationDependencies().resolveAutomationValues).toBe(
+                engineParameterAdmissionRegistry.resolveAutomation
+            );
+        });
+
         function getMidiLearnDependencies() {
             const call = setMidiLearnDependenciesMock.mock.calls[0];
             if (!call) {
@@ -2380,6 +2434,22 @@ describe('bootstrap', () => {
             expect(lease).toBe(callbackWiring.acquireFermenterTelemetry.mock.results.at(-1)?.value);
         });
 
+        it('forwards the complete native Fermenter telemetry map to the Fermenter store', () => {
+            const readings = {
+                'fermenter-1': {
+                    peakL: 0.5,
+                    peakR: 0.25,
+                    scopeBuffer: new Float32Array([0.5]),
+                    activeVoices: 3,
+                },
+            };
+            callbackWiring.updateNativeFermenterTelemetry.mockClear();
+
+            getSink().updateNativeFermenterTelemetry(readings);
+
+            expect(callbackWiring.updateNativeFermenterTelemetry).toHaveBeenCalledExactlyOnceWith(readings);
+        });
+
         it('scopes a Crust meter frame to its device and forwards only the meter fields', () => {
             getSink().updateCrustMeters('crust-2', {
                 grDb: -3,
@@ -2411,6 +2481,16 @@ describe('bootstrap', () => {
             getSink().deleteCrustMeters('crust-2');
 
             expect(callbackWiring.deleteCrustMeters).toHaveBeenCalledExactlyOnceWith('crust-2');
+        });
+
+        it('drops a torn-down Gluten device’s meters and clears its previews', () => {
+            callbackWiring.deleteGlutenMeters.mockClear();
+            callbackWiring.clearGlutenDevicePreviews.mockClear();
+
+            getSink().deleteGlutenMeters('device-id');
+
+            expect(callbackWiring.deleteGlutenMeters).toHaveBeenCalledExactlyOnceWith('device-id');
+            expect(callbackWiring.clearGlutenDevicePreviews).toHaveBeenCalledExactlyOnceWith('device-id');
         });
 
         it('spreads a Bacteria meter frame into the store’s positional arguments', () => {

@@ -49,10 +49,10 @@ type RecipeRoleName = 'vocal' | 'drums' | 'bass' | 'guitar' | 'keys' | 'bus' | '
 
 /**
  * The recipe role every canonical track role resolves to, restated here as a literal
- * expectation table independent of `CANONICAL_ROLE_TO_RECIPE_ROLE` in `canonicalRoleFamilies.ts`
- * so a silent edit to that production table fails this spec instead of both agreeing.
- * `Record<CanonicalRole, ...>` over the full role union fails typecheck if a canonical role
- * this catalog can produce is ever left out.
+ * expectation table independent of `CANONICAL_ROLE_TO_RECIPE_ROLE` so a silent edit to that
+ * production table fails this test instead of both agreeing. `Record<CanonicalRole, ...>` over
+ * the full role union fails typecheck if a canonical role this catalog can produce is ever left
+ * out.
  */
 const CANONICAL_ROLE_TO_EXPECTED_RECIPE_ROLE: Readonly<Record<CanonicalRole, RecipeRoleName | null>> = {
     kick: 'drums',
@@ -804,7 +804,7 @@ describe('recipe.expand', () => {
     // The last column is the writes each expansion keeps. A placed Compressor starts at Auto Makeup off,
     // threshold -20, ratio 4, attack 10, release 100, knee 6 and makeup 0, and a placed Noise Gate at
     // threshold -40, attack 0.001, hold 0.01 and release 0.1 (their declared defaults), so a midpoint
-    // equal to one of those is not rewritten. Every compressor recipe turns Auto Makeup on (ADR 0064).
+    // equal to one of those is not rewritten. Every compressor recipe turns Auto Makeup on.
     it.each([
         [
             'vocal',
@@ -1360,7 +1360,6 @@ describe('recipe.expand', () => {
     // Red when any authored recipe stops expanding inside its windows and the loop's per-call receipt budget.
     it('expands every authored recipe inside its windows and the per-call receipt budget', async () => {
         const failures: string[] = [];
-        // Preset recipes are not authored here; presetRecipes.spec.ts owns their expansion.
         for (const recipe of getMixRecipeCatalog().recipes.filter((candidate) => candidate.origin === undefined)) {
             const role = recipe.roles[0]!;
             const editedTypes = recipe.steps.filter((step) => step.kind === 'edit').map((step) => step.deviceType);

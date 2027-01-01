@@ -104,6 +104,8 @@ describe('native ownership at the real offline copy producer', () => {
             applyGraphCommands: unexpected,
             mapGraphBatch: unexpected,
             renderGraphOffline: unexpected,
+            beginGraphOffline: unexpected,
+            nextGraphOfflineSection: unexpected,
         });
         const owner = nativeTimelineMaterialLeases.captureOwner();
         const consumer = nativeTimelineMaterialLeases.createConsumer(wire, owner);

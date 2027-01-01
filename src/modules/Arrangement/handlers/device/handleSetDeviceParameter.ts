@@ -1,6 +1,7 @@
 import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { captureAutomationRecordingRollback } from '#/modules/Automation/useCases';
+import { getBacteriaBandBareParameterId } from '#/utils/bacteriaParameterReplay';
 import { createHandler } from '#/utils/createHandler';
 import { normalizeDeviceParameterValueUnit, type DeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
@@ -20,7 +21,7 @@ import { valueWhenParameterIsAbsent } from '../../models/ValueWhenParameterIsAbs
 import { getPlannedDevicePatchState } from '../../useCases/device/getPlannedDevicePatchState';
 import { setDeviceParameter } from '../../useCases/device/setDeviceParameter/setDeviceParameter';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { describeParameterOutcome } from './describeParameterOutcome';
 import { planReplayLinkedValues } from './planReplayLinkedValues';
@@ -67,6 +68,10 @@ function plannedDeviceTarget(
     const parameterIds = paramId ? [paramId] : [];
     if (paramId === 'masterGain') {
         parameterIds.push('master_gain');
+    }
+    const deviceWideId = getBacteriaBandBareParameterId(paramId ?? '');
+    if (deviceWideId !== undefined) {
+        parameterIds.push(deviceWideId);
     }
     const readPlanned = (ids: readonly string[]) =>
         getPlannedDevicePatchState({
@@ -298,7 +303,7 @@ function handleGuardedSetDeviceParameter(
             automationRecordingPolicy: action.payload.automationRecordingPolicy,
         }
     );
-    return toHandlerExecutionResult(didWrite);
+    return toGuardedHandlerExecutionResult(didWrite, { guarded: hasExecutionGuards(action) });
 }
 
 function createRuntimeParameterRollbackFailure(input: {
@@ -509,6 +514,7 @@ function describeSetDeviceParameter(alpha: { payload: DescribePayload }, context
 }
 
 export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedTrackId !== undefined &&
         action.payload.expectedDeviceType !== undefined &&

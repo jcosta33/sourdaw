@@ -42,6 +42,9 @@ const { persistDevicePatchMock, persistedProjectPatches } = vi.hoisted(() => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
@@ -159,6 +162,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };
@@ -199,18 +203,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
         deviceId,
     })),
 }));
-
-// This audio/gesture suite uses synthetic devices without project owners. Its
-// depth request stays synchronous; real project admission and persistence are
-// tested without this fixture in ProofDisclosure.integration.spec.tsx.
-vi.mock('../../../useCases/setProofPanelUiLevel', async () => {
-    const { setProofUiLevel } = await import('../../../stores/proofStore');
-    return {
-        setProofPanelUiLevel: vi.fn(async (deviceId: string, level: ProofState['uiLevel']) => {
-            setProofUiLevel({ deviceId, level });
-        }),
-    };
-});
 
 const DEVICE_ID = 'proof-test-device';
 const OTHER_DEVICE_ID = 'proof-test-device-b';
@@ -1459,7 +1451,7 @@ describe('ProofPanel', () => {
 
         renderProofPanel();
 
-        const inputMeter = screen.getByLabelText('IN peak left');
+        const inputMeter = screen.getByLabelText('In peak left');
         expect(inputMeter).toHaveAttribute('role', 'meter');
         expect(inputMeter).toHaveAttribute('aria-valuenow', '-12');
         expect(inputMeter).toHaveAttribute('aria-valuemin', '-60');

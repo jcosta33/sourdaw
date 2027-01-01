@@ -1,22 +1,22 @@
-/* SPDX-FileCopyrightText: Copyright Sourdaw Ltd. */
+/* SPDX-FileCopyrightText: Copyright the Sourdaw contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /*
  * Test-inclusive boundary cruise.
  *
- * The main / reachability / type cruises exclude `*.spec.*` / `*.test.*`, so
+ * The main / reachability / type cruises exclude spec and test files, so
  * cross-module private imports inside tests are invisible there. This cruise
  * keeps tests in the graph, treats `vi.mock()` targets as dependencies, and
- * enforces barrel boundaries from tests, __tests__ support, and setupTests.ts
- * plus the shared promoted desktop-IPC/model rules. The exact desktopBridge spec mock
- * is the only non-repository desktop-IPC test allowance.
+ * enforces barrel boundaries from tests, test support, and global test setup
+ * plus the shared promoted desktop-IPC/model rules. The exact desktop bridge
+ * mock is the only non-repository desktop-IPC test allowance.
  * Production-only hygiene stays on the main cruise; promoted boundary rules
- * are shared here deliberately because the main cruise excludes specs/tests.
+ * are shared here deliberately because the main cruise excludes tests.
  *
  * Orphan / dev-dependency rules intentionally omitted — those are
- * production-specific and already pathNot-exempt specs on the main cruise.
+ * production-specific and already pathNot-exempt tests on the main cruise.
  *
- * Run via `pnpm deps:validate`; error rows must be empty.
+ * Error rows must be empty.
  */
 
 const {
@@ -27,7 +27,7 @@ const {
     DESKTOP_IPC_ONLY_IN_REPOSITORIES,
 } = require('./dependency-cruiser.shared.cjs');
 
-// from: module-rooted test / __tests__ files (keeps $1$2 for same-module pathNot)
+// from: module-rooted test files and test support (keeps $1$2 for same-module pathNot)
 const FROM_MODULE_TEST = [
     MODULE_ROOT + '.*\\.(spec|test)' + SOURCE_FILE_RE,
     MODULE_ROOT + '.*__tests__/.*' + SOURCE_FILE_RE,
@@ -248,7 +248,7 @@ module.exports = {
             mainFields: ['module', 'main', 'types', 'typings'],
             aliasFields: ['browser'],
         },
-        // Include type-only edges so `import type { Track } from '.../models/Track'` is visible.
+        // Include type-only edges so a type-only import is visible.
         tsPreCompilationDeps: true,
         // Mock targets are runtime dependencies of the test harness too.
         exoticRequireStrings: ['vi.mock'],

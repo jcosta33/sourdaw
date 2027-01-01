@@ -1,5 +1,7 @@
 import { type Page } from '@playwright/test';
 
+import { MICRO_FADE_SECONDS } from '../../src/utils/clipFadeScheduleClamp';
+
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
@@ -188,6 +190,17 @@ async function auditionBothSides(page: Page, batch: number) {
     const status = card.getByRole('status');
     await expect(status).toHaveText('Stopped');
     await closeActionHistoryOverlay(page);
+    const target = card.getByRole('combobox', { name: 'Audition target' });
+    const targetIds = await target
+        .locator('option')
+        .evaluateAll((options) => options.map((option) => option.getAttribute('value') ?? ''));
+    expect(targetIds.length, `batch ${String(batch)} offers a comparison target`).toBeGreaterThan(0);
+    // Reversed, so the first target is the one left selected for the audition below.
+    for (const targetId of targetIds.toReversed()) {
+        await target.selectOption(targetId);
+        await expect(card.getByRole('button', { name: 'Baseline', exact: true })).toBeEnabled();
+        await expect(card.getByRole('button', { name: 'Proposal', exact: true })).toBeEnabled();
+    }
     const startsBefore = (await startedSources(page)).length;
     for (const [button, label] of [
         ['Baseline', 'Playing baseline'],
@@ -249,15 +262,23 @@ async function auditionBothSides(page: Page, batch: number) {
     return { baseline, proposal };
 }
 
-/** The seeded track signal at the track's 0.8 gain, so Baseline is the dry track and not any rendered variant. */
-function expectDryTrackSignal(started: StartedSource) {
+/**
+ * The seeded track at gain 0.8 under the clip's anti-click micro-fade, so
+ * Baseline is the dry track, not a rendered variant.
+ */
+function expectDryTrackWithMicroFade(started: StartedSource) {
     const dry = (frame: number) => {
         const time = frame / started.sampleRate;
         return 0.8 * (0.4 * Math.sin(2 * Math.PI * 100 * time) + 0.2 * Math.sin(2 * Math.PI * 3000 * time));
     };
+    const fadeFrames = MICRO_FADE_SECONDS * started.sampleRate;
+    const envelope = (frame: number) => Math.min(1, frame / fadeFrames);
     expect(started.rms, 'baseline energy is the dry track at gain 0.8').toBeCloseTo(0.8 * Math.sqrt(0.1), 3);
     for (const [frame, sample] of started.firstFrames.entries()) {
-        expect(sample, `baseline frame ${String(frame)} is the dry track`).toBeCloseTo(dry(frame), 4);
+        expect(sample, `baseline frame ${String(frame)} is the dry track under its anti-click envelope`).toBeCloseTo(
+            dry(frame) * envelope(frame),
+            4
+        );
     }
 }
 
@@ -360,7 +381,7 @@ test('drives a whole-project vibe run through brief, per-batch audition, skip an
         // 2. Batch 2 (Drums): audition, then Confirm.
         await waitForBatchCard(page, 2);
         const drums = await auditionBothSides(page, 2);
-        expectDryTrackSignal(drums.baseline);
+        expectDryTrackWithMicroFade(drums.baseline);
         expect(await deviceTypes(page, 'Drums')).toEqual([]);
         await page.getByRole('button', { name: 'Confirm pending actions' }).click();
         await expect.poll(() => deviceTypes(page, 'Drums')).toEqual(['builtin-eq']);

@@ -14,8 +14,8 @@ describe('hydrateClipWarpStates', () => {
     });
 
     it('loads markers from a project-file array, mapping a legacy stretch mode, and replaces prior in-memory state', () => {
-        // `beats` is a pre-ADR 0024 id an older project file still carries;
-        // the store must hold its mapped canonical mode, `wsola`.
+        // `beats` is a legacy id an older project file still carries; the store
+        // must hold its mapped canonical mode, `wsola`.
         hydrateClipWarpStates([
             {
                 clipId: 'clip-a',

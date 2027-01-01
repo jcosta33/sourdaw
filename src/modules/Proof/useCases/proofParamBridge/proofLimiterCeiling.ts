@@ -9,15 +9,16 @@ import { getProofState, updateProofPatch } from '../../stores/proofStore';
 import { sendProofParam } from './helpers';
 import {
     CEILING_PARAMETER,
+    LOOKAHEAD_PARAMETER,
     proofLimiterCeilingProjection,
-    proofLimiterCeilingRecord,
-    type CeilingProjection,
-    type CeilingRecord,
+    proofLimiterLookaheadProjection,
+    type LimiterProjection,
+    type LimiterRecord,
 } from './reconcileProofLimiterCeiling';
 
-type CeilingSettlement = { done: Promise<void>; ownerIsCurrent: () => boolean };
-type CeilingGesture = {
-    baseline: CeilingRecord;
+type LimiterSettlement = { done: Promise<void>; ownerIsCurrent: () => boolean };
+type LimiterGesture = {
+    baseline: LimiterRecord;
     deviceId: string;
     trackId: string;
     deviceIds: string[];
@@ -27,237 +28,271 @@ type CeilingGesture = {
     runtime: ReturnType<typeof captureDeviceParameterRuntimeWriteAuthority>;
     cancelled?: boolean;
     preview?: number;
-    settlement?: CeilingSettlement;
+    settlement?: LimiterSettlement;
 };
-const gestures = new WeakMap<CeilingProjection, CeilingGesture>();
 
-function releaseCeilingGesture(scope: CeilingProjection, gesture: CeilingGesture): void {
-    gesture.runtime.release();
-    gestures.delete(scope);
-    delete scope.cancelGesture;
-    delete scope.ceilingForSync;
-}
+class ProofLimiterControl {
+    private readonly gestures = new WeakMap<LimiterProjection, LimiterGesture>();
 
-function discardProofLimiterCeilingGesture(deviceId: string): void {
-    proofLimiterCeilingProjection.get(deviceId)?.cancelGesture?.();
-}
+    constructor(
+        private readonly key: 'limCeiling' | 'limLookahead',
+        private readonly parameterId: string,
+        private readonly projection: typeof proofLimiterCeilingProjection
+    ) {}
 
-function acquireCeilingGesture(deviceId: string, scope: CeilingProjection): CeilingGesture | undefined {
-    const owner = scope.readOwner();
-    if (!owner) {
-        return undefined;
+    private releaseLimiterGesture(scope: LimiterProjection, gesture: LimiterGesture): void {
+        gesture.runtime.release();
+        this.gestures.delete(scope);
+        delete scope.cancelGesture;
+        delete scope.valueForSync;
     }
-    const { track, device } = owner;
-    const { id: trackId, frozen } = track;
-    // The same visible IDs and ceiling can belong to a new Automerge row.
-    const authority = captureDevicePatchCommitValidation({
-        trackId,
-        deviceId,
-        parameterIds: [],
-        requireCurrentProjection: true,
-    });
-    if (!authority) {
-        return undefined;
+
+    private discardGesture(deviceId: string): void {
+        this.projection.get(deviceId)?.cancelGesture?.();
     }
-    const deviceIds = track.devices.map(({ id }) => id);
-    const baseline = proofLimiterCeilingRecord.read(device.parameterValues);
-    const runtime = captureDeviceParameterRuntimeWriteAuthority(trackId, deviceId, CEILING_PARAMETER);
-    function readExpectedOwner() {
-        const current = scope.readOwner();
-        return current?.track.frozen === frozen &&
-            current.track.devices.length === deviceIds.length &&
-            current.track.devices.every(({ id }, index) => id === deviceIds[index])
-            ? current
-            : undefined;
-    }
-    const gesture: CeilingGesture = {
-        baseline,
-        deviceId,
-        trackId,
-        deviceIds,
-        frozen,
-        runtime,
-        ownerIsCurrent: () =>
-            !gesture.cancelled &&
-            proofLimiterCeilingProjection.get(deviceId) === scope &&
-            readExpectedOwner() !== undefined &&
-            authority.matchesCommittedParameters({}),
-        isAdmissible: () => {
-            const current = readExpectedOwner();
-            return (
-                gestures.get(scope) === gesture &&
-                proofLimiterCeilingProjection.get(deviceId) === scope &&
-                current !== undefined &&
-                proofLimiterCeilingRecord.equals(
-                    baseline,
-                    proofLimiterCeilingRecord.read(current.device.parameterValues)
-                ) &&
-                runtime.canCommit()
-            );
-        },
-    };
-    gestures.set(scope, gesture);
-    scope.ceilingForSync = (value) => {
-        if (!Object.is(value, gesture.preview)) {
-            return { value };
+
+    private acquireLimiterGesture(deviceId: string, scope: LimiterProjection): LimiterGesture | undefined {
+        const owner = scope.readOwner();
+        if (!owner) {
+            return undefined;
         }
-        if (gesture.isAdmissible() && gesture.ownerIsCurrent()) {
-            return { value, runtimeOwner: runtime.owner };
+        const { track, device } = owner;
+        const { id: trackId, frozen } = track;
+        // The same visible IDs and parameter can belong to a new Automerge row.
+        const authority = captureDevicePatchCommitValidation({
+            trackId,
+            deviceId,
+            parameterIds: [],
+            requireCurrentProjection: true,
+        });
+        if (!authority) {
+            return undefined;
         }
-        const latest = scope.readOwner();
-        const record = latest ? proofLimiterCeilingRecord.read(latest.device.parameterValues) : baseline;
-        return { value: proofLimiterCeilingRecord.valueForDisplay(record) };
-    };
-    scope.cancelGesture = () => {
-        gesture.cancelled = true;
-        releaseCeilingGesture(scope, gesture);
-    };
-    return gesture;
-}
-
-function restoreCeilingPreview(deviceId: string, scope: CeilingProjection, gesture: CeilingGesture): void {
-    const owner = scope.readOwner();
-    if (!owner || gesture.preview === undefined) {
-        return;
-    }
-    const restored = proofLimiterCeilingRecord.valueForDisplay(
-        proofLimiterCeilingRecord.read(owner.device.parameterValues)
-    );
-    try {
-        if (gesture.preview !== restored && gesture.runtime.isCurrent() && gesture.runtime.canCommit()) {
-            sendProofParam(deviceId, CEILING_PARAMETER, restored, gesture.runtime.owner);
+        const deviceIds = track.devices.map(({ id }) => id);
+        const baseline = this.projection.record.read(device.parameterValues);
+        const runtime = captureDeviceParameterRuntimeWriteAuthority(trackId, deviceId, this.parameterId);
+        function readExpectedOwner() {
+            const current = scope.readOwner();
+            return current?.track.frozen === frozen &&
+                current.track.devices.length === deviceIds.length &&
+                current.track.devices.every(({ id }, index) => id === deviceIds[index])
+                ? current
+                : undefined;
         }
-    } catch (error) {
-        notifyUser(
-            error instanceof Error ? error.message : 'Proof limiter ceiling preview could not be restored',
-            'error'
-        );
-    } finally {
-        if (Object.is(getProofState(deviceId).patch.limCeiling, gesture.preview)) {
-            updateProofPatch({ deviceId, patch: { limCeiling: restored }, preservePresetId: true });
-        }
-    }
-}
-
-function cancelHeldProofLimiterCeiling(deviceId: string): void {
-    const scope = proofLimiterCeilingProjection.get(deviceId);
-    const gesture = scope ? gestures.get(scope) : undefined;
-    if (scope && gesture && !gesture.settlement) {
-        restoreCeilingPreview(deviceId, scope, gesture);
-        discardProofLimiterCeilingGesture(deviceId);
-    }
-}
-
-async function commitCeiling(
-    scope: CeilingProjection,
-    gesture: CeilingGesture,
-    value: number,
-    onCommitted?: () => void
-): Promise<void> {
-    const { deviceId } = gesture;
-    const receipt = { committed: false };
-    try {
-        await executeUserAppAction(
-            {
-                type: 'setDeviceParameter',
-                payload: {
-                    deviceId,
-                    paramId: CEILING_PARAMETER,
-                    value,
-                    expectedTrackId: gesture.trackId,
-                    expectedDeviceType: 'proof',
-                    expectedDeviceIds: gesture.deviceIds,
-                    expectedTrackFrozen: gesture.frozen,
-                    expectedValuePresent: gesture.baseline.present,
-                    expectedValue: gesture.baseline.value,
-                    automationRecordingPolicy: 'suppressed',
-                },
+        const gesture: LimiterGesture = {
+            baseline,
+            deviceId,
+            trackId,
+            deviceIds,
+            frozen,
+            runtime,
+            ownerIsCurrent: () =>
+                !gesture.cancelled &&
+                this.projection.get(deviceId) === scope &&
+                readExpectedOwner() !== undefined &&
+                authority.matchesCommittedParameters({}),
+            isAdmissible: () => {
+                const current = readExpectedOwner();
+                return (
+                    this.gestures.get(scope) === gesture &&
+                    this.projection.get(deviceId) === scope &&
+                    current !== undefined &&
+                    this.projection.record.equals(
+                        baseline,
+                        this.projection.record.read(current.device.parameterValues)
+                    ) &&
+                    runtime.canCommit()
+                );
             },
-            {
-                shouldExecute: () => gesture.isAdmissible() && gesture.ownerIsCurrent(),
-                shouldCommit: gesture.ownerIsCurrent,
-                deviceParameterRuntimeAuthority: {
-                    trackId: gesture.trackId,
-                    deviceId,
-                    paramId: CEILING_PARAMETER,
-                    owner: gesture.runtime.owner,
-                    isCurrent: gesture.runtime.canCommit,
-                },
-                onCommitted: () => {
-                    receipt.committed = true;
-                    if (gestures.get(scope) === gesture) {
-                        if (getProofState(deviceId).patch.presetId !== undefined) {
-                            updateProofPatch({ deviceId, patch: { limCeiling: value } });
-                        }
-                        onCommitted?.();
-                    }
-                },
+        };
+        this.gestures.set(scope, gesture);
+        scope.valueForSync = (value) => {
+            if (!Object.is(value, gesture.preview)) {
+                return { value };
             }
+            if (gesture.isAdmissible() && gesture.ownerIsCurrent()) {
+                return { value, runtimeOwner: runtime.owner };
+            }
+            const latest = scope.readOwner();
+            const record = latest ? this.projection.record.read(latest.device.parameterValues) : baseline;
+            return { value: this.projection.record.valueForDisplay(record) };
+        };
+        scope.cancelGesture = () => {
+            gesture.cancelled = true;
+            this.releaseLimiterGesture(scope, gesture);
+        };
+        return gesture;
+    }
+
+    private restorePreview(deviceId: string, scope: LimiterProjection, gesture: LimiterGesture): void {
+        const owner = scope.readOwner();
+        if (!owner || gesture.preview === undefined) {
+            return;
+        }
+        const restored = this.projection.record.valueForDisplay(
+            this.projection.record.read(owner.device.parameterValues)
         );
-    } catch (error) {
-        notifyUser(error instanceof Error ? error.message : 'Proof limiter ceiling change failed', 'error');
-    } finally {
-        if (gestures.get(scope) === gesture) {
-            try {
-                if (!receipt.committed) {
-                    restoreCeilingPreview(deviceId, scope, gesture);
-                }
-            } finally {
-                releaseCeilingGesture(scope, gesture);
+        try {
+            if (gesture.preview !== restored && gesture.runtime.isCurrent() && gesture.runtime.canCommit()) {
+                sendProofParam(deviceId, this.parameterId, restored, gesture.runtime.owner);
+            }
+        } catch (error) {
+            notifyUser(
+                error instanceof Error ? error.message : 'Proof limiter parameter preview could not be restored',
+                'error'
+            );
+        } finally {
+            if (Object.is(getProofState(deviceId).patch[this.key], gesture.preview)) {
+                updateProofPatch({ deviceId, patch: { [this.key]: restored }, preservePresetId: true });
             }
         }
     }
+
+    private cancelHeldGesture(deviceId: string): void {
+        const scope = this.projection.get(deviceId);
+        const gesture = scope ? this.gestures.get(scope) : undefined;
+        if (scope && gesture && !gesture.settlement) {
+            this.restorePreview(deviceId, scope, gesture);
+            this.discardGesture(deviceId);
+        }
+    }
+
+    private async commitParameter(
+        scope: LimiterProjection,
+        gesture: LimiterGesture,
+        value: number,
+        onCommitted?: () => void
+    ): Promise<void> {
+        const { deviceId } = gesture;
+        const receipt = { committed: false };
+        try {
+            await executeUserAppAction(
+                {
+                    type: 'setDeviceParameter',
+                    payload: {
+                        deviceId,
+                        paramId: this.parameterId,
+                        value,
+                        expectedTrackId: gesture.trackId,
+                        expectedDeviceType: 'proof',
+                        expectedDeviceIds: gesture.deviceIds,
+                        expectedTrackFrozen: gesture.frozen,
+                        expectedValuePresent: gesture.baseline.present,
+                        expectedValue: gesture.baseline.value,
+                        automationRecordingPolicy: 'suppressed',
+                    },
+                },
+                {
+                    shouldExecute: () => gesture.isAdmissible() && gesture.ownerIsCurrent(),
+                    shouldCommit: gesture.ownerIsCurrent,
+                    deviceParameterRuntimeAuthority: {
+                        trackId: gesture.trackId,
+                        deviceId,
+                        paramId: this.parameterId,
+                        owner: gesture.runtime.owner,
+                        isCurrent: gesture.runtime.canCommit,
+                    },
+                    onCommitted: () => {
+                        receipt.committed = true;
+                        if (this.gestures.get(scope) === gesture) {
+                            if (getProofState(deviceId).patch.presetId !== undefined) {
+                                updateProofPatch({ deviceId, patch: { [this.key]: value } });
+                            }
+                            onCommitted?.();
+                        }
+                    },
+                }
+            );
+        } catch (error) {
+            notifyUser(error instanceof Error ? error.message : 'Proof limiter parameter change failed', 'error');
+        } finally {
+            if (this.gestures.get(scope) === gesture) {
+                try {
+                    if (!receipt.committed) {
+                        this.restorePreview(deviceId, scope, gesture);
+                    }
+                } finally {
+                    this.releaseLimiterGesture(scope, gesture);
+                }
+            }
+        }
+    }
+
+    private getSettlement(deviceId: string): LimiterSettlement | undefined {
+        const scope = this.projection.get(deviceId);
+        return scope ? this.gestures.get(scope)?.settlement : undefined;
+    }
+
+    private previewParameter(gesture: LimiterGesture, value: number): void {
+        const { deviceId, runtime } = gesture;
+        if (!gesture.isAdmissible() || Object.is(getProofState(deviceId).patch[this.key], value)) {
+            return;
+        }
+        sendProofParam(deviceId, this.parameterId, value, runtime.owner);
+        gesture.preview = value;
+        updateProofPatch({ deviceId, patch: { [this.key]: value }, preservePresetId: true });
+    }
+
+    private findGesture(deviceId: string, requiresPreview?: boolean) {
+        const scope = requiresPreview ? this.projection.get(deviceId) : this.projection.ensure(deviceId);
+        if (!scope) {
+            return undefined;
+        }
+        let gesture = this.gestures.get(scope);
+        if (!gesture && !requiresPreview) {
+            gesture = this.acquireLimiterGesture(deviceId, scope);
+        }
+        return gesture && !gesture.settlement ? { scope, gesture } : undefined;
+    }
+
+    private changeParameter(
+        deviceId: string,
+        value: number,
+        transient: boolean,
+        options?: { requiresPreview?: boolean; onCommitted?: () => void }
+    ): void {
+        if (!isValidProofPatch({ ...getProofState(deviceId).patch, [this.key]: value })) {
+            return;
+        }
+        const active = this.findGesture(deviceId, options?.requiresPreview);
+        if (!active) {
+            return;
+        }
+        const { scope, gesture } = active;
+        if (transient) {
+            this.previewParameter(gesture, value);
+            return;
+        }
+        if (this.key === 'limLookahead' && Object.is(value, this.projection.record.valueForDisplay(gesture.baseline))) {
+            this.cancelHeldGesture(deviceId);
+            return;
+        }
+        const done = this.commitParameter(scope, gesture, value, options?.onCommitted);
+        gesture.settlement = { done, ownerIsCurrent: gesture.ownerIsCurrent };
+    }
+
+    readonly change = (
+        deviceId: string,
+        value: number,
+        transient: boolean,
+        options?: {
+            requiresPreview?: boolean;
+            onCommitted?: () => void;
+        }
+    ) => this.changeParameter(deviceId, value, transient, options);
+
+    readonly discard = (deviceId: string) => this.discardGesture(deviceId);
+    readonly cancelHeld = (deviceId: string) => this.cancelHeldGesture(deviceId);
+    readonly settlement = (deviceId: string) => this.getSettlement(deviceId);
 }
 
-function getProofLimiterCeilingSettlement(deviceId: string): CeilingSettlement | undefined {
-    const scope = proofLimiterCeilingProjection.get(deviceId);
-    return scope ? gestures.get(scope)?.settlement : undefined;
-}
-
-function previewCeiling(gesture: CeilingGesture, value: number): void {
-    const { deviceId, runtime } = gesture;
-    if (!gesture.isAdmissible() || Object.is(getProofState(deviceId).patch.limCeiling, value)) {
-        return;
-    }
-    sendProofParam(deviceId, CEILING_PARAMETER, value, runtime.owner);
-    gesture.preview = value;
-    updateProofPatch({ deviceId, patch: { limCeiling: value }, preservePresetId: true });
-}
-
-function setProofLimiterCeiling(
-    deviceId: string,
-    value: number,
-    transient: boolean,
-    options?: { requiresPreview?: boolean; onCommitted?: () => void }
-): void {
-    if (!isValidProofPatch({ ...getProofState(deviceId).patch, limCeiling: value })) {
-        return;
-    }
-    let scope = proofLimiterCeilingProjection.get(deviceId);
-    if (!options?.requiresPreview) {
-        scope = proofLimiterCeilingProjection.ensure(deviceId);
-    }
-    if (!scope) {
-        return;
-    }
-    let gesture = gestures.get(scope);
-    if (!gesture && !options?.requiresPreview) {
-        gesture = acquireCeilingGesture(deviceId, scope);
-    }
-    if (!gesture || gesture.settlement) {
-        return;
-    }
-    if (transient) {
-        previewCeiling(gesture, value);
-        return;
-    }
-    const done = commitCeiling(scope, gesture, value, options?.onCommitted);
-    gesture.settlement = { done, ownerIsCurrent: gesture.ownerIsCurrent };
-}
-
-export const proofLimiterCeiling = {
-    discard: discardProofLimiterCeilingGesture,
-    cancelHeld: cancelHeldProofLimiterCeiling,
-    settlement: getProofLimiterCeilingSettlement,
-    change: setProofLimiterCeiling,
-};
+export const proofLimiterCeiling = new ProofLimiterControl(
+    'limCeiling',
+    CEILING_PARAMETER,
+    proofLimiterCeilingProjection
+);
+export const proofLimiterLookahead = new ProofLimiterControl(
+    'limLookahead',
+    LOOKAHEAD_PARAMETER,
+    proofLimiterLookaheadProjection
+);

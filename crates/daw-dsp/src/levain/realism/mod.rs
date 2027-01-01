@@ -54,9 +54,9 @@ enum Instrument {
 }
 
 impl Instrument {
-    /// Parse the frontend `instrumentId` slug. Mirrors `getInstrumentFamily`
-    /// in `src/modules/Levain/models/LevainPatch.ts` so that adding a new
-    /// instrument id on either side is a one-place change.
+    /// Parse the frontend `instrumentId` slug. Mirrors the frontend's
+    /// `getInstrumentFamily` so that adding a new instrument id on either side
+    /// is a one-place change.
     fn from_id(id: &str) -> Self {
         // Choir voices first so "bass-voice" doesn't match "bass".
         if matches!(id, "soprano" | "alto" | "tenor" | "bass-voice") {
@@ -87,7 +87,6 @@ impl Instrument {
         if id.contains("oboe") {
             return Instrument::Oboe;
         }
-        // Strings.
         if id.contains("violin") {
             return Instrument::Violin;
         }
@@ -100,7 +99,6 @@ impl Instrument {
         if id == "double-bass" {
             return Instrument::Bass;
         }
-        // Brass.
         if id.contains("trumpet") {
             return Instrument::Trumpet;
         }
@@ -270,8 +268,8 @@ impl RealismEngine {
         }
     }
 
-    /// Forwarded from the engine's note_off. Triggers the release noise
-    /// burst on bowed strings (spec §8.2).
+    /// Forwarded from the engine's note_off. Triggers the release noise burst
+    /// on bowed strings.
     pub fn note_off(&mut self, _note: u8) {
         if self.instrument.is_bowed_string() {
             self.bow_noise.trigger_burst();
@@ -309,10 +307,6 @@ impl RealismEngine {
         self.sympathetic.tick(bodied)
     }
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
@@ -374,7 +368,6 @@ mod tests {
                 "instrument {id}: RMS out of range ({rms})",
             );
 
-            // Trigger a release burst and process another short window.
             realism.note_off(60);
             for _ in 0..4_800 {
                 let _ = realism.tick(0.0, true);
@@ -382,12 +375,12 @@ mod tests {
         }
     }
 
-    /// With no active voices and zero input, the realism layer must be
-    /// silent — this is the fix for the "constant white noise floor" bug
-    /// where bow / breath noise generators emitted bandpassed white noise
-    /// unconditionally, audible as soon as a Levain track was loaded.
-    /// Pass-through filters (body / sympathetic / damping) carry no energy
-    /// on zero input so the overall output must be exactly zero.
+    /// With no active voices and zero input, the realism layer must be silent.
+    /// The regression this guards is bow and breath noise generators that
+    /// emitted bandpassed white noise unconditionally, audible as soon as a
+    /// Levain track was loaded. Pass-through filters (body / sympathetic /
+    /// damping) carry no energy on zero input so the overall output must be
+    /// exactly zero.
     #[test]
     fn realism_is_silent_when_no_voices_active() {
         const SAMPLE_RATE: f32 = 48_000.0;
@@ -408,10 +401,10 @@ mod tests {
         }
     }
 
-    /// `Instrument::from_id` must agree with `getInstrumentFamily` in
-    /// `LevainPatch.ts` for every recognised slug — if a new instrument
-    /// id is added on either side, this test should remind us to keep
-    /// the two parsers in sync.
+    /// `Instrument::from_id` must agree with the frontend's
+    /// `getInstrumentFamily` for every recognised slug — if a new instrument id
+    /// is added on either side, this test should remind us to keep the two
+    /// parsers in sync.
     #[test]
     fn instrument_id_parsing() {
         assert_eq!(Instrument::from_id("violin-1"), Instrument::Violin);
@@ -453,9 +446,8 @@ mod tests {
         assert_eq!(Instrument::from_id("garbage"), Instrument::Other);
     }
 
-    /// The bow-noise burst envelope should rise from 0, peak near `t = τ`,
-    /// then decay — not just decay monotonically as the previous one-pole
-    /// implementation did.
+    /// The bow-noise burst envelope should rise from 0, peak near `t = τ`, then
+    /// decay.
     #[test]
     fn bow_noise_burst_rises_then_falls() {
         use bow_noise::BowNoise;
@@ -495,12 +487,10 @@ mod tests {
         assert!(peak_value > 0.0);
     }
 
-    /// The body bank should actually boost at its tabled mode frequencies.
-    /// This pins the post-fix behaviour where each peaking biquad
-    /// contributes its full per-mode `gain_db` (not the averaged-down
-    /// value the previous topology produced) — and would catch a
-    /// regression to "average then mix" or to a body filter that quietly
-    /// stops resonating.
+    /// The body bank should actually boost at its tabled mode frequencies: each
+    /// peaking biquad contributes its full per-mode `gain_db`, not an
+    /// averaged-down value. This would catch a regression to "average then mix"
+    /// or to a body filter that quietly stops resonating.
     #[test]
     fn body_bank_boosts_at_mode_frequencies() {
         use body::{BodyPreset, BodyResonator};
@@ -545,8 +535,8 @@ mod tests {
     /// Per-voice vibrato must (a) actually modulate `playback.speed` away
     /// from `base_speed` when depth > 0, (b) leave it alone at depth = 0,
     /// (c) ramp in over the onset delay, and (d) produce different speed
-    /// values for two voices that started with different phases — the
-    /// ensemble decorrelation guarantee from spec §4.2.
+    /// values for two voices that started with different phases — the ensemble
+    /// decorrelation guarantee.
     ///
     /// This test exercises the voice path directly so it does not depend
     /// on having any sample bank loaded.
@@ -558,7 +548,7 @@ mod tests {
 
         const SAMPLE_RATE: f32 = 48_000.0;
         const BLOCK: usize = 128;
-        // Spec §7.1 typical violin vibrato.
+        // Typical violin vibrato.
         const RATE_HZ: f32 = 5.5;
         const DEPTH_CENTS: f32 = 25.0;
 
@@ -668,9 +658,8 @@ mod tests {
         assert!((voice_a.playback[0].speed - voice_a.playback[0].base_speed).abs() < 1e-6);
     }
 
-    /// Vibrato should ramp in over the configured onset delay (spec §7.3),
-    /// not appear instantly. The previous test set `samples_since_on` past
-    /// the ramp so this branch was uncovered — this one starts at zero.
+    /// Vibrato should ramp in over the configured onset delay, not appear
+    /// instantly. Starting at zero samples covers the ramp branch.
     #[test]
     fn vibrato_onset_ramps_in() {
         use super::super::types::*;

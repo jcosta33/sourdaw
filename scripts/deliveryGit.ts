@@ -14,7 +14,7 @@ export function trustedDeliveryGitEnv(parent: NodeJS.ProcessEnv = process.env): 
  * checks stay fast. It runs after the delivery lock is released. The default `--split` merges small
  * layers by git's size ratio and removes the commit-graph layer files it replaced, which keeps the
  * chain short; it never deletes objects, packs or refs, unlike repack, gc, or maintenance, which
- * rewrite the store every harness shares. Git's own `commit-graph-chain.lock` serializes concurrent
+ * rewrite the store every harness shares. Git's own commit-graph chain lock serializes concurrent
  * writers; a loser fails here and the caller reports it on one line. The write is bounded by
  * `timeoutMs`; a timeout surfaces as the thrown error.
  */

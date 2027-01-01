@@ -2,10 +2,9 @@
  * The comparison trim offsets what the output plays at without moving the fader.
  *
  * The doubles are the two things the master writers actually write to: the Web
- * Audio engine's own fader and the native session's backend handle, the same
- * pair `setMasterGainValue.spec.ts` stands up. What matters here is the number
- * each one is handed, and what the trim reports when the fader has no headroom
- * left to deliver it.
+ * Audio engine's own fader and the native session's backend handle. What
+ * matters here is the number each one is handed, and what the trim reports
+ * when the fader has no headroom left to deliver it.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

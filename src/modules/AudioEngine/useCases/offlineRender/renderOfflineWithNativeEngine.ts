@@ -45,14 +45,14 @@
  *     and do throw — a prior that no longer replays, and a malformed wire
  *     result — because neither describes anything the incoming batch asked
  *     for.
- *   - **Render phase.** `backend.render` catches nothing. Every batch was
- *     accepted whole by then, so a failure there describes the render request
- *     or the runtime, and falling back would hide it behind a second render
- *     that silently succeeded. The one exception is a trimmed render whose
- *     compensation head takes it past the engine's frame ceiling
- *     (`offline-render-head-past-ceiling`): the selection gate cannot see
- *     that head, which includes hosted plugin latency, so the refusal
- *     declines exactly as the gate would have.
+ *   - **Render phase.** `renderInto` catches nothing of its own that would
+ *     let a failed render decline. Every batch was accepted whole by then, so
+ *     a failure there describes the render request or the runtime, and
+ *     falling back would hide it behind a second render that silently
+ *     succeeded. A compensation head that would take a one-shot print past
+ *     the engine's frame ceiling is not a failure: the backend retries the
+ *     same programme through the sectioned render, whose head is consumed in
+ *     bounded pieces, and only a failure of that render throws.
  *
  * A clip whose loop expansion is past the strip's remaining native clip
  * capacity is a third case, and it is neither: `admitNativeClipExpansion`
@@ -87,7 +87,6 @@ import {
     type AudioGraphParameterWrite,
 } from '../../models/AudioGraphBackend';
 import { createNativeOfflineGraphBackend } from '../../repositories/nativeGraph/createNativeOfflineGraphBackend';
-import { type PlanarStereo } from '../../repositories/nativeGraph/deinterleaveStereoPcm';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import {
@@ -102,16 +101,17 @@ import { nativeDeviceParameterLaw } from '../livePlayback/nativeDeviceParameterL
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from './admitNativeClipExpansion';
 import { answerNativeRenderFailure } from './answerNativeRenderFailure';
 import { applyNativeOfflineBatches } from './applyNativeOfflineBatches';
+import { applyPrintedMasterGain } from './applyPrintedMasterGain';
 import { automationWriteCommand } from './automationWriteCommand';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
+import { createPrintedStereoBuffer } from './createPrintedStereoBuffer';
 import { deviceParameterOverlapReason } from './deviceParameterOverlapReason';
 import { nativeEngineHostedStripIds } from './nativeEngineHostedStripIds';
 import { nativeOfflineDeviceEntries } from './nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 import { nativeOfflineInstrumentSink } from './nativeOfflineInstrumentSink';
 import { nativeRefusedDeviceLane } from './nativeRefusedDeviceLane';
-import { printedStereoBuffer } from './printedStereoBuffer';
 import { projectNativeOfflineMidiCommands } from './projectNativeOfflineMidiCommands';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineVcaAutomationCommands } from './projectOfflineVcaAutomationCommands';
@@ -175,6 +175,18 @@ export type NativeOfflineRenderInput = Readonly<{
     /** Every strip this render builds, in project order. */
     renderableTracks: readonly Track[];
     /**
+     * Tracks MIDI route resolution reads. Subgraph renders with MIDI-only sources
+     * pass the full set here so their notes still reach the audio strips this
+     * render builds. Absent, the renderable tracks answer.
+     */
+    midiProgrammeTracks?: readonly Track[];
+    /**
+     * Whether a muted routed source withholds its MIDI. Freeze and bounce
+     * subgraphs pass false to match their force-unmuted audio; Mixdown keeps
+     * the default, honoring mute.
+     */
+    honorMuted?: boolean;
+    /**
      * Full project track list (including disabled tracks), used to resolve
      * disabled output sinks without falling back to `master`.
      */
@@ -205,6 +217,13 @@ export type NativeOfflineRenderInput = Readonly<{
      * graph, hosted plugin latency included) ahead of `frameCount` and drop it.
      */
     printsCompensationHead?: boolean;
+    /**
+     * The part of the native render the export keeps. When present the backend
+     * fills only this output range of a destination buffer and discards the
+     * timeline history and printed programme head as bounded sections stream
+     * past them; when absent the whole native span is returned as before.
+     */
+    outputWindow?: Readonly<{ startFrame: number; frameCount: number }>;
 }>;
 
 export type NativeOfflineRenderResult =
@@ -234,6 +253,17 @@ function resolveOfflineSlewTickSeconds(input: NativeOfflineRenderInput): number 
 
 function resolveAllProjectTracks(input: NativeOfflineRenderInput): readonly Track[] {
     return input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? input.renderableTracks;
+}
+
+function resolveNativeOutputWindow(input: NativeOfflineRenderInput): {
+    outputFrameCount: number;
+    destination: AudioBuffer;
+    cropStartFrame: number;
+} {
+    const outputFrameCount = input.outputWindow?.frameCount ?? input.frameCount;
+    const destination = createPrintedStereoBuffer({ frameCount: outputFrameCount, sampleRate: input.sampleRate });
+    const cropStartFrame = input.outputWindow?.startFrame ?? 0;
+    return { outputFrameCount, destination, cropStartFrame };
 }
 
 export async function renderOfflineWithNativeEngine(
@@ -344,8 +374,10 @@ export async function renderOfflineWithNativeEngine(
         }
         const commands = projectNativeOfflineMidiCommands({
             track,
+            stripTracks: input.midiProgrammeTracks ?? renderableTracks,
             hostedRuntime,
             source,
+            honorMuted: input.honorMuted,
             regionEndSeconds,
             durationSeconds,
             compensationDelaySeconds: compensationDelay,
@@ -443,8 +475,8 @@ export async function renderOfflineWithNativeEngine(
             if (clip.muted || clip.endBeat <= regionStartBeat) {
                 continue;
             }
-            if (clip.type === 'midi' && voicedByInstrument) {
-                // Voiced through `schedule-midi` above.
+            if (clip.type === 'midi' && (voicedByInstrument || Boolean(track.midiOutputTrackId))) {
+                // Voiced through `schedule-midi` above, or on the routed destination track.
                 continue;
             }
             if (clip.type !== 'audio') {
@@ -535,21 +567,30 @@ export async function renderOfflineWithNativeEngine(
         checkCancel(abortSignal, cancelOptions);
         onProgress?.(0.5);
 
-        let rendered: PlanarStereo;
+        const { outputFrameCount, destination, cropStartFrame } = resolveNativeOutputWindow(input);
         try {
-            rendered = await backend.render(frameCount, {
-                abortSignal,
-                printsCompensationHead: input.printsCompensationHead === true,
-            });
+            await backend.renderInto(
+                {
+                    frameCount: outputFrameCount,
+                    left: destination.getChannelData(0),
+                    right: destination.getChannelData(1),
+                },
+                frameCount,
+                {
+                    abortSignal,
+                    printsCompensationHead: input.printsCompensationHead === true,
+                    cropStartFrame,
+                }
+            );
         } catch (error: unknown) {
             return answerNativeRenderFailure(error, abortSignal, cancelOptions);
         }
         checkCancel(abortSignal, cancelOptions);
-        const buffer = printedStereoBuffer(rendered, { frameCount, sampleRate, masterGainValue });
+        applyPrintedMasterGain(destination, masterGainValue);
         for (const message of bufferedWarnings) {
             onWarning?.(message);
         }
-        return { outcome: 'rendered', buffer };
+        return { outcome: 'rendered', buffer: destination };
     } finally {
         backend.dispose();
     }

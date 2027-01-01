@@ -29,8 +29,14 @@ export const ACTION_LABELS: Record<string, string> = {
     toggleLoop: 'Toggle loop',
     addClip: 'Add clip',
     addDevice: 'Add device',
+    addMidiFx: 'Add MIDI FX',
+    removeMidiFx: 'Remove MIDI FX',
+    bypassMidiFx: 'Bypass MIDI FX',
+    updateMidiFxParam: 'Set MIDI FX parameter',
     setDeviceParameter: 'Set parameter',
     setToasterMasterGain: 'Set Toaster Master gain',
+    editMixerSnapshot: 'Edit mixer snapshot',
+    applyMixerSnapshot: 'Recall mixer snapshot',
     setTrackGain: 'Set gain',
     setTrackPan: 'Set pan',
     setTrackColor: 'Set color',
@@ -53,6 +59,7 @@ export const ACTION_LABELS: Record<string, string> = {
     pasteClip: 'Paste clip',
     duplicateClipToNextBar: 'Duplicate clip to next bar',
     removeClip: 'Remove clip',
+    deleteTime: 'Delete time',
     trimClipStart: 'Trim start',
     trimClipEnd: 'Trim end',
     slipClipContent: 'Slip clip content',
@@ -91,6 +98,7 @@ export const ACTION_LABELS: Record<string, string> = {
     addYeastProcessor: 'Add Yeast processor',
     removeYeastProcessor: 'Remove Yeast processor',
     reorderYeastProcessor: 'Reorder Yeast processor',
+    pruneUnreachableYeastRacks: 'Prune unreachable Yeast racks',
 };
 
 /**

@@ -16,9 +16,9 @@ import { getAgentProtocolManifest } from '../getAgentProtocolManifest';
 const REPOSITORY_ROOT = resolve(fileURLToPath(import.meta.url), '../../../..');
 
 /**
- * The source-examples corpus is parsed with a local, minimal type rather than any generator's own
- * parser: nothing under `src/` may import from `scripts/`, and `tsconfig.json` scopes its
- * program to `src`.
+ * The source-examples corpus is parsed with a local, minimal type rather than a generator's own
+ * parser: source code may not import generator scripts, and the TypeScript program is scoped to
+ * source.
  */
 const SOURCE_EXAMPLES_CORPUS_PATH = 'evidence/agent-campaign/corpora/source-examples.json';
 
@@ -179,11 +179,9 @@ describe('agent source examples corpus (AC-056)', () => {
 });
 
 /**
- * EX-10 is the deferred `agent.project.reconstruct` capability (AC-048): no application tool
- * accepts reference media, so rebuilding a project from stems stays unreachable. The reconstruction
- * boundary spec drives a live provider turn for that capability and pins the exact rejection and
- * the media-free provider request; this spec only binds the corpus entry to that spec and confirms
- * the spec still names the capability it claims to cover.
+ * The deferred `agent.project.reconstruct` capability: no application tool accepts reference
+ * media, so rebuilding a project from stems stays unreachable. This test binds the corpus entry
+ * to the capability the public catalog reports as unavailable.
  */
 describe('EX-10 deferred reconstruction capability (AC-056)', () => {
     it('reports agent.project.reconstruct as unreachable in the public capability catalog', () => {

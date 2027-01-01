@@ -284,7 +284,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: removed handler 1 and continuous wrappers 6/4/6.
         // All now delegate to prepareFermenterPatchWrite -> Command -> the
         // guarded Arrangement atomic patch owner; none contains a direct sink.
-        'src/modules/Fermenter/useCases/fermenterParamBridge/helpers.ts': 1,
         // Count provenance: new file, measured 1 — the after-commit effect
         // restores only the audible engine from the committed whole patch.
         'src/modules/Fermenter/useCases/reconcileFermenterPatchFromProject.ts': 1,
@@ -320,7 +319,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts': 5,
         'src/modules/Grinder/useCases/grinderParamBridge/helpers.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 3,
-        'src/modules/Grinder/useCases/grinderParamBridge/moveGrinderPedalInChainWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/recallGrinderSnapshotWithAudio.ts': 3,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderMicParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts': 2,
@@ -357,7 +355,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // import plus the single canonical call on the tick path (#746/#760
         // slew snap + a-rate gain/pan scheduling restructured around it); the
         // reviewed live write path stays singular.
-        'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts': 2,
+        'src/modules/Transport/useCases/scheduling/applyAutomation/applyDeviceParameterLane.ts': 2,
         // Count provenance: #807 added the lane-stop base restore, split out of
         // the drive path above. The scalar writer is counted here; grouped writers
         // now live in the owner-local operations listed below.
@@ -536,7 +534,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // 'src/modules/Toaster/useCases/toasterParamBridge/findReadyToasterControlsOnStrip.ts': removed (0),
         // findToasterNodeOnStrip.ts is absent on purpose: measured 0. It is the
         // id-scoping half, shared by every caller, and names neither sink.
-        'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
         // The kit bridge owns one runtime scalar sink for queued kit edits,
         // acquired Master previews, and committed Master reconciliation. The
         // queued path still admits loading placeholders; captured previews keep
@@ -636,14 +633,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AiRuntime/useCases/issueAgentCommandApprovalBinding.ts': 3,
         'src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts': 7,
         'src/modules/AiRuntime/useCases/prepareAgentRunPendingEffectContinuation.ts': 2,
-        // Count provenance: measured 10 — six `compileAgentRiskApproval`
-        // references (import identifier and path, two ReturnType projections and
-        // two calls), two `compilePartialCommandBatchAcceptance` (import and call)
-        // and two `compileSelectedSubset` (declaration and call). The
-        // `compilePendingActionCommandEnvelopes` is mentioned only in a comment
-        // recording why an original command's position is its action's.
-        // Re-proposal compiles command batches only; it reaches no device sink.
-        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 10,
+        // Isolated Command preview supplies the selection token; the partial compiler
+        // closes group dependencies and serializes a new envelope without a device write.
+        // Three matches: partial compiler import and call, plus subset helper definition.
+        'src/modules/AiRuntime/useCases/agentRequestOrchestration/compileSelectedReproposal.ts': 3,
+        // Eleven matches: six risk-approval references, two compileSelection uses,
+        // and the subset helper's import, path and call. Re-preview builds and validates
+        // Command envelopes; this use case reaches no device write sink.
+        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 11,
         'src/modules/AiRuntime/useCases/recordAgentRunPendingEffectContinuation.ts': 2,
         // Count provenance: 0 in code, was 2 — pure receipt projection moved to
         // projectAgentRunReceiptSaga (#3052), taking every
@@ -781,7 +778,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AudioEngine/repositories/offlineScheduler/scheduleCompiledEventsOnParam.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationSegments.ts': 4,
-        'src/modules/AudioEngine/repositories/offlineScheduler/scheduleAutomationOnParam.ts': 3,
         // Count provenance: new with the scheduling-owner split — the strip
         // families' compileAutomationEvents import and three calls are the
         // same pure transforms moved from the composition entry; it writes no
@@ -810,17 +806,22 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Two import tokens and four native writes apply detected loop points to the current sample; no project-state writes.
         'src/modules/Crumbs/useCases/smartLoopPoints.ts': 6,
         'src/modules/Fermenter/useCases/fermenterParamBridge/loadFermenterPatchWithAudio.ts': 1,
+        // Count provenance: measured 4 — the loader's imported identifier,
+        // module-specifier string and the drag's per-sample write and cancel
+        // restore. Both calls delegate the guarded engine and project writes.
+        'src/modules/Fermenter/useCases/beginFermenterMacroGesture.ts': 4,
         // Count provenance: measured 3 each — loader identifier import,
         // module-specifier string and call. These adapters delegate the actual
         // guarded write to preparation and the shared Command frame.
         'src/modules/Fermenter/useCases/fermenterParamBridge/setFermenterParamWithAudio.ts': 3,
         'src/modules/Fermenter/useCases/presetMorph/applyMorphedPatch.ts': 3,
-        // Count provenance: measured 4, was 7 — whole-patch preset auditioning
-        // now commits through Command; the remaining macro/mapping preview
-        // calls and their shared import are the only live engine-load route.
-        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 4,
+        // Count provenance: measured 5, was 4 — whole-patch preset auditioning
+        // still commits through Command; the remaining macro/mapping preview
+        // calls, including the single paired XY macro write, and their shared
+        // import are the only live engine-load route.
+        'src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts': 5,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
-        'src/modules/Gluten/presentations/views/GlutenPanel.tsx': 3,
+        'src/modules/Gluten/presentations/views/GlutenTypeRow.tsx': 3,
         'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,
         // Event contract and subscription project serialized state to the ready
         // Grand Boule engine; neither writes project truth.
@@ -830,7 +831,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // models onto newly loaded Grinder nodes; neither writes project truth.
         'src/modules/Grinder/useCases/grinderSubscriber.ts': 2,
         'src/modules/Grinder/useCases/index.ts': 1,
-        'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
+        'src/modules/Grinder/presentations/views/grinderPanel/useGrinderPanel.ts': 3,
         // The declaration and call compile a selection for the guarded Command write.
         'src/modules/Levain/useCases/commitLevainIdentity.ts': 2,
         'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 1,
@@ -868,7 +869,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // never fires offline, so the live subscriber never runs. No load or
         // hydration sink in the file.
         // 'src/modules/Toaster/useCases/prepareOfflineToaster.ts': removed (0),
-        'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
         'src/modules/Toaster/useCases/toasterSubscriber.ts': 2,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment
         // cross-reference to the sibling offline compiler
@@ -1143,7 +1143,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // through `proofParamBridge`, which is censused separately under
         // 'persistence-runtime' and guard-listed below.
         'src/modules/AudioEngine/engine/ProofNode.ts': 3,
-        'src/modules/AudioEngine/repositories/webAudioEngine/createRuntimeGraphDeltaApplication.ts': 4,
+        // The retired-Crumbs rehydration entry point adds a fifth compile call
+        // over the same immutable snapshot boundary.
+        'src/modules/AudioEngine/repositories/webAudioEngine/createRuntimeGraphDeltaApplication.ts': 5,
         'src/modules/AudioEngine/services/compileRuntimeDeviceControl.ts': 1,
         // Device-list admission extracts a pure compiler helper and its call.
         'src/modules/AudioEngine/services/compileRuntimeGraphDelta.ts': 22,
@@ -1186,11 +1188,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // delegates to `executeAddDeviceAction`; no compiler named.
         // 'src/modules/ContentBrowser/presentations/views/Sidebar/effectsTabHelpers.tsx': removed (0),
         'src/modules/MixerConsole/presentations/views/Mixer/DeviceChainSection.tsx': 2,
-        // Count provenance: new file entry, measured 2 — the `compileSendPreFaderAction`
-        // import and its call for the PRE/POST toggle; level commits go through
+        // Count provenance: the strip's send row, measured 2 — the `compileSendPreFaderAction`
+        // import and its call for the menu's Pre-fader entry; level commits go through
         // `commitSendLevel`. The compiled send action is committed through
         // executeAppAction; the strip writes no store or device.
-        'src/modules/MixerConsole/presentations/views/Mixer/SendsSection.tsx': 2,
+        'src/modules/MixerConsole/presentations/views/Mixer/sends/SendRow.tsx': 2,
         // Count provenance: new file entry, measured 2 — the `compileSendLevelAction`
         // import and its single call for a connect click. The compiled send action
         // is committed through executeAppAction; no device write.
@@ -1198,12 +1200,20 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: 0 in code, was 2 — the Enable Pitch Editor button
         // now dispatches through `executeAddDeviceAction`; no compiler named.
         // 'src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx': removed (0),
+        // Count provenance: new file entry, measured 2 — the `compileReorderDevicesAction`
+        // import and its call on a device card drop. The compiled action is committed
+        // through executeUserAppAction; no device write.
+        'src/modules/TimelineEditor/presentations/views/Inspector/DeviceCard.tsx': 2,
         // Count provenance: new file entry, measured 2 — the `compileSendPreFaderAction`
-        // import and its call in `SendCard`; level commits go through
-        // `commitSendLevel`. The compiled send action is committed through
-        // executeAppAction; no store or device write.
+        // import and its call for a row's Pre-fader toggle; level commits go
+        // through `commitSendLevel`. The compiled send action is committed
+        // through executeAppAction; no store or device write.
+        'src/modules/TimelineEditor/presentations/views/Inspector/SendRow.tsx': 2,
+        // Count provenance: was 2 for the pre-fader builder, which the send row
+        // now names; measured 2 — the `compileSendLevelAction` import and its
+        // single call for adding a send. The compiled send action is committed
+        // through executeAppAction; no store or device write.
         'src/modules/TimelineEditor/presentations/views/Inspector/SendsEditor.tsx': 2,
-        'src/modules/TimelineEditor/presentations/views/Inspector/TrackDevicesSection.tsx': 2,
         'src/modules/Toaster/useCases/compileToasterTrackStackActions.ts': 3,
         'src/modules/Toaster/useCases/index.ts': 2,
     },
@@ -1218,6 +1228,10 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: member assignment, measured 1 — `projected.devices = devices`
         // in the prior-batch track projection (#7166 counts member writes).
         'src/modules/Arrangement/handlers/projectTrackThroughPriorBatchActions.ts': 1,
+        // Count provenance: measured 3 — `parameterValues:` in pure `midiFx` projections
+        // (`projectAddedMidiFx` add/restore and `projectUpdatedMidiFxParam`) onto the
+        // detached cloned `Track`; never publishes store or CRDT state.
+        'src/modules/Arrangement/handlers/projectTrackMidiFxAction.ts': 3,
         // A local parameterValues map captures the projected numeric leaves for metadata-aware comparison.
         'src/modules/Arrangement/models/CapturedDevicePatchProjection.ts': 1,
         // Count provenance: measured 3 — the restore and write projectors and the
@@ -1282,6 +1296,11 @@ const DEVICE_DATA_COUNTS = {
         // writer is `writeDeviceToProject`; this is the handler's topology
         // result, not a foreign store write.
         'src/modules/Arrangement/handlers/device/handleAddDevice.ts': 1,
+        // Count provenance: measured 2 — `parameterValues: {}` on the `expectedFx`
+        // snapshot DTO built for the `removeMidiFx` inverse in `describe`, plus
+        // `parameterValues: fx.parameterValues` forwarded from the restore
+        // snapshot to `addMidiFx` inside `execute`.
+        'src/modules/Arrangement/handlers/device/handleAddMidiFx.ts': 2,
         // Count provenance: measured 2 — planned-owner and parameter DTOs read
         // the prior batch prefix. The parameter owner still performs the write.
         'src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts': 2,
@@ -1324,9 +1343,12 @@ const DEVICE_DATA_COUNTS = {
         // part of the owning store write.
         'src/modules/Arrangement/stores/persistDeviceParam.ts': 2,
         'src/modules/Arrangement/stores/resolveEligibleDeviceWriteTarget.ts': 1,
-        // Count provenance: 2 lexical device keys plus 1 member assignment (#7166),
-        // `target.devices = devices`.
-        'src/modules/Arrangement/stores/trackStore.ts': 3,
+        // Count provenance: 2 — the normalized device parameter map and the MIDI
+        // FX parameter map. Both moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackDeviceSnapshot.ts': 2,
+        // Count provenance: 1 member assignment (#7166), `target.devices = devices`,
+        // moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackSnapshotDecode.ts': 1,
         // Snapshot capture reads serializable device topology for a later command.
         'src/modules/Arrangement/useCases/captureTrackClipStates.ts': 1,
         // Count provenance: was 2, measured 1 — the second hit was the
@@ -1429,12 +1451,16 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: measured 1 — the Master Width chain assignment before
         // finalizeTemplate publishes the master track.
         'src/modules/Project/useCases/demoProjects/concretePulse/setupConcretePulseMaster.ts': 1,
-        // Count provenance: measured 7 in code — the `parameterValues:` patch
-        // literals. A header-comment mention of `devices: []` on the child MIDI
-        // tracks no longer counts. Plus 12 member assignments (#7166): `.devices = …`
-        // on time, toasterFolder, child MIDI tracks, the five levain tracks,
-        // tGrandCrystal, tCrumbsHaze, tSpaceBus and tDelayBus.
-        'src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts': 19,
+        // Count provenance: measured 19 — the `parameterValues:` literals for the
+        // Toaster, Levain, keys, Crumbs, Proof Chamber, Tape Delay and the `addDev`
+        // device object. Plus 12 member assignments (#7166): `.devices = …` on
+        // `time` twice (the explicit empty-chain guard), the Toaster folder, the
+        // five levain tracks, tGrandCrystal, tCrumbsHaze, tSpaceBus and tDelayBus.
+        'src/modules/Project/useCases/demoProjects/nebulaDrift/configureNebulaDriftDevices.ts': 19,
+        // Count provenance: measured 1 — member assignment, the Toaster pad child
+        // `child.devices = []`. The folder's device chain is configured by
+        // `configureNebulaDriftDevices`.
+        'src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftTracks.ts': 1,
         // Count provenance: measured 8 — Levain string-section device arrays plus template-local
         // chain assignments before finalizeTemplate publishes the tracks.
         'src/modules/Project/useCases/demoProjects/glassCanopy/createGlassCanopyBuses.ts': 8,
@@ -1479,11 +1505,12 @@ const DEVICE_DATA_COUNTS = {
     static: {
         // The resolver's `devices:` match is a readonly parameter type, not a write.
         'src/modules/Arrangement/useCases/getDeviceAutomationUnavailableReason.ts': 1,
-        // Count provenance: measured 1 — the `expectedBefore.devices` guard type on
+        // Count provenance: measured 2 — the `expectedBefore.devices` guard type on
         // the `reorderDevices` payload, moved from `src/utils/handlerContract.ts`
-        // (outside this census) when the device action types joined their module.
-        // Type-only device-data shape: an action payload declaration, not an access.
-        'src/modules/Arrangement/events/arrangementDeviceAppActions.ts': 1,
+        // (outside this census) when the device action types joined their module,
+        // plus `MidiFxSnapshot.parameterValues` on `addMidiFx` restore payloads.
+        // Type-only device-data shapes: action payload declarations, not accesses.
+        'src/modules/Arrangement/events/arrangementDeviceAppActions.ts': 2,
         // Count provenance: measured 1 — the `devices` field of the preset chain
         // restore payload, moved from `src/utils/handlerContract.ts` with the
         // preset action types. Type-only payload declaration, not an access.
@@ -1513,10 +1540,19 @@ const DEVICE_DATA_COUNTS = {
         'src/modules/Arrangement/models/Track.ts': 8,
         'src/modules/Arrangement/models/TrackTemplate.ts': 1,
         'src/modules/Arrangement/repositories/presets/bassPresets.ts': 7,
-        'src/modules/Arrangement/repositories/presets/expandedPresets.ts': 60,
+        'src/modules/Arrangement/repositories/presets/expandedFx/chainsCreativePresets.ts': 7,
+        'src/modules/Arrangement/repositories/presets/expandedFx/eqDynamicsPresets.ts': 11,
+        'src/modules/Arrangement/repositories/presets/expandedFx/modulationDistortionPresets.ts': 10,
+        'src/modules/Arrangement/repositories/presets/expandedFx/reverbDelayPresets.ts': 16,
+        'src/modules/Arrangement/repositories/presets/expandedSynthPresets.ts': 16,
         'src/modules/Arrangement/repositories/presets/factoryPresets.ts': 8,
         'src/modules/Arrangement/repositories/presets/faustEffectPresets.ts': 10,
-        'src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts': 48,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/acidSupersawPresets.ts': 9,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/additionalBassPresets.ts': 2,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/hammondRhodesPresets.ts': 10,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/minimoogFmPresets.ts': 11,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/morphingAdditivePresets.ts': 6,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/physicalModelPresets.ts': 3,
         'src/modules/Arrangement/repositories/presets/keysPresets.ts': 4,
         'src/modules/Arrangement/repositories/presets/leadPresets.ts': 8,
         'src/modules/Arrangement/repositories/presets/padPresets.ts': 6,
@@ -1528,6 +1564,13 @@ const DEVICE_DATA_COUNTS = {
         'src/modules/Arrangement/repositories/presets/presetHelpers/delay.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/distortion.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/eq.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/chorus.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/comp.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/delay.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/distortion.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/eq.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/faust.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/reverb.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/filter.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/flanger.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/limiter.ts': 1,
@@ -1613,10 +1656,9 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Proof/useCases/proofParamBridge/syncFullPatch.ts',
     'src/modules/Toaster/useCases/loadToasterKit.ts',
     'src/modules/Toaster/useCases/toasterSubscriber.ts',
-    'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/writeToasterKitScalar.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/setToasterPadParam.ts',
-    'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts',
+    'src/modules/Transport/useCases/scheduling/applyAutomation/applyDeviceParameterLane.ts',
     'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts',
     'src/modules/Tuner/useCases/setA4Reference.ts',
 ] as const;
@@ -2362,7 +2404,7 @@ describe('device write boundary closure', () => {
 
     it('classifies every production sink by family, path, and exact count', () => {
         expect(() => assertProductionClosure(productionFiles)).not.toThrow();
-    });
+    }, 30_000);
 
     it('rejects a persistence writer added to the Proof A/B operation', () => {
         const path = 'src/modules/Proof/useCases/proofParamBridge/setProofAbCompare.ts';

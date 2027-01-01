@@ -25,6 +25,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 }));
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     settleProjectSwitchPluginTeardown: mocks.settleProjectSwitchPluginTeardown,
     unloadPlugin: mocks.unloadPlugin,
     unloadPluginsBeforeProjectSwitch: mocks.unloadPluginsBeforeProjectSwitch,
@@ -114,7 +115,7 @@ describe('resetCrdtProjectWithTransportStopped', () => {
 
         await expect(resetCrdtProjectWithTransportStopped('Song', onReplaced, () => true)).resolves.toEqual({
             status: 'refused',
-            reason: 'superseded',
+            reason: 'declined',
         });
 
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);

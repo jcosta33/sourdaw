@@ -7,7 +7,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { dbToGain, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { type MasterDisplaySource, type MasterSpectrum } from './masterDisplaySource';
-import { createMasterDisplayStand } from './masterDisplayStand';
+import { createMasterDisplayStand, type MasterDisplayStand } from './masterDisplayStand';
 import { createMasterMixGate } from './masterMixGate';
 import { createMasterSpectrumRun } from './masterSpectrumRun';
 
@@ -30,8 +30,11 @@ const QUIET_INTERVAL_MS = 1000 / 30 - 1;
 
 export type MasterDisplayFrames = {
     step: (frameTime: DOMHighResTimeStamp, viewer: MasterDisplayViewer) => void;
-    /** For a change of what is drawn: at once while at rest, else with the next frame. */
-    redraw: () => void;
+    /**
+     * For a change of what is drawn: at once while at rest, else with the next
+     * frame. While hidden, record the pending redraw without painting.
+     */
+    redraw: (isHidden?: boolean) => void;
 };
 
 function readSpectrum(effects: MasterDisplayEffects): MasterSpectrum | null {
@@ -42,6 +45,14 @@ function readSpectrum(effects: MasterDisplayEffects): MasterSpectrum | null {
         logger.error(new Error('Master spectrum read failed', { cause: error }));
         return null;
     }
+}
+
+function redrawDisplay(stand: MasterDisplayStand, isHidden: boolean): void {
+    if (isHidden) {
+        stand.markStale();
+        return;
+    }
+    stand.redraw();
 }
 
 export function createMasterDisplayFrames(effects: MasterDisplayEffects): MasterDisplayFrames {
@@ -78,7 +89,8 @@ export function createMasterDisplayFrames(effects: MasterDisplayEffects): Master
             return;
         }
 
-        if (reading === 'blank') {
+        // Asked again after the read, which is what finds out that the native tracks cannot be taken in.
+        if (reading === 'blank' || !effects.isSpectrumWholeMix()) {
             effects.clear();
         } else {
             effects.paint(spectrum);
@@ -133,6 +145,6 @@ export function createMasterDisplayFrames(effects: MasterDisplayEffects): Master
             }
             drawSpectrum(frameTime, isSounding);
         },
-        redraw: stand.redraw,
+        redraw: (isHidden = false) => redrawDisplay(stand, isHidden),
     };
 }

@@ -65,6 +65,7 @@ function makeEngineFixture(context = new AudioContext()): EngineAnalyserFixture 
 function makeComposite(context: AudioContext): MasterDisplayAnalysers & { ring: NativeMasterPcmRing } {
     return {
         context,
+        analysisBus: context.createGain(),
         mono: context.createAnalyser(),
         spectrum: context.createAnalyser(),
         left: context.createAnalyser(),
@@ -409,7 +410,84 @@ describe('master native analysis selection and pump', () => {
         expect(mocks.animationUnregister).not.toHaveBeenCalled();
     });
 
-    it('falls back to Web Audio analysers when composite creation fails and recovers on a later poll after a rejection', async () => {
+    it('reports native PCM as recent from a write until 250 ms have passed', async () => {
+        let nowMs = 10_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+        const engine = makeEngineFixture();
+        mocks.readAudioEngine.mockReturnValue(engine);
+        const composite = makeComposite(engine.context);
+        mocks.createComposite.mockReturnValue(composite);
+        mocks.liveSession.audibleCarrier = true;
+        mocks.playheadFeed.running = true;
+        mocks.readPcm.mockImplementationOnce((_maxFrames: number, left: Float32Array, right: Float32Array) =>
+            Promise.resolve(writePcmResult(left, right, 4, 48_000, 0.125))
+        );
+        const { getNativeMasterDisplayAnalysers } = await import('../nativeMasterDisplayFeed');
+        const { hasRecentNativeMasterPcm } = await import('../hasRecentNativeMasterPcm');
+
+        expect(getNativeMasterDisplayAnalysers()).toBe(composite);
+        expect(hasRecentNativeMasterPcm()).toBe(false);
+
+        const header = leftRingHeader(composite.ring);
+        await driveTicksUntil(lastTick(), () => Atomics.load(header, 0) === 4);
+        expect(hasRecentNativeMasterPcm()).toBe(true);
+
+        nowMs += 250;
+        expect(hasRecentNativeMasterPcm()).toBe(true);
+        nowMs += 1;
+        expect(hasRecentNativeMasterPcm()).toBe(false);
+    });
+
+    it.each([
+        {
+            event: 'a rearm flush',
+            happen: (_getAnalysers: () => unknown) => {
+                mocks.playheadFeed.rearmEpoch += 1;
+                lastTick()();
+            },
+        },
+        {
+            event: 'the feed stopping and starting again',
+            happen: (getAnalysers: () => unknown) => {
+                mocks.playheadFeed.running = false;
+                getAnalysers();
+                mocks.playheadFeed.running = true;
+                getAnalysers();
+            },
+        },
+        {
+            event: 'the composite being rebuilt on a new context',
+            happen: (getAnalysers: () => unknown) => {
+                const engine = makeEngineFixture();
+                mocks.readAudioEngine.mockReturnValue(engine);
+                mocks.createComposite.mockReturnValue(makeComposite(engine.context));
+                getAnalysers();
+            },
+        },
+    ])('no longer reports native PCM as recent after $event', async ({ happen }) => {
+        vi.spyOn(performance, 'now').mockImplementation(() => 10_000);
+        const engine = makeEngineFixture();
+        mocks.readAudioEngine.mockReturnValue(engine);
+        const composite = makeComposite(engine.context);
+        mocks.createComposite.mockReturnValue(composite);
+        mocks.liveSession.audibleCarrier = true;
+        mocks.playheadFeed.running = true;
+        mocks.readPcm.mockImplementationOnce((_maxFrames: number, left: Float32Array, right: Float32Array) =>
+            Promise.resolve(writePcmResult(left, right, 4, 48_000, 0.125))
+        );
+        const { getNativeMasterDisplayAnalysers } = await import('../nativeMasterDisplayFeed');
+        const { hasRecentNativeMasterPcm } = await import('../hasRecentNativeMasterPcm');
+        getNativeMasterDisplayAnalysers();
+        const header = leftRingHeader(composite.ring);
+        await driveTicksUntil(lastTick(), () => Atomics.load(header, 0) === 4);
+        expect(hasRecentNativeMasterPcm()).toBe(true);
+
+        happen(getNativeMasterDisplayAnalysers);
+
+        expect(hasRecentNativeMasterPcm()).toBe(false);
+    });
+
+    it('falls back to Web Audio analysers when composite creation fails and recovers after restart', async () => {
         const engine = makeEngineFixture();
         mocks.readAudioEngine.mockReturnValue(engine);
         const composite = makeComposite(engine.context);
@@ -426,6 +504,10 @@ describe('master native analysis selection and pump', () => {
             .mockImplementation((_maxFrames: number, left: Float32Array, right: Float32Array) =>
                 Promise.resolve(writePcmResult(left, right, 6, 48_000, 0.125))
             );
+
+        mocks.playheadFeed.running = false;
+        expect(getters.getMasterAnalyser()).toBe(engine.masterAnalyser);
+        mocks.playheadFeed.running = true;
 
         expect(getters.getMasterAnalyser()).toBe(composite.mono);
         const header = leftRingHeader(composite.ring);
@@ -548,5 +630,107 @@ describe('master native analysis selection and pump', () => {
         await driveTicksUntil(lastTick(), () => Atomics.load(header, 0) > cursorBeforeRestart);
         expect(mocks.resetPcm.mock.calls.length).toBeGreaterThan(resetsBeforeRestart);
         expect(Atomics.load(header, 0)).toBeGreaterThan(cursorBeforeRestart);
+    });
+
+    it('negative-caches composite creation failure per context and re-probes after native feed restarts', async () => {
+        mocks.playheadFeed.running = true;
+        mocks.liveSession.audibleCarrier = true;
+        const engine = makeEngineFixture();
+        mocks.readAudioEngine.mockReturnValue(engine);
+        mocks.createComposite.mockReturnValue(null);
+        const { getNativeMasterDisplayAnalysers } = await import('../nativeMasterDisplayFeed');
+        const getters = await loadGetters();
+
+        const results: AnalyserNode[] = [];
+        for (let index = 0; index < 180; index++) {
+            results.push(getters.getMasterSpectrumAnalyser());
+        }
+
+        expect(results.every((value) => value === engine.masterSpectrumAnalyser)).toBe(true);
+        expect(mocks.createComposite).toHaveBeenCalledTimes(1);
+        expect(mocks.animationRegister).not.toHaveBeenCalled();
+
+        mocks.playheadFeed.running = false;
+        expect(getNativeMasterDisplayAnalysers()).toBeNull();
+
+        const composite = makeComposite(engine.context);
+        mocks.createComposite.mockReturnValue(composite);
+        mocks.playheadFeed.running = true;
+
+        expect(getNativeMasterDisplayAnalysers()).toBe(composite);
+        expect(mocks.createComposite).toHaveBeenCalledTimes(2);
+        expect(mocks.animationRegister).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries composite creation once on a new engine context after a prior context failed', async () => {
+        mocks.playheadFeed.running = true;
+        mocks.liveSession.audibleCarrier = true;
+        const engineA = makeEngineFixture();
+        const engineB = makeEngineFixture();
+        mocks.readAudioEngine.mockReturnValue(engineA);
+        mocks.createComposite.mockReturnValue(null);
+        const { getNativeMasterDisplayAnalysers } = await import('../nativeMasterDisplayFeed');
+
+        expect(getNativeMasterDisplayAnalysers()).toBeNull();
+        expect(getNativeMasterDisplayAnalysers()).toBeNull();
+        expect(mocks.createComposite).toHaveBeenCalledTimes(1);
+
+        const compositeB = makeComposite(engineB.context);
+        mocks.readAudioEngine.mockReturnValue(engineB);
+        mocks.createComposite.mockReturnValue(compositeB);
+
+        expect(getNativeMasterDisplayAnalysers()).toBe(compositeB);
+        expect(mocks.createComposite).toHaveBeenCalledTimes(2);
+        expect(mocks.createComposite).toHaveBeenLastCalledWith(engineB);
+    });
+
+    it('throttles repeated reset failure warnings within the backoff window and resets after recovery', async () => {
+        let nowMs = 10_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+        mocks.playheadFeed.running = true;
+        mocks.liveSession.audibleCarrier = true;
+        const engine = makeEngineFixture();
+        mocks.readAudioEngine.mockReturnValue(engine);
+        const composite = makeComposite(engine.context);
+        mocks.createComposite.mockReturnValue(composite);
+        mocks.resetPcm.mockRejectedValue(new Error('ipc down'));
+        const { logger } = await import('#/infra/logger/appLogger');
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const { getNativeMasterDisplayAnalysers } = await import('../nativeMasterDisplayFeed');
+
+        expect(getNativeMasterDisplayAnalysers()).toBe(composite);
+        expect(mocks.animationRegister).toHaveBeenCalledTimes(1);
+        const tick = lastTick();
+        const advanceTick = () => {
+            nowMs += 16;
+            getNativeMasterDisplayAnalysers();
+            tick();
+        };
+
+        await driveTicksUntil(advanceTick, () => warn.mock.calls.length > 0);
+        expect(warn).toHaveBeenCalledTimes(1);
+
+        const callsAtFirstWarn = mocks.resetPcm.mock.calls.length;
+        for (let index = 0; index < 5; index++) {
+            await driveTicksUntil(advanceTick, () => mocks.resetPcm.mock.calls.length > callsAtFirstWarn + index);
+        }
+
+        expect(mocks.resetPcm.mock.calls.length).toBeGreaterThanOrEqual(callsAtFirstWarn + 5);
+        expect(warn).toHaveBeenCalledTimes(1);
+
+        nowMs += 10_000;
+        getNativeMasterDisplayAnalysers();
+        await driveTicksUntil(advanceTick, () => warn.mock.calls.length >= 2);
+        expect(warn).toHaveBeenCalledTimes(2);
+
+        mocks.resetPcm.mockResolvedValue(undefined);
+        await driveTicksUntil(advanceTick, () => mocks.readPcm.mock.calls.length > 0);
+        expect(warn).toHaveBeenCalledTimes(2);
+
+        mocks.resetPcm.mockRejectedValue(new Error('ipc down again'));
+        mocks.playheadFeed.rearmEpoch += 1;
+        await driveTicksUntil(advanceTick, () => warn.mock.calls.length >= 3);
+        expect(warn).toHaveBeenCalledTimes(3);
+        expect(mocks.animationRegister).toHaveBeenCalledTimes(1);
     });
 });

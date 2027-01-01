@@ -15,29 +15,13 @@ trap 'exit 1' 1 2 15
 
 mkdir -p \
     "$fake_bin" \
-    "$temp_root/scripts" \
-    "$temp_root/server"
-cp "$repo_root/scripts/health-gates-server.sh" "$temp_root/scripts/health-gates-server.sh"
+    "$temp_root/scripts"
 cp "$repo_root/scripts/health-gates-rust.sh" "$temp_root/scripts/health-gates-rust.sh"
 cp "$repo_root/scripts/run-gitleaks-history-scan.sh" "$temp_root/scripts/run-gitleaks-history-scan.sh"
 cp "$repo_root/scripts/assert-deployment-isolation.sh" "$temp_root/scripts/assert-deployment-isolation.sh"
 cp "$repo_root/.gitleaks.toml" "$temp_root/.gitleaks.toml"
 cp "$repo_root/.gitleaksignore" "$temp_root/.gitleaksignore"
 
-printf '%s\n' \
-    '#!/bin/sh' \
-    'set -eu' \
-    'printf "npm %s\n" "$*" >> "$COMMAND_LOG"' \
-    'if [ "${FAKE_SERVER_DEPS:-ready}" = "missing" ] && [ "${3:-}" = "ls" ]; then' \
-    '    exit 1' \
-    'fi' \
-    'if [ "${NODE_ENV:-}" = "production" ] && [ "${3:-}" = "ls" ]; then' \
-    '    case " $* " in *" --include=dev "*) ;; *) exit 42 ;; esac' \
-    'fi' \
-    'if [ "${1:-}" = "test" ]; then' \
-    '    exit "${FAKE_SERVER_TEST_STATUS:-0}"' \
-    'fi' \
-    > "$fake_bin/npm"
 printf '%s\n' \
     '#!/bin/sh' \
     'set -eu' \
@@ -102,7 +86,7 @@ exit "${FAKE_GITLEAKS_STATUS:-0}"
 GITLEAKS
 chmod +x "$extract_dir/gitleaks"
 SH
-chmod +x "$fake_bin/npm" "$fake_bin/cargo" "$fake_bin/rustup" "$fake_bin/curl" "$fake_bin/sha256sum" "$fake_bin/tar"
+chmod +x "$fake_bin/cargo" "$fake_bin/rustup" "$fake_bin/curl" "$fake_bin/sha256sum" "$fake_bin/tar"
 
 gitleaks_version=8.30.1
 gitleaks_sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -307,53 +291,8 @@ mkdir -p "$no_cargo_bin"
 ln -s "$(command -v sh)" "$no_cargo_bin/sh"
 ln -s "$(command -v dirname)" "$no_cargo_bin/dirname"
 
-# The collaboration server gate, swept since #3516 split it out of the shared
-# script: the dependency precondition fires before any build, the success path
-# runs exactly the server test and build, and a server test failure propagates
-# npm's own exit code.
-set +e
-server_output=$(PATH="$fake_bin:$PATH" \
-    COMMAND_LOG="$temp_root/server-missing.log" \
-    FAKE_SERVER_DEPS=missing \
-    sh "$temp_root/scripts/health-gates-server.sh" 2>&1)
-server_status=$?
-set -e
-test "$server_status" -eq 1
-case "$server_output" in
-    *'run: npm --prefix server ci'*) ;;
-    *) exit 1 ;;
-esac
-printf '%s\n' 'npm --prefix server ls --depth=0 --silent --include=dev' > "$temp_root/expected-server-missing.log"
-diff -u "$temp_root/expected-server-missing.log" "$temp_root/server-missing.log"
-
-PATH="$fake_bin:$PATH" \
-    COMMAND_LOG="$temp_root/server-success.log" \
-    NODE_ENV=production \
-    npm_config_omit=dev \
-    sh "$temp_root/scripts/health-gates-server.sh" >/dev/null
-printf '%s\n' \
-    'npm --prefix server ls --depth=0 --silent --include=dev' \
-    'npm test' \
-    'npm run build' \
-    > "$temp_root/expected-server-success.log"
-diff -u "$temp_root/expected-server-success.log" "$temp_root/server-success.log"
-
-set +e
-PATH="$fake_bin:$PATH" \
-    COMMAND_LOG="$temp_root/server-test-failure.log" \
-    FAKE_SERVER_TEST_STATUS=23 \
-    sh "$temp_root/scripts/health-gates-server.sh" >/dev/null 2>&1
-server_test_status=$?
-set -e
-test "$server_test_status" -eq 23
-printf '%s\n' \
-    'npm --prefix server ls --depth=0 --silent --include=dev' \
-    'npm test' \
-    > "$temp_root/expected-server-test-failure.log"
-diff -u "$temp_root/expected-server-test-failure.log" "$temp_root/server-test-failure.log"
-
-# The Rust workspace gate carries the toolchain precondition the split moved
-# out of the server script. The no-cargo PATH proves it fails in seconds, and
+# The Rust workspace gate carries a toolchain precondition. The no-cargo PATH
+# proves it fails in seconds, and
 # the still-empty command log proves no build command ran before it.
 : > "$temp_root/no-cargo.log"
 set +e
@@ -416,9 +355,6 @@ printf '%s\n' \
 diff -u "$temp_root/expected-rust-test-failure.log" "$temp_root/rust-test-failure.log"
 
 printf '%s\n' \
-    "missing server dependencies exit: $server_status" \
-    'collaboration server dependency check and build sequence: PASS' \
-    "server test failure exit: $server_test_status" \
     "missing cargo exit: $no_cargo_status" \
     'rust workspace fmt, clippy and test sequence: PASS' \
     "cargo clippy failure exit: $rust_clippy_status" \

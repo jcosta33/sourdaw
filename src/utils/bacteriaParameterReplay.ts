@@ -46,6 +46,11 @@ export const BACTERIA_BAND_PARAMETER_IDS = [
     'sampleRateReduce',
     'tubeBias',
     'breakdownDepth',
+    'driveCurveDrawn',
+    'driveCurveX1',
+    'driveCurveY1',
+    'driveCurveX2',
+    'driveCurveY2',
     'filterMode',
     'filterCutoff',
     'filterResonance',
@@ -80,22 +85,46 @@ export const BACTERIA_BAND_PARAMETER_IDS = [
     'routingMode',
 ] as const;
 
+/** The device-wide id a band's parameter plays while the band saves no value of its own. */
+export function getBacteriaBandBareParameterId(paramId: string): string | undefined {
+    const match = /^band(\d)_(.+)$/.exec(paramId);
+    if (!match || Number(match[1]) >= BACTERIA_MAX_BANDS) {
+        return undefined;
+    }
+    return BACTERIA_BAND_PARAMETER_IDS.find((parameterId) => parameterId === match[2]);
+}
+
+function listInheritingBandIds(paramId: string, ownsBand: (bandId: string) => boolean): string[] {
+    return Array.from({ length: BACTERIA_MAX_BANDS }, (_value, band) => `band${band}_${paramId}`).filter(
+        (bandId) => !ownsBand(bandId)
+    );
+}
+
+export function listBacteriaBandWriteTargets(paramId: string, ownsBand: (bandId: string) => boolean): string[] {
+    const bandParameterIds: readonly string[] = BACTERIA_BAND_PARAMETER_IDS;
+    // These legacy patch keys have no corresponding per-band DSP setters.
+    if (paramId === 'modulationEnabled' || paramId === 'routingMode' || !bandParameterIds.includes(paramId)) {
+        return [paramId];
+    }
+
+    const inheriting = listInheritingBandIds(paramId, ownsBand);
+    return inheriting.length === BACTERIA_MAX_BANDS ? [paramId] : inheriting;
+}
+
 function resolveBandBroadcasts(replay: Map<string, number>): void {
     for (const parameterId of BACTERIA_BAND_PARAMETER_IDS) {
         const value = replay.get(parameterId);
         if (value === undefined || !Number.isFinite(value)) {
             continue;
         }
-        const bandIds = Array.from({ length: BACTERIA_MAX_BANDS }, (_value, band) => `band${band}_${parameterId}`);
-        if (!bandIds.some((bandId) => replay.has(bandId))) {
+        const inheriting = listInheritingBandIds(parameterId, (bandId) => replay.has(bandId));
+        if (inheriting.length === BACTERIA_MAX_BANDS) {
             continue;
         }
 
         replay.delete(parameterId);
-        for (const bandId of bandIds) {
-            if (!replay.has(bandId)) {
-                replay.set(bandId, value);
-            }
+        for (const bandId of inheriting) {
+            replay.set(bandId, value);
         }
     }
 }

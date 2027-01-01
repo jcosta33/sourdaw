@@ -26,6 +26,20 @@ import { validateArbitraryCommandListEvidence } from '../validateArbitraryComman
 import type { CreativeRequestAuthority } from '../../models/CreativeInterpretation';
 import type { ProjectContext } from '../../models/ProjectContext';
 
+const withheldFixture = vi.hoisted(() => ({ enabled: false }));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        isProviderWithheldAppActionType: (name: string) => {
+            if (withheldFixture.enabled && (name === 'setYeastProcessorBypass' || name === 'addYeastProcessor')) {
+                return true;
+            }
+            return actual.isProviderWithheldAppActionType(name);
+        },
+    };
+});
+
 const context = {
     tempo: 120,
     timeSignature: [4, 4] as [number, number],
@@ -230,6 +244,7 @@ const deviceParameter = (id: string) => ({
 });
 
 beforeEach(() => {
+    withheldFixture.enabled = false;
     fillCommandRegisteredPorts();
 });
 
@@ -4732,12 +4747,31 @@ describe('compileArbitraryCommandList', () => {
         }
     });
 
-    // The hidden `automateTrackGainRange` still compiles in the case above and the cases around it: only
-    // the Yeast tools the agent cannot ground are withheld from a provider-authored list.
+    it('refuses a fixture-withheld operation at the production batch bridge', () => {
+        withheldFixture.enabled = true;
+        const result = bridgeLlmCommandBatch({
+            context,
+            calls: [
+                {
+                    name: 'setYeastProcessorBypass',
+                    arguments: { deviceId: 'device-b', processorId: 'processor', bypassed: true },
+                },
+            ],
+        });
+        expect(result).toEqual({
+            actions: [],
+            rejections: [
+                { index: 0, name: 'setYeastProcessorBypass', reason: 'Action is withheld from provider proposals' },
+            ],
+        });
+    });
+
+    // The hidden `automateTrackGainRange` remains admitted by the cases above.
     it.each([
         { name: 'setYeastProcessorBypass', arguments: { processorId: 'yeast-1', bypassed: true } },
         { name: 'addYeastProcessor', arguments: { processorId: 'yeast-2', type: 'arpeggiator', name: 'Arp' } },
-    ])('rejects a structured list naming the withheld $name', ({ name, arguments: commandArguments }) => {
+    ])('rejects a structured list naming fixture-withheld $name', ({ name, arguments: commandArguments }) => {
+        withheldFixture.enabled = true;
         const result = compileArbitraryCommandList({
             context,
             revision: 'revision-1',

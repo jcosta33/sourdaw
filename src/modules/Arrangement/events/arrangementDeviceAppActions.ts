@@ -5,7 +5,7 @@ import { type DeviceOwnerIncarnation } from '#/utils/handlerContract';
 import { type DeviceSnapshot } from '../models/DeviceSnapshot';
 
 import { type DeviceStateChunkSnapshot } from './arrangementDeviceStateSnapshots';
-import { type TrackKind } from './arrangementTrackSnapshots';
+import { type SidechainRouteSnapshot, type TrackKind } from './arrangementTrackSnapshots';
 
 export type BatchRestoreDeviceSnapshot = {
     readonly trackId: string;
@@ -13,7 +13,63 @@ export type BatchRestoreDeviceSnapshot = {
     readonly deviceIndex: number;
 };
 
+export type MidiFxTypeSnapshot = 'arp' | 'velocity' | 'probability';
+
+export type MidiFxSnapshot = {
+    readonly id: string;
+    readonly name: string;
+    readonly type: MidiFxTypeSnapshot;
+    readonly bypassed: boolean;
+    readonly parameterValues: Readonly<Record<string, number>>;
+};
+
 export type ArrangementDeviceAppAction =
+    | {
+          type: 'addMidiFx';
+          payload: {
+              trackId: string;
+              fxType: MidiFxTypeSnapshot;
+              name?: string;
+              fxId?: string;
+              expectedMidiFxIds?: readonly string[];
+              restore?: {
+                  readonly fx: MidiFxSnapshot;
+                  readonly atIndex: number;
+              };
+          };
+      }
+    | {
+          type: 'removeMidiFx';
+          payload: {
+              trackId: string;
+              fxId: string;
+              expectedMidiFxIds?: readonly string[];
+              expectedFx?: MidiFxSnapshot;
+          };
+      }
+    | {
+          type: 'bypassMidiFx';
+          payload: {
+              trackId: string;
+              fxId: string;
+              bypassed: boolean;
+              expectedBypassed?: boolean;
+              expectedMidiFxIds?: readonly string[];
+          };
+      }
+    | {
+          type: 'updateMidiFxParam';
+          payload: {
+              trackId: string;
+              fxId: string;
+              paramId: string;
+              value: number;
+              deleteParameter?: boolean;
+              expectedValue?: number;
+              expectedValuePresent?: boolean;
+              expectedMidiFxIds?: readonly string[];
+          };
+      }
     | {
           type: 'addDevice';
           payload: {
@@ -30,7 +86,7 @@ export type ArrangementDeviceAppAction =
               initialBacteriaLinearCrossoverRevision?: 2;
           };
       }
-    | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean } }
+    | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean; expectedBypassed?: boolean } }
     | {
           type: 'removeDevice';
           payload: {
@@ -49,10 +105,13 @@ export type ArrangementDeviceAppAction =
               deviceSnapshot: DeviceSnapshot;
               deviceIndex: number;
               expectedDeviceIds?: readonly string[];
-              /** Raw owner retired by a locally recorded Grinder removal. */
+              expectedFrozen?: boolean;
+              /** Raw owner retired by a locally recorded device removal. */
               removedOwner?: DeviceOwnerIncarnation;
+              replacementOwner?: DeviceOwnerIncarnation;
               /** Internal grouped-history context for compositionally restoring sibling devices. */
               batchRestoreDevices?: readonly BatchRestoreDeviceSnapshot[];
+              sidechainRouteSnapshots?: readonly SidechainRouteSnapshot[];
           };
       }
     | {
@@ -180,6 +239,13 @@ export type ArrangementDeviceAppAction =
               targetDeviceId?: string;
               targetParameterId?: string;
               gain?: number;
+              clapDetector?: {
+                  pluginId: string;
+                  /** The loaded CLAP class's own ID, which the plug-in registry reports separately from its key. */
+                  descriptorId: string;
+                  sourceChannel: 'left' | 'right';
+                  portId: number;
+              };
           };
       }
     | {
@@ -192,6 +258,13 @@ export type ArrangementDeviceAppAction =
               targetDeviceId?: string;
               targetParameterId?: string;
               gain?: number;
+              clapDetector?: {
+                  pluginId: string;
+                  /** The loaded CLAP class's own ID, which the plug-in registry reports separately from its key. */
+                  descriptorId: string;
+                  sourceChannel: 'left' | 'right';
+                  portId: number;
+              };
           };
       };
 

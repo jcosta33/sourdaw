@@ -20,8 +20,7 @@ let registeredTransport: BranchSwitchTransport | null = null;
 
 /**
  * CrdtDocument is the shared truth kernel and may not import Transport, so the
- * composition root (`#/app/registerKernelPorts`) fills this once at boot,
- * before any branch can be switched.
+ * composition root fills this once at boot, before any branch can be switched.
  */
 export const branchSwitchTransport = {
     /**

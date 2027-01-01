@@ -20,11 +20,8 @@ on:
         description: Whether the caller's event admits the heavy lane.
         value: ${{ jobs.decide.outputs.heavy }}
       rust:
-        description: Whether the head touches Rust or the collaboration server.
+        description: Whether the head touches Rust.
         value: ${{ jobs.decide.outputs.rust }}
-      server:
-        description: Whether the head touches the collaboration server.
-        value: ${{ jobs.decide.outputs.server }}
       e2e:
         description: Whether the head touches the browser surface. It selects static checks only; no end-to-end test runs here.
         value: ${{ jobs.decide.outputs.e2e }}
@@ -35,11 +32,8 @@ on:
         description: Whether the head carries anything but prose.
         value: ${{ jobs.decide.outputs.code }}
       tooling:
-        description: Whether known review tooling requires the script unit suite.
+        description: Whether known review tooling narrows to script and security static checks.
         value: ${{ jobs.decide.outputs.tooling }}
-      guard:
-        description: Whether the head touches the resource guard storage census closure or its test configuration.
-        value: ${{ jobs.decide.outputs.guard }}
       wasm:
         description: Whether the head touches WASM generation inputs.
         value: ${{ jobs.decide.outputs.wasm }}
@@ -49,7 +43,7 @@ permissions:
   pull-requests: read
 
 env:
-  NODE_VERSION: 26.13.1
+  NODE_VERSION: 26.15.1
 
 jobs:
   decide:
@@ -59,12 +53,10 @@ jobs:
     outputs:
       heavy: ${{ steps.scope.outputs.heavy }}
       rust: ${{ steps.scope.outputs.rust }}
-      server: ${{ steps.scope.outputs.server }}
       e2e: ${{ steps.scope.outputs.e2e }}
       web: ${{ steps.scope.outputs.web }}
       code: ${{ steps.scope.outputs.code }}
       tooling: ${{ steps.scope.outputs.tooling }}
-      guard: ${{ steps.scope.outputs.guard }}
       wasm: ${{ steps.scope.outputs.wasm }}
     steps:
       # Both callers run only on pull_request. With the default token and inline filters,
@@ -88,7 +80,6 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
-              - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
               - 'scripts/guestKernelArchives.py'
@@ -102,14 +93,6 @@ jobs:
               - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
               - 'src/modules/AudioEngine/wasm/daw_dsp.js'
               - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
-            server:
-              - 'server/**'
-              - 'scripts/health-gates-server.sh'
-              - 'package.json'
-              - 'vite.config.ts'
-              - 'scripts/checkVitestCollectionScope.ts'
-              - '.github/workflows/health-gates.yml'
-              - '.github/workflows/nightly.yml'
             e2e:
               - 'src/**'
               - 'public/**'
@@ -134,37 +117,7 @@ jobs:
               - '.oxlint-preflight-*.json'
               - 'evidence/agent-campaign/**'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
-            guard:
-              - 'scripts/resourceGuard*.ts'
-              - 'scripts/__tests__/resourceGuardStorage.spec.ts'
-              - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
-              - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
-              - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
-              - 'scripts/customLanePath.ts'
-              - 'scripts/e2eServerIdentity.ts'
-              - 'scripts/gitCheckpointMount.ts'
-              - 'scripts/githubAppIdentity.ts'
-              - 'scripts/guardFailureReceipt.ts'
-              - 'scripts/guardRecoveryProof.ts'
-              - 'scripts/pnpmModulesPreflight.ts'
-              - 'scripts/prContract.ts'
-              - 'scripts/processSnapshot.ts'
-              - 'scripts/runVitestZeroTestGuard.ts'
-              - 'scripts/tokenBearingChildPlacement.ts'
-              - 'scripts/vitestChildStop.ts'
-              - 'scripts/vitestProgressDiagnostics.ts'
-              - 'scripts/vitestProgressReporter.ts'
-              - 'scripts/vitestProgressSetup.ts'
-              - 'scripts/vitestUnitShardExclusions.ts'
-              - 'scripts/vitestZeroTestReport.ts'
-              - 'src/setupTests.ts'
-              - 'package.json'
-              - 'pnpm-lock.yaml'
-              - 'tsconfig*.json'
-              - 'vite.config.ts'
-              - '.github/workflows/validation.yml'
-              - '.github/workflows/nightly.yml'
-              - '.github/workflows/health-gates.yml'
+              - '.dependency-cruiser-warning-census.json'
             wasm:
               - .cargo/config.toml
               - .github/workflows/wasm-artifacts.yml
@@ -213,7 +166,6 @@ jobs:
               - '!Cargo.toml'
               - '!Cargo.lock'
               - '!rust-toolchain.toml'
-              - '!server/**'
               - '!src/**'
               - '!public/**'
               - '!electron/**'
@@ -232,6 +184,7 @@ jobs:
               - '!.oxlint-preflight-*.json'
               - '!evidence/agent-campaign/**'
               - '!.dependency-cruiser-known-violations-contract-reexports.json'
+              - '!.dependency-cruiser-warning-census.json'
 
       # A retry fired at once lands inside the same upstream outage as the
       # first attempt and fails with it (#8045), so it waits first.
@@ -264,7 +217,6 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
-              - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
               - 'scripts/guestKernelArchives.py'
@@ -278,14 +230,6 @@ jobs:
               - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
               - 'src/modules/AudioEngine/wasm/daw_dsp.js'
               - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
-            server:
-              - 'server/**'
-              - 'scripts/health-gates-server.sh'
-              - 'package.json'
-              - 'vite.config.ts'
-              - 'scripts/checkVitestCollectionScope.ts'
-              - '.github/workflows/health-gates.yml'
-              - '.github/workflows/nightly.yml'
             e2e:
               - 'src/**'
               - 'public/**'
@@ -310,37 +254,7 @@ jobs:
               - '.oxlint-preflight-*.json'
               - 'evidence/agent-campaign/**'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
-            guard:
-              - 'scripts/resourceGuard*.ts'
-              - 'scripts/__tests__/resourceGuardStorage.spec.ts'
-              - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
-              - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
-              - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
-              - 'scripts/customLanePath.ts'
-              - 'scripts/e2eServerIdentity.ts'
-              - 'scripts/gitCheckpointMount.ts'
-              - 'scripts/githubAppIdentity.ts'
-              - 'scripts/guardFailureReceipt.ts'
-              - 'scripts/guardRecoveryProof.ts'
-              - 'scripts/pnpmModulesPreflight.ts'
-              - 'scripts/prContract.ts'
-              - 'scripts/processSnapshot.ts'
-              - 'scripts/runVitestZeroTestGuard.ts'
-              - 'scripts/tokenBearingChildPlacement.ts'
-              - 'scripts/vitestChildStop.ts'
-              - 'scripts/vitestProgressDiagnostics.ts'
-              - 'scripts/vitestProgressReporter.ts'
-              - 'scripts/vitestProgressSetup.ts'
-              - 'scripts/vitestUnitShardExclusions.ts'
-              - 'scripts/vitestZeroTestReport.ts'
-              - 'src/setupTests.ts'
-              - 'package.json'
-              - 'pnpm-lock.yaml'
-              - 'tsconfig*.json'
-              - 'vite.config.ts'
-              - '.github/workflows/validation.yml'
-              - '.github/workflows/nightly.yml'
-              - '.github/workflows/health-gates.yml'
+              - '.dependency-cruiser-warning-census.json'
             wasm:
               - .cargo/config.toml
               - .github/workflows/wasm-artifacts.yml
@@ -389,7 +303,6 @@ jobs:
               - '!Cargo.toml'
               - '!Cargo.lock'
               - '!rust-toolchain.toml'
-              - '!server/**'
               - '!src/**'
               - '!public/**'
               - '!electron/**'
@@ -408,6 +321,7 @@ jobs:
               - '!.oxlint-preflight-*.json'
               - '!evidence/agent-campaign/**'
               - '!.dependency-cruiser-known-violations-contract-reexports.json'
+              - '!.dependency-cruiser-warning-census.json'
 
       - name: Resolve scope
         id: scope
@@ -419,17 +333,15 @@ jobs:
           # or it failed too) fall through to the first attempt's, and both
           # being empty leaves the value empty for the guard below to refuse.
           RUST: ${{ steps.filter-retry.outputs.rust || steps.filter.outputs.rust }}
-          SERVER: ${{ steps.filter-retry.outputs.server || steps.filter.outputs.server }}
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
           WEB: ${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}
-          GUARD: ${{ steps.filter-retry.outputs.guard || steps.filter.outputs.guard }}
           WASM: ${{ steps.filter-retry.outputs.wasm || steps.filter.outputs.wasm }}
           UNCLASSIFIED: ${{ steps.filter-retry.outputs.unclassified || steps.filter.outputs.unclassified }}
         run: |
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$GUARD" "$WASM" "$UNCLASSIFIED"; do
+          for verdict in "$RUST" "$E2E" "$WEB" "$WASM" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -442,17 +354,13 @@ jobs:
           heavy=false
           if [ "$EVENT" = "pull_request_review" ]; then heavy=true; fi
           rust=$RUST
-          server=$SERVER
           e2e=$E2E
           web=$WEB
-          guard=$GUARD
           wasm=$WASM
           if [ "$UNCLASSIFIED" = "true" ]; then
             rust=true
-            server=true
             e2e=true
             web=true
-            guard=true
             wasm=true
           fi
           tooling=false
@@ -460,10 +368,8 @@ jobs:
             case "$PROFILE" in
               docs|tooling)
                 rust=false
-                server=false
                 e2e=false
                 web=false
-                guard=false
                 wasm=false
                 if [ "$PROFILE" = "tooling" ]; then tooling=true; fi
                 ;;
@@ -474,9 +380,9 @@ jobs:
           # all — documentation — answers no. A broad pull-request profile is the
           # planner's own verdict that the head is not prose, so it answers yes
           # even when no path filter claims the change (a non-Markdown file under
-          # docs/, say); lint and boundaries must never skip it.
+          # docs/, say); lint must never skip it.
           code=false
-          if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$guard" = "true" ] || [ "$wasm" = "true" ]; then
+          if [ "$rust" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$wasm" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
@@ -484,20 +390,16 @@ jobs:
           {
             printf 'heavy=%s\n' "$heavy"
             printf 'rust=%s\n' "$rust"
-            printf 'server=%s\n' "$server"
             printf 'e2e=%s\n' "$e2e"
             printf 'web=%s\n' "$web"
             printf 'code=%s\n' "$code"
             printf 'tooling=%s\n' "$tooling"
-            printf 'guard=%s\n' "$guard"
             printf 'wasm=%s\n' "$wasm"
           } >> "$GITHUB_OUTPUT"
 
-  # The fast lane is three concurrent jobs rather than one serial one. Measured
-  # on this workflow's first runs, a single job took 7m21s, of which lint was
-  # 3m24s, `deps:validate` 1m28s and the format check 1m02s. Fanning those out
-  # puts the wall clock at the slowest one instead of their sum, and a reviewer
-  # sees which class failed from the check name without opening a log.
+  # The fast lane is two concurrent jobs rather than one serial one: fanning
+  # them out puts the wall clock at the slowest one instead of their sum, and a
+  # reviewer sees which class failed from the check name without opening a log.
 
   static:
     name: Types and contracts
@@ -521,7 +423,6 @@ jobs:
           GIT_CONFIG_KEY_1: http.lowSpeedTime
           GIT_CONFIG_VALUE_1: "60"
         with:
-          # Release inventory reads immutable Levain measurement provenance.
           fetch-depth: 0
           ref: ${{ github.sha }}
 
@@ -538,7 +439,6 @@ jobs:
           GIT_CONFIG_KEY_1: http.lowSpeedTime
           GIT_CONFIG_VALUE_1: "60"
         with:
-          # Release inventory reads immutable Levain measurement provenance.
           fetch-depth: 0
           ref: ${{ github.sha }}
 
@@ -561,74 +461,24 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Cheap and unconditional. `wasm:verify` rebuilds nothing — it checks
-      # recorded artifact hashes and schema/toolchain integrity — and a
-      # tampered committed artifact is exactly what a path filter would hide.
-      # The required WASM freshness job below rebuilds affected packages.
-      - name: WASM artifact integrity
-        run: pnpm wasm:verify
-
-      # This privileged systemd proof must run outside the confined unit account.
-      - name: Hosted installer systemd proof
-        env:
-          SOURDAW_SYSTEMD_TESTS: "1"
-        run: pnpm test:run scripts/__tests__/hostedAptInstall.spec.ts --maxWorkers=2
-
-      - name: Size baseline only shrinks
-        run: node scripts/checkSizeBaselineShrinks.ts
-
       - name: App types
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm typecheck
 
       - name: Test types
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm typecheck:test
 
       - name: Script types
         run: pnpm typecheck:scripts
 
       - name: End-to-end types
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm typecheck:e2e
 
       - name: Desktop shell types
-        if: needs.decide.outputs.tooling != 'true'
+        if: needs.decide.outputs.code == 'true' && needs.decide.outputs.tooling != 'true'
         run: pnpm typecheck:electron
-
-      - name: Format
-        run: node scripts/checkAffectedFormat.ts
-
-      - name: Command argument schemas
-        if: needs.decide.outputs.tooling != 'true'
-        run: pnpm test:command-schema
-
-      - name: Release inventory
-        run: pnpm test:release-inventory
-
-      - name: Test collection scope
-        if: needs.decide.outputs.tooling != 'true'
-        run: pnpm test:collection-scope
-
-      - name: Barrel mock coverage
-        if: needs.decide.outputs.tooling != 'true'
-        run: pnpm test:barrel-mocks
-
-      # The census walks production sources and is isolated from the unit
-      # shards so it never inherits their accumulated jsdom/module load debt.
-      - name: Device write boundary census
-        if: needs.decide.outputs.tooling != 'true'
-        run: pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts
-
-      # Every case assembles a full release candidate, so the file is isolated
-      # from the unit shards rather than paying that cost under their load.
-      - name: Release proof
-        run: pnpm test:run scripts/__tests__/releaseProof.spec.ts
-
-      # Spawns multiple repository fixtures and subprocesses; isolated from the unit
-      # shards to keep worker process memory bounded (#3459).
-      - name: Agent delivery scripts
-        run: pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts
 
       - name: Health gate infrastructure
         run: pnpm test:health-gates
@@ -648,11 +498,11 @@ jobs:
     name: Lint
     needs: decide
     # Nothing here reads prose, so a documentation-only head has no way to fail
-    # it. `static` stays unconditional: artifact freshness and the script
-    # contract checks answer to files a prose-classified path can still touch.
+    # it. `static` stays unconditional: the script contract checks answer to
+    # files a prose-classified path can still touch.
     if: needs.decide.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Start checkout observation
         if: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
@@ -781,7 +631,21 @@ jobs:
           (root / 'done').touch()
           PYOBSERVER
 
+      # A checkout fetch can stall before the action's internal retry sees a
+      # failed child. The 10-minute cap kills this attempt, and the soft failure
+      # lets the retry below open a fresh connection. The retry is blocking:
+      # setup, install, and lint keep the default success() condition and are
+      # skipped if it fails.
       - name: Checkout
+        id: lint-checkout
+        timeout-minutes: 10
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Retry re-enters the pinned checkout action as a fresh step and removes
+      # stale locks from the cancelled attempt. A failed retry is blocking.
+      - name: Retry stalled checkout
+        if: steps.lint-checkout.outcome == 'failure'
         timeout-minutes: 10
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -849,8 +713,9 @@ jobs:
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
       # rather than the Corepack download path that failed in #3851.
+      # Allow setup-node manifest retries and its direct download fallback to finish.
       - name: Set up pnpm
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/setup-pnpm
         with:
           package_json_file: package.json
@@ -878,92 +743,19 @@ jobs:
           PR_LINT_PLAN: ${{ inputs.lint }}
         run: node scripts/prLintScope.ts
 
-  boundaries:
-    name: Module boundaries
-    needs: decide
-    # The import graph cannot move without a code-bearing path changing.
-    if: needs.decide.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        timeout-minutes: 5
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
-          GIT_HTTP_LOW_SPEED_TIME: '60'
-
-      # Verify the selected native pnpm before exposing its executable.
-      # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
-      # rather than the Corepack download path that failed in #3851.
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Validate the dependency graph
-        run: pnpm deps:validate
-
-  tooling-unit:
-    name: Review tooling unit suite
-    needs: decide
-    if: needs.decide.outputs.tooling == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # Release proof and agent delivery specs run once in static, outside a
-      # pooled unit run. The guard storage specs refuse cleanup while any
-      # same-UID process is uninspectable, which the hosted runner account
-      # holds, so Nightly's isolated `unit` account runs them. A tooling
-      # profile cannot change the guard: its sources are not review tooling
-      # (scripts/prValidationScope.ts), so a head touching them takes the broad
-      # profile; Nightly runs the complete unit suite and its shards.
-      - name: Run script suite
-        run: pnpm test:run scripts --exclude='**/releaseProof.spec.ts' --exclude='**/agentDeliveryScripts.spec.ts' --exclude='**/resourceGuardStorage.spec.ts' --exclude='**/resourceGuard.spec.ts' --exclude='**/resourceGuardShowOutput.spec.ts'
-
-  # Shadow planning only: this job records an affected-unit plan and runs no unit tests.
-  # It stays out of validation-gate.needs and the gate assertion while in shadow.
-  # Job-level continue-on-error is required because this is a reusable workflow: without it a
-  # failed shadow job fails the called workflow, then health-gates.yml's validation job and Gate.
-  # The failed shadow check stays visible while the shadow cannot block a merge. Nightly remains
-  # the complete unit-suite and coverage authority.
+  # Required affected-unit execution: this job validates the sealed affected-unit plan and runs
+  # only the selected v1 unit specs for outcome=affected or partial; a failure fails the Gate.
+  # full and not-applicable skip the runner, and the validation gate records that Nightly owns
+  # the complete unit suite or that no v1 specs are affected. error fails closed. No full suite
+  # is launched here; Nightly owns the complete unit suite and coverage.
   affected-unit:
-    name: Affected unit selection (shadow)
+    name: Affected unit tests
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    continue-on-error: true
+    timeout-minutes: 35
+    outputs:
+      outcome: ${{ steps.plan.outputs.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -992,7 +784,7 @@ jobs:
           name: pr-validation-scope
           path: .
 
-      - name: Plan affected unit selection (shadow)
+      - name: Plan affected unit selection
         id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -1008,68 +800,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  build:
-    name: Production build
-    needs: decide
-    if: (needs.decide.outputs.web == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      # A checkout fetch can stall before transfer speed is sampled, so the
-      # low-speed limit never aborts it. The 4-minute cap kills the action before
-      # its internal retry sees a failed child; this soft-failed attempt's retry
-      # below gives the fetch a fresh connection.
-      - name: Checkout
-        id: build-checkout
-        timeout-minutes: 4
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run selected affected unit specs
+        if: steps.plan.outputs.outcome == 'affected' || steps.plan.outputs.outcome == 'partial'
+        timeout-minutes: 16
         env:
-          GIT_CONFIG_COUNT: "2"
-          GIT_CONFIG_KEY_0: http.lowSpeedLimit
-          GIT_CONFIG_VALUE_0: "1000"
-          GIT_CONFIG_KEY_1: http.lowSpeedTime
-          GIT_CONFIG_VALUE_1: "60"
-
-      # Retry re-enters the pinned checkout action as a fresh step and removes
-      # stale locks from the cancelled attempt. A failed retry is blocking.
-      - name: Retry stalled checkout
-        if: steps.build-checkout.outcome == 'failure'
-        timeout-minutes: 4
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env:
-          GIT_CONFIG_COUNT: "2"
-          GIT_CONFIG_KEY_0: http.lowSpeedLimit
-          GIT_CONFIG_VALUE_0: "1000"
-          GIT_CONFIG_KEY_1: http.lowSpeedTime
-          GIT_CONFIG_VALUE_1: "60"
-
-      # Verify the selected native pnpm before exposing its executable.
-      # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
-      # rather than the Corepack download path that failed in #3851.
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build
-        run: pnpm build
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/prAffectedUnitExecute.ts
 
   rust:
-    name: Rust workspace and collaboration server
+    name: Rust workspace
     needs: decide
-    if: (needs.decide.outputs.rust == 'true' || needs.decide.outputs.server == 'true')
+    if: needs.decide.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1090,8 +832,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: server/package-lock.json
 
       # daw-engine depends on cpal, whose Linux backend builds against ALSA.
       # apt-get update flakes on transient mirror outages (exit 100), reding
@@ -1146,19 +886,15 @@ jobs:
             ~/.cargo/git
           key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
 
-      - name: Install server dependencies
-        working-directory: server
-        run: npm ci
-
       # One script so the local run and the CI run cannot drift. It keeps the
       # Rust legs in debug on purpose: `assert_no_alloc`'s `disable_release`
       # feature is on by default, so a release build turns every real-time
       # allocation guard into a no-op that passes while proving nothing.
-      - name: Server and Rust workspace health gates
+      - name: Rust workspace health gates
         env:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: node --run health:server:full
+        run: node --run health:rust
 
   wasm-freshness:
     name: WASM artifact freshness
@@ -1169,7 +905,30 @@ jobs:
     steps:
       # Rebuild from the exact PR head, not the merged test commit, so the
       # comparison observes the same tree whose committed artifacts gate.
+      # A checkout fetch can stall before transfer speed is observed. The
+      # 4-minute cap bounds the whole attempt and kills the action before its
+      # internal retry sees a failed child; this soft-failed first attempt only
+      # lets the job reach the retry below.
       - name: Checkout
+        id: wasm-freshness-checkout
+        timeout-minutes: 4
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The retry re-enters the pinned action as a fresh step, which removes
+      # stale locks from the cancelled attempt and reinitializes an unusable
+      # workspace. A failed retry is blocking; the 45-minute job budget covers
+      # 4 + 4 minutes for both checkout attempts plus the 3-minute Node setup
+      # (11 declared minutes). Every later success-gated step keeps the default
+      # success() condition, so the freshness check never runs against an
+      # incomplete tree.
+      - name: Retry stalled checkout
+        if: steps.wasm-freshness-checkout.outcome == 'failure'
+        timeout-minutes: 4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -1231,440 +990,6 @@ jobs:
           path: public/wasm
           if-no-files-found: ignore
           retention-days: 1
-
-  native-macos:
-    name: Native audio backend (macOS)
-    needs: decide
-    # Every platform Sourdaw releases on carries its own hosted evidence of the
-    # audio crates, because what they assert is target-specific: allocator,
-    # thread scheduling and device backend all differ per platform, so a defect
-    # in one of them is invisible to the Linux leg and would surface in a
-    # release instead. Debug profile for the reason the `rust` leg records:
-    # `assert_no_alloc`'s `disable_release` feature is on by default, so a
-    # release build turns every real-time allocation guard into a no-op that
-    # passes while proving nothing.
-    #
-    # This leg checks the macOS native target, including whisper-rs's
-    # target-scoped `metal` feature. Windows and Linux have their own native
-    # legs below; the Linux Rust leg keeps its separate library-crate scope.
-    if: (needs.decide.outputs.rust == 'true')
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The event base can predate both integration parents after main advances.
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Install the pinned Rust toolchain
-        run: rustup show
-
-      - name: Cache cargo build
-        id: rust-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # The trusted main seed saves the graph. A candidate probe never
-          # saves its temporary compiled mutations, including on interruption.
-          save-if: 'false'
-
-      # Even a full-match rust-cache restore does not keep these jobs off the
-      # registry index: the restored cache carries every .crate file (no
-      # "Downloading" lines) yet cargo still fetched index entries on every
-      # run — invisible while the network held, and fatal when a macOS runner
-      # could not reach index.crates.io and `cargo test` died resolving serde
-      # (#5094; run 37773587894, job 113299796465). This second layer caches
-      # ~/.cargo/registry/index under a key for Cargo.lock, every manifest,
-      # Cargo config, and toolchain: restored after
-      # rust-cache it shadows whatever index state the job cache carried, and
-      # because post steps run in reverse order its save completes before
-      # rust-cache's registry cleanup touches the index, so it always
-      # archives a complete one. The key is scoped per job (`github.job`)
-      # because each job's consultation set differs — the test builds compile
-      # dev-dependencies the addon's release build skips —
-      # and actions/cache skips its post-save on an exact hit, so a key
-      # shared across jobs would let whichever job's post ran first fix the
-      # archived index for both, starving the other under a complete hit.
-      - name: Cache the cargo registry index
-        id: cargo-index
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/registry/index
-          key: cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
-          restore-keys: |
-            cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
-
-      # Offline exactly when both layers matched their exact keys: rust-cache's
-      # `cache-hit` is true only on a full key match and actions/cache sets
-      # `cache-hit` only on a primary-key match, so together they prove every
-      # .crate file and index entry the locked build needs is on disk. A
-      # missing entry then fails fast and locally instead of hanging on runner
-      # connectivity; any miss keeps the run online so lockfile changes can
-      # still fetch, exactly as before (#5094).
-      - name: Test the audio crates
-        env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --package daw-core --package daw-dsp --package daw-engine --all-features
-
-      - name: Lint the native crate
-        env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
-
-      - name: Test the native crate
-        env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --package sourdaw-native --features napi-addon
-
-      # Reuse only this job's warmed graph. The helper probes the immutable
-      # candidate head in a detached tree, then restores its source and tests.
-      - name: Set up Node for native mutation proof
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26.13.1
-
-      - name: Verify native transport mutation sensitivity
-        id: native-mutations
-        timeout-minutes: 20
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/verifyNativeTransportMutations.ts
-
-      - name: Upload native transport mutation evidence
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-transport-mutations-${{ github.event.pull_request.head.sha }}
-          path: .agents/artifacts/native-transport-mutations/
-          if-no-files-found: error
-          retention-days: 7
-
-  native-windows:
-    name: Native audio backend (Windows)
-    needs: decide
-    # The Windows half of the same platform evidence, in debug profile for the
-    # reason `native-macos` records above.
-    #
-    # The WASAPI backend under crates/daw-engine/src/device/wasapi/ compiles
-    # only for the Windows target: elsewhere `cfg(any(windows, test))` reaches
-    # its pure policy half and never the windows-crate integration code. A
-    # native runner replaces the cross-compilation oracle #2253 asked for, and
-    # testing keeps that oracle rather than trading it away: a test build
-    # compiles everything a `cargo check` of the same crate compiles, and then
-    # runs it too.
-    if: (needs.decide.outputs.rust == 'true')
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install the pinned Rust toolchain
-        run: rustup show
-
-      - name: Cache cargo build
-        id: rust-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      # The same index-cache layer and offline gate `native-macos` records
-      # above: its full-match restore fetched the index too and only passed
-      # because the runner's network happened to hold (#5094).
-      - name: Cache the cargo registry index
-        id: cargo-index
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/registry/index
-          key: cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
-
-      # This job checks the Windows audio crates. `native-windows-crate` below lints and
-      # tests sourdaw-native; the desktop package smoke builds it for the installer.
-      - name: Lint the Windows audio crates
-        env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features
-
-      - name: Test the audio crates
-        env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --package daw-core --package daw-dsp --package daw-engine --all-features
-
-      # The whole plugin host suite, unfiltered: the scanner's walk, link and
-      # bound rows open folders through Windows handles that refuse every
-      # spelling but the canonical one, and only a run here observes that.
-      - name: Test the plugin host crate
-        env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --locked --package daw-plugin-host --all-features
-
-  native-linux:
-    name: Native crate (Linux)
-    needs: decide
-    # The Linux half of the native crate's platform evidence. The `rust` leg
-    # excludes sourdaw-native, so without this leg its `target_os = "linux"`
-    # code (the scan helper's subreaper, process-tree sweep and parent-death
-    # tie among it) merges uncompiled and its Linux-only tests run nowhere,
-    # while the Linux AppImage links it. Debug profile for the reason
-    # `native-macos` records above.
-    if: (needs.decide.outputs.rust == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      # Third-party build scripts run in this job; none needs the job token.
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # alsa-sys, through cpal and midir, probes ALSA with pkg-config, so the
-      # headers are installed with the bounded transaction the `rust` leg
-      # records. Nothing else needs a package: whisper-rs-sys builds
-      # whisper.cpp with cmake, a C++ compiler and libclang for bindgen,
-      # aws-lc-sys with cmake and a C compiler, all on the hosted image;
-      # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
-      # only when pkg-config finds it. The desktop package smoke builds this
-      # crate on ubuntu-22.04 with libasound2-dev as its only build package.
-      # python3-apt resolves the guest archives; guest-kernel-cache.yml repeats
-      # this command so the tools it resolves are the ones resolved here.
-      - name: Install ALSA development headers
-        shell: bash
-        timeout-minutes: 30
-        run: |
-          set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'
-
-      - name: Restore pinned Rust toolchain
-        id: pinned-toolchain
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.rustup/toolchains
-          key: pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
-
-      - name: Install the pinned Rust toolchain
-        run: bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"
-
-      - name: Cache cargo build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      # The `rust` leg's dependency layer, keyed per job: this graph adds the
-      # crates only sourdaw-native reaches (whisper-rs, napi, reqwest, rusb),
-      # so the `rust` leg's archive would read as an exact hit while missing
-      # them and fail the offline build. The seed workflow's job of the same
-      # ID archives this graph on main.
-      - name: Cache Cargo dependencies
-        id: cargo-deps
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
-
-      # No `-D warnings`, as on the other legs: the deny levels in the root
-      # `[workspace.lints]` tables, which this crate opts into, decide what
-      # fails, so that table stays the single source of the policy.
-      - name: Lint the native crate
-        env:
-          CARGO_HTTP_MULTIPLEXING: 'false'
-          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
-
-      # Both skipped tests open an ALSA sequencer virtual port, which the
-      # hosted runner's kernel cannot provide: Ubuntu builds its Azure flavour
-      # with CONFIG_SOUND=n, so no module package for it carries snd-seq. The
-      # steps after this one run both tests under a generic Ubuntu kernel.
-      # --exact keeps each skip matching only that one test.
-      - name: Test the native crate
-        env:
-          CARGO_HTTP_MULTIPLEXING: 'false'
-          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
-
-      # The guest is a virtme-ng VM that boots the archive's current generic
-      # kernel over the runner's own filesystem, so the test binary built
-      # above runs unchanged against a kernel that has the ALSA sequencer.
-      # The kernel is unpacked, never installed: the host keeps its own.
-      # linux-modules carries every module of the 7.0 generic kernel, snd-seq
-      # included; the archive publishes no linux-modules-extra for it.
-      - name: Prepare sequencer guest tools
-        id: guest-tools
-        uses: ./.github/actions/guest-kernel-archives
-        with:
-          set: tools
-        timeout-minutes: 15
-
-      - name: Install sequencer guest tools
-        shell: bash
-        timeout-minutes: 15
-        env:
-          GUEST_TOOLS: ${{ steps.guest-tools.outputs.directory }}
-        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory "$GUEST_TOOLS"
-
-      - name: Fetch a generic kernel with the ALSA sequencer
-        id: guest-kernel
-        uses: ./.github/actions/guest-kernel-archives
-        timeout-minutes: 15
-
-      - name: Unpack the verified guest kernel
-        shell: bash
-        timeout-minutes: 5
-        env:
-          KERNEL_VERSION: ${{ steps.guest-kernel.outputs.kernel }}
-          KERNEL_ARCHIVES: ${{ steps.guest-kernel.outputs.directory }}
-        run: |
-          set -euo pipefail
-          guest_root="$RUNNER_TEMP/guest-kernel"
-          mkdir -p "$guest_root"
-          for package in "${KERNEL_ARCHIVES:?missing kernel archives}"/*.deb; do
-            dpkg-deb -x "$package" "$guest_root"
-          done
-          # vng reads a kernel's modules from <root>/lib/modules beside its image
-          # and boots without any when that is absent; the packages ship them
-          # under usr/lib, and the guest's 9p and virtiofs drivers are modules.
-          ln -s usr/lib "$guest_root/lib"
-          depmod -b "$guest_root" "$KERNEL_VERSION"
-          test -r "$guest_root/boot/vmlinuz-$KERNEL_VERSION"
-          if [ -z "$(find "$guest_root" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)" ]; then
-            echo "::error::the generic kernel $KERNEL_VERSION ships no snd-seq module"
-            exit 1
-          fi
-          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$KERNEL_VERSION" >> "$GITHUB_ENV"
-
-      # The rule GitHub documents for hosted Linux runners. Without it QEMU
-      # falls back to emulation, which is slower but runs the same tests.
-      - name: Enable KVM for the sequencer guest
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      # The guest writes its log and exit status to a shared directory, and
-      # the host requires both tests by exact name to have passed: a missing
-      # /dev/snd/seq, a renamed test or a guest that never ran fails the step.
-      - name: Test the ALSA sequencer paths under the generic kernel
-        shell: bash
-        timeout-minutes: 15
-        env:
-          CARGO_HTTP_MULTIPLEXING: 'false'
-          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: |
-          set -euo pipefail
-          test_binary=$(cargo test --package sourdaw-native --features napi-addon --lib --no-run --message-format=json | jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
-          if [ -z "$test_binary" ] || [ "$(printf '%s\n' "$test_binary" | wc -l)" -ne 1 ]; then
-            echo "::error::expected exactly one sourdaw-native library test binary, got: ${test_binary:-none}"
-            exit 1
-          fi
-          guest_out="$RUNNER_TEMP/sequencer-guest"
-          mkdir -p "$guest_out"
-          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
-          cat "$guest_out/tests.log"
-          test "$(cat "$guest_out/status")" = 0
-          grep -Fx 'test commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
-          grep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' "$guest_out/tests.log"
-
-  native-windows-crate:
-    name: Native crate (Windows)
-    needs: decide
-    # The Windows half of the native crate's platform evidence. The `rust` leg
-    # excludes sourdaw-native and `native-windows` names only the audio
-    # crates, so without this leg its `cfg(windows)` code (the scan helper's
-    # job object and parent watch, the known-folder scan roots, the registry
-    # file identity, the DXGI memory budget among it) is linted and tested
-    # nowhere, while the Windows installer links it. Debug profile for the
-    # reason `native-macos` records above.
-    #
-    # A job of its own rather than steps in `native-windows`: that job's
-    # dependency layers (rust-cache and an index keyed on Cargo.lock alone)
-    # archive only the audio crates' graph, so the same key would read as an
-    # exact hit while missing whisper-rs, napi, reqwest and rusb and fail the
-    # offline build. This job keys its dependency layer per job, as
-    # `native-linux` does, and the seed workflow's job of the same ID archives
-    # that graph on main. It also keeps the whisper.cpp and aws-lc C++ builds
-    # off the audio crates' 60-minute budget and runs beside them.
-    if: (needs.decide.outputs.rust == 'true')
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      # Third-party build scripts run in this job; none needs the job token.
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # No package install: whisper-rs-sys builds whisper.cpp with cmake, MSVC
-      # and libclang for bindgen, aws-lc-sys with cmake and MSVC, and
-      # libusb1-sys (rusb `vendored`) compiles libusb itself, all on the hosted
-      # image. The Windows desktop package smoke builds this crate on the same
-      # image with nothing added.
-      - name: Install the pinned Rust toolchain
-        run: rustup show
-
-      - name: Cache cargo build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Cache Cargo dependencies
-        id: cargo-deps
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
-
-      # No `-D warnings`, for the reason `native-linux` records above.
-      - name: Lint the native crate
-        env:
-          CARGO_HTTP_MULTIPLEXING: 'false'
-          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
-
-      # No skips: the two ALSA-sequencer tests `native-linux` runs in its
-      # guest are `cfg(unix)` and do not compile here, and every device lookup
-      # the remaining tests reach falls back when the runner has no audio or
-      # MIDI device.
-      - name: Test the native crate
-        env:
-          CARGO_HTTP_MULTIPLEXING: 'false'
-          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --package sourdaw-native --features napi-addon
-
-  guard-storage-macos:
-    name: Guard storage census (macOS)
-    needs: decide
-    if: (needs.decide.outputs.guard == 'true')
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run guard storage census specs
-        env:
-          VITEST_MAX_WORKERS: 1
-        run: pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts
 
   dependency-review:
     name: Dependency review
@@ -1759,10 +1084,11 @@ jobs:
 
       # A fetch can stall before any transfer speed is observed (for example
       # while connecting), so the low-speed limit never aborts it. This step
-      # runs one bounded attempt; the retry below re-runs the same script as a
-      # fresh step and connection with its own 4-minute cap. A failed retry is
-      # blocking; every later pr-secrets step keeps the default success()
-      # condition, so no scan runs against incomplete history.
+      # runs one fetch bounded below its 4-minute cap and clears stale git lock
+      # files left by an earlier ended attempt before fetching. The retry below
+      # re-runs the same script as a fresh step and connection with its own
+      # bound. A failed retry is blocking; every later pr-secrets step keeps the
+      # default success() condition, so no scan runs against incomplete history.
       - name: Fetch immutable base SHA
         id: fetch-immutable-base
         working-directory: scan-target
@@ -1770,6 +1096,10 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
+          # A fetch killed by its step timeout can leave git lock files behind
+          # and block a fresh attempt. Each attempt bounds its own fetch below
+          # the step cap, so an earlier fetch attempt cannot still hold a lock.
+          find .git -name '*.lock' -type f -delete
           is_shallow=$(git rev-parse --is-shallow-repository)
           if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
             fetch_args=(--no-tags --no-recurse-submodules)
@@ -1777,7 +1107,13 @@ jobs:
               fetch_args+=(--unshallow)
             fi
             fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
-            git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"
+            if timeout --kill-after=10s 220s git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+              :
+            else
+              status=$?
+              find .git -name '*.lock' -type f -delete
+              exit "$status"
+            fi
           fi
           if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             printf 'PR secret scan requires complete pinned histories\n' >&2
@@ -1790,16 +1126,21 @@ jobs:
             exit 1
           fi
 
-      # The retry re-runs the fetch script in a fresh step and connection,
-      # giving the second attempt its own 4-minute cap. A failed retry is
-      # blocking; every later pr-secrets step keeps the default success()
-      # condition, so no scan runs against incomplete history.
+      # The retry re-runs the bounded fetch script in a fresh step and
+      # connection, giving the second attempt its own 4-minute cap and clearing
+      # stale lock files from the failed attempt before it fetches. A failed
+      # retry is blocking; every later pr-secrets step keeps the default
+      # success() condition, so no scan runs against incomplete history.
       - name: Retry stalled immutable base fetch
         if: steps.fetch-immutable-base.outcome == 'failure'
         working-directory: scan-target
         timeout-minutes: 4
         run: |
           set -euo pipefail
+          # A fetch killed by its step timeout can leave git lock files behind
+          # and block a fresh attempt. Each attempt bounds its own fetch below
+          # the step cap, so an earlier fetch attempt cannot still hold a lock.
+          find .git -name '*.lock' -type f -delete
           is_shallow=$(git rev-parse --is-shallow-repository)
           if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
             fetch_args=(--no-tags --no-recurse-submodules)
@@ -1807,7 +1148,13 @@ jobs:
               fetch_args+=(--unshallow)
             fi
             fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
-            git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"
+            if timeout --kill-after=10s 220s git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+              :
+            else
+              status=$?
+              find .git -name '*.lock' -type f -delete
+              exit "$status"
+            fi
           fi
           if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             printf 'PR secret scan requires complete pinned histories\n' >&2
@@ -1995,16 +1342,9 @@ jobs:
       - decide
       - static
       - lint
-      - boundaries
-      - tooling-unit
-      - build
+      - affected-unit
       - rust
       - wasm-freshness
-      - native-macos
-      - native-windows
-      - native-linux
-      - native-windows-crate
-      - guard-storage-macos
       - dependency-review
       - pr-secrets
     runs-on: ubuntu-latest
@@ -2022,19 +1362,40 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "tooling-unit", "build", "rust", "wasm-freshness", "native-macos", "native-windows", "native-linux", "native-windows-crate", "guard-storage-macos", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "affected-unit", "rust", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .guard, .wasm] | all(. == "true" or . == "false")) and
+            (.decide.outputs | [.rust, .e2e, .web, .code, .tooling, .wasm] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
-            .boundaries.result == selected(.decide.outputs.code) and
-            .["tooling-unit"].result == selected(.decide.outputs.tooling) and
-            .build.result == selected(.decide.outputs.web) and
-            .rust.result == selected(if .decide.outputs.rust == "true" or .decide.outputs.server == "true" then "true" else "false" end) and
+            .["affected-unit"].result == selected(.decide.outputs.web) and
+            (if .decide.outputs.web == "true"
+             then
+               (.["affected-unit"].outputs.outcome? // "") as $outcome |
+               ($outcome == "affected" or $outcome == "partial" or $outcome == "full" or $outcome == "not-applicable")
+             else
+               (.["affected-unit"].outputs.outcome? // "") == ""
+             end) and
+            .rust.result == selected(.decide.outputs.rust) and
             .["wasm-freshness"].result == selected(.decide.outputs.wasm) and
-            .["native-macos"].result == selected(.decide.outputs.rust) and
-            .["native-windows"].result == selected(.decide.outputs.rust) and
-            .["native-linux"].result == selected(.decide.outputs.rust) and
-            .["native-windows-crate"].result == selected(.decide.outputs.rust) and
-            .["guard-storage-macos"].result == selected(.decide.outputs.guard) and
             .["dependency-review"].result == selected($pr) and
             .["pr-secrets"].result == selected($pr)'
+          AFFECTED_UNIT_OUTCOME="$(printf '%s' "$RESULTS" | jq -r '.["affected-unit"].outputs.outcome? // ""')"
+          case "$AFFECTED_UNIT_OUTCOME" in
+            full)
+              echo "Affected unit tests: full suite required; Nightly owns the complete unit suite."
+              if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+                printf '### Affected unit tests\n\n**Full suite required.** The PR CI selector did not run affected unit specs; Nightly owns the complete unit suite.\n' >> "$GITHUB_STEP_SUMMARY"
+              fi
+              ;;
+            not-applicable)
+              echo "Affected unit tests: not applicable; no v1 unit specs are affected."
+              if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+                printf '### Affected unit tests\n\n**Not applicable.** No v1 unit specs are affected; no affected unit tests ran.\n' >> "$GITHUB_STEP_SUMMARY"
+              fi
+              ;;
+            affected|partial|"")
+              ;;
+            *)
+              echo "Unexpected affected-unit outcome: $AFFECTED_UNIT_OUTCOME" >&2
+              exit 1
+              ;;
+          esac

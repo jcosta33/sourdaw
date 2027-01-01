@@ -1,40 +1,22 @@
-import { type ReactElement, useEffect, useState } from 'react';
-
-import { Circle, Eraser, Link2, Lock, Play, Plus, Redo2, Square, Undo2, Unlock, Unlink } from 'lucide-react';
+import { type CSSProperties, type ReactElement, type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
-import { LED } from '#/components/daw/LED';
 import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
-import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { shortcutStore, type ShortcutStoreState } from '#/modules/CommandInterface/stores';
+import { describeLoopStationPadKey } from '#/modules/CommandInterface/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
-import { cn } from '#/utils/Styles/cn';
+import { parseCssColor } from '#/utils/UI/signalInk';
 
-import {
-    loopStationStore,
-    type LoopSlot,
-    type LoopSlotState,
-    type LoopStationState,
-} from '../../stores/loopStationStore';
-import { getLaunchableTracks } from '../../useCases/getLaunchableTracks';
-import { clearSlot } from '../../useCases/loopStation/clearSlot';
-import { createSlot } from '../../useCases/loopStation/createSlot';
-import { setFixedLoopLength } from '../../useCases/loopStation/setFixedLoopLength';
-import { stopAllSlots } from '../../useCases/loopStation/stopAllSlots';
-import { stopSlot } from '../../useCases/loopStation/stopSlot';
-import { toggleArm } from '../../useCases/loopStation/toggleArm';
-import { toggleSync } from '../../useCases/loopStation/toggleSync';
-import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
+import { loopStationStore, type LoopSlot, type LoopStationState } from '../../stores/loopStationStore';
+import { getLoopStationTracks } from '../../useCases/getLoopStationTracks';
 
-import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
-import { LoopStationBarReadout } from './LoopStationBarReadout';
+import { LoopSlotCell } from './LoopSlotCell';
+import { LoopStationToolbar } from './LoopStationToolbar';
+import { OrphanLoopSlots } from './OrphanLoopSlots';
 
 const emptyLoopState: LoopStationState = {
     slots: [],
@@ -43,443 +25,213 @@ const emptyLoopState: LoopStationState = {
     armed: false,
     syncToTransport: true,
     recordQuantization: 'bar',
-    fixedLoopLength: 0,
+    fixedLoopLengthBars: 0,
 };
 
-const SLOT_STATE_VARIANT: Record<LoopSlotState, 'cyan' | 'mint' | 'amber' | 'red'> = {
-    empty: 'cyan',
-    waiting: 'cyan',
-    queuedRecord: 'amber',
-    recording: 'red',
-    queuedFinish: 'amber',
-    finishing: 'amber',
-    ready: 'mint',
-    overdubbing: 'red',
-    playing: 'mint',
-    stopped: 'amber',
-};
+const noShortcuts: ShortcutStoreState = { definitions: [], customMappings: {} };
 
-const SLOT_STATE_LABEL: Record<LoopSlotState, string> = {
-    empty: 'Empty',
-    waiting: 'Waiting',
-    queuedRecord: 'Record queued',
-    recording: 'Rec',
-    queuedFinish: 'Finish queued',
-    finishing: 'Finishing',
-    ready: 'Ready',
-    overdubbing: 'Dub',
-    playing: 'Play',
-    stopped: 'Stop',
-};
-
-const PENDING_RECORD_STATES = new Set<LoopSlotState>(['queuedRecord', 'queuedFinish', 'finishing']);
-const FINISH_RECORD_STATES = new Set<LoopSlotState>(['recording', 'queuedFinish', 'overdubbing']);
-
-function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: number, trackName: string) {
-    const { state, layers } = slot;
-    const pending = PENDING_RECORD_STATES.has(state);
-    const canFinish = FINISH_RECORD_STATES.has(state);
-    if (state === 'ready' || !(canStartCapture || pending || canFinish || state === 'waiting' || layers.length > 0)) {
-        return null;
-    }
-    return {
-        pending,
-        label: `${canFinish ? 'Finish' : 'Record or overdub'} slot ${row + 1} on ${trackName}`,
-        filled: canFinish,
-    };
-}
-
-function getSlotBackgroundClass(state: LoopSlotState): string {
-    if (state === 'recording' || state === 'queuedFinish' || state === 'overdubbing') {
-        return 'bg-[var(--color-state-record)]/15';
-    }
-    if (state === 'playing') {
-        return 'bg-[var(--color-accent-mint)]/10';
-    }
-    return 'bg-surface-inset';
-}
-
-function isUndoDisabled(slot: LoopSlot): boolean {
-    return (
-        slot.overdubHistory === 'pending' ||
-        slot.overdubHistory === 'redo' ||
-        slot.layers.length === 0 ||
-        (slot.layers.at(-1)?.mixedOverdub === true && slot.overdubHistory !== 'undo')
-    );
-}
-
-type TrackRef = { id: string; name: string; color: string | null; canStartCapture: boolean };
-
-function toTrackRef(track: {
+type ColumnTrack = {
     id: string;
     name: string;
-    kind: string;
-    armed: boolean;
-    color?: string | null;
-}): TrackRef {
-    return {
-        id: track.id,
-        name: track.name,
-        color: track.color ?? null,
-        canStartCapture: track.kind === 'audio' && track.armed,
-    };
-}
-
-function getSlot(slots: LoopSlot[], trackId: string, row: number): LoopSlot | undefined {
-    return slots.find((slot) => slot.trackId === trackId && slot.row === row);
-}
-
-function OverdubFeedbackControl({
-    feedback,
-    label,
-    onChange,
-}: {
-    feedback: number;
-    label: string;
-    onChange: (feedback: number) => void;
-}): ReactElement {
-    return (
-        <label className="ml-auto flex items-center gap-0.5 text-[9px] text-muted-foreground">
-            <span>Feedback</span>
-            <input
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={feedback}
-                aria-label={label}
-                aria-valuetext={`${feedback}%`}
-                className="w-8 accent-[var(--color-accent-mint)]"
-                onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
-            />
-            <span aria-hidden="true" className="w-6 text-right tabular-nums">
-                {feedback}%
-            </span>
-        </label>
-    );
-}
-
-type LoopStationSlotCellProps = {
-    trackId: string;
-    trackName: string;
+    color: string;
+    takesNewSlot: boolean;
     canStartCapture: boolean;
-    row: number;
-    slot: LoopSlot | undefined;
-    numerator: number;
-    discretePlayheadPosition: number;
 };
 
-const LoopStationSlotCell = ({
-    trackId,
-    trackName,
-    canStartCapture,
-    row,
-    slot,
-    numerator,
-    discretePlayheadPosition,
-}: LoopStationSlotCellProps): ReactElement => {
-    const [draft, setDraft] = useState<{ slotId: string; feedback: number }>();
-    if (!slot) {
-        return (
-            <Row
-                justify="center"
-                className="h-14 border-b border-r border-border-hairline bg-black/10 transition-colors hover:bg-white/[0.04]"
-            >
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="size-5 opacity-40 hover:opacity-100"
-                    aria-label={`Create loop slot row ${row + 1} on ${trackName}`}
-                    onClick={() => createSlot(trackId, row, row)}
-                >
-                    <Plus className="size-2.5" />
-                </Button>
-            </Row>
-        );
-    }
+type LoopStationColumnProps = {
+    track: ColumnTrack;
+    /** The column's place in the grid, which is the column a pad key reaches. */
+    column: number;
+    /** The bindings while the keys are armed, else null. */
+    padShortcuts: ShortcutStoreState | null;
+    rowCount: number;
+    slots: LoopSlot[];
+    numerator: number;
+    beatsPerBar: number;
+    discretePlayheadPosition: number;
+    /** Set to the row that held focus when this column leaves the grid. */
+    removedRowRef: RefObject<number | null>;
+};
 
-    const variant = SLOT_STATE_VARIANT[slot.state];
-    const stateLabel = SLOT_STATE_LABEL[slot.state];
-    const hasContent = slot.layers.length > 0 || slot.state !== 'empty';
-    const recordButton = describeRecordButton(slot, canStartCapture, row, trackName);
-    const feedback = draft?.slotId === slot.id ? draft.feedback : 100;
+function trackColorStyle(color: string): CSSProperties & { '--track-color'?: string } {
+    return parseCssColor(color) === null ? {} : { '--track-color': color };
+}
+
+/**
+ * Places focus again when the column holding it leaves the grid: on the last column's cell in the same row,
+ * else on the empty state. Never on a key, which the next Space would press.
+ */
+function useRemovedColumnFocus() {
+    const panelRef = useRef<HTMLDivElement>(null);
+    const emptyRef = useRef<HTMLDivElement>(null);
+    const removedRowRef = useRef<number | null>(null);
+
+    useLayoutEffect(() => {
+        const row = removedRowRef.current;
+        if (row === null) {
+            return;
+        }
+        removedRowRef.current = null;
+        const cells = panelRef.current?.querySelectorAll<HTMLElement>(`[data-row="${row}"]`) ?? [];
+        (Array.from(cells).at(-1) ?? emptyRef.current)?.focus();
+    });
+
+    return { panelRef, emptyRef, removedRowRef };
+}
+
+/** The row of the cell in this column that holds focus, counting the menu its More key opens. */
+function findFocusedRow(column: HTMLElement, trackId: string): number | null {
+    const focused = document.activeElement;
+    if (focused === null) {
+        return null;
+    }
+    // The menu is drawn outside the column, so it names the track it belongs to.
+    const menuTrack = focused.closest('[data-menu-track]')?.getAttribute('data-menu-track');
+    if (menuTrack !== trackId && !column.contains(focused)) {
+        return null;
+    }
+    return Number(focused.closest('[data-row]')?.getAttribute('data-row'));
+}
+
+function LoopStationColumn({
+    track,
+    column,
+    padShortcuts,
+    rowCount,
+    slots,
+    numerator,
+    beatsPerBar,
+    discretePlayheadPosition,
+    removedRowRef,
+}: LoopStationColumnProps): ReactElement {
+    const columnRef = useRef<HTMLDivElement>(null);
+
+    useLayoutEffect(() => {
+        const element = columnRef.current;
+        return () => {
+            if (element === null) {
+                return;
+            }
+            const row = findFocusedRow(element, track.id);
+            if (row !== null) {
+                removedRowRef.current = row;
+            }
+        };
+    }, [track.id, removedRowRef]);
 
     return (
-        <div
-            className={cn(
-                'flex h-14 flex-col gap-1 border-b border-r border-border-hairline px-1.5 py-1 transition-colors',
-                getSlotBackgroundClass(slot.state)
-            )}
+        <Stack
+            ref={columnRef}
+            className="loop-station-column min-w-0 flex-[1_0_226px]"
+            style={trackColorStyle(track.color)}
         >
-            <Row gap={1}>
-                <LED on={hasContent} variant={variant} size="sm" />
-                <span role="status" className="text-[9px] font-semibold uppercase tracking-wider text-text-secondary">
-                    {stateLabel}
-                </span>
-                {slot.layers.length > 0 ? (
-                    <OverdubFeedbackControl
-                        feedback={feedback}
-                        label={`Overdub feedback for ${trackName}, slot ${row + 1}`}
-                        onChange={(value) => setDraft({ slotId: slot.id, feedback: value })}
-                    />
-                ) : null}
-                <span className="ml-auto font-mono text-[9px] text-muted-foreground tabular-nums">
-                    {slot.layers.length}L
-                </span>
+            <Row
+                className="sticky top-0 z-10 h-[23px] shrink-0 gap-[7px] border-b border-border-hairline bg-surface-base pr-2 pb-[3px] pl-4"
+                title={track.name}
+            >
+                <span aria-hidden="true" className="track-row-strip h-3 w-0.5 shrink-0" />
+                <span className="truncate text-dense leading-4 text-text-name">{track.name}</span>
             </Row>
-            <Row gap={0.5}>
-                {recordButton ? (
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        className="size-5"
-                        aria-label={recordButton.label}
-                        disabled={recordButton.pending}
-                        onClick={() => {
-                            const payload =
-                                slot.state === 'playing' ? { slotId: slot.id, feedback } : { slotId: slot.id };
-                            void executeUserAppAction({ type: 'toggleLoopRecord', payload }).catch((error: unknown) =>
-                                logger.error(new Error('Loop Station Record action failed', { cause: error }))
-                            );
-                        }}
-                    >
-                        <Circle
-                            className={cn(
-                                'size-2.5',
-                                recordButton.filled
-                                    ? 'icon-dot fill-[var(--color-state-record)] text-[var(--color-state-record)]'
-                                    : 'text-text-primary'
-                            )}
-                        />
-                    </Button>
-                ) : null}
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="size-5"
-                    aria-label={`Play slot ${row + 1} on ${trackName}`}
-                    disabled={slot.layers.length === 0}
-                    onClick={() => triggerSlot(slot.id)}
-                >
-                    <Play
-                        className={cn(
-                            'size-2.5',
-                            slot.state === 'playing'
-                                ? 'fill-[var(--color-accent-mint)] text-[var(--color-accent-mint)]'
-                                : ''
-                        )}
-                    />
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="size-5"
-                    aria-label={`Stop slot ${row + 1} on ${trackName}`}
-                    onClick={() => stopSlot(slot.id)}
-                >
-                    <Square className="size-2.5" />
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="size-5"
-                    aria-label={`Undo last layer on slot ${row + 1} for ${trackName}`}
-                    disabled={isUndoDisabled(slot)}
-                    onClick={() => {
-                        void executeUserAppAction(
-                            { type: 'toggleLoopRecord', payload: { slotId: slot.id, direction: 'undo' } },
-                            { skipMacroRecording: true }
-                        ).catch((error: unknown) =>
-                            logger.error(new Error('Loop Station Undo failed', { cause: error }))
-                        );
-                    }}
-                >
-                    <Undo2 aria-hidden="true" className="size-2.5" />
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="size-5"
-                    aria-label={`Redo last layer on slot ${row + 1} for ${trackName}`}
-                    disabled={slot.overdubHistory !== 'redo'}
-                    onClick={() => {
-                        void executeUserAppAction(
-                            { type: 'toggleLoopRecord', payload: { slotId: slot.id, direction: 'redo' } },
-                            { skipMacroRecording: true }
-                        ).catch((error: unknown) =>
-                            logger.error(new Error('Loop Station Redo failed', { cause: error }))
-                        );
-                    }}
-                >
-                    <Redo2 aria-hidden="true" className="size-2.5" />
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="size-5"
-                    aria-label={`Clear slot ${row + 1} on ${trackName}`}
-                    onClick={() => clearSlot(slot.id)}
-                >
-                    <Eraser className="size-2.5" />
-                </Button>
-                <LoopSlotProgressReadout
-                    slot={slot}
+            {Array.from({ length: rowCount }, (_, row) => (
+                <LoopSlotCell
+                    key={row}
+                    trackId={track.id}
+                    trackName={track.name}
+                    takesNewSlot={track.takesNewSlot}
+                    canStartCapture={track.canStartCapture}
+                    row={row}
+                    slot={slots.find((slot) => slot.trackId === track.id && slot.row === row)}
+                    padKey={padShortcuts && describeLoopStationPadKey({ shortcuts: padShortcuts, row, column })}
                     numerator={numerator}
+                    beatsPerBar={beatsPerBar}
                     discretePlayheadPosition={discretePlayheadPosition}
                 />
-            </Row>
-        </div>
+            ))}
+        </Stack>
     );
-};
+}
+
+function SlotNumberColumn({ rowCount }: { rowCount: number }): ReactElement {
+    return (
+        <Stack shrink={false} className="w-[26px]">
+            <div className="sticky top-0 z-10 h-[23px] shrink-0 border-b border-border-hairline bg-surface-base" />
+            {Array.from({ length: rowCount }, (_, row) => (
+                <Row
+                    justify="center"
+                    shrink={false}
+                    className="h-[67px] border-b border-border-hairline text-dense text-text-tertiary"
+                    key={row}
+                >
+                    {row + 1}
+                </Row>
+            ))}
+        </Stack>
+    );
+}
 
 export const LoopStationPanel = (): ReactElement => {
     const loopState = useStore(loopStationStore, emptyLoopState);
     const trackState = useStore(trackStore, defaultTrackState);
     const transport = useStore(transportStore, defaultTransportState);
-    const tracks: TrackRef[] = getLaunchableTracks(trackState.tracks).map(toTrackRef);
+    const shortcuts = useStore(shortcutStore, noShortcuts);
+    const padShortcuts = loopState.armed ? shortcuts : null;
+    const tracks = getLoopStationTracks(trackState.tracks, loopState.slots).map((track) => ({
+        id: track.id,
+        name: track.name,
+        color: track.color,
+        takesNewSlot: track.kind === 'audio',
+        canStartCapture: track.kind === 'audio' && track.armed,
+    }));
     const rowCount = Math.max(8, loopState.sceneCount);
-
-    const discretePlayheadPosition = transport.playheadPosition;
-    const isHeaderTicking = loopState.syncToTransport && transport.isPlaying;
-
-    const fixedLoopLength = loopState.fixedLoopLength;
-    const [fixedInput, setFixedInput] = useState<string>(String(fixedLoopLength));
-
-    useEffect(() => {
-        setFixedInput(String(fixedLoopLength));
-    }, [fixedLoopLength]);
-
-    const commitFixedLoopLength = (): void => {
-        const parsed = Number.parseFloat(fixedInput);
-        const next = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
-        setFixedLoopLength(next);
-        setFixedInput(String(next));
-    };
+    const beatsPerBar = transport.timeSignatureNumerator * (4 / transport.timeSignatureDenominator);
+    const { panelRef, emptyRef, removedRowRef } = useRemovedColumnFocus();
 
     return (
-        <DawPanelSurface role="region" aria-label="Loop station">
-            <DawHeaderBand
-                className="shrink-0"
-                title="Loop Station"
-                titleClassName="text-[11px] font-semibold text-foreground uppercase tracking-wider"
-                actions={
-                    <Row gap={1}>
-                        <LoopStationBarReadout
-                            syncToTransport={loopState.syncToTransport}
-                            isTicking={isHeaderTicking}
-                            numerator={transport.timeSignatureNumerator}
-                            discretePlayheadPosition={discretePlayheadPosition}
-                        />
-                        <Button
-                            variant={loopState.syncToTransport ? 'default' : 'ghost'}
-                            aria-pressed={loopState.syncToTransport}
-                            size="xs"
-                            aria-label="Sync to transport"
-                            onClick={toggleSync}
-                        >
-                            {loopState.syncToTransport ? <Link2 className="size-3" /> : <Unlink className="size-3" />}
-                            <span className="ml-1">Sync</span>
-                        </Button>
-                        <Button
-                            variant={loopState.armed ? 'default' : 'ghost'}
-                            aria-pressed={loopState.armed}
-                            size="xs"
-                            className={loopState.armed ? 'text-[var(--color-state-record)]' : ''}
-                            aria-label="Arm loop station"
-                            onClick={toggleArm}
-                        >
-                            {loopState.armed ? <Unlock className="size-3" /> : <Lock className="size-3" />}
-                            <span className="ml-1">Arm</span>
-                        </Button>
-                        <Row as="label" gap={1} className="text-[10px] text-muted-foreground">
-                            <span>Length</span>
-                            <Input
-                                type="number"
-                                min={0}
-                                step={1}
-                                value={fixedInput}
-                                onChange={(event) => setFixedInput(event.target.value)}
-                                onBlur={commitFixedLoopLength}
-                                onKeyDown={(event) => {
-                                    if (event.nativeEvent.isComposing) {
-                                        return;
-                                    }
-                                    if (event.key === 'Enter') {
-                                        commitFixedLoopLength();
-                                    }
-                                }}
-                                className="h-6 w-14 px-1 text-[10px]"
-                                aria-label="Fixed loop length in beats (0 = auto)"
-                            />
-                        </Row>
-                        <Button variant="ghost" size="xs" aria-label="Stop all loops" onClick={stopAllSlots}>
-                            <Square className="size-3" />
-                            <span className="ml-1">Stop all</span>
-                        </Button>
-                    </Row>
-                }
+        <DawPanelSurface ref={panelRef} role="region" aria-label="Loop station">
+            <LoopStationToolbar
+                syncToTransport={loopState.syncToTransport}
+                armed={loopState.armed}
+                fixedLoopLengthBars={loopState.fixedLoopLengthBars}
+                isTicking={loopState.syncToTransport && transport.isPlaying}
+                numerator={transport.timeSignatureNumerator}
+                discretePlayheadPosition={transport.playheadPosition}
             />
 
-            {tracks.length === 0 ? (
-                <Row justify="center" grow className="p-6">
-                    <div className="max-w-sm">
-                        <DawEmptyState
-                            title="No tracks to loop"
-                            description="Add a track to start recording loop station slots."
-                        />
-                    </div>
-                </Row>
-            ) : (
-                <div className="flex-1 overflow-auto">
-                    <Row align="stretch" className="min-w-max" role="grid" aria-label="Loop slots">
-                        <Stack shrink={false} className="w-16 border-r border-border-hairline bg-black/20">
-                            <Row
-                                justify="center"
-                                className="h-6 border-b border-border-hairline text-[9px] uppercase tracking-wider text-muted-foreground"
-                            >
-                                Slot
-                            </Row>
-                            {Array.from({ length: rowCount }, (_, row) => (
-                                <Row
-                                    justify="center"
-                                    className="h-14 border-b border-border-hairline text-[10px] font-mono text-muted-foreground"
-                                    key={row}
-                                >
-                                    {row + 1}
-                                </Row>
-                            ))}
-                        </Stack>
+            <OrphanLoopSlots />
 
-                        {tracks.map((track) => (
-                            <Stack shrink={false} className="w-52" key={track.id}>
-                                <Row
-                                    className="h-6 border-b border-r border-border-hairline px-2 text-[10px] font-medium text-foreground"
-                                    style={{
-                                        borderLeft:
-                                            track.color !== null && track.color !== undefined
-                                                ? `2px solid ${track.color}`
-                                                : undefined,
-                                    }}
-                                    title={track.name}
-                                >
-                                    <span className="truncate">{track.name}</span>
-                                </Row>
-                                {Array.from({ length: rowCount }, (_, row) => (
-                                    <LoopStationSlotCell
-                                        key={row}
-                                        trackId={track.id}
-                                        trackName={track.name}
-                                        canStartCapture={track.canStartCapture}
-                                        row={row}
-                                        slot={getSlot(loopState.slots, track.id, row)}
-                                        numerator={transport.timeSignatureNumerator}
-                                        discretePlayheadPosition={discretePlayheadPosition}
-                                    />
-                                ))}
-                            </Stack>
+            {tracks.length > 0 ? (
+                // The top padding is the sticky column heads' height, so scrolling to a focused key clears them.
+                <div className="flex-1 scroll-pt-[23px] overflow-auto">
+                    <Row align="stretch" role="grid" aria-label="Loop slots">
+                        <SlotNumberColumn rowCount={rowCount} />
+                        {tracks.map((track, column) => (
+                            <LoopStationColumn
+                                key={track.id}
+                                track={track}
+                                column={column}
+                                padShortcuts={padShortcuts}
+                                rowCount={rowCount}
+                                slots={loopState.slots}
+                                numerator={transport.timeSignatureNumerator}
+                                beatsPerBar={beatsPerBar}
+                                discretePlayheadPosition={transport.playheadPosition}
+                                removedRowRef={removedRowRef}
+                            />
                         ))}
                     </Row>
                 </div>
+            ) : (
+                <Row justify="center" grow className="p-6">
+                    <div
+                        ref={emptyRef}
+                        role="group"
+                        aria-label="No tracks to loop"
+                        tabIndex={-1}
+                        className="max-w-sm focus-visible:outline-1 focus-visible:outline-ring"
+                    >
+                        <DawEmptyState plain title="No tracks to loop" />
+                    </div>
+                </Row>
             )}
         </DawPanelSurface>
     );

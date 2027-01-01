@@ -335,7 +335,7 @@ function applyTempoOrLoopEdit(runtime: SchedulerRuntime, state: PlanningState): 
     discardStaleStoredMoves();
     state.reemitAfterEdit = true;
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx);
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     reanchorPendingSeamAfterEdit(state);
     resetMetronomeBeat(schedulerSession.lastScheduledBeat);
@@ -425,7 +425,7 @@ function applyLateWrap(runtime: SchedulerRuntime, state: PlanningState): void {
     forgetHeldSynthVoices();
     discardStaleStoredMoves();
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx, seamAudioTime);
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     supersedePendingSeam(state);
     schedulerSession.pendingSeam = null;
@@ -566,7 +566,7 @@ function completeSchedulerTickPlan(tick: SchedulerTickContext): void {
     // always a valid positive-phase position — and resumes the map-exact
     // position at the seam. Scheduling decisions — punch, follow actions,
     // the windows themselves — stay on `newPosition` above: they are about
-    // material *this* scheduler emitted, against its own clock (ADR 0039).
+    // material *this* scheduler emitted, against its own clock.
     // Counted beside the seam's own wrap, for the same reason: the
     // destination is the first position of the pass the count now names.
     // A loop edit that cancelled the seam ends one pass too, which a late

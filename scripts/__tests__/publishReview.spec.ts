@@ -101,6 +101,7 @@ import {
     reviewRoundFreezeFlag,
 } from '../reviewRoundEscalation.ts';
 
+import type { GateProvenanceFacts } from '../healthGateProvenance.ts';
 import type { PublicReview, PublicReviewComment } from '../reconstructReviewRounds.ts';
 import type { LiveReviewComparison } from '../reviewApprovalContext.ts';
 import type { ReviewDraw } from '../reviewDocumentParser.ts';
@@ -126,6 +127,46 @@ function approvalEvidence(headSha = 'headsha') {
                 observable: 'Missing evidence prevents posting',
                 verification: 'pnpm test:run scripts/__tests__/publishReview.spec.ts',
                 observed: 'Missing evidence: no POST and no journal',
+            },
+        ],
+    };
+}
+
+function successfulApprovalHealth(head: string): GateProvenanceFacts {
+    return {
+        commitStatusContexts: [],
+        gateCheckRuns: [
+            {
+                id: 2,
+                status: 'completed',
+                conclusion: 'success',
+                appNodeId: 'MDM6QXBwMTUzNjg=',
+                checkSuiteId: 1,
+            },
+        ],
+        workflowRuns: [
+            {
+                id: 1,
+                path: '.github/workflows/health-gates.yml',
+                headSha: head,
+                checkSuiteId: 1,
+                runAttempt: 1,
+                status: 'completed',
+                conclusion: 'success',
+                attempts: [
+                    {
+                        attempt: 1,
+                        conclusion: 'success',
+                        jobs: [
+                            {
+                                id: 2,
+                                name: 'Gate',
+                                conclusion: 'success',
+                                completedAt: '2026-12-28T01:01:00Z',
+                            },
+                        ],
+                    },
+                ],
             },
         ],
     };
@@ -1550,16 +1591,19 @@ describe('review publish', () => {
         expect(calls.some((call) => call.startsWith('post:'))).toBe(false);
     });
 
-    it('refuses a review whose reviewer model matches the PR authoring-model label', () => {
-        const { port, calls } = fakePort({
+    it('posts a same-model review with a non-blocking advisory', () => {
+        const { port, calls, logs } = fakePort({
             labels: [
                 { name: 'enhancement', description: 'New feature or request' },
                 { name: 'claude-sonnet-4.5', description: 'Authored by claude-sonnet-4.5' },
             ],
         });
 
-        expect(() => publishReview(42, port)).toThrow(/matches one of the PR's authoring models/u);
-        expect(calls.some((call) => call.startsWith('post:'))).toBe(false);
+        expect(publishReview(42, port)).toBe(99);
+        expect(calls[1]).toBe(`post:headsha:APPROVE:${approvalBody()}`);
+        expect(logs.filter((line) => line.startsWith('reviewer-model-advisory:'))).toEqual([
+            "reviewer-model-advisory: reviewer model(s) claude-sonnet-4.5 are among this pull request's authoring models; a different reviewer model is preferred when available",
+        ]);
     });
 
     it('refuses a zero-width spelling of the authoring model as the summary reviewer model and never posts', () => {
@@ -1591,7 +1635,7 @@ describe('review publish', () => {
         expect(calls[1]).toBe(`post:headsha:APPROVE:${approvalBody()}`);
     });
 
-    it('posts the same-model fallback through the publish path when exhaustion is recorded', () => {
+    it('posts a same-model review when a historical exhaustion reason is recorded', () => {
         const { port, calls } = fakePort({
             labels: [{ name: 'claude-sonnet-4', description: 'Authored by claude-sonnet-4' }],
             json: {
@@ -1611,7 +1655,7 @@ describe('review publish', () => {
         );
     });
 
-    it('refuses the same-model fallback on the publish path when the body does not name the model', () => {
+    it('posts a same-model review when the body does not name the reviewer model', () => {
         const { port, calls } = fakePort({
             labels: [{ name: 'claude-sonnet-4', description: 'Authored by claude-sonnet-4' }],
             json: {
@@ -1625,11 +1669,11 @@ describe('review publish', () => {
             },
         });
 
-        expect(() => publishReview(42, port)).toThrow(/naming the reviewer model/u);
-        expect(calls.some((call) => call.startsWith('post:'))).toBe(false);
+        expect(publishReview(42, port)).toBe(99);
+        expect(calls[1]).toBe('post:headsha:APPROVE:The change held under attack.');
     });
 
-    it('refuses the same-model fallback when the body names only the longer prefix-sharing model', () => {
+    it('posts a same-model review when the body names only the longer prefix-sharing model', () => {
         const { port, calls } = fakePort({
             labels: [{ name: 'claude-sonnet-4', description: 'Authored by claude-sonnet-4' }],
             json: {
@@ -1643,16 +1687,17 @@ describe('review publish', () => {
             },
         });
 
-        expect(() => publishReview(42, port)).toThrow(/naming the reviewer model/u);
-        expect(calls.some((call) => call.startsWith('post:'))).toBe(false);
+        expect(publishReview(42, port)).toBe(99);
+        expect(calls[1]).toBe('post:headsha:APPROVE:Reviewed on claude-sonnet-4.5 under the same-model fallback.');
     });
 
     it('treats a bare label name as descriptive, never as the authoring model', () => {
         // A descriptive label that merely shares a model's name carries no `Authored by `
-        // description fence, so it must not trigger the diversity refusal.
-        const { port } = fakePort({ labels: [{ name: 'claude-sonnet-4.5' }] });
+        // description fence, so it must not produce a reviewer-model advisory.
+        const { port, logs } = fakePort({ labels: [{ name: 'claude-sonnet-4.5' }] });
 
         expect(publishReview(42, port)).toBe(99);
+        expect(logs.some((line) => line.startsWith('reviewer-model-advisory:'))).toBe(false);
     });
 
     it('refuses an inline comment outside the prepared head diff before posting', () => {
@@ -2636,7 +2681,7 @@ describe('shellPort postReview state verification', () => {
         expect(events).toEqual(['attempt', 'post']);
     });
 
-    it('fetches label names and descriptions for the diversity fence from gh pr view', () => {
+    it('fetches label names and descriptions for the authorship fence from gh pr view', () => {
         const requests: string[] = [];
         const capture = (command: string, args: string[]): string => {
             if (command === 'git' && args.includes('--show-object-format')) {
@@ -2676,56 +2721,10 @@ describe('shellPort postReview state verification', () => {
             createdAt: PRE_RISK_PLAN_CREATED_AT,
         });
         // The field list is the acquisition path itself: dropping `labels` from it silently
-        // disables the diversity enforcement in production while every fake-port test stays green.
-        expect(requests).toEqual([`pr view 42 --repo jcosta33/sourdaw --json state,headRefOid,labels,createdAt`]);
-    });
-
-    it('refuses a same-model review end to end through the production shellPort label fetch', () => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-diversity-shell-'));
-        runGit(root, ['init', '-b', 'main']);
-        const head = 'f'.repeat(40);
-        const bundle = join(root, '.agents', 'review-bundles', `42-${head}`);
-        mkdirSync(bundle, { recursive: true });
-        writeFileSync(
-            join(bundle, 'review.json'),
-            JSON.stringify({
-                format: 'compact-v1',
-                event: 'APPROVE',
-                body: 'Attacked; held.',
-                comments: [],
-                evidence: approvalEvidence(head),
-                reviewerModel: 'claude-sonnet-4.5',
-            })
-        );
-        writeFileSync(join(bundle, 'diff.patch'), '');
-        try {
-            const port = shellPort(session, root, (command, args) => {
-                if (command === 'git' && args.includes('--show-object-format')) {
-                    return 'sha1';
-                }
-                if (command === 'git' && args.includes('for-each-ref')) {
-                    return '';
-                }
-                if (command === 'git' && args[0] === 'rev-parse') {
-                    return `${root}/.git`;
-                }
-                if (command === 'gh' && args[0] === 'pr') {
-                    return JSON.stringify({
-                        state: 'OPEN',
-                        createdAt: PRE_RISK_PLAN_CREATED_AT,
-                        headRefOid: head,
-                        labels: [{ name: 'claude-sonnet-4.5', description: 'Authored by claude-sonnet-4.5' }],
-                    });
-                }
-                throw new Error(`unexpected command in test: ${command} ${args.join(' ')}`);
-            });
-
-            port.liveReviewMergeBase = () => 'b'.repeat(40);
-            port.generalReviewPolicy = () => false;
-            expect(() => publishReview(42, port)).toThrow(/matches one of the PR's authoring models/u);
-        } finally {
-            removeTemporaryDirectory(root);
-        }
+        // disables reviewer-model admission and its advisory while every fake-port test stays green.
+        expect(requests).toEqual([
+            `pr view 42 --repo jcosta33/sourdaw --json state,headRefOid,mergeable,labels,createdAt`,
+        ]);
     });
 
     it('retains the exact shared owner when the production review POST becomes indeterminate', async () => {
@@ -3323,6 +3322,7 @@ describe('shellPort postReview state verification', () => {
                 liveReviewMergeBase: () => base,
                 liveReviewBaseRefName: () => 'main',
                 generalReviewPolicy: () => isGeneral,
+                approvalHealth: (_number, publishedHead) => successfulApprovalHealth(publishedHead),
                 liveReviewComparison: () => ({
                     mergeBase: base,
                     patch: targetDiff,
@@ -6236,6 +6236,7 @@ describe('fresh reviewer dossier publication', () => {
         const posted: { review?: Parameters<PublishReviewPort['postReview']>[0] } = {};
         const port: PublishReviewPort = {
             primaryRoot: () => root,
+            approvalHealth: (_number, publishedHead) => successfulApprovalHealth(publishedHead),
             assertApprovalContext: (publishedNumber, publishedHead) => {
                 calls.push('approvalContext');
                 // The production port reads the bundle manifest here, so a case that wants to observe
@@ -7034,7 +7035,6 @@ describe('fresh reviewer dossier publication', () => {
                 true,
                 /distinct private sessions/u,
             ],
-            ['old base', (draws: ReviewDraw[]): ReviewDraw[] => draws, false, /modelExhaustion/u],
             [
                 'insufficient stances',
                 (draws: ReviewDraw[]): ReviewDraw[] =>
@@ -7167,6 +7167,30 @@ describe('fresh reviewer dossier publication', () => {
             }
         });
 
+        it('publishes an older-base same-model review without modelExhaustion through the CLI', async () => {
+            const fixture = dossierFixture({
+                plan: riskPlan(),
+                labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                document: {
+                    ...reviewDocument,
+                    reviewerModel: 'gpt-6-luna',
+                    draws: defaultDraws,
+                },
+            });
+            fixture.port.sameModelBlindSessionsPolicy = () => false;
+            const { dependencies } = reviewCliDependencies(fixture.root, fixture.port);
+            try {
+                await expect(runPublishReviewCli([String(number)], dependencies)).resolves.toBe(0);
+                expect(fixture.posted.review).toMatchObject({ commitId: head, event: 'APPROVE' });
+                const dossier = parseReviewDossier(fixture.readDossier());
+                expect(completedStances(dossier).every((stance) => stance.exhaustion === undefined)).toBe(true);
+                expect(dossier.limitations).toEqual([]);
+                expect(fixture.logs.filter((line) => line.startsWith('reviewer-model-advisory:')).length).toBe(1);
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
+
         it('records the bounded exhaustion reason on the durable fallback draws', () => {
             const reason = 'every other harness on this machine is logged out or broken';
             const draws: ReviewDraw[] = [
@@ -7250,7 +7274,7 @@ describe('fresh reviewer dossier publication', () => {
             }
         });
 
-        it('refuses an older-base same-model fallback with no modelExhaustion reason before dossier writes', () => {
+        it('admits an older-base same-model review without modelExhaustion', () => {
             const fixture = dossierFixture({
                 plan: riskPlan(),
                 labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
@@ -7263,7 +7287,12 @@ describe('fresh reviewer dossier publication', () => {
             });
             fixture.port.sameModelBlindSessionsPolicy = () => false;
             try {
-                expect(refusedBeforeSideEffects(fixture)).toMatch(/modelExhaustion/u);
+                expect(publishReview(number, fixture.port)).toBe(99);
+                expect(fixture.posted.review).toMatchObject({ commitId: head, event: 'APPROVE' });
+                const dossier = parseReviewDossier(fixture.readDossier());
+                expect(completedStances(dossier).every((stance) => stance.exhaustion === undefined)).toBe(true);
+                expect(dossier.limitations).toEqual([]);
+                expect(fixture.logs.some((line) => line.startsWith('reviewer-model-advisory:'))).toBe(true);
             } finally {
                 removeTemporaryDirectory(fixture.root);
             }
@@ -9251,8 +9280,8 @@ describe('fresh reviewer dossier publication', () => {
         });
         try {
             const before = readFileSync(join(fixture.bundle, 'dossier.json'), 'utf8');
-            // The replay posts nothing, so neither the escalation warning nor the diversity rule
-            // that admitted the original post re-runs against it.
+            // The replay posts nothing, so neither the escalation warning nor the reviewer-model
+            // admission that admitted the original post re-runs against it.
             expect(publishReview(number, fixture.port)).toBe(99);
             expect(fixture.writes).toEqual([]);
             expect(readFileSync(join(fixture.bundle, 'dossier.json'), 'utf8')).toBe(before);

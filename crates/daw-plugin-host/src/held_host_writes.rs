@@ -1,6 +1,6 @@
 //! Parameter writes waiting for a later `process` call, for both formats.
 
-use crate::traits::HostParameterUpdate;
+use crate::traits::{HostParameterOrigin, HostParameterUpdate};
 
 /// One value per parameter, in the order first held.
 ///
@@ -18,6 +18,7 @@ use crate::traits::HostParameterUpdate;
 /// atomics. Allocated once at load and never grown.
 pub(crate) struct HeldHostWrites {
     writes: Box<[HostParameterUpdate]>,
+    origins: Box<[HostParameterOrigin]>,
     /// Whether each of `writes` comes from a failed call.
     from_failed_call: Box<[bool]>,
     count: usize,
@@ -33,6 +34,7 @@ impl HeldHostWrites {
     pub(crate) fn new(capacity: usize) -> Self {
         Self {
             writes: vec![HostParameterUpdate::default(); capacity].into_boxed_slice(),
+            origins: vec![HostParameterOrigin::Live; capacity].into_boxed_slice(),
             from_failed_call: vec![false; capacity].into_boxed_slice(),
             count: 0,
             last_call_succeeded: true,
@@ -62,6 +64,16 @@ impl HeldHostWrites {
     /// Hold one value, replacing the one already held for its parameter.
     /// `false`, and counted, when there is no room. **RT-safe.**
     pub(crate) fn hold(&mut self, param_id: u32, value: f64, from_failed_call: bool) -> bool {
+        self.hold_with_origin(param_id, value, from_failed_call, HostParameterOrigin::Live)
+    }
+
+    pub(crate) fn hold_with_origin(
+        &mut self,
+        param_id: u32,
+        value: f64,
+        from_failed_call: bool,
+        origin: HostParameterOrigin,
+    ) -> bool {
         let held = &self.writes[..self.count];
         let index = match held.iter().position(|write| write.param_id == param_id) {
             Some(index) => index,
@@ -80,6 +92,7 @@ impl HeldHostWrites {
             sample_offset: 0,
         };
         self.from_failed_call[index] = from_failed_call;
+        self.origins[index] = origin;
         true
     }
 
@@ -87,9 +100,16 @@ impl HeldHostWrites {
     /// whether it comes from a failed call, and let go of each it accepts.
     /// **RT-safe.**
     pub(crate) fn release(&mut self, mut take: impl FnMut(&HostParameterUpdate, bool) -> bool) {
+        self.release_with_origins(|write, failed, _| take(write, failed));
+    }
+
+    pub(crate) fn release_with_origins(
+        &mut self,
+        mut take: impl FnMut(&HostParameterUpdate, bool, HostParameterOrigin) -> bool,
+    ) {
         let succeeded = self.last_call_succeeded;
-        self.retain(|_, write, from_failed_call| {
-            (from_failed_call && !succeeded) || !take(write, from_failed_call)
+        self.retain(|_, write, from_failed_call, origin| {
+            (from_failed_call && !succeeded) || !take(write, from_failed_call, origin)
         });
     }
 
@@ -98,7 +118,7 @@ impl HeldHostWrites {
     /// it. A block write later in the block leaves the held value standing for
     /// the samples before it.
     pub(crate) fn discard_superseded(&mut self, block_writes: &[HostParameterUpdate]) {
-        self.retain(|_, held, _| {
+        self.retain(|_, held, _, _| {
             !block_writes
                 .iter()
                 .any(|update| update.param_id == held.param_id && update.sample_offset == 0)
@@ -110,7 +130,7 @@ impl HeldHostWrites {
     /// block: the block's own write of its parameter is newer, and delivering
     /// the held one at a later block's head would revert it.
     pub(crate) fn discard_overridden_by_block(&mut self, block_writes: &[HostParameterUpdate]) {
-        self.retain(|_, held, _| {
+        self.retain(|_, held, _, _| {
             !block_writes
                 .iter()
                 .any(|update| update.param_id == held.param_id)
@@ -120,12 +140,18 @@ impl HeldHostWrites {
     /// Let go of the writes `marks` names, one bit per index of
     /// [`Self::waiting`].
     pub(crate) fn discard_marked(&mut self, marks: u64) {
-        self.retain(|index, _, _| marks & (1 << index) == 0);
+        self.retain(|index, _, _, _| marks & (1 << index) == 0);
     }
 
     /// Let go of the write held for `param_id`.
     pub(crate) fn discard(&mut self, param_id: u32) {
-        self.retain(|_, held, _| held.param_id != param_id);
+        self.retain(|_, held, _, _| held.param_id != param_id);
+    }
+
+    pub(crate) fn discard_scheduled(&mut self, param_id: u32) {
+        self.retain(|_, held, _, origin| {
+            held.param_id != param_id || origin != HostParameterOrigin::Scheduled
+        });
     }
 
     pub(crate) fn clear(&mut self) {
@@ -133,14 +159,18 @@ impl HeldHostWrites {
     }
 
     /// Keep the writes `keep` answers `true` for, closing the gaps.
-    fn retain(&mut self, mut keep: impl FnMut(usize, &HostParameterUpdate, bool) -> bool) {
+    fn retain(
+        &mut self,
+        mut keep: impl FnMut(usize, &HostParameterUpdate, bool, HostParameterOrigin) -> bool,
+    ) {
         let mut kept = 0;
         for index in 0..self.count {
             let write = self.writes[index];
             let from_failed_call = self.from_failed_call[index];
-            if keep(index, &write, from_failed_call) {
+            if keep(index, &write, from_failed_call, self.origins[index]) {
                 self.writes[kept] = write;
                 self.from_failed_call[kept] = from_failed_call;
+                self.origins[kept] = self.origins[index];
                 kept += 1;
             }
         }

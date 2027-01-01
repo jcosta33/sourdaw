@@ -37,6 +37,7 @@ export { shiftAutomationAfterBeat } from './automation/shiftAutomationAfterBeat'
 export { shiftClipAutomation } from './automation/shiftClipAutomation';
 export { updateAutomationPoint } from './automation/updateAutomationPoint';
 export { setAutomationPointCurve } from './automation/setAutomationPointCurve';
+export { setAutomationPointTension } from './automation/setAutomationPointTension';
 export { simplifyGesturePoints } from './automation/simplifyGesturePoints';
 export { toggleAutomationVisibility } from './automation/toggleAutomationVisibility';
 export { toggleLaneCollapsed } from './automation/toggleLaneCollapsed';
@@ -45,6 +46,7 @@ export { startAutomationRecording } from './automationRecording/startAutomationR
 export { stopAutomationRecording } from './automationRecording/stopAutomationRecording';
 export { captureTouchAutomationRecordingAuthority } from './automationRecording/captureTouchAutomationRecordingAuthority';
 export { releaseTouchAutomation } from './automationRecording/releaseTouchAutomation';
+export { releaseTouchAutomationForTrack } from './automationRecording/releaseTouchAutomationForTrack';
 export { resolveAutoMatchValue } from './automationRecording/resolveAutoMatchValue';
 export { isWritingAutomation } from './automationRecording/isWritingAutomation';
 
@@ -81,8 +83,10 @@ export { zoomToUsedRange } from './automationZoom/zoomToUsedRange';
 export { getAutomationValueAtBeat } from './automation/getAutomationValueAtBeat';
 export { insertAutomationLanePoints } from './automation/insertAutomationLanePoints';
 export { getAutomationLaneCeiling } from './automation/getAutomationLaneCeiling';
+export { getScaledGainAutomationPreview } from './automation/getScaledGainAutomationPreview';
 export { isLinearGainAutomationLane } from './automation/isLinearGainAutomationLane';
 export { isRecordingAutomation } from './automationRecording/isRecordingAutomation';
+export { isRecordingIntoPlayingLane } from './automationRecording/isRecordingIntoPlayingLane';
 
 export { createOfflineAutomationEvaluator } from './automation/createOfflineAutomationEvaluator';
 
@@ -90,3 +94,6 @@ export { readActiveModulationValue } from './modulation/readActiveModulationValu
 export { isGlutenLeafModulated } from './modulation/isGlutenLeafModulated';
 export { requestModulationRedelivery } from './modulation/requestModulationRedelivery';
 export { cancelModulationRedelivery } from './modulation/cancelModulationRedelivery';
+
+export { createHostedTouchAutomationRecording } from './automationRecording/createHostedTouchAutomationRecording';
+export { findEnabledTrackAutomationLane } from './automationRecording/findEnabledTrackAutomationLane';

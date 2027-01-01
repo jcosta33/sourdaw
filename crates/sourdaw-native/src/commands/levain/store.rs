@@ -12,16 +12,12 @@ use super::resample::{resample_interleaved, scale_frames};
 /// Note-voices one natively hosted Levain can sound at once.
 ///
 /// The figure the web runtime builds its own instance with
-/// (`new LevainInstance(sampleRate, 64)`,
-/// `src/modules/AudioEngine/worklets/levainProcessor.ts`), so a strip that
-/// moves between the two runtimes steals voices at the same point. `daw-engine`
-/// holds the same figure for the instance it builds when no bank is named, and
-/// keeps it private; spelling it again here is what lets the two agree by
-/// having read the same source rather than by one importing the other's
-/// accident.
+/// (`new LevainInstance(sampleRate, 64)`), so a strip that moves between the two
+/// runtimes steals voices at the same point. The native engine holds the same
+/// figure for the instance it builds when no bank is named, and keeps it
+/// private; spelling it again here keeps the two in agreement instead of one
+/// importing the other's accident.
 const LEVAIN_MAX_VOICES: u32 = 64;
-
-// ── Store ───────────────────────────────────────────────────────────────────
 
 /// One registered file of a bank: the PCM as the renderer decoded it, plus the
 /// conversions of it a build has already paid for.
@@ -380,6 +376,7 @@ impl LevainBankStore {
                 legato_dynamic_id(&transition.dynamic),
                 engine_id,
                 transition.crossfade_out_ms,
+                transition.mic_id,
             );
         }
 

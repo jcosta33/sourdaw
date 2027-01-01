@@ -29,7 +29,7 @@ import { type SchedulerLoopAudioSchedule, type SchedulerRuntime } from './schedu
 import { schedulerTimingDiagnostics } from './schedulerTimingDiagnostics';
 import { createSchedulerWorkerLifecycle } from './schedulerWorkerLifecycle';
 
-import type { LiveYeastIteration } from '../scheduling/processLiveYeastTrackBlock';
+import type { LiveYeastIteration } from '../scheduling/liveYeastNoteContract';
 import type { SchedulerCancellation } from '../scheduling/schedulerCancellation';
 
 function createSchedulerRuntime(input: {
@@ -104,7 +104,7 @@ function initializeSchedulerSessionState(
     // whole new session — while the old frozen source keeps playing out of
     // sync with the restarted playhead. For every caller that came through a
     // full teardown (stop/dispose already cleared these) this is a no-op.
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     schedulerSession.lastLoopSeamAudioTime = null;
     stopActiveSources(schedulerSession.activeAudioSources, ctx);

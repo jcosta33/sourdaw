@@ -34,8 +34,8 @@ function cloneSnapshotMappings(snapshot: MidiLearnMappingsActionSnapshot): MidiM
  *  - `trackPan`   → `setTrackPan` clamps [-50, 50] (linear, symmetric).
  *  - `deviceParam` / `fermenterGlobalParam` → resolved at learn time from the
  *    parameter's declared physical `[min, max]` and `scaling` via the
- *    `midiLearnDependencies` DI seam, falling back to `[0, 1]` linear only when
- *    no descriptor contract can be resolved.
+ *    DI seam, falling back to `[0, 1]` linear only when no descriptor contract
+ *    can be resolved.
  */
 const RANGE_BY_TARGET_TYPE: Record<
     'trackGain' | 'trackPan' | 'deviceParam' | 'fermenterGlobalParam',
@@ -106,10 +106,9 @@ function resolveTargetRange(target: LearningTarget): { min: number; max: number;
  *
  * `completeMidiLearn`'s new mapping id is decided by the dispatcher and
  * carried in the action payload (`payload.mappingId`) rather than generated
- * here — `describe()` runs before `execute()` on the same action instance
- * (`executeAppAction.ts`), so a random id minted inside this projection would
- * produce a different value on each call and the conflict check would never
- * match.
+ * here — `describe()` runs before `execute()` on the same action instance, so
+ * a random id minted inside this projection would produce a different value on
+ * each call and the conflict check would never match.
  */
 function projectMappings(state: MidiLearnState, action: MidiLearnMutationAction): MidiMapping[] {
     if (action.type === 'completeMidiLearn') {
@@ -248,10 +247,10 @@ export const handleRemoveMidiMapping = createHandler<'removeMidiMapping'>({
 
 /**
  * Restore a mapping table snapshot — the shared inverse action for
- * `completeMidiLearn` and `removeMidiMapping` undo, mirroring
- * `restoreChordTrackState`. Conflict-checked: only applies when the live
- * table still matches what the original mutation is expected to have
- * produced, so an undo can't silently clobber a concurrent collaborator edit.
+ * `completeMidiLearn` and `removeMidiMapping` undo. Conflict-checked: only
+ * applies when the live table still matches what the original mutation is
+ * expected to have produced, so an undo can't silently clobber a concurrent
+ * collaborator edit.
  */
 export const handleRestoreMidiLearnMappings = createHandler<'restoreMidiLearnMappings'>({
     canReportConflict: true,

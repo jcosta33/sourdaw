@@ -1,30 +1,29 @@
 //! Engine-boundary output level and separation guards.
 //!
-//! Every other DSP guard in this crate measures *the stage under test*:
-//! `grinder/triode.rs` tests drive `Preamp`, `grinder/cabinet.rs` tests drive
-//! the cabinet, and the same pattern holds across `toaster/*` and `proof/*`.
-//! The RT guards in `tests/device_process_rt.rs` do reach the engine, but they
-//! assert allocation-freedom, finiteness and non-silence — `peak > 1e-4` — and
-//! never level or balance.
+//! Every other DSP guard in this crate measures *the stage under test* rather
+//! than the device output. The RT guards do reach the engine, but they assert
+//! allocation-freedom, finiteness and non-silence — `peak > 1e-4` — and never
+//! level or balance.
 //!
 //! So this crate contained no statement anywhere of the form "this device, at
 //! these settings, outputs approximately this much", and a change upstream of
 //! an engine's output could move delivered level by several dB and clear every
 //! check the project runs. That is not hypothetical: relocating one one-pole
-//! shelf inside `grinder/triode.rs` moved a model's output by +6.2 dB peak and
-//! +5.3 dB RMS, pinning an output safety limiter that had never engaged at
-//! those settings, and passed the whole gate set green.
+//! shelf inside the grinder moved a model's output by +6.2 dB peak and +5.3 dB
+//! RMS, pinning an output safety limiter that had never engaged at those
+//! settings, and passed the whole gate set green.
 //!
-//! How this file differs from the guards that missed it:
+//! How these guards differ from the ones that missed it:
 //!
 //! * It measures **at the engine output** — the `*Instance` render export, so
 //!   after the cabinet and after the safety limiter. Measuring before either
-//!   reproduces exactly the blind spot this file exists to close. The
+//!   reproduces exactly the blind spot these guards exist to close. The
 //!   observation point is part of the claim.
 //! * Bands are **two-sided**. A lower bound catches a stage dropping out of the
 //!   path; an upper bound catches a gain-staging change or a limiter going from
 //!   idle to engaged. A one-sided "is not silent" assertion catches neither —
-//!   see `toaster_level` below for a live example of what that misses.
+//!   a drum struck at a fraction of a percent velocity clears `peak > 1e-4`
+//!   all the same.
 //! * It pins **separation** as well as level, so a change that moves one model
 //!   onto another is distinguishable from one that moves them together.
 //!
@@ -58,12 +57,11 @@ const MEASURED_BLOCKS: usize = 64;
 /// Two-sided tolerance for a level band.
 ///
 /// Calibrated against measured changes, not picked for comfort. The regression
-/// that motivated this file was +6.2 dB at the output. A smaller probe — moving
+/// that motivated these guards was +6.2 dB at the output. A smaller probe — moving
 /// one amp model's input trim by +2.8 dB — lands as **-1.2 dB RMS** at the
 /// engine output, because the saturating stages and the model compressor absorb
-/// most of it and invert the rest. An earlier draft of this file used
-/// +/-1.5 dB and let that probe through, which would have made these guards
-/// look strict while missing a real upstream edit; 1.0 dB catches it.
+/// most of it and invert the rest. A +/-1.5 dB band would let that probe
+/// through; 1.0 dB catches it.
 ///
 /// The floor on tightness is reproducibility, not taste: the stimulus is fixed
 /// by frame index and the DSP is f32 with no FMA contraction, so repeat runs
@@ -71,9 +69,9 @@ const MEASURED_BLOCKS: usize = 64;
 /// which a real upstream change is loud and ordinary re-voicing is quiet.
 const LEVEL_TOLERANCE_DB: f32 = 1.0;
 
-/// Grinder's output safety limiter threshold, `db_to_linear(-0.3)` at
-/// `grinder/engine.rs`. It is a safety net, not a mix stage: at shipped
-/// settings the signal should pass under it untouched.
+/// Grinder's output safety limiter threshold, `db_to_linear(-0.3)`. It is a
+/// safety net, not a mix stage: at shipped settings the signal should pass
+/// under it untouched.
 const GRINDER_LIMITER_THRESHOLD: f32 = 0.966_051;
 
 /// Deterministic guitar-like excitation: a low fundamental with two harmonics
@@ -345,10 +343,6 @@ fn grinder_rig_capture_level(engine_mode: f32, fat: bool) -> Level {
 }
 
 /// Peak and RMS for each amp model at the fixed operating point above.
-///
-/// Re-measured after the Grinder input AC coupling: the old fixture carried DC
-/// (amplitude-modulated harmonics), so removing it from the input moved the
-/// triode operating point and the boundary level. The bands are unchanged.
 const GRINDER_EXPECTED: [(&str, f32, f32, f32); 6] = [
     ("Clean Twin", CLEAN_TWIN, 0.7033731, 0.20479837),
     ("Crunch JCM", CRUNCH_JCM, 0.57259613, 0.13174333),
@@ -378,11 +372,9 @@ fn grinder_amp_models_hold_their_output_level_at_the_engine_boundary() {
 }
 
 /// The limiter at the end of `GrinderEngine` exists to catch accidents, so at
-/// shipped settings it should be doing nothing. This is the assertion that
-/// would have caught the +6.2 dB shelf relocation as a *behaviour* change
-/// rather than a level change: that edit drove peak to 0.99978 and put the
-/// model hard into a limiter that had never engaged, silently converting a
-/// headroom change into a compression change.
+/// shipped settings it should be doing nothing. A peak that reaches it turns a
+/// headroom change into a compression change: the voicing below the limiter is
+/// no longer what was tuned.
 #[test]
 fn grinder_stays_clear_of_its_output_safety_limiter_at_shipped_settings() {
     for (name, model, _, _) in GRINDER_EXPECTED {
@@ -401,13 +393,9 @@ fn grinder_stays_clear_of_its_output_safety_limiter_at_shipped_settings() {
 
 /// Separation, not just level: on the lead channel at gain 8.2 and master 3.0
 /// the Rectifier delivers substantially more sustained energy than Clean Twin,
-/// and the ratio band excludes unity as well as a swapped order.
-///
-/// The previous master-8 ratio of 2.41687 was a DC-bias artifact: with the
-/// input AC-coupled, the same gain at master 8 gives 0.909, so separation is
-/// pinned at the operating point where it actually holds (lead channel, gain
-/// 8.2, master 3.0, same excitation). The six `GRINDER_EXPECTED` pins remain
-/// at their original operating point.
+/// and the ratio band excludes unity as well as a swapped order. The ratio is
+/// pinned at that operating point; the six `GRINDER_EXPECTED` pins remain at
+/// their original operating point.
 #[test]
 fn grinder_separates_its_clean_and_high_gain_models_at_the_engine_output() {
     let clean = grinder_level_at(CLEAN_TWIN, 2.0, GRINDER_GAIN, 3.0);
@@ -417,8 +405,8 @@ fn grinder_separates_its_clean_and_high_gain_models_at_the_engine_output() {
     assert_within_db(
         "Grinder Rectifier-over-Clean-Twin RMS ratio",
         ratio,
-        // Re-measured after the Grinder input AC coupling at lead channel,
-        // gain 8.2, master 3.0 (Clean RMS 0.071927935, Rectifier 0.12819181).
+        // At lead channel, gain 8.2, master 3.0: Clean RMS 0.071927935,
+        // Rectifier 0.12819181.
         1.7822257,
         2.0,
     );
@@ -474,10 +462,6 @@ fn grinder_fat_switch_reaches_capture_and_full_hybrid_rig_outputs() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// The other engine families
-// ---------------------------------------------------------------------------
 
 /// Render an effect engine that takes audio in through the raw input pointers.
 fn effect_level(fill: &mut dyn FnMut(usize), process: &mut dyn FnMut() -> *const f32) -> Level {
@@ -622,12 +606,11 @@ fn toaster_level() -> Level {
     use daw_dsp::toaster::ToasterInstance;
     let mut i = ToasterInstance::new(SAMPLE_RATE, 8);
     i.set_param("master_gain", 0.63);
-    // Velocity here is on a 0..127 scale, not 0..1. The RT guard in
-    // `device_process_rt.rs` passes 1.0 and 0.8, driving the pads at under 1%
-    // velocity — roughly 45 dB below a real hit — and still clearing its
-    // `peak > 1e-4` non-silence check, which is why nothing noticed. That is
-    // the gap in miniature: a one-sided "not silent" bound cannot tell a struck
-    // drum from a brushed one, and a two-sided band on the level can.
+    // Velocity here is on a 0..127 scale, not 0..1. A guard that passes 1.0 and
+    // 0.8 drives the pads at under 1% velocity — roughly 45 dB below a real hit
+    // — and still clears a `peak > 1e-4` non-silence check. That is the gap in
+    // miniature: a one-sided "not silent" bound cannot tell a struck drum from
+    // a brushed one, and a two-sided band on the level can.
     i.note_on(0, 127.0, 36);
     i.note_on(1, 100.0, 38);
     instrument_level(&mut || i.process(BLOCK as u32), INSTRUMENT_BLOCKS)
@@ -712,29 +695,21 @@ fn a_queued_levain_attack_matches_its_isolated_humanized_destination() {
 fn device_engines_hold_their_output_level_at_the_engine_boundary() {
     let families: [(&str, Level, f32, f32); 9] = [
         ("bacteria", bacteria_level(), 0.58812, 0.25139),
-        // Re-measured 2026-08-17. Two deliberate, independently spec-guarded
-        // changes moved this row since the 2026-07-30 pin: the declared RMS
-        // detection mode now actually reaches the VCA (+0.82 dB), guarded by
-        // `a_gluten_that_is_sent_no_detector_settings_uses_the_ones_it_declares`;
-        // and the sidechain HPF default flipped to enabled at 80 Hz
-        // (+0.39 dB marginal), guarded by
-        // `a_bare_sidechain_chain_uses_the_declared_hpf_default`. The gain is
-        // correct; only the pin was stale.
+        // Re-measured after two deliberate changes: the declared RMS detection
+        // mode now reaches the VCA (+0.82 dB), and the sidechain HPF default
+        // flipped to enabled at 80 Hz (+0.39 dB marginal). The gain is correct.
         ("gluten", gluten_level(), 0.40482, 0.18860),
         ("crust", crust_level(), 0.88986, 0.43822),
         ("proof", proof_level(), 0.81706, 0.35082),
         ("knead", knead_level(), 0.52538, 0.24745),
-        // Re-measured with the layer pan fix. Layer render used to take a
-        // unity/centre fast path that skipped the equal-power centre gains, so
-        // the default (level 1.0, pan centred) stimulus rendered ~3 dB above
-        // every neighbouring level. The gains now apply at every
-        // (level, pan); this row moved down by exactly that -3.01/-3.02 dB.
+        // Layer pan gains apply at every (level, pan), including the default
+        // level 1.0 / pan centred; bypassing them would raise this stimulus by
+        // about 3 dB.
         ("fermenter", fermenter_level(), 1.03820, 0.27942),
         ("grand_boule", grand_boule_level(), 0.72762, 0.16118),
         ("toaster", toaster_level(), 0.54580, 0.17768),
-        // The queued unheard predecessor is now a fresh replacement using
-        // the destination's own velocity and humanization, including onset
-        // timing. The prior pin measured a slur before its source had sounded.
+        // A queued unheard predecessor is replaced by a fresh voice using the
+        // destination's own velocity and humanization, including onset timing.
         ("levain", levain_level(), 0.25648, 0.17880),
     ];
 

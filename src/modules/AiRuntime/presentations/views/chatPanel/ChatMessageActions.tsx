@@ -1,10 +1,11 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useSyncExternalStore } from 'react';
 
 import { Check, RotateCw, SkipForward, Square, Undo2, X } from 'lucide-react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
+import { captureProjectRevision, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
 
 import { pendingActionConfirmationStore } from '../../../stores/pendingActionConfirmationStore';
 import { chooseVibeBriefReading } from '../../../useCases/chooseVibeBriefReading';
@@ -182,20 +183,34 @@ function PendingActionControls({
     onConfirmPendingActions,
     onCancelPendingActions,
 }: Pick<ChatMessageItemProps, 'msg' | 'onConfirmPendingActions' | 'onCancelPendingActions'>): ReactElement | null {
-    'use no memo';
-
     const pendingConfirmationId =
         msg.pendingActionConfirmationStatus === 'proposed' ? msg.pendingActionConfirmationId : undefined;
-    const pendingState = useStore(pendingActionConfirmationStore);
-    let approval: Approval = null;
-    if (
-        pendingConfirmationId !== undefined &&
-        pendingState.confirmations.some((confirmation) => confirmation.id === pendingConfirmationId)
-    ) {
-        approval = getAgentApprovalView({ confirmationId: pendingConfirmationId });
-    }
     if (!pendingConfirmationId) {
         return null;
+    }
+    return (
+        <ActivePendingActionControls
+            pendingConfirmationId={pendingConfirmationId}
+            onConfirmPendingActions={onConfirmPendingActions}
+            onCancelPendingActions={onCancelPendingActions}
+        />
+    );
+}
+
+function ActivePendingActionControls({
+    pendingConfirmationId,
+    onConfirmPendingActions,
+    onCancelPendingActions,
+}: Pick<ChatMessageItemProps, 'onConfirmPendingActions' | 'onCancelPendingActions'> & {
+    pendingConfirmationId: string;
+}): ReactElement {
+    'use no memo';
+
+    useSyncExternalStore(subscribeToCrdtChanges, captureProjectRevision);
+    const pendingState = useStore(pendingActionConfirmationStore);
+    let approval: Approval = null;
+    if (pendingState.confirmations.some((confirmation) => confirmation.id === pendingConfirmationId)) {
+        approval = getAgentApprovalView({ confirmationId: pendingConfirmationId });
     }
     return (
         <>

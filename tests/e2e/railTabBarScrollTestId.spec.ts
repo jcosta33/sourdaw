@@ -21,8 +21,8 @@ async function ensureBrowserOpen(page: Page): Promise<void> {
 }
 
 /**
- * Locate the browser sidebar's main rail (Instruments | Effects | Library |
- * Macros | Project) plus its two scroll buttons.
+ * Locate the browser sidebar's main rail (Instruments | Effects | Library)
+ * plus its two scroll buttons.
  *
  * The rail renders tab buttons as direct children of the scrolling flex div,
  * and both scroll buttons live in the same relative wrapper one level above
@@ -46,9 +46,9 @@ async function getMainRail(page: Page): Promise<MainRail> {
 
 /**
  * Narrows the browser sidebar to its 180px minimum with its keyboard resize
- * handle (each arrow press moves it 10px from the 224px default). The library
- * sub-tabs share the sidebar width and never shrink below their labels, so
- * they only overflow at this narrow width.
+ * handle (each arrow press moves it 10px; five presses from the 222px default
+ * reach its 180px floor). The library sub-tabs share the sidebar width and
+ * never shrink below their labels, so they only overflow at this narrow width.
  */
 async function narrowBrowserSidebar(page: Page): Promise<void> {
     const handle = page.getByRole('separator', { name: 'Resize sidebar' });
@@ -62,10 +62,11 @@ async function narrowBrowserSidebar(page: Page): Promise<void> {
 /**
  * Gating note: the scroll buttons are always mounted but inert (opacity-0,
  * pointer-events-none, tabIndex -1) unless the tab strip overflows its
- * container. The sidebar starts at 224px and is resizable down to 180px. At the
- * default width the five main-rail tabs overflow and the right button is
- * active. The overflow assertion below is the honest gate: if the tabs ever
- * fit, it fails and says so instead of pretending the buttons were exercised.
+ * container. The sidebar starts at 222px and is resizable down to 180px. The
+ * three main tabs fit at the default width. The library sub-tabs overflow at
+ * the minimum, and the overflow assertion there is the honest gate: if they
+ * ever fit, it fails and says so instead of pretending the buttons were
+ * exercised.
  */
 test.describe('DawTabStrip scroll buttons — browser sidebar', () => {
     test.beforeEach(async ({ page }) => {
@@ -74,35 +75,18 @@ test.describe('DawTabStrip scroll buttons — browser sidebar', () => {
         await ensureBrowserOpen(page);
     });
 
-    test('scroll buttons are gated on overflow and scroll the main rail back and forth', async ({ page }) => {
+    test('the three main tabs fit the default sidebar with both scroll buttons inert', async ({ page }) => {
         const { scroller, scrollLeftButton, scrollRightButton } = await getMainRail(page);
 
-        // The five tabs must overflow the 224px sidebar for the scroll affordance to exist.
-        const overflow = await scroller.evaluate((element) => element.scrollWidth - element.clientWidth);
-        expect(overflow).toBeGreaterThan(1);
-
-        // At scroll position 0 the left button is inert and the right one is active.
-        await expect(scrollLeftButton).toHaveAttribute('tabindex', '-1');
-        await expect(scrollRightButton).toHaveAttribute('tabindex', '0');
-
-        // Scrolling right is a real state change on the strip: scrollLeft leaves 0.
-        await scrollRightButton.click();
+        await expect(scroller.getByRole('tab')).toHaveText(['Instruments', 'Effects', 'Library']);
         await expect
-            .poll(() => scroller.evaluate((element) => element.scrollLeft), { timeout: 10_000 })
-            .toBeGreaterThan(0);
-
-        // Having scrolled, the left button becomes active.
-        await expect(scrollLeftButton).toHaveAttribute('tabindex', '0');
-
-        // Scrolling back left returns the strip to its origin and re-gates the left button.
-        await scrollLeftButton.click();
-        await expect
-            .poll(() => scroller.evaluate((element) => element.scrollLeft), { timeout: 10_000 })
+            .poll(() => scroller.evaluate((element) => element.scrollWidth - element.clientWidth))
             .toBeLessThanOrEqual(1);
         await expect(scrollLeftButton).toHaveAttribute('tabindex', '-1');
+        await expect(scrollRightButton).toHaveAttribute('tabindex', '-1');
     });
 
-    test('library sub-rail scroll button scrolls the Folders | Imported | Find strip', async ({ page }) => {
+    test('library sub-rail scroll buttons are gated and scroll the strip back and forth', async ({ page }) => {
         const { scroller: mainScroller } = await getMainRail(page);
         await mainScroller.getByRole('tab', { name: 'Library', exact: true }).click();
         await narrowBrowserSidebar(page);
@@ -114,17 +98,31 @@ test.describe('DawTabStrip scroll buttons — browser sidebar', () => {
 
         const subScroller = foldersTab.locator('..');
         const subWrapper = subScroller.locator('..');
+        const subScrollLeft = subWrapper.getByRole('button', { name: 'Scroll tabs left' });
         const subScrollRight = subWrapper.getByRole('button', { name: 'Scroll tabs right' });
 
-        // At the 180px minimum the three sub-tabs no longer fit their strip, so the
-        // right button is active. Same honest gate as above: if they ever fit, this fails.
+        // At the 180px minimum the three sub-tabs no longer fit their strip.
         const overflow = await subScroller.evaluate((element) => element.scrollWidth - element.clientWidth);
         expect(overflow).toBeGreaterThan(1);
+
+        // At scroll position 0 the left button is inert and the right one is active.
+        await expect(subScrollLeft).toHaveAttribute('tabindex', '-1');
         await expect(subScrollRight).toHaveAttribute('tabindex', '0');
 
+        // Scrolling right is a real state change on the strip: scrollLeft leaves 0.
         await subScrollRight.click();
         await expect
             .poll(() => subScroller.evaluate((element) => element.scrollLeft), { timeout: 10_000 })
             .toBeGreaterThan(0);
+
+        // Having scrolled, the left button becomes active.
+        await expect(subScrollLeft).toHaveAttribute('tabindex', '0');
+
+        // Scrolling back left returns the strip to its origin and re-gates the left button.
+        await subScrollLeft.click();
+        await expect
+            .poll(() => subScroller.evaluate((element) => element.scrollLeft), { timeout: 10_000 })
+            .toBeLessThanOrEqual(1);
+        await expect(subScrollLeft).toHaveAttribute('tabindex', '-1');
     });
 });

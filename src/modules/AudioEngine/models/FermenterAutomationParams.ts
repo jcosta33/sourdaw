@@ -1,38 +1,31 @@
 /**
  * Offline automation ordinals for the Fermenter. The scheduled path deliberately
  * bypasses the WASM string bridge: the worklet posts `{paramId, segments}` and
- * Rust indexes `AUTOMATION_PARAM_NAMES`
- * (`crates/daw-dsp/src/fermenter/mod.rs`) positionally.
+ * Rust indexes `AUTOMATION_PARAM_NAMES` positionally.
  * The two sides use different spellings by design (`oscLevel`/`osc_level`,
  * `lfoPitchAmount`/`mod_lfo_to_pitch`), so their only contract is **ordinal
  * agreement**, and no compiler in either language checks it.
  *
- * **Every ordinal here is pinned**, by
- * `wasm/__tests__/dawDspFermenterAutomationOrdinals.spec.ts`: it derives each
- * Rust name from the key beside it through `mapFermenterParamToDspParam` — the
- * same translation the live write path uses — and asserts that driving the
- * ordinal through the shipped wasm renders identically to driving that name.
- * Each row also asserts its probe actually moves the engine, so the comparison
- * cannot pass by both arms doing nothing. That spec also pins the table as
- * **dense 0..n-1**, which is what lets a consumer read its length as the
- * exclusive upper bound of the ordinal space.
+ * Every ordinal here is pinned by tests: each derives the Rust name from the key
+ * beside it through `mapFermenterParamToDspParam` — the same translation the
+ * live write path uses — and asserts that driving the ordinal through the
+ * shipped wasm renders identically to driving that name, with a probe that
+ * actually moves the engine so the comparison cannot pass by both arms doing
+ * nothing. The table must stay **dense 0..n-1**, which is what lets a consumer
+ * read its length as the exclusive upper bound of the ordinal space, and **in
+ * step with `AUTOMATION_PARAM_NAMES`**; adding a key here needs the matching
+ * Rust entry and a wasm rebuild.
  *
- * So this map may be edited freely, including inserting rather than appending:
- * a transposition fails that spec on both affected rows. What it must stay is
- * **dense 0..n-1** and **in step with `AUTOMATION_PARAM_NAMES`**
- * (`crates/daw-dsp/src/fermenter/mod.rs`); adding a key here needs the matching
- * Rust entry, a probe in that spec, and a wasm rebuild.
+ * ## Why this lives apart from `FermenterNode`
  *
- * ## Why this lives in `models/` and not next to `FermenterNode`
- *
- * Two layers need this table and they may not import each other: `engine/`
- * builds the `paramAutomation` message, and `worklets/fermenterProcessor.ts`
- * — AudioWorklet code, which `services-must-stay-pure` forbids from importing
- * `engine/` — must reject any ordinal Rust would silently ignore. When the
- * worklet restated that bound as its own literal `15`, adding `oscWaveform` at
- * ordinal 15 left the guard one short and every offline waveform automation
- * message was dropped before it reached the engine. A pure model both sides may
- * import is the only place that makes the count *derived* rather than restated.
+ * Two layers need this table and they may not import each other: the engine
+ * builds the `paramAutomation` message, and the AudioWorklet processor must
+ * reject any ordinal Rust would silently ignore. A worklet cannot import the
+ * engine layer, so the worklet's guard has to be *derived* from this table
+ * rather than restate its bound: a restated literal went one short when a
+ * parameter was added, and every offline waveform automation message for it
+ * was dropped before reaching the engine. A pure model both sides may import
+ * is the only place that makes the count *derived* rather than restated.
  *
  * ## Why 104 and not 105
  *
@@ -40,42 +33,23 @@
  * here except one, and that exclusion is a measurement rather than a
  * preference: **the engine renders no difference between any two values of
  * it**, so a per-parameter guard for it could not fail, and a binding that
- * cannot be guarded is a claim with nothing behind it. It keeps a
- * reason-bearing row in `offlineAutomationExemptions.ts`.
+ * cannot be guarded is a claim with nothing behind it.
  *
  *  - **`activeLayer`** writes no DSP state. `MasterSynth::set_param`
- *    (`crates/daw-dsp/src/fermenter/synth.rs`) reads it only to pick which layer
- *    *subsequent* parameter writes land on, and `note_on_with_channel` and
- *    `render_layers` both iterate `layers[..num_active_layers]` without
- *    consulting it. Binding it would additionally make every other lane's
- *    destination depend on the order the offline schedules happen to sit in
- *    `_paramAutomation`.
+ *    reads it only to pick which layer *subsequent* parameter writes land on,
+ *    and `note_on_with_channel` and `render_layers` both iterate
+ *    `layers[..num_active_layers]` without consulting it. Binding it would
+ *    additionally make every other lane's destination depend on the order the
+ *    offline schedules happen to sit in `_paramAutomation`.
  *
- * ## Setter cost, measured rather than assumed
- *
- * PR #1394 measured the dispatch at ~26 ns per schedule per quantum, which sizes
- * the *loop* and says nothing about the work behind it. Measured through the
- * shipped `daw_dsp_bg.wasm` under V8 (min of 3 runs of 20k iterations,
- * alternating two values so no write is elided):
- *
- * ```text
- * osc_level          34.5 ns      eq_low_freq         37.7 ns
- * cutoff             25.1 ns      eq_mid_gain         85.2 ns
- * master_gain        35.2 ns      eq_high_q           35.1 ns
- * drift              25.2 ns      additive_inharm     41.3 ns
- * additive_odd    2 889.8 ns      additive_partials  3 146.7 ns
- * additive_tilt   4 106.4 ns
- * ```
- *
- * The EQ setters were the suspected expensive class and are not — `set_band`
- * recomputes one biquad. The real expensive class is `additive_tilt`,
- * `additive_odd` and `additive_partials`, which loop 16 voices and recompute 64
- * partial amplitudes per voice through `powf`/`log2`: 100-160x the cheap class.
- * Even so, the 102 that measurement covered moving in one quantum costs ~13.8 us
- * against the 2.667 ms budget (0.52%), and `_applyParamAutomation` skips a
- * schedule whose interpolated value has not changed, so a parked lane costs
- * nothing. Ordinals added since are plain field writes on `Layer`, which is the
- * cheap class above.
+ * The expensive setters are `additive_tilt`, `additive_odd` and
+ * `additive_partials`, which loop 16 voices and recompute 64 partial
+ * amplitudes per voice through `powf`/`log2`: 100-160x the cheap class. Even
+ * so, moving 102 schedules in one quantum costs ~13.8 us against the 2.667 ms
+ * budget (0.52%), and `_applyParamAutomation` skips a schedule whose
+ * interpolated value has not changed, so a parked lane costs nothing. The last
+ * two ordinals, `portamentoMode` and `grainPanSpread`, are plain field writes on
+ * `Layer`, which is the cheap class.
  */
 export const FERMENTER_AUTOMATION_PARAM_IDS: Readonly<Record<string, number>> = {
     oscLevel: 0,

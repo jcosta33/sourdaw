@@ -135,7 +135,7 @@ function prepareDecodedFolderEntry(
     input: DecodedFolderEntriesInput
 ): ImportedAudioBufferEntry | null {
     const { persistFolderPcm, shouldContinue, signal } = input;
-    if (buffer.numberOfChannels <= 0 || buffer.length <= 0) {
+    if (buffer.numberOfChannels <= 0 || buffer.length === 0) {
         return null;
     }
     const metadata = readDecodedFolderMetadata(id, buffer, input);

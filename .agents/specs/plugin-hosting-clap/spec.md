@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-plugin-hosting-clap
 title: CLAP-first native plugin hosting
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
     - intake/implementation-gaps.md

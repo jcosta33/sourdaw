@@ -2,9 +2,6 @@ import { hashBytesSha256, parseContentAddressedWavHash } from '#/infra/archive/c
 import { getAudioContext } from '#/modules/AudioEngine/useCases';
 
 export type DecodedDawProjectAssets = {
-    /** The decoded AudioBuffers themselves. These used to be base64-encoded
-     * here and decoded again inside the project transition a few frames later,
-     * an encode/decode round trip that never crossed JSON (ADR 0013). */
     audioBuffers: Record<string, AudioBuffer>;
     bufferIdsByPath: Map<string, string>;
     assetHashesByPath: Map<string, string>;

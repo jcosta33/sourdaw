@@ -5,7 +5,7 @@ async function openYeast(page: import('@playwright/test').Page): Promise<void> {
     await page.getByRole('button', { name: 'MIDI Keys & synths' }).click();
     const browser = page.getByRole('complementary', { name: 'Browser panel' });
     await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
-    await browser.getByRole('button', { name: 'MIDI FX' }).click();
+    await browser.getByRole('button', { name: 'MIDI Effects' }).click();
     await browser.getByRole('button', { name: /^Yeast MIDI FX/ }).click();
     await expect(page.getByRole('dialog', { name: 'Yeast', exact: true })).toBeVisible();
 }
@@ -43,7 +43,27 @@ test.describe('Yeast MIDI FX rack — deep', () => {
             'aria-pressed',
             'true'
         );
-        await expect(panel.getByRole('region', { name: 'Arpeggiator controls' })).toBeVisible();
+        await expect(panel.getByRole('button', { name: 'Add Arpeggiator' })).toBeVisible();
+        const dialog = page.getByRole('dialog', { name: 'Yeast', exact: true });
+        await dialog.getByLabel('Resize Yeast width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Yeast height', { exact: true }).press('Home');
+        await expect
+            .poll(async () => {
+                const box = await dialog.boundingBox();
+                return box && [Math.round(box.width), Math.round(box.height)];
+            })
+            .toEqual([320, 160]);
+        const add = panel.getByRole('button', { name: 'Add Arpeggiator' });
+        const toolbarArp = panel.getByRole('button', { name: 'Arp Off' });
+        await toolbarArp.focus();
+        await page.keyboard.press('Tab');
+        await expect(panel.getByRole('region', { name: 'Rack controls' })).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(add).toBeFocused();
+        await page.keyboard.press('Space');
+        await expect(panel.getByRole('combobox', { name: 'Mode' })).toBeFocused();
+        const arpControls = panel.getByRole('region', { name: 'Arpeggiator controls' });
+        await expect(arpControls).toBeVisible();
 
         const notes = panel.getByRole('button', { name: 'Notes', exact: true });
         await notes.press('Space');
@@ -51,7 +71,17 @@ test.describe('Yeast MIDI FX rack — deep', () => {
         await expect(panel.getByRole('heading', { name: 'Rack frame' })).toBeVisible();
         await expect(panel.getByRole('region', { name: 'Note activity' })).toBeVisible();
         await expect(panel.getByRole('region', { name: 'Scheduled event preview' })).toBeVisible();
-        await expect(panel.getByRole('region', { name: 'Arpeggiator controls' })).toHaveCount(0);
+        await expect(arpControls).toHaveCount(0);
+
+        const phrase = panel.getByRole('button', { name: 'Phrase', exact: true });
+        await phrase.press('Space');
+        await expect(phrase).toHaveAttribute('aria-pressed', 'true');
+        await expect(arpControls).toBeVisible();
+        const remove = panel.getByRole('button', { name: 'Arp On' });
+        await remove.focus();
+        await page.keyboard.press('Space');
+        await expect(panel.getByRole('button', { name: 'Arp Off' })).toBeFocused();
+        await expect(add).toBeVisible();
     });
 
     test('aligns Rack cards and scrolls only the keyboard-focusable controls at the host floor', async ({ page }) => {
@@ -145,7 +175,7 @@ test.describe('Yeast MIDI FX rack — deep', () => {
                 keyboard.evaluate((section) => {
                     const keys = section.querySelectorAll<HTMLElement>('div[style*="left"]');
                     const rightEdges = Array.from(keys, (key) => key.getBoundingClientRect().right);
-                    const keyboardBounds = keys[0]?.parentElement?.getBoundingClientRect();
+                    const keyboardBounds = keys[0].parentElement?.getBoundingClientRect();
                     return (
                         keyboardBounds !== undefined &&
                         keys.length === 60 &&

@@ -1,3 +1,4 @@
+use super::support::*;
 use super::*;
 use daw_engine::timeline::ClapAuxReturnReadiness;
 use sourdaw_harness_fx::{CLAP_AUX_A_PORT_ID, CLAP_AUX_B_PORT_ID, CLAP_AUX_INSTRUMENT_PLUGIN_ID};

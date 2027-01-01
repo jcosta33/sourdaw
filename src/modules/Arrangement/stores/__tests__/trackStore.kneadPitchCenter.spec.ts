@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sanitizeTrackSnapshot } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
 
 /**
  * Regression: a Knead clip's pitch-correction shift is derived from the delta

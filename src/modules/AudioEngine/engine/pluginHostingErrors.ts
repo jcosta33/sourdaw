@@ -1,9 +1,8 @@
 /**
  * Typed errors for plugin / native-DSP hosting failures.
  *
- * These live in `engine/` (not `repositories/`) because the nodes themselves
- * throw them — callers in `useCases/buildDeviceChain.ts` can then catch on
- * type and route the user-facing response (notification, banner, bypass).
+ * The nodes themselves throw them, so callers can catch on type and route the
+ * user-facing response (notification, banner, bypass).
  *
  * Without a typed error, SharedArrayBuffer-related construction failures
  * propagate as generic `Error` objects indistinguishable from any other
@@ -33,8 +32,8 @@ export function isPluginRequiresIsolationError(err: unknown): err is PluginRequi
 /**
  * Guard that every SharedArrayBuffer-dependent plugin entry point should call
  * as its first statement. Fails fast with a typed error — callers in
- * `buildDeviceChain` map the type to a user-visible notification and the
- * device chain routes around the missing node instead of silently skipping it.
+ * `buildDeviceChain` map the type to a user-visible notification and the device
+ * chain routes around the missing node instead of silently skipping it.
  *
  * Without this guard, `telemetryAllocator`-backed nodes (Gluten, Proof,
  * Grinder, Bacteria, Scoring) throw a bare `ReferenceError: SharedArrayBuffer

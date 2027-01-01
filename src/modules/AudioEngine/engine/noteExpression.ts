@@ -1,5 +1,5 @@
 /**
- * MPE per-note expression — the single engine-side contract (audit MD-2).
+ * MPE per-note expression — the single engine-side contract.
  *
  * Per-note expression is captured in two places that must not diverge: live
  * Web MIDI input (`handleWebMidi*`) and scheduled playback (`scheduleMidiNotes`).
@@ -7,8 +7,8 @@
  * `applyNoteExpression`, so there is exactly one wire-unit conversion, one
  * device registry and one control-surface shape. Which instrument sounds which
  * dimensions is its row in `LIVE_NOTE_CONTROLS_BY_DEVICE_TYPE`
- * (`models/LiveNoteControlsByDeviceType.ts`) — the live path, the scheduled
- * path and the editor's availability surface all read that same table.
+ * — the live path, the scheduled path and the editor's availability surface all
+ * read that same table.
  *
  * Wire units are the ones already stored on project truth and on live note
  * state; they are consumed, never renamed:
@@ -27,6 +27,7 @@ import { PITCH_BEND_CENTER, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiD
 
 import { type BuiltinDeviceNode } from '../models/AudioEngineState';
 import { type NoteExpressionDimension, resolveLiveNoteControls } from '../models/LiveNoteControlsByDeviceType';
+import { type NoteExpressionRequest } from '../models/NoteInputRequests';
 
 /** Per-note expression exactly as stored on a MIDI note or a live note record. */
 export type NoteExpressionWireValues = {
@@ -47,14 +48,7 @@ export const MPE_MEMBER_BEND_RANGE_SEMITONES = 48;
 
 /** The method an expression-capable instrument node exposes. */
 export type NoteExpressionControls = {
-    noteExpression: (
-        note: number,
-        channel: number,
-        bendSemitones: number,
-        pressure: number,
-        slide: number,
-        sampleFrame?: number
-    ) => void;
+    noteExpression: (request: NoteExpressionRequest) => void;
 };
 
 /** Dimensions the given device type sounds; empty when it has no expression path. */

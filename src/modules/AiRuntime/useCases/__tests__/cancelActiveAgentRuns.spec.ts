@@ -18,7 +18,7 @@ function createExecutingRunWithBoundRender(runId: string): AbortController {
     });
     // `created` has no edge to `executing`: production records a plan first,
     // so the run starts from the phase it actually holds when it claims render
-    // work, exactly as `agentRunWorkLease.spec.ts` sets one up.
+    // work.
     agentRunLifecycle.transitionPhase({ runId, phase: 'planning', transitionedAt: 101 });
     const claimed = agentRunWorkLease.claim({
         runId,

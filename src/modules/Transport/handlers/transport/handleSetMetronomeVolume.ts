@@ -12,6 +12,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { setMetronomeVolume } from '../../useCases/transportControls/setMetronomeVolume';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
+import { isSetMetronomeVolumeSessionEntry } from './isTransportSettingSessionEntry';
+
 type SetMetronomeVolumeAction = Extract<AppAction, { type: 'setMetronomeVolume' }>;
 
 function normalizeZero(value: number): number {
@@ -102,4 +104,5 @@ export const handleSetMetronomeVolume = createHandler<'setMetronomeVolume'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetMetronomeVolumeSessionEntry,
 });

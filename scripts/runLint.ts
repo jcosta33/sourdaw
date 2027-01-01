@@ -2,12 +2,14 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { matchesGlob, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import ts from 'typescript';
-
 import { parseQualityReport, QUALITY_CONFIG, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
+import { FULL_ESLINT_PASS_TARGETS, FULL_ESLINT_TARGETS, FULL_OXLINT_TARGETS } from './lintTargets.ts';
+
+export { FULL_ESLINT_TARGETS, FULL_OXLINT_TARGETS };
 
 type Options = {
     files: string[];
@@ -172,28 +174,6 @@ export function formatSpawnOutcome(result: SpawnOutcome): string {
     return ` (${details.join(', ')})`;
 }
 
-export function ensureServerDependencies(
-    targets: string[],
-    rootDir: string = process.cwd(),
-    existsSyncFn: typeof existsSync = existsSync,
-    spawnSyncFn: typeof spawnSync = spawnSync
-): boolean {
-    if (targets.some((target) => target === 'server' || target.startsWith('server/'))) {
-        const serverNodeModules = resolve(rootDir, 'server/node_modules');
-        if (!existsSyncFn(serverNodeModules)) {
-            const result = spawnSyncFn('npm', ['--prefix', 'server', 'ci', '--include=dev'], {
-                stdio: 'inherit',
-                cwd: rootDir,
-            });
-            if (result.error !== undefined || result.status !== 0) {
-                throw new Error(`failed to install server dependencies for linting${formatSpawnOutcome(result)}`);
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
 function runStep(label: string, args: string[], env: NodeJS.ProcessEnv = process.env): void {
     console.log(`lint: ${label} started`);
     const started = performance.now();
@@ -208,34 +188,49 @@ function runStep(label: string, args: string[], env: NodeJS.ProcessEnv = process
     }
 }
 
-export const FULL_OXLINT_TARGETS = ['src', 'scripts', 'electron', 'tests/e2e', 'server'] as const;
-
 type EslintPass = { label: string; cacheGroup: string | undefined; targets: readonly string[] };
 
 /**
  * Every ESLint worker builds one type-aware program per tsconfig its files
- * use. The browser end-to-end and server programs are separate runs, so no
- * worker holds all of them at once and each keeps its own cache.
+ * use. The browser end-to-end program is a separate run, so no worker
+ * holds both programs at once and each keeps its own cache.
  */
 export const FULL_ESLINT_PASSES: readonly EslintPass[] = [
+    { label: 'eslint', cacheGroup: undefined, targets: FULL_ESLINT_PASS_TARGETS.general },
     {
-        label: 'eslint',
-        cacheGroup: undefined,
-        targets: [
-            'src/**/*.{ts,tsx}',
-            'scripts/**/*.ts',
-            'electron/**/*.ts',
-            'scripts/lint/releasingTypeScriptParser.mjs',
-            'scripts/lint/reportPeakHeap.mjs',
-            'scripts/lint/sourdaw.mjs',
-        ],
+        label: 'eslint e2e',
+        cacheGroup: 'e2e',
+        targets: FULL_ESLINT_PASS_TARGETS.e2e,
     },
-    { label: 'eslint e2e-server', cacheGroup: 'e2e-server', targets: ['tests/e2e/**/*.ts', 'server/**/*.ts'] },
 ];
-export const FULL_ESLINT_TARGETS: readonly string[] = FULL_ESLINT_PASSES.flatMap((pass) => pass.targets);
 
-function eslintPasses(options: Pick<Options, 'files' | 'full'>): readonly EslintPass[] {
-    return options.full ? FULL_ESLINT_PASSES : [{ label: 'eslint', cacheGroup: undefined, targets: options.files }];
+export const PR_LINT_SCOPE_ENV = 'SOURDAW_PR_LINT_SCOPE';
+
+const GLOB_DOT_SENTINEL = '\u0000';
+
+// Node's glob matcher leaves leading dots unmatched; a sentinel prefix preserves each dot
+// while letting the full target globs include dotfiles.
+function encodeGlobDots(value: string): string {
+    return value.replaceAll(/(^|\/)\./gu, (_match: string, lead: string) => `${lead}${GLOB_DOT_SENTINEL}.`);
+}
+
+export function isEslintTarget(file: string): boolean {
+    const encoded = encodeGlobDots(file);
+    return FULL_ESLINT_TARGETS.some((pattern) => matchesGlob(encoded, encodeGlobDots(pattern)));
+}
+
+function eslintPasses(
+    options: Pick<Options, 'files' | 'full'>,
+    env: NodeJS.ProcessEnv = process.env
+): readonly EslintPass[] {
+    if (options.full) {
+        return FULL_ESLINT_PASSES;
+    }
+    const targets = env[PR_LINT_SCOPE_ENV] === '1' ? options.files.filter(isEslintTarget) : options.files;
+    if (targets.length === 0) {
+        return [];
+    }
+    return [{ label: 'eslint', cacheGroup: undefined, targets }];
 }
 
 function runEslintPasses(options: Options): void {
@@ -275,13 +270,14 @@ export function buildPublicPluginsArgv(
         // files, which have their own burn-down ratchet; without --quiet every run
         // would print the known baseline warnings.
         '--quiet',
+        '--no-error-on-unmatched-pattern',
         `--threads=${lintThreads(env)}`,
         `--format=${format}`,
         ...targets,
     ];
 }
 
-const OXLINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+export const OXLINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|svelte|astro)$/u;
 
 /**
  * Oxlint prints "Finished in 1.2s on 12481 files with 102 rules using 12 threads."
@@ -320,11 +316,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
 
-function readIgnorePatterns(rootDir: string, configFile: string): string[] {
+export function readIgnorePatterns(rootDir: string, configFile: string): string[] {
+    // The unit-isolation bootstrap imports this module through the PR lint scope before the
+    // workspace has dependencies; load the JSONC parser only when the config is read.
+    const load = createRequire(import.meta.url);
+    const ts = load('typescript') as typeof import('typescript');
     const parsed = ts.parseConfigFileTextToJson(configFile, readFileSync(resolve(rootDir, configFile), 'utf8'));
     const config: unknown = parsed.config;
-    const patterns: unknown = isRecord(config) ? config.ignorePatterns : undefined;
-    if (parsed.error !== undefined || !Array.isArray(patterns) || !patterns.every((p) => typeof p === 'string')) {
+    const record = isRecord(config) ? config : undefined;
+    const patterns: unknown = record?.ignorePatterns;
+    if (
+        parsed.error !== undefined ||
+        record === undefined ||
+        !Array.isArray(patterns) ||
+        !patterns.every((p) => typeof p === 'string')
+    ) {
         throw new Error(`${configFile} has no readable ignorePatterns list`);
     }
     return patterns;
@@ -461,7 +467,6 @@ function main(): number {
             throw new Error('oxlint-suppressions.json would bypass the explicit lint quality budget');
         }
         const qualityBudget = readQualityBudget(process.cwd());
-        ensureServerDependencies(targets);
         runStep('oxlint', buildOxlintArgv(options, targets));
         if (!options.fix) {
             // Check mode uses Oxlint for public JS rules. Fix mode keeps them

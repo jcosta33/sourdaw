@@ -27,7 +27,7 @@ describe('searchCommandRegistry', () => {
     });
 
     it('withholds an entry whose gate throws, and keeps the rest of the palette alive', () => {
-        // This runs in the palette's render body (`CommandPalette.tsx` calls
+        // This runs in the palette's render body (the palette calls
         // `searchCommands` directly during render), so an unguarded throw does
         // not hide one entry — it unmounts the whole palette, taking every
         // unrelated command with it.

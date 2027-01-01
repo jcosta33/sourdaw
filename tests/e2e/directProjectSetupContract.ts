@@ -7,6 +7,14 @@ export type DirectProjectSetupModule = {
     newProject: () => Promise<boolean>;
 };
 
+export type TrackRenameAuthorityModule = {
+    renameTrackWithCommitAuthority: (input: {
+        trackId: string;
+        name: string;
+        allowCommit: boolean;
+    }) => Promise<{ stagedName: string | undefined }>;
+};
+
 export type ProjectInspectionValue =
     null | undefined | boolean | number | string | ProjectInspectionValue[] | { [key: string]: ProjectInspectionValue };
 
@@ -16,6 +24,7 @@ export type ProjectInspectionRecord = { [key: string]: ProjectInspectionValue };
 export type ProjectInspectionModule = {
     inspectProject: () => {
         project: ProjectInspectionRecord | null;
+        trackProjection: ProjectInspectionRecord | null;
         revision: string;
         history: {
             past: ProjectInspectionRecord[];

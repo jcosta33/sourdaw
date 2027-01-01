@@ -32,7 +32,7 @@ let registeredProvider: CommandProjectDivergenceProvider | null = null;
 
 /**
  * Command may not import the module that inspects the project document, so
- * the composition root (`#/app/bootstrap`) fills this once at boot.
+ * the composition root fills this once at boot.
  */
 export const commandProjectDivergencePort = {
     /**

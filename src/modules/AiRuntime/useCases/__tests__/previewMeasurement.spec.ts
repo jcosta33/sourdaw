@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { fadingPhraseInNoise, PHRASE_SAMPLE_RATE } from '#/helpers/__tests__/phraseSignals';
 import {
     configureAutomergeStoragePort,
@@ -17,7 +18,9 @@ import {
 } from '#/modules/Arrangement/useCases';
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
 import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
-import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
+import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
+import * as audioRenderingUseCases from '#/modules/AudioRendering/useCases';
+import { clearAgentMeasurementArtifacts, getAgentAuditionPair } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -39,6 +42,8 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { keepAsExcerpt, previewPlanFor, rewriteAuditionRange } from '../../__tests__/measuredPreviewAuditionFixture';
+import { ANALYSIS_MEASURE_MAX_TARGETS } from '../../models/AnalysisMeasureLimits';
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
 import { type HostedTurnHistory } from '../../models/HostedTurnHistory';
 import { type IntentResult } from '../../models/IntentResult';
@@ -64,8 +69,10 @@ import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getMeasuredPreviewAuditionView } from '../getMeasuredPreviewAuditionView';
 import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
+import { measureAuditionLoudness } from '../measureAuditionLoudness';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { parsePromptToActions } from '../parsePromptToActions';
+import { readArrangementRange } from '../readArrangementRange';
 import { readConfirmationAdoptedRecipes } from '../readConfirmationAdoptedRecipes';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { resolveMeasuredPreviewAudition } from '../resolveMeasuredPreviewAudition';
@@ -349,27 +356,18 @@ function scriptMeasureThenAdoptTurns(
     revision: string,
     proposal: Proposal,
     metrics?: readonly string[],
-    plan?: Record<string, unknown>
+    plan?: Record<string, unknown>,
+    range: typeof RANGE | { sectionId: string } = RANGE
 ): void {
     const proposalArgs: Record<string, unknown> = { commands: [], compiledCallIds: ['measure-1'] };
     if (plan !== undefined) {
         proposalArgs.plan = plan;
     }
-    scriptTurns(revision, [[measureCallFor('measure-1', proposal, metrics)], [proposeCall(proposalArgs)]]);
-}
-
-function previewPlanFor(targetIds: readonly string[]) {
-    return {
-        semantic: { classification: 'simple', uncertainty: [] },
-        objective: PROMPT,
-        constraints: [],
-        scope: { targetIds: [...targetIds], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
-        capabilityIds: [],
-        assetIds: [],
-        alternatives: [],
-        validationStrategy: [],
-        stoppingConditions: [],
+    const call = {
+        ...measureCallFor('measure-1', proposal, metrics),
+        arguments: { ...previewArgs(proposal, metrics), range },
     };
+    scriptTurns(revision, [[call], [proposeCall(proposalArgs)]]);
 }
 
 /** Each scripted turn in order. */
@@ -644,6 +642,9 @@ afterEach(() => {
     removeCrdtDoc('root');
 });
 
+// The first case in the file loads the whole request path cold, so 5 s left no room on a busy machine.
+const COLD_REQUEST_PATH_TIMEOUT_MS = 20_000;
+
 describe('receipt-backed retained audition through the admitted prompt caller', () => {
     it.each(['prompt-bar', 'preset'] as const)(
         'preserves genuine planner proof through %s and refuses missing or foreign receipts',
@@ -654,7 +655,7 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
                 revision,
                 proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
                 undefined,
-                previewPlanFor([DRUMS_GAIN_ID])
+                previewPlanFor(PROMPT, [DRUMS_GAIN_ID])
             );
             const result = await submitAdmittedPromptRequest({ prompt: PROMPT, source, requiresConfirmation: true });
             expect(result.status).toBe('awaiting-approval');
@@ -798,12 +799,16 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
                 expect(getAgentApprovalView({ confirmationId: result.confirmationId })?.freshness.status).toBe(
                     'current'
                 );
-                const retainedAddress =
-                    goals.proofs.at(-1)?.preview.targets[0]?.audition?.baseline.artifact.contentAddress;
-                if (retainedAddress === undefined) {
-                    throw new Error('Missing genuine retained baseline address.');
+                const retained = goals.proofs.at(-1)?.preview.targets[0]?.audition;
+                if (retained === undefined) {
+                    throw new Error('Missing genuine retained audition pair.');
                 }
-                expect(getAgentMeasurementArtifact(retainedAddress)).toBeNull();
+                expect(
+                    getAgentAuditionPair({
+                        baselineAddress: retained.baseline.artifact.contentAddress,
+                        previewAddress: retained.preview.artifact.contentAddress,
+                    })
+                ).toBeNull();
                 await expect(
                     startMeasuredPreviewAudition({ ...input, side: 'preview', surface: 'agent-workspace' })
                 ).resolves.toMatchObject({
@@ -821,7 +826,8 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             expect(drumsLevel()).toBe(0);
             expect(captureProjectRevision()).toBe(revision);
             expect(undoHistoryStore.value).toEqual(history);
-        }
+        },
+        COLD_REQUEST_PATH_TIMEOUT_MS
     );
 
     it('keeps the measured pair audible after a save, and refuses it once a fader moves, saved or not', async () => {
@@ -831,7 +837,7 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             revision,
             proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
             undefined,
-            previewPlanFor([DRUMS_GAIN_ID])
+            previewPlanFor(PROMPT, [DRUMS_GAIN_ID])
         );
         const result = await submitAdmittedPromptRequest({
             prompt: PROMPT,
@@ -861,6 +867,436 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             status: 'unavailable',
             reason: 'Measure the exact current proposal before auditioning it.',
         });
+    });
+});
+
+const NO_AUDIO_KEPT = {
+    status: 'unavailable',
+    reason: 'No audio is kept for this comparison. You can still confirm, or ask for the change again to hear it.',
+};
+
+/** A 1 kHz sine holding `verse` for four seconds, then `chorus` for the last two. */
+function verseThenChorus(verse: number, chorus: number): AudioBuffer {
+    const unit = sineBuffer(1, SAMPLE_RATE, 6).getChannelData(0);
+    const channel = unit.map((sample, frame) => sample * (frame < 4 * SAMPLE_RATE ? verse : chorus));
+    return {
+        sampleRate: SAMPLE_RATE,
+        length: channel.length,
+        numberOfChannels: 2,
+        duration: 6,
+        getChannelData: () => channel,
+    } as unknown as AudioBuffer;
+}
+
+/** The integrated loudness of one side as it plays: its kept samples at its gain. */
+function playedLoudness(side: { buffer: AudioBuffer; gain: number }): number {
+    const channels = Array.from({ length: side.buffer.numberOfChannels }, (_unused, channel) =>
+        side.buffer.getChannelData(channel).map((sample) => sample * side.gain)
+    );
+    const loudness = measureAuditionLoudness({
+        sampleRate: side.buffer.sampleRate,
+        length: side.buffer.length,
+        numberOfChannels: side.buffer.numberOfChannels,
+        duration: side.buffer.duration,
+        getChannelData: (channel: number) => channels[channel],
+    } as unknown as AudioBuffer);
+    if (typeof loudness !== 'number') {
+        throw new TypeError('The played side has no finite loudness.');
+    }
+    return loudness;
+}
+
+async function proposeAuditionedDrums(level = -6, range: typeof RANGE | { sectionId: string } = RANGE) {
+    scriptMeasureThenAdoptTurns(
+        captureProjectRevision(),
+        proposalOf(lowerGain(DRUMS_GAIN_ID, level)),
+        undefined,
+        previewPlanFor(PROMPT, [DRUMS_GAIN_ID]),
+        range
+    );
+    const result = await submitAdmittedPromptRequest({
+        prompt: PROMPT,
+        source: 'prompt-bar',
+        requiresConfirmation: true,
+    });
+    if (result.status !== 'awaiting-approval') {
+        throw new Error(`Actual prompt admission failed: ${result.status}`);
+    }
+    return { confirmationId: result.confirmationId, targetId: 'drums' };
+}
+
+function keptPair(input: { confirmationId: string; targetId: string }) {
+    const resolved = resolveMeasuredPreviewAudition(input);
+    if (resolved.status !== 'available') {
+        throw new Error(resolved.reason);
+    }
+    return resolved;
+}
+
+/** Stands in for retention's excerpt: the named kept render now holds only these frames of the measured one. */
+function cutKeptRender(buffer: AudioBuffer, firstFrame: number, frameCount: number): void {
+    const artifacts = agentMeasurementArtifactStore.value?.artifacts ?? [];
+    const cut = artifacts.map((artifact) => {
+        if (artifact.buffer !== buffer) {
+            return artifact;
+        }
+        const { sampleRate, channelCount } = artifact;
+        const excerpt = sineBuffer(0.5, sampleRate, frameCount / sampleRate, channelCount);
+        return { ...artifact, firstFrame, buffer: excerpt };
+    });
+    agentMeasurementArtifactStore.set({ artifacts: cut });
+}
+
+describe('what a measured comparison can still play', () => {
+    beforeEach(() => {
+        vi.stubGlobal('AudioBuffer', MockAudioBuffer);
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('projects an admitted section and its retained excerpt at the original bounds', async () => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'chorus', name: 'Chorus', startBeat: 4, endBeat: 8, color: '#ffffff' }],
+        });
+        flushAutomergeStorageWrites();
+        const input = await proposeAuditionedDrums(-6, { sectionId: 'chorus' });
+        const measuredRange = { startBeat: 4, endBeat: 8, sectionId: 'chorus', sectionName: 'Chorus' };
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds: null,
+        });
+
+        keepAsExcerpt(input, 1);
+
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds: 1,
+        });
+    });
+
+    it('projects exact unnamed beats without inventing a section', async () => {
+        const input = await proposeAuditionedDrums();
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: { ...RANGE, sectionId: null, sectionName: null },
+        });
+    });
+
+    it.each([
+        { name: 'whole arrangement', endBeat: 12, showsBounds: false, excerptSeconds: null },
+        { name: 'whole arrangement excerpt', endBeat: 12, showsBounds: false, excerptSeconds: 1 },
+        { name: 'same-start narrower window', endBeat: 8, showsBounds: true, excerptSeconds: null },
+        { name: 'same-start narrower window excerpt', endBeat: 8, showsBounds: true, excerptSeconds: 1 },
+    ])('keeps $name presentation', async ({ endBeat, showsBounds, excerptSeconds }) => {
+        const clip: Track['clips'][number] = {
+            id: 'drums-clip',
+            trackId: 'drums',
+            name: 'Take',
+            type: 'audio',
+            audioBufferId: 'drums-buffer',
+            startBeat: 2,
+            endBeat: 12,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#ffffff',
+            locked: false,
+            muted: false,
+        };
+        trackStore.update((state) => {
+            if (state === null) {
+                throw new Error('Expected the arrangement fixture.');
+            }
+            return {
+                ...state,
+                tracks: state.tracks.map((track) => (track.id === 'drums' ? { ...track, clips: [clip] } : track)),
+            };
+        });
+        flushAutomergeStorageWrites();
+        const arrangementRange = readArrangementRange(getProjectContext());
+        expect(arrangementRange).toEqual({ startBeat: 0, endBeat: 12, sectionId: null });
+        if (arrangementRange === null) {
+            throw new Error('Expected a nonempty arrangement range.');
+        }
+        const range = showsBounds ? { startBeat: 0, endBeat, sectionId: null } : arrangementRange;
+        const input = await proposeAuditionedDrums(-6, { startBeat: range.startBeat, endBeat: range.endBeat });
+        const measuredRange = showsBounds ? { ...range, sectionName: null } : null;
+        expect(keptPair(input).range).toEqual(range);
+        if (excerptSeconds !== null) {
+            keepAsExcerpt(input, excerptSeconds);
+        }
+
+        expect(keptPair(input).range).toEqual(range);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds,
+        });
+
+        const committedRevision = captureProjectRevision();
+        trackStore.update((state) => {
+            if (state === null) {
+                throw new Error('Expected the arrangement fixture.');
+            }
+            return {
+                ...state,
+                tracks: state.tracks.map((track) => {
+                    if (track.id !== 'drums') {
+                        return track;
+                    }
+                    return { ...track, clips: [{ ...clip, endBeat: 8 }] };
+                }),
+            };
+        });
+        expect(readArrangementRange(getProjectContext())).toEqual({ startBeat: 0, endBeat: 8, sectionId: null });
+        expect(captureProjectRevision()).toBe(committedRevision);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds,
+        });
+
+        flushAutomergeStorageWrites();
+
+        expect(captureProjectRevision()).not.toBe(committedRevision);
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Measure the exact current proposal before auditioning it.',
+        });
+    });
+
+    it.each([
+        { startBeat: 1, endBeat: 8, sectionId: null },
+        { startBeat: 0, endBeat: 7, sectionId: null },
+        { startBeat: 0, endBeat: 8, sectionId: 'ghost' },
+    ])('keeps playback but suppresses context when the proof disagrees with its receipt: %j', async (range) => {
+        const input = await proposeAuditionedDrums();
+        const original = keptPair(input);
+        rewriteAuditionRange(input, range, false);
+        expect(keptPair(input).identity).toBe(original.identity);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: null,
+        });
+    });
+
+    it.each([
+        { startBeat: 0, endBeat: 8, sectionId: 'ghost' },
+        { startBeat: 1, endBeat: 8, sectionId: 'chorus' },
+        { startBeat: 0, endBeat: 7, sectionId: 'chorus' },
+    ])('does not name absent or moved sections from an otherwise playable stored proof: %j', async (range) => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'chorus', name: 'Chorus', ...RANGE, color: '#ffffff' }],
+        });
+        flushAutomergeStorageWrites();
+        const input = await proposeAuditionedDrums();
+        rewriteAuditionRange(input, range, true);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: null,
+        });
+    });
+
+    it('refuses a malformed persisted audition without throwing', async () => {
+        const input = await proposeAuditionedDrums();
+        const confirmation = getPendingActionConfirmation(input.confirmationId);
+        const goals = metricGoalStateCodec(confirmation?.approvalSnapshot.metricGoalState);
+        if (confirmation === null || goals === null) {
+            throw new Error('Missing bound proof.');
+        }
+        const malformed = {
+            ...goals,
+            proofs: goals.proofs.map((proof) => ({
+                ...proof,
+                preview: {
+                    ...proof.preview,
+                    targets: proof.preview.targets.map((target) => ({ ...target, audition: {} })),
+                },
+            })),
+        };
+        pendingActionConfirmationStore.update((state) => {
+            if (!state) {
+                return state;
+            }
+            return {
+                ...state,
+                confirmations: state.confirmations.map((entry) => {
+                    if (entry.id !== confirmation.id) {
+                        return entry;
+                    }
+                    return {
+                        ...entry,
+                        approvalSnapshot: { ...entry.approvalSnapshot, metricGoalState: JSON.stringify(malformed) },
+                    };
+                }),
+            };
+        });
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Measure the exact current proposal before auditioning it.',
+        });
+    });
+
+    it('shares the store among as many targets as one planner preview can hold', async () => {
+        const retain = vi.spyOn(audioRenderingUseCases, 'retainAgentAuditionPair');
+
+        await proposeAuditionedDrums();
+
+        expect(retain.mock.calls.map(([kept]) => kept.pairsSharing)).toEqual([ANALYSIS_MEASURE_MAX_TARGETS]);
+    });
+
+    it('keeps an earlier card playable when a later card keeps an excerpt of the same baseline', async () => {
+        const first = await proposeAuditionedDrums();
+        const second = await proposeAuditionedDrums(-3);
+
+        keepAsExcerpt(second, 1);
+
+        expect(keptPair(first).excerptSeconds).toBeNull();
+        expect(keptPair(second).excerptSeconds).toBe(1);
+    });
+
+    it('matches an excerpt on what it holds when the proposal lifts only the chorus', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0.4))
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0.6));
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 2);
+
+        const heard = keptPair(input);
+        expect(heard.excerptSeconds).toBe(2);
+        expect(Math.abs(playedLoudness(heard.baseline) - playedLoudness(heard.preview))).toBeLessThan(0.1);
+    });
+
+    it('says there is nothing to compare when the kept part of one side is silent', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0.4))
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0));
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 2);
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is silent or too quiet, before or after the change.',
+        });
+    });
+
+    it('explains when an audible whole range is too short to match', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(sineBuffer(0.5, 48_000, 0.1))
+            .mockResolvedValueOnce(sineBuffer(0.25, 48_000, 0.1));
+        const input = await proposeAuditionedDrums();
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is too short to match its loudness.',
+        });
+    });
+
+    it('explains when an audible retained excerpt is too short to match', async () => {
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 0.1);
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is too short to match its loudness.',
+        });
+    });
+
+    it('plays a whole pair matched on the measured range’s own figures', async () => {
+        const input = await proposeAuditionedDrums();
+
+        const heard = keptPair(input);
+
+        expect(heard.excerptSeconds).toBeNull();
+        expect(
+            getPendingActionConfirmation(input.confirmationId)?.approvalSnapshot.measuredPreview?.targets[0]?.audition
+        ).toMatchObject({
+            baselineIntegratedLoudness: { value: heard.baseline.lufs },
+            previewIntegratedLoudness: { value: heard.preview.lufs },
+        });
+    });
+
+    it('plays an excerpt and states how much it holds', async () => {
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 1);
+
+        expect(keptPair(input).excerptSeconds).toBe(1);
+        expect(getMeasuredPreviewAuditionView({ confirmationId: input.confirmationId }).targets[0]).toMatchObject({
+            available: true,
+            excerptSeconds: 1,
+        });
+    });
+
+    it('refuses an excerpt that runs past the measured render', async () => {
+        const input = await proposeAuditionedDrums();
+        const whole = keptPair(input);
+
+        cutKeptRender(whole.preview.buffer, 72_000, 48_000);
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_AUDIO_KEPT);
+    });
+
+    it('plays two whole renders of different lengths', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(sineBuffer(0.5, 48_000, 2, 2))
+            .mockResolvedValueOnce(sineBuffer(0.25, 44_100, 1.5, 1));
+        const input = await proposeAuditionedDrums();
+
+        expect(keptPair(input).excerptSeconds).toBeNull();
+    });
+
+    it('says a part with no finite loudness on one side has nothing to compare', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(sineBuffer(0.5))
+            .mockResolvedValueOnce(sineBuffer(0));
+        const input = await proposeAuditionedDrums();
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is silent or too quiet, before or after the change.',
+        });
+        expect(agentMeasurementArtifactStore.value?.artifacts).toEqual([]);
+    });
+
+    it('says the audio is no longer kept once the store has dropped it', async () => {
+        const input = await proposeAuditionedDrums();
+        keptPair(input);
+
+        clearAgentMeasurementArtifacts();
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_AUDIO_KEPT);
+    });
+
+    it('keeps a pending card’s pair through a measurement of the project', async () => {
+        const input = await proposeAuditionedDrums();
+        const kept = agentMeasurementArtifactStore.value?.artifacts;
+        engine.renderTrackSubgraphOffline.mockReset().mockResolvedValue(sineBuffer(0.1));
+
+        const read = await measure({
+            scope: DRUMS_SCOPE,
+            range: RANGE,
+            metrics: ['integratedLoudness'],
+            subject: 'project',
+        });
+
+        expect(read.receipt).toMatchObject({ status: 'success' });
+        expect(engine.renderTrackSubgraphOffline).toHaveBeenCalledTimes(1);
+        expect(agentMeasurementArtifactStore.value?.artifacts).toEqual(kept);
+        keptPair(input);
     });
 });
 
@@ -1066,8 +1502,12 @@ describe('analysis.measure of a proposal preview', () => {
             baselineIntegratedLoudness: { status: 'measured', unit: 'LUFS' },
             previewIntegratedLoudness: { status: 'measured', unit: 'LUFS' },
         });
-        expect(getAgentMeasurementArtifact(pair.baseline.artifact.contentAddress)?.buffer).toBe(baseline);
-        expect(getAgentMeasurementArtifact(pair.preview.artifact.contentAddress)?.buffer).toBe(proposed);
+        const kept = getAgentAuditionPair({
+            baselineAddress: pair.baseline.artifact.contentAddress,
+            previewAddress: pair.preview.artifact.contentAddress,
+        });
+        expect(kept?.baseline.buffer).toBe(baseline);
+        expect(kept?.preview.buffer).toBe(proposed);
         expect(saved?.provenance).toMatchObject({ origin: 'planner', callId: 'measure-1', runId: expect.any(String) });
         expect(Object.keys(saved?.targets[0]?.baseline ?? {})).toEqual(['rms']);
         expect(Object.keys(saved?.targets[0]?.preview ?? {})).toEqual(['rms']);
@@ -2125,8 +2565,12 @@ describe('real caller preview measurement refinement and safety', () => {
             if (pair === undefined) {
                 throw new TypeError('Expected retained original and candidate renders');
             }
-            const baseline = getAgentMeasurementArtifact(pair.baseline.artifact.contentAddress);
-            const candidate = getAgentMeasurementArtifact(pair.preview.artifact.contentAddress);
+            const kept = getAgentAuditionPair({
+                baselineAddress: pair.baseline.artifact.contentAddress,
+                previewAddress: pair.preview.artifact.contentAddress,
+            });
+            const baseline = kept?.baseline;
+            const candidate = kept?.preview;
             expect(baseline?.sourceRevision).toBe(before.revision);
             expect(candidate?.sourceRevision).toBe(before.revision);
             expect(audition.baseline.buffer).toBe(baseline?.buffer);

@@ -1,9 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
-// Opens the Grinder panel from the inspector: add an Audio track, insert a
-// Grinder device through the Add-device menu, then click the device
-// card to expand its panel (path mirrored from devicePanels.spec.ts).
 async function openGrinderPanel(page: import('@playwright/test').Page): Promise<void> {
     const addAudioButton = page.locator('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record or import' });
     await addAudioButton.waitFor({ state: 'visible' });
@@ -28,10 +25,6 @@ async function openGrinderPanel(page: import('@playwright/test').Page): Promise<
     await expect(closePanel).toBeVisible({ timeout: 10_000 });
 }
 
-// Grinder preset search depth. The search input (aria-label="Search Grinder
-// presets", GrinderPanel.tsx BrowserRail) is only value-round-tripped in
-// devicePanels.spec.ts — no E2E asserts the preset list actually narrows and
-// restores.
 test.describe('Grinder preset search — filtering narrows the preset list', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -44,12 +37,9 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         const presetSearch = page.getByLabel('Search Grinder presets');
         await expect(presetSearch).toBeVisible({ timeout: 10_000 });
 
-        // Preset entry buttons live in the BrowserRail aside; the rail also
-        // renders a computed "N shown" readout next to the category label.
         const shownReadout = page.getByText(/^[0-9]+ shown$/);
         await expect(shownReadout).toBeVisible({ timeout: 10_000 });
 
-        // Baseline: every factory preset is listed.
         const before = await shownReadout.textContent();
         const beforeCount = Number.parseInt(before ?? '0', 10);
         expect(beforeCount).toBeGreaterThanOrEqual(2);
@@ -66,7 +56,6 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         await expect(presetButtons.filter({ hasText: 'Modern Metal' })).toBeVisible();
         await expect(presetButtons.filter({ hasText: 'Clean Twin' })).toHaveCount(0);
 
-        // Clearing the query restores the full list.
         await presetSearch.fill('');
         await expect(shownReadout).toHaveText(`${beforeCount} shown`);
         await expect(presetButtons.filter({ hasText: 'Clean Twin' })).toBeVisible();
@@ -129,7 +118,7 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
             }
             expect(Math.abs(clean.y - crunch.y)).toBeLessThan(2);
             expect(Math.abs(clean.y - lead.y)).toBeLessThan(2);
-            const solidState = dialog.getByRole('button', { name: 'solid-state', exact: true });
+            const solidState = dialog.getByRole('button', { name: 'Solid-state', exact: true });
             const lineCount = await solidState.evaluate((element) => {
                 const range = document.createRange();
                 range.selectNodeContents(element);

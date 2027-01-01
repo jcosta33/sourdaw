@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { markDesktopWindowVisibilityPending } from '#/utils/DOM/windowVisibility';
 
 import { mountBrowserDisplayScaleHost, resetBrowserDisplayScaleForChildStartup } from './browserDisplayScaleHost';
 import { loadAppFonts } from './loadAppFonts';
@@ -68,6 +69,10 @@ function importApplicationModules() {
 
 async function renderApplication(): Promise<void> {
     if (hasDesktopBridge) {
+        // The window's first hidden-state answer arrives over IPC; hold the
+        // shared display gate closed until then, before any app module can mount
+        // a display for a window that is already hidden.
+        markDesktopWindowVisibilityPending();
         const [{ resetDisplayScaleForStartup }, { clearInheritedRetrospectiveCaptureArm }] = await Promise.all([
             import('#/modules/WorkspaceShell/useCases'),
             import('./clearInheritedRetrospectiveCaptureArm'),

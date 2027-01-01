@@ -128,6 +128,57 @@ fn lifecycle_log(wrapper: &Vst3Wrapper) -> Vec<u8> {
     component
 }
 
+#[test]
+fn detector_state_setter_trace_distinguishes_owner_and_worker_per_instance() {
+    use daw_plugin_host::vst3_wrapper::encode_state;
+    use sourdaw_harness_fx::VST3_DETECTOR_CLASS_ID;
+
+    let plugin = InstalledPlugin::create("vst3-state-setter-thread-trace");
+    let mut traced = plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime);
+    let mut unarmed = plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime);
+    let traced_before = lifecycle_log(&traced);
+    let unarmed_before = lifecycle_log(&unarmed);
+    // The fixture wire protocol arms one instance and encodes each setter as
+    // component/view/editor followed by owner/worker.
+    let arm = encode_state(b"sourdaw:vst3:setter-trace:v1", b"editor");
+    let near_arm = encode_state(b"sourdaw:vst3:setter-trace:v1x", b"editor");
+    let ordinary = encode_state(b"ordinary component state", b"editor");
+
+    traced.set_state(&arm).unwrap();
+    unarmed.set_state(&near_arm).unwrap();
+    assert_eq!(&lifecycle_log(&traced)[traced_before.len()..], b"CoVoEo");
+    assert_eq!(lifecycle_log(&unarmed), unarmed_before);
+
+    let owner = std::thread::current().id();
+    let (worker, traced_result, unarmed_result) = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                (
+                    std::thread::current().id(),
+                    traced.set_state(&ordinary),
+                    unarmed.set_state(&ordinary),
+                )
+            })
+            .join()
+            .unwrap()
+    });
+    assert_ne!(worker, owner);
+    traced_result.unwrap();
+    unarmed_result.unwrap();
+    assert_eq!(
+        &lifecycle_log(&traced)[traced_before.len()..],
+        b"CoVoEoCwVwEw"
+    );
+    assert_eq!(lifecycle_log(&unarmed), unarmed_before);
+
+    traced.set_state(&ordinary).unwrap();
+    assert_eq!(
+        &lifecycle_log(&traced)[traced_before.len()..],
+        b"CoVoEoCwVwEwCoVoEo"
+    );
+    assert_eq!(lifecycle_log(&unarmed), unarmed_before);
+}
+
 /// The ordered phases of a restart, folding consecutive calls of the same
 /// kind together. An arrangement call separates the two bus description reads.
 fn cycle_shape(calls: &[u8]) -> Vec<u8> {

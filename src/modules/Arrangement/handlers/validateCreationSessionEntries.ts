@@ -1,6 +1,11 @@
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
+import {
+    type MirroredRestoreClipMovesPayload,
+    mirrorRestoreClipMovesPayload,
+} from './clip/mirrorRestoreClipMovesPayload';
+
 function isCompleteGeneratedMidiStateGuard(value: unknown, entityId: string): boolean {
     if (
         !isRecord(value) ||
@@ -67,6 +72,44 @@ function isForwardBeatSpan(startBeat: number, endBeat: number): boolean {
     );
 }
 
+function isValidExpectedPlacement(placement: unknown): boolean {
+    return (
+        isRecord(placement) &&
+        Object.keys(placement).length === 4 &&
+        typeof placement.clipId === 'string' &&
+        placement.clipId.length > 0 &&
+        typeof placement.trackId === 'string' &&
+        placement.trackId.length > 0 &&
+        typeof placement.startBeat === 'number' &&
+        typeof placement.endBeat === 'number' &&
+        isForwardBeatSpan(placement.startBeat, placement.endBeat)
+    );
+}
+
+function isValidExpectedPlacements(value: unknown): boolean {
+    return Array.isArray(value) && value.every(isValidExpectedPlacement);
+}
+
+function drawClipExpectedPlacementsMatch(action: DrawClipActionPayload, inverse: DiscardDrawnClipPayload): boolean {
+    if (inverse.expectedPlacements === undefined || !isValidExpectedPlacements(inverse.expectedPlacements)) {
+        return false;
+    }
+    const insertDuration = action.endBeat - action.startBeat;
+    const expectedDrawn = {
+        clipId: inverse.clipId,
+        trackId: action.trackId,
+        startBeat: action.startBeat,
+        endBeat: action.endBeat,
+    };
+    const expectedShifted = (inverse.ripplePlan?.shiftedClips ?? []).map((shifted) => ({
+        clipId: shifted.clipId,
+        trackId: action.trackId,
+        startBeat: shifted.origStartBeat + insertDuration,
+        endBeat: shifted.origEndBeat + insertDuration,
+    }));
+    return valuesEqual(inverse.expectedPlacements, [expectedDrawn, ...expectedShifted]);
+}
+
 type DrawClipActionPayload = Extract<AppAction, { type: 'drawClip' }>['payload'];
 type DiscardDrawnClipPayload = Extract<AppAction, { type: 'discardDrawnClip' }>['payload'];
 type RestoreDrawnClipPayload = Extract<AppAction, { type: 'restoreDrawnClip' }>['payload'];
@@ -85,6 +128,7 @@ function drawClipHalvesAgree(
         return false;
     }
     return (
+        drawClipExpectedPlacementsMatch(action, inverse) &&
         redo.clipId === inverse.clipId &&
         redo.trackId === action.trackId &&
         redo.startBeat === action.startBeat &&
@@ -139,43 +183,139 @@ export function isDuplicateClipAtSessionEntry(entry: HandlerSessionActionEntry):
     return typeof action.targetClipId === 'string' && action.targetClipId.length > 0 && action.targetClipId === copyId;
 }
 
+function isValidMoveTarget(move: unknown): move is { clipId: string; trackId: string; startBeat: number } {
+    return (
+        isRecord(move) &&
+        typeof move.clipId === 'string' &&
+        move.clipId.length > 0 &&
+        typeof move.trackId === 'string' &&
+        move.trackId.length > 0 &&
+        typeof move.startBeat === 'number' &&
+        Number.isFinite(move.startBeat) &&
+        move.startBeat >= 0
+    );
+}
+
+type RestoreClipMovesPayload = Extract<AppAction, { type: 'restoreClipMoves' }>['payload'];
+type MoveClipsPayload = Extract<AppAction, { type: 'moveClips' }>['payload'];
+type RestoreClipMovesPayloadWithPlacements = RestoreClipMovesPayload & {
+    expectedPlacements: NonNullable<RestoreClipMovesPayload['expectedPlacements']>;
+};
+
+function hasRestoreMoveArrays(payload: RestoreClipMovesPayload): payload is RestoreClipMovesPayloadWithPlacements {
+    return (
+        Array.isArray(payload.movedClips) &&
+        Array.isArray(payload.neighborShifts) &&
+        Array.isArray(payload.expectedPlacements) &&
+        isValidExpectedPlacements(payload.expectedPlacements)
+    );
+}
+
+function collectClipIds(
+    clips: readonly { readonly clipId?: unknown }[],
+    excludedIds?: ReadonlySet<string>
+): Set<string> | null {
+    const clipIds = new Set<string>();
+    for (const clip of clips) {
+        const clipId = clip.clipId;
+        if (typeof clipId !== 'string' || clipId.length === 0 || excludedIds?.has(clipId) || clipIds.has(clipId)) {
+            return null;
+        }
+        clipIds.add(clipId);
+    }
+    return clipIds;
+}
+
+function setContainsAll(required: ReadonlySet<string>, superset: ReadonlySet<string>): boolean {
+    for (const clipId of required) {
+        if (!superset.has(clipId)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function moveClipsPlacementsCoverAllTargets(payload: RestoreClipMovesPayload): boolean {
+    if (!hasRestoreMoveArrays(payload)) {
+        return false;
+    }
+    const movedIds = collectClipIds(payload.movedClips);
+    if (!movedIds) {
+        return false;
+    }
+    const neighborIds = collectClipIds(payload.neighborShifts, movedIds);
+    if (!neighborIds) {
+        return false;
+    }
+    const placementIds = collectClipIds(payload.expectedPlacements);
+    if (!placementIds) {
+        return false;
+    }
+    if (placementIds.size !== movedIds.size + neighborIds.size) {
+        return false;
+    }
+    return setContainsAll(movedIds, placementIds) && setContainsAll(neighborIds, placementIds);
+}
+
+function isMoveClipsRequestValid(action: MoveClipsPayload): boolean {
+    return (
+        typeof action.ripple === 'boolean' &&
+        Array.isArray(action.moves) &&
+        action.moves.length > 0 &&
+        action.moves.every(isValidMoveTarget)
+    );
+}
+
+function isMoveClipsInverseValid(action: MoveClipsPayload, inverse: RestoreClipMovesPayload): boolean {
+    if (!Array.isArray(inverse.movedClips) || inverse.movedClips.length === 0) {
+        return false;
+    }
+    const requestedClipIds = new Set(action.moves.map((move) => move.clipId));
+    // The inverse may only restore clips the recorded move requested; the
+    // neighbor shifts may name any clip (a later move's plan can shift an
+    // earlier-moved clip), and their payload shape is contract-enforced.
+    const movedValid = inverse.movedClips.every(
+        (restored) => isValidMoveTarget(restored) && requestedClipIds.has(restored.clipId)
+    );
+    return movedValid && moveClipsPlacementsCoverAllTargets(inverse);
+}
+
+function isMoveClipsRedoValid(
+    inverse: RestoreClipMovesPayload,
+    redo: RestoreClipMovesPayload,
+    mirror: MirroredRestoreClipMovesPayload
+): boolean {
+    if (!Array.isArray(redo.movedClips) || !Array.isArray(redo.neighborShifts)) {
+        return false;
+    }
+    const redoMovedValid =
+        redo.movedClips.length === inverse.movedClips.length &&
+        redo.movedClips.every(
+            (moved, index) => isValidMoveTarget(moved) && moved.clipId === inverse.movedClips[index]?.clipId
+        );
+    if (!redoMovedValid || !moveClipsPlacementsCoverAllTargets(redo)) {
+        return false;
+    }
+    return valuesEqual(redo, mirror);
+}
+
 export function isMoveClipsSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'moveClips' ||
         entry.inverseAction?.type !== 'restoreClipMoves' ||
-        entry.redoAction !== undefined
+        entry.redoAction?.type !== 'restoreClipMoves'
     ) {
         return false;
     }
     const action = entry.action.payload;
     const inverse = entry.inverseAction.payload;
-    if (typeof action.ripple !== 'boolean' || action.moves.length === 0) {
+    const redo = entry.redoAction.payload;
+    if (!isMoveClipsRequestValid(action) || !isMoveClipsInverseValid(action, inverse)) {
         return false;
     }
-    const requestedClipIds = new Set<string>();
-    for (const move of action.moves) {
-        if (
-            move.clipId.length === 0 ||
-            move.trackId.length === 0 ||
-            !Number.isFinite(move.startBeat) ||
-            move.startBeat < 0
-        ) {
-            return false;
-        }
-        requestedClipIds.add(move.clipId);
+    const mirror = mirrorRestoreClipMovesPayload(inverse);
+    if (mirror === null) {
+        return false;
     }
-    // The inverse may only restore clips the recorded move requested; the
-    // neighbor shifts may name any clip (a later move's plan can shift an
-    // earlier-moved clip), and their payload shape is contract-enforced.
-    for (const restored of inverse.movedClips) {
-        if (
-            !requestedClipIds.has(restored.clipId) ||
-            restored.trackId.length === 0 ||
-            !Number.isFinite(restored.startBeat) ||
-            restored.startBeat < 0
-        ) {
-            return false;
-        }
-    }
-    return true;
+    return isMoveClipsRedoValid(inverse, redo, mirror);
 }

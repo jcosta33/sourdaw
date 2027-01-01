@@ -18,9 +18,9 @@ use std::time::Duration;
 
 pub struct AppState {
     /// Native audio engine handle (audio-owner thread + lock-free scheduler).
-    /// None until the first `apply_graph_commands` batch lazily starts it
-    /// (#1984). Declared before engine-owned runtime maps so app teardown
-    /// drops the stream before active CLAP runtimes.
+    /// None until the first `apply_graph_commands` batch lazily starts it.
+    /// Declared before engine-owned runtime maps so app teardown drops the
+    /// stream before active CLAP runtimes.
     pub engine: Arc<Mutex<Option<EngineHandle>>>,
     /// Active plugin instances keyed by instance_id.
     pub plugins: Arc<Mutex<HashMap<String, PluginInstanceData>>>,
@@ -53,9 +53,8 @@ pub struct AppState {
     pub retired_releases_in_flight: AtomicUsize,
     /// Decoded timeline material, keyed by the app's stable source id.
     ///
-    /// This is the native realisation of `AudioGraphClipSource.sourceId`
-    /// (`src/modules/AudioEngine/models/AudioGraphBackend.ts`): the identity
-    /// crosses the seam, the PCM is registered here once through
+    /// This is the native realisation of `AudioGraphClipSource.sourceId`: the
+    /// identity crosses the seam, the PCM is registered here once through
     /// `register_timeline_sample`, and every `schedule-clip` resolves the id
     /// against this pool. Control-side only — the audio thread receives copies
     /// already built into `TimelineClip`s.
@@ -67,8 +66,7 @@ pub struct AppState {
     /// registered here once through the `*_levain_bank` commands, and every
     /// Levain device a graph batch maps resolves its `sampleBankKey` against
     /// this store. Control-side only — what crosses to the audio thread is a
-    /// `LevainInstance` already loaded from a committed bank. See
-    /// `commands::levain`.
+    /// `LevainInstance` already loaded from a committed bank.
     ///
     /// Unlike the bounded `TimelineSamplePool` beside it, this store **does not
     /// evict**. The renderer owns bank lifetime — its decoded-bank leases
@@ -79,15 +77,13 @@ pub struct AppState {
     pub levain_banks: Arc<Mutex<crate::commands::levain::LevainBankStore>>,
     /// The control-side registry that resolves the app's string strip, device
     /// and sample ids onto the engine's `usize` node ids, plus the strip facts
-    /// (kind, VCA fold, chain occupancy) batch validation needs. See
-    /// `commands::graph`.
+    /// (kind, VCA fold, chain occupancy) batch validation needs.
     pub graph: Arc<Mutex<crate::commands::graph::GraphRegistry>>,
     /// A stopped VST3 activation suspends live batch publication through the UI visit.
     pub(crate) detector_setup: RwLock<()>,
     /// Offline mapping sessions: probe registries `map_graph_batch` keeps
-    /// across one render's applies so the TS backend's `prior` does not
-    /// re-cross the wire every batch (#2225). Control-side only, LRU-capped;
-    /// see `commands::graph::GraphMappingSessions`.
+    /// across one render's applies so the renderer backend's `prior` does not
+    /// re-cross the wire every batch. Control-side only, LRU-capped.
     pub graph_mapping_sessions: Arc<Mutex<crate::commands::graph::GraphMappingSessions>>,
     /// The retrospective arm the renderer last asked for: a project track
     /// strip and a channel count, or `None`.
@@ -97,8 +93,8 @@ pub struct AppState {
     /// particular it survives an engine retire, because the armed ring lives
     /// inside one `EngineHandle` and dies with it while the renderer's punch
     /// stays enabled. Every graph batch applied to the live engine re-applies
-    /// it (`commands::engine_retrospective::apply_desired_retrospective_arm`),
-    /// which is how an engine booted after the arm, or rebuilt after a device
+    /// it (`apply_desired_retrospective_arm`), which is how an engine booted
+    /// after the arm, or rebuilt after a device
     /// loss, comes up armed. Lock order: graph registry, then engine, then
     /// this — it is always the innermost of the three.
     pub retrospective_arm:
@@ -112,17 +108,15 @@ pub struct AppState {
         RwLock<Option<crate::host::hosted_reload::HostedPluginDocument>>,
     /// Set once by the quit cascade, after which the dormant re-attach worker
     /// takes nothing from this state. A plain flag, so its position reorders
-    /// no teardown. See `commands::dormant_reattach::close_dormant_reattach`.
+    /// no teardown.
     pub dormant_reattach_closed: AtomicBool,
     /// The durable half of `plugin_registry`: the file a scan writes and the
     /// first plugin-touching command reads back, so a relaunched app resolves
     /// a saved project's plugins without a manual scan. Control-side only —
-    /// every method on it touches the filesystem. See
-    /// `host::plugin_registry_store`.
+    /// every method on it touches the filesystem.
     pub plugin_registry_store: Arc<crate::host::plugin_registry_store::PluginRegistryStore>,
     /// The offline renders in flight, by the id their caller named, and the
-    /// cancels that arrived before their render did. See
-    /// `commands::offline_plugins::OfflineRenders`.
+    /// cancels that arrived before their render did.
     pub offline_renders: Arc<Mutex<crate::commands::offline_plugins::OfflineRenders>>,
 }
 
@@ -137,9 +131,17 @@ impl AppState {
     /// generation current when it was issued, so a bump between its stamp and
     /// its landing proves the renderer that asked for it is gone: landing it
     /// then would write a dead session's punch back over its successor's
-    /// startup disarm (#4752).
+    /// startup disarm.
     pub fn begin_renderer_session(&self) -> u64 {
-        self.session_generation.fetch_add(1, Ordering::AcqRel) + 1
+        let generation = self.session_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        // The replacement renderer never learns the old renderer's offline
+        // render ids, so nothing it can send would wake a retained sectioned
+        // worker. Cancel those sessions here: their workers wake, release
+        // their renderers, plugin instances and admission slots, and the new
+        // renderer can begin fresh exports under its new ids. This does not
+        // close admission — that stays quit's `cancel_all`.
+        locked_or_poisoned(&self.offline_renders).cancel_sessions();
+        generation
     }
 
     /// Set the main-document witness supplied by the shell for hosted activation and restore.

@@ -1,9 +1,10 @@
 import { join } from 'node:path';
 
 import { fail } from './prContract.ts';
-import { reviewBundlePath } from './prepareReview.ts';
+import { readReviewBundleContext, reviewBundlePath } from './prepareReview.ts';
+import { assertApprovalHealth } from './reviewAfterApproval.ts';
 import { recoverReviewDossier } from './reviewDossierPublication.ts';
-import { acceptedFindings } from './reviewDossierViews.ts';
+import { acceptedFindings, publishedReviewId } from './reviewDossierViews.ts';
 import { parseNativeReviewDossier } from './reviewGeneralDossier.ts';
 import {
     assertGeneralDossierContext,
@@ -23,6 +24,35 @@ import type { ReviewDocument } from './reviewDocumentParser.ts';
 const REVIEW_DOSSIER_NAME = 'dossier.json';
 
 type RecoveredPublication = Parameters<typeof recordRecoveredPublicationBindings>[0];
+
+function recoveredApprovalCanAuthorize(
+    publication: RecoveredPublication,
+    bundle: string,
+    document: ReviewDocument,
+    port: PublishReviewPort,
+    baseSha: string
+): boolean {
+    const { number, head } = publication;
+    let authorizeDelivery = publication.state === 'OPEN' && publication.liveHead === head;
+    if (authorizeDelivery && publication.roundBundle !== undefined && document.event === 'APPROVE') {
+        const readBaseRef = port.liveReviewBaseRefName;
+        const readMergeBase = port.liveReviewMergeBase;
+        if (readMergeBase === undefined || readBaseRef === undefined) {
+            fail('supplemental approval recovery requires live base context');
+        }
+        const context = readReviewBundleContext(bundle);
+        const matchesBoundBase = () =>
+            readBaseRef(number, head) === context.baseRefName && readMergeBase(number, head) === baseSha;
+        authorizeDelivery = matchesBoundBase();
+        if (authorizeDelivery) {
+            const root = parseNativeReviewDossier(port.readReviewJson(join(bundle, REVIEW_DOSSIER_NAME)));
+            const priorId = publishedReviewId(root) ?? fail('supplemental recovery requires its exact root approval');
+            assertApprovalHealth(number, head, port, priorId, { requirePriorLatest: false });
+            authorizeDelivery = matchesBoundBase();
+        }
+    }
+    return authorizeDelivery;
+}
 
 function recordPlanlessRecovery(
     publication: RecoveredPublication,
@@ -64,13 +94,14 @@ function recordPlanlessRecovery(
         ) {
             fail('general recovery dossier does not match the journal-bound document');
         }
+        const authorizeDelivery = recoveredApprovalCanAuthorize(publication, bundle, document, port, dossier.baseSha);
         recordPublicationBindings(
             number,
             head,
             document,
             reviewId,
             port,
-            publication.state === 'OPEN' && publication.liveHead === head,
+            authorizeDelivery,
             publication.roundBundle,
             publication.expectedGeneral === true
         );

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
@@ -34,6 +35,7 @@ import { setProjectIdentityTransitionDependencies } from '../../projectPersisten
 import * as subject from '../switchArrangement';
 
 registerDeviceEnginePorts();
+fillCommittedLoopSlotsPort();
 
 const mocks = vi.hoisted(() => ({
     getCachedAudioBuffer: vi.fn<(input: { bufferId: string }) => AudioBuffer | null>(),
@@ -212,6 +214,47 @@ describe('switchArrangement', () => {
         expect(subject.switchArrangement).toBeDefined();
         const time = typeof subject.switchArrangement;
         expect(time === 'function' || time === 'object').toBe(true);
+    });
+
+    it('clears invalid MIDI routes when switching to an inactive arrangement', async () => {
+        const dangling: Track = {
+            ...trackFixture([]),
+            id: 'midi-dangling',
+            kind: 'midi',
+            midiOutputTrackId: 'missing',
+        };
+        const audioSource: Track = {
+            ...trackFixture([]),
+            id: 'audio-source',
+            kind: 'audio',
+            midiOutputTrackId: 'midi-dangling',
+        };
+        const destination: Track = { ...trackFixture([]), id: 'dest', kind: 'midi' };
+        const validSource: Track = {
+            ...trackFixture([]),
+            id: 'valid-source',
+            kind: 'midi',
+            midiOutputTrackId: 'dest',
+        };
+        arrangementStore.set({
+            arrangements: [
+                snapshotFixture('arr-a', 'Arrangement A', []),
+                snapshotFixture('arr-b', 'Arrangement B', [dangling, audioSource, destination, validSource]),
+            ],
+            activeArrangementId: 'arr-a',
+        });
+        trackStore.set({ tracks: [], selectedTrackId: null });
+
+        await subject.switchArrangement('arr-b');
+
+        expect(
+            Object.fromEntries((trackStore.value?.tracks ?? []).map((track) => [track.id, track.midiOutputTrackId]))
+        ).toEqual({
+            'midi-dangling': null,
+            'audio-source': null,
+            dest: null,
+            'valid-source': 'dest',
+        });
     });
 
     it('re-flags the missing-media panel when the switched-to arrangement still references the missing source', async () => {

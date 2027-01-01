@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
     configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 
@@ -66,6 +67,14 @@ function configure_fake_crdt_port(): void {
     configureAutomergeStoragePort(port);
 }
 
+function patch_transport(patch: Partial<TransportState>): void {
+    const current = transportStore.value;
+    if (current === null) {
+        throw new Error('Transport state is unavailable');
+    }
+    transportStore.set({ ...current, ...patch });
+}
+
 async function flush_pending_frame(): Promise<void> {
     await new Promise<void>((resolve) => {
         requestAnimationFrame(() => {
@@ -75,7 +84,7 @@ async function flush_pending_frame(): Promise<void> {
 }
 
 async function reset_store_and_doc(): Promise<void> {
-    transportStore.set({ ...defaultTransportState });
+    transportStore.set(defaultTransportState);
     await flush_pending_frame();
     clear_fake_doc();
     mutation_count = 0;
@@ -113,6 +122,90 @@ describe('transportStore', () => {
         await flush_pending_frame();
         transportStore.set({ ...defaultTransportState, tempo: 137, playheadPosition: 0 });
         await flush_pending_frame();
+        expect(fake_doc.transport).toMatchObject({ tempo: 137 });
+    });
+
+    it('restores committed tempo after abort while preserving a parked playhead', async () => {
+        transportStore.set({ ...defaultTransportState, tempo: 123, playheadPosition: 2 });
+        await flush_pending_frame();
+        expect(fake_doc.transport).toMatchObject({ tempo: 123 });
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            patch_transport({ tempo: 137, playheadPosition: 4 });
+        });
+        const pendingBeforePark = countPendingAutomergeStorageWrites();
+        const mutationsBeforePark = mutation_count;
+        patch_transport({ playheadPosition: 0 });
+        expect(transportStore.value).toMatchObject({ tempo: 137, playheadPosition: 0 });
+        expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark);
+
+        function snapshot(value: TransportState | null): Pick<TransportState, 'tempo' | 'playheadPosition'> | null {
+            if (value === null) {
+                return null;
+            }
+            return { tempo: value.tempo, playheadPosition: value.playheadPosition };
+        }
+        const notifications: ReturnType<typeof snapshot>[] = [];
+        const unsubscribe = transportStore.subscribe((value) => {
+            notifications.push(snapshot(value));
+        });
+        transaction.abort();
+        unsubscribe();
+        expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark - 1);
+        expect(mutation_count).toBe(mutationsBeforePark);
+        expect(notifications).toContainEqual(expect.objectContaining({ tempo: 123, playheadPosition: 0 }));
+        const immediately = snapshot(transportStore.value);
+        const rawImmediately = structuredClone(fake_doc.transport);
+        await flush_pending_frame();
+        const afterFrame = snapshot(transportStore.value);
+        const rawAfterFrame = structuredClone(fake_doc.transport);
+
+        expect({ immediately, rawImmediately, afterFrame, rawAfterFrame }).toMatchObject({
+            immediately: { tempo: 123, playheadPosition: 0 },
+            rawImmediately: { tempo: 123 },
+            afterFrame: { tempo: 123, playheadPosition: 0 },
+            rawAfterFrame: { tempo: 123 },
+        });
+    });
+
+    it('does not carry another pending owner’s overdub state when parking', async () => {
+        transportStore.set({ ...defaultTransportState, tempo: 123, overdubEnabled: false });
+        await flush_pending_frame();
+        const first = runWithAutomergeStorageTransaction(undefined, () => {
+            patch_transport({ tempo: 130, playheadPosition: 4, overdubEnabled: false });
+        });
+        const second = runWithAutomergeStorageTransaction(undefined, () => {
+            patch_transport({ tempo: 140, playheadPosition: 8, overdubEnabled: true });
+        });
+        const pending = countPendingAutomergeStorageWrites();
+        patch_transport({ playheadPosition: 0 });
+        expect(transportStore.value).toMatchObject({ tempo: 140, playheadPosition: 0, overdubEnabled: true });
+        expect(countPendingAutomergeStorageWrites()).toBe(pending);
+
+        first.commit();
+        second.abort();
+        expect({ visible: transportStore.value, raw: fake_doc.transport }).toMatchObject({
+            visible: { tempo: 130, playheadPosition: 0, overdubEnabled: false },
+            raw: { tempo: 130 },
+        });
+    });
+
+    it('commits the pending tempo while preserving a locally parked playhead', async () => {
+        transportStore.set({ ...defaultTransportState, tempo: 123, playheadPosition: 2 });
+        await flush_pending_frame();
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            patch_transport({ tempo: 137, playheadPosition: 4 });
+        });
+        const pendingBeforePark = countPendingAutomergeStorageWrites();
+        const mutationsBeforePark = mutation_count;
+        patch_transport({ playheadPosition: 0 });
+        expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark);
+        expect(mutation_count).toBe(mutationsBeforePark);
+
+        transaction.commit();
+        expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark - 1);
+        expect(mutation_count).toBe(mutationsBeforePark + 1);
+        expect(transportStore.value).toMatchObject({ tempo: 137, playheadPosition: 0 });
         expect(fake_doc.transport).toMatchObject({ tempo: 137 });
     });
 

@@ -1,3 +1,4 @@
+import type { LevainBankSummary } from '../../models/LevainBankSummary';
 import type { MicPositionType } from '../../models/LevainPatch';
 import type { SampleLodConfig } from './helpers';
 import type { ManifestLegatoTransition, ManifestZone, SampleManifest } from './sampleManifest';
@@ -24,7 +25,9 @@ export type DecodedBank = {
     /**
      * Recorded interval samples, if the bank authors any. Their files are
      * decoded alongside the zone files so the engine can be told about them
-     * before it needs them.
+     * before it needs them. Only recordings for loaded positions (or shared
+     * ones with no position) survive; an excluded position's recording is
+     * neither decoded nor shipped.
      */
     legatoTransitions: readonly ManifestLegatoTransition[];
     numArticulations: number;
@@ -55,6 +58,8 @@ export type LoadDecodedBankInput = {
     expectedInstrumentId: string;
     lod: SampleLodConfig;
     onProgress?: (progress: DecodedBankProgress) => void;
+    /** Told which recordings this load keeps as soon as the manifest is read, before any sample is decoded. */
+    onBankSummary?: (summary: LevainBankSummary) => void;
     signal?: AbortSignal;
 };
 

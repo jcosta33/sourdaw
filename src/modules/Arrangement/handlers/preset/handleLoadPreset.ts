@@ -1,5 +1,6 @@
 import {
     deactivateTrackStrip,
+    engineParameterAdmissionRegistry,
     getTrackStrip,
     hostsPadOutputs,
     initializeTrackStripFromSnapshot,
@@ -253,7 +254,10 @@ function createPostCommitRuntimeEffect(
         // Parameter controls are intentionally separate from the topology
         // delta. They run only after the exact live chain was accepted.
         for (const device of runtimeTarget.devices) {
-            for (const [parameterId, value] of orderDeviceParametersForReplay(device.type, device.parameterValues)) {
+            for (const [parameterId, value] of orderDeviceParametersForReplay(
+                device.type,
+                engineParameterAdmissionRegistry.resolve(device)
+            )) {
                 updateDeviceParam(runtimeTarget.id, device.id, parameterId, value);
             }
         }

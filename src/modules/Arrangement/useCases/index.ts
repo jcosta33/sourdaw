@@ -10,6 +10,8 @@ export { createTrack } from './createTrack';
 export { normalizeTrack } from './normalizeTrack';
 export { nextDefaultTrackName } from './nextDefaultTrackName';
 export { removeTrack } from './removeTrack';
+export { describeTrackFlatten } from './describeTrackFlatten';
+export { describeTrackRemoval } from './describeTrackRemoval';
 export { renameTrack } from './renameTrack';
 export { reserveNextTrackColorForCommand } from './reserveNextTrackColorForCommand';
 export { getDeviceContractVersionForCommand } from './getDeviceContractVersionForCommand';
@@ -21,6 +23,7 @@ export { runtimeGraphTopology } from './runtimeGraphTopology';
 export { getTrackById } from './getTrackById';
 export { getSynthParamsForTrack } from './getSynthParamsForTrack';
 export { getTrackStoreState } from './getTrackStoreState';
+export { readAudioClipDuplicatePreview } from './clip/readAudioClipDuplicatePreview';
 export { getAutomationDeviceDescriptor } from './getAutomationDeviceDescriptor';
 export { getAutomationParameterUnavailableReason } from './getAutomationParameterUnavailableReason';
 export { getDeviceAutomationUnavailableReason } from './getDeviceAutomationUnavailableReason';
@@ -40,6 +43,7 @@ export { setTrackState } from './setTrackState';
 export { setTrackStoreState } from './setTrackStoreState';
 export { resetArrangementStoresForProject } from './resetArrangementStoresForProject';
 export { freezeTrack } from './freezeBounce/freezeTrack';
+export { createTrackFreezeSourceSignature } from './freezeBounce/createTrackFreezeSourceSignature';
 export { resolveBouncedClipEndBeat } from './freezeBounce/resolveBouncedClipEndBeat';
 export { cancelFreezeTrack } from './freezeBounce/cancelFreezeTrack';
 export { unfreezeTrack } from './freezeBounce/unfreezeTrack';
@@ -58,6 +62,7 @@ export { getLegacyTrimInverseReplayFailure } from './getLegacyTrimInverseReplayF
 export { setTrackGain } from './setTrackGainPan/setTrackGain';
 export { clampTrackGain } from './setTrackGainPan/clampTrackGain';
 export { setTrackPan } from './setTrackGainPan/setTrackPan';
+export { trackPanPayloadValidators } from './setTrackGainPan/trackPanPayloadValidators';
 export { setTrackColor } from './setTrackGainPan/setTrackColor';
 export { setTrackNotes } from './setTrackGainPan/setTrackNotes';
 
@@ -176,6 +181,9 @@ export { restoreAdjustmentLayerSnapshot } from './adjustmentLayer/restoreAdjustm
 export { getActiveLayersAtBeat } from './adjustmentLayer/getActiveLayersAtBeat';
 export { getLayerCount } from './adjustmentLayer/getLayerCount';
 
+// Engine-only transient preview (never mutates trackStore).
+export { previewMidiFxParam } from './device/previewMidiFxParam';
+
 // Mutation writers stay private to the registered handlers so every public edit
 // passes through the atomic freeze-staleness and undo boundary.
 
@@ -186,10 +194,6 @@ export { isExternalPluginDeviceType } from './device/externalPluginDeviceType';
 export { reconcileExternalPluginStatesFromProject } from './device/reconcileExternalPluginStatesFromProject';
 export { getAddedDeviceParameterValues } from './device/getAddedDeviceParameterValues';
 export { executeRemoveDeviceAction } from './device/executeRemoveDeviceAction';
-export { addMidiFx } from './device/addMidiFx';
-export { removeMidiFx } from './device/removeMidiFx';
-export { bypassMidiFx } from './device/bypassMidiFx';
-export { updateMidiFxParam } from './device/updateMidiFxParam';
 export { bypassDevice } from './device/bypassDevice';
 export { compileReorderDevicesAction } from './device/compileReorderDevicesAction';
 export { compileSendLevelAction } from './device/sendManagement/compileSendLevelAction';
@@ -206,6 +210,7 @@ export { persistDevicePatch } from './device/setDeviceParameter/persistDevicePat
 
 export { deleteTime } from './timeOperations/deleteTime';
 export { getLastClipEndBeat } from './getLastClipEndBeat';
+export { getCommittedLastClipEndBeat } from './getCommittedLastClipEndBeat';
 export { duplicateTimeRange } from './timeOperations/duplicateTimeRange';
 export { insertTime } from './timeOperations/insertTime';
 export { executeUndoableDuplicateTimeRange } from './timeOperations/executeUndoableDuplicateTimeRange';
@@ -221,12 +226,7 @@ export { removeSection } from './marker/sectionOperations/removeSection';
 export { renameSection } from './marker/sectionOperations/renameSection';
 export { resolveMusicalRange } from './marker/sectionOperations/resolveMusicalRange';
 
-export { saveMixerSnapshot } from './mixerSnapshot/operations/saveMixerSnapshot';
-export { recallMixerSnapshot } from './mixerSnapshot/operations/recallMixerSnapshot';
-export { restoreMixerChannels } from './mixerSnapshot/operations/restoreMixerChannels';
 export { getMixerSnapshots } from './mixerSnapshot/operations/getMixerSnapshots';
-export { deleteMixerSnapshot } from './mixerSnapshot/operations/deleteMixerSnapshot';
-export { renameMixerSnapshot } from './mixerSnapshot/operations/renameMixerSnapshot';
 
 // ── Preset ────────────────────────────────────────────────────────────────────
 
@@ -275,6 +275,7 @@ export { selectTrack } from './toggleTrackState/selectTrack';
 export { setAutomationMode } from './toggleTrackState/setAutomationMode';
 export { commitTrackOutput } from './toggleTrackState/commitTrackOutput';
 export { listTrackOutputDestinations } from './toggleTrackState/listTrackOutputDestinations';
+export { TRACK_OUTPUT_ROUTING_LABELS } from './toggleTrackState/trackOutputRoutingLabels';
 export { soloTrack } from './toggleTrackState/soloTrack';
 export { soloTrackExclusive } from './toggleTrackState/soloTrackExclusive';
 export { toggleChordTrackFollow } from './toggleTrackState/toggleChordTrackFollow';
@@ -286,6 +287,7 @@ export { toggleVariationLanes } from './toggleTrackState/toggleVariationLanes';
 
 export { setSoloMode } from './soloMode/setSoloMode';
 export { syncSoloModePreference } from './soloMode/syncSoloModePreference';
+export { readSilentReasons } from './readSilentReasons';
 
 // ── Timeline Editing ──────────────────────────────────────────────────────────
 
@@ -296,6 +298,7 @@ export { setShowHiddenTracks } from './timelineEditing/setShowHiddenTracks';
 export { getInlineAutomationLaneIds } from './getInlineAutomationLaneIds';
 export { getTracksShownInViews } from './getTracksShownInViews';
 export { getHiddenTrackIds } from './getHiddenTrackIds';
+export { getOutermostCollapsedFolderIds } from './getOutermostCollapsedFolderIds';
 export { selectTrackRevealingHidden } from './toggleTrackState/selectTrackRevealingHidden';
 
 // ── Track View / Zoom ─────────────────────────────────────────────────────────
@@ -348,6 +351,7 @@ export { isReverbDeviceType } from './isReverbDeviceType';
 export { clampDeviceParameterValue } from './clampDeviceParameterValue';
 export { quantiseDeviceParameterValue } from './quantiseDeviceParameterValue';
 export { derivedDeviceParameterValue } from './derivedDeviceParameterValue';
+export { getValueWhenDeviceParameterIsAbsent } from './getValueWhenDeviceParameterIsAbsent';
 export { linkedDeviceParameterValues } from './linkedDeviceParameterValues';
 export { keptLinkedDeviceParameterValues } from './keptLinkedDeviceParameterValues';
 export { isDeviceParameterAutomatable } from './isDeviceParameterAutomatable';
@@ -359,6 +363,7 @@ export { getMixRecipeCatalog } from './getMixRecipeCatalog';
 export { getArrangementHandlers } from './getArrangementHandlers';
 export { setDeviceState } from './device/setDeviceState';
 export { applyDevicePatchState } from './device/applyDevicePatchState';
+export { matchesDevicePatchState } from './device/matchesDevicePatchState';
 export { getPlannedDevicePatchState } from './device/getPlannedDevicePatchState';
 export { captureDevicePatchCommitValidation } from './device/captureDevicePatchCommitValidation';
 export { getDevicePatchOwnerIncarnation } from './device/getDevicePatchOwnerIncarnation';
@@ -368,6 +373,9 @@ export { isImportedStemSetApplied } from './stemImport/isImportedStemSetApplied'
 
 export { hasAutomaticRecordingMidiCapture } from './recording/hasAutomaticRecordingMidiCapture';
 export { changesTrackOutsideDevicePlan } from './device/changesTrackOutsideDevicePlan';
+
+export { trackLoopOwnership } from './trackLoopOwnership';
+
 export { setDeviceStateCopiers } from './device/deviceStateCopiers';
 export { setDeviceStateFactories } from './device/deviceCreationState';
 
@@ -378,3 +386,5 @@ export { findClipWriteRefusal } from './findClipWriteRefusal';
 export { beginDeviceParameterPreview } from './device/setDeviceParameter/beginDeviceParameterPreview';
 
 export { createMappedDeviceParameterGesture } from './device/setDeviceParameter/beginMappedDeviceParameterGesture';
+
+export { hydrateMixerSnapshots } from './mixerSnapshot/hydrateMixerSnapshots';

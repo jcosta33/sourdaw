@@ -1,4 +1,5 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { getTrackState, type TrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
@@ -51,10 +52,39 @@ class UnrecoveredSelectedTimeRangeDeletionError extends Error {
     }
 }
 
+/**
+ * A prepared batch of track states may be published through a scoped store
+ * transaction, which can hand back a value-equal object under a new reference
+ * after settling and reconciling the pending write. The store also omits
+ * undefined-valued optional fields, so a prepared state may carry an explicit
+ * `undefined` where the published state has no key at all. Compare the project
+ * values both forms denote so the phase machine still refuses any real
+ * divergence without depending on object identity or optional-key encoding.
+ */
+function withoutUndefinedObjectKeys(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value.map(withoutUndefinedObjectKeys);
+    }
+    if (value === null || typeof value !== 'object') {
+        return value;
+    }
+    const normalized: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+        if (entry !== undefined) {
+            normalized[key] = withoutUndefinedObjectKeys(entry);
+        }
+    }
+    return normalized;
+}
+
+function trackStateProjectValuesEqual(actual: TrackState | null, expected: TrackState | null): boolean {
+    return valuesEqual(withoutUndefinedObjectKeys(actual), withoutUndefinedObjectKeys(expected));
+}
+
 function compensateExact(expectedState: TrackState, restoredState: TrackState): unknown[] {
     const failures: unknown[] = [];
-    if (getTrackState() !== expectedState) {
-        failures.push(new Error('Arrangement compensation found an unexpected reference'));
+    if (!trackStateProjectValuesEqual(getTrackState(), expectedState)) {
+        failures.push(new Error('Arrangement compensation found an unexpected track state'));
         return failures;
     }
     try {
@@ -63,8 +93,8 @@ function compensateExact(expectedState: TrackState, restoredState: TrackState): 
         failures.push(error);
         return failures;
     }
-    if (getTrackState() !== restoredState) {
-        failures.push(new Error('Arrangement compensation did not restore the exact reference'));
+    if (!trackStateProjectValuesEqual(getTrackState(), restoredState)) {
+        failures.push(new Error('Arrangement compensation did not restore the captured track state'));
     }
     return failures;
 }
@@ -77,7 +107,7 @@ function applyLocalHandle(input: TrackHandleInput, state: HandlePhaseState): boo
         state.phase = 'closed';
         return false;
     }
-    if (getTrackState() !== input.capturedState) {
+    if (!trackStateProjectValuesEqual(getTrackState(), input.capturedState)) {
         state.phase = 'closed';
         return false;
     }
@@ -87,7 +117,7 @@ function applyLocalHandle(input: TrackHandleInput, state: HandlePhaseState): boo
         setTrackState(input.nextState);
     } catch (error) {
         const publishedState = getTrackState();
-        if (publishedState === input.nextState) {
+        if (trackStateProjectValuesEqual(publishedState, input.nextState)) {
             const compensationFailures = compensateExact(input.nextState, input.capturedState);
             state.phase = 'closed';
             if (compensationFailures.length > 0) {
@@ -96,24 +126,24 @@ function applyLocalHandle(input: TrackHandleInput, state: HandlePhaseState): boo
             throw error;
         }
         state.phase = 'closed';
-        if (publishedState !== input.capturedState) {
+        if (!trackStateProjectValuesEqual(publishedState, input.capturedState)) {
             throw new UnrecoveredSelectedTimeRangeDeletionError(error, [
-                new Error('Arrangement cannot safely compensate an unexpected published reference'),
+                new Error('Arrangement cannot safely compensate an unexpected published track state'),
             ]);
         }
         throw error;
     }
 
     const publishedState = getTrackState();
-    if (publishedState !== input.nextState) {
-        if (publishedState === input.capturedState) {
+    if (!trackStateProjectValuesEqual(publishedState, input.nextState)) {
+        if (trackStateProjectValuesEqual(publishedState, input.capturedState)) {
             state.phase = 'closed';
             return false;
         }
         state.phase = 'closed';
         throw new UnrecoveredSelectedTimeRangeDeletionError(
-            new Error('Arrangement did not publish the prepared state'),
-            [new Error('Arrangement cannot safely compensate an unexpected published reference')]
+            new Error('Arrangement did not publish the prepared track state'),
+            [new Error('Arrangement cannot safely compensate an unexpected published track state')]
         );
     }
     state.phase = 'applied';
@@ -128,7 +158,7 @@ function revertLocalHandle(input: TrackHandleInput, state: HandlePhaseState): bo
         state.phase = 'closed';
         return false;
     }
-    if (getTrackState() !== input.nextState) {
+    if (!trackStateProjectValuesEqual(getTrackState(), input.nextState)) {
         state.phase = 'closed';
         return false;
     }
@@ -138,7 +168,7 @@ function revertLocalHandle(input: TrackHandleInput, state: HandlePhaseState): bo
         setTrackState(input.capturedState);
     } catch (error) {
         const restoredState = getTrackState();
-        if (restoredState === input.capturedState) {
+        if (trackStateProjectValuesEqual(restoredState, input.capturedState)) {
             const compensationFailures = compensateExact(input.capturedState, input.nextState);
             if (compensationFailures.length > 0) {
                 state.phase = 'closed';
@@ -147,44 +177,44 @@ function revertLocalHandle(input: TrackHandleInput, state: HandlePhaseState): bo
             state.phase = 'applied';
             throw error;
         }
-        if (restoredState === input.nextState) {
+        if (trackStateProjectValuesEqual(restoredState, input.nextState)) {
             state.phase = 'applied';
             throw error;
         }
         state.phase = 'closed';
         throw new UnrecoveredSelectedTimeRangeDeletionError(error, [
-            new Error('Arrangement undo found an unexpected published reference'),
+            new Error('Arrangement undo found an unexpected published track state'),
         ]);
     }
     const restoredState = getTrackState();
-    if (restoredState === input.capturedState) {
+    if (trackStateProjectValuesEqual(restoredState, input.capturedState)) {
         state.phase = 'closed';
         return true;
     }
-    if (restoredState === input.nextState) {
+    if (trackStateProjectValuesEqual(restoredState, input.nextState)) {
         state.phase = 'applied';
         return false;
     }
     state.phase = 'closed';
     throw new UnrecoveredSelectedTimeRangeDeletionError(
-        new Error('Arrangement undo did not restore the captured reference'),
-        [new Error('Arrangement undo cannot safely compensate an unexpected reference')]
+        new Error('Arrangement undo did not restore the captured track state'),
+        [new Error('Arrangement undo cannot safely compensate an unexpected track state')]
     );
 }
 
 function restoreAppliedLocalHandle(input: TrackHandleInput, state: HandlePhaseState): boolean {
-    if (getTrackState() !== input.capturedState) {
+    if (!trackStateProjectValuesEqual(getTrackState(), input.capturedState)) {
         return false;
     }
     try {
         setTrackState(input.nextState);
     } catch (error) {
-        if (getTrackState() === input.nextState) {
+        if (trackStateProjectValuesEqual(getTrackState(), input.nextState)) {
             state.phase = 'applied';
         }
         throw error;
     }
-    if (getTrackState() !== input.nextState) {
+    if (!trackStateProjectValuesEqual(getTrackState(), input.nextState)) {
         return false;
     }
     state.phase = 'applied';
@@ -192,7 +222,7 @@ function restoreAppliedLocalHandle(input: TrackHandleInput, state: HandlePhaseSt
 }
 
 function createLocalHandle(input: TrackHandleInput): PreparedHandle {
-    const hasChanges = input.capturedState !== input.nextState;
+    const hasChanges = !trackStateProjectValuesEqual(input.capturedState, input.nextState);
     const state: HandlePhaseState = {
         phase: hasChanges ? 'prepared' : 'closed',
     };

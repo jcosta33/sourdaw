@@ -16,9 +16,9 @@ describe('retireNativeEngine', () => {
     });
 
     /**
-     * The tokens are pinned against `RetireOutcome`'s kebab-case serialization
-     * in `crates/sourdaw-native/src/commands/engine_lifecycle.rs`: both sides
-     * are hand-maintained, so a rename on either one has to fail here.
+     * The tokens are pinned against `RetireOutcome`'s kebab-case serialization:
+     * both sides are hand-maintained, so a rename on either one has to fail
+     * here.
      */
     it.each(['retired', 'no-engine', 'rendering'])('reads the %s outcome', async (outcome) => {
         vi.mocked(desktopInvoke).mockResolvedValue({ outcome, retiredInstanceIds: [] });

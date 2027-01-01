@@ -1,4 +1,12 @@
-import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
+import {
+    type Dispatch,
+    type DragEvent,
+    type SetStateAction,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
@@ -18,39 +26,19 @@ import { onDialogOpenAllProjects } from '../../../useCases/dialogs/onDialogOpenA
 import { importDroppedLaunchFiles } from '../../../useCases/importDroppedLaunchFiles';
 
 import {
-    LOADING_QUIPS,
+    getRecentRowId,
     PROJECT_ACTIVATION_FAILURE_MESSAGE,
     RECENT_PROJECTS_LIMIT,
     UNSUPPORTED_DROP_MESSAGE,
-    type GalleryCategory,
     type LaunchView,
     type ReadableStoredProject,
     type RecentProject,
     type StoredProject,
-} from './LaunchCards';
+} from './launchShared';
 
-const QUIP_ROTATION_MS = 2200;
 const STORED_PROJECTS_LOAD_ERROR = 'Could not load stored projects. Please try again.';
 
 type LaunchTemplate = ReturnType<typeof getTemplates>[number];
-
-const useQuipRotation = (view: LaunchView): number => {
-    const [quipIndex, setQuipIndex] = useState(0);
-    const intervalRef = useRef<ReturnType<typeof setInterval>>(undefined);
-
-    useEffect(() => {
-        if (view !== 'loading') {
-            clearInterval(intervalRef.current);
-            return undefined;
-        }
-        intervalRef.current = setInterval(() => {
-            setQuipIndex((i) => (i + 1) % LOADING_QUIPS.length);
-        }, QUIP_ROTATION_MS);
-        return () => clearInterval(intervalRef.current);
-    }, [view]);
-
-    return quipIndex;
-};
 
 type LaunchProjectActionsInput = {
     templates: LaunchTemplate[];
@@ -94,7 +82,42 @@ type LoadLaunchProjectInput = {
     isMounted: () => boolean;
     setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
+    onFailed: (key: string) => void;
     onSettled: () => void;
+};
+
+/**
+ * Gives the focus back after a failed open: to the row it was chosen from, or to New Project when there is no
+ * such row. It moves once the home view has drawn them again.
+ */
+const useFocusAfterFailedOpen = (): ((key: string) => void) => {
+    // Held in an object, so that the same project failing twice moves the focus twice.
+    const [failed, setFailed] = useState<{ key: string } | null>(null);
+
+    // Before the dialog's focus trap sees the loading view gone, which would send the focus to the dialog first.
+    useLayoutEffect(() => {
+        if (failed === null) {
+            return;
+        }
+        const row =
+            document.getElementById(getRecentRowId(failed.key)) ?? document.getElementById('launch-new-project');
+        row?.focus();
+    }, [failed]);
+
+    return (key) => setFailed({ key });
+};
+
+const returnAfterFailedOpen = ({
+    key,
+    name,
+    setRecentProjects,
+    setView,
+    onFailed,
+}: Pick<LoadLaunchProjectInput, 'key' | 'name' | 'setRecentProjects' | 'setView' | 'onFailed'>): void => {
+    notifyUser(`Failed to open "${name}"`, 'error');
+    refreshRecentProjects(setRecentProjects);
+    setView('home');
+    onFailed(key);
 };
 
 async function runLaunchProjectLoad({
@@ -103,6 +126,7 @@ async function runLaunchProjectLoad({
     isMounted,
     setRecentProjects,
     setView,
+    onFailed,
     onSettled,
 }: LoadLaunchProjectInput): Promise<void> {
     try {
@@ -112,15 +136,11 @@ async function runLaunchProjectLoad({
             return;
         }
         if (outcome !== 'committed') {
-            notifyUser(`Failed to open "${name}"`, 'error');
-            refreshRecentProjects(setRecentProjects);
-            setView('home');
+            returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
         }
     } catch {
         if (isMounted()) {
-            notifyUser(`Failed to open "${name}"`, 'error');
-            refreshRecentProjects(setRecentProjects);
-            setView('home');
+            returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
         }
     } finally {
         onSettled();
@@ -136,6 +156,7 @@ const useLaunchProjectActions = ({
 }: LaunchProjectActionsInput): LaunchProjectActions => {
     const openingRef = useRef(false);
     const mountedRef = useRef(true);
+    const focusAfterFailedOpen = useFocusAfterFailedOpen();
 
     useEffect(() => {
         mountedRef.current = true;
@@ -169,6 +190,7 @@ const useLaunchProjectActions = ({
             isMounted: () => mountedRef.current,
             setRecentProjects,
             setView,
+            onFailed: focusAfterFailedOpen,
             onSettled: () => {
                 openingRef.current = false;
                 if (mountedRef.current) {
@@ -228,36 +250,27 @@ const createLaunchDropHandler = ({
         event.preventDefault();
         event.stopPropagation();
         setIsDragOver(false);
-        const showLoading = (): void => {
+        // The import says when it starts, so a drop it turns down never leaves this view.
+        const showLoading = async (): Promise<void> => {
             setLoadingName('Importing files…');
             setView('loading');
+            // Long enough for the wait to be painted before the import takes the main thread.
+            await new Promise<void>((resolve) => setTimeout(resolve, 100));
         };
-        // With branches to lose, the loading view waits for the user's answer.
-        const asksFirst = getBranchesLostOnReplacement().lost.length > 0;
-        if (!asksFirst) {
-            showLoading();
-        }
         const files = Array.from(event.dataTransfer.files);
         void (async () => {
-            await new Promise<void>((resolve) => setTimeout(resolve, 100));
-            const result = await importDroppedLaunchFiles(
-                asksFirst ? { files, onReplacementApproved: showLoading } : { files }
-            );
-            if (result.status === 'kept-open') {
-                setView('home');
+            const result = await importDroppedLaunchFiles({ files, onReplacementApproved: showLoading });
+            // A declined drop never showed the wait, and a superseded one belongs to what replaced it.
+            if (result.status === 'kept-open' || result.status === 'superseded') {
                 return;
             }
             if (result.status === 'unsupported') {
                 notifyUser(UNSUPPORTED_DROP_MESSAGE, 'warning');
-                setView('home');
                 return;
             }
             if (result.status === 'activation-failed') {
                 notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
                 setView('home');
-                return;
-            }
-            if (result.status === 'superseded') {
                 return;
             }
             for (const fileName of result.failedFileNames) {
@@ -267,7 +280,7 @@ const createLaunchDropHandler = ({
     };
 };
 
-type LaunchDawActionsInput = {
+type LaunchDawImportInput = {
     importingDawProject: boolean;
     setImportingDawProject: Dispatch<SetStateAction<boolean>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
@@ -275,19 +288,14 @@ type LaunchDawActionsInput = {
     setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
 };
 
-type LaunchDawActions = {
-    handleImportDawProject: () => void;
-    handleExportDawProject: () => void;
-};
-
-const createLaunchDawActions = ({
+const createLaunchDawImportHandler = ({
     importingDawProject,
     setImportingDawProject,
     setView,
     setLoadingName,
     setRecentProjects,
-}: LaunchDawActionsInput): LaunchDawActions => {
-    const handleImportDawProject = (): void => {
+}: LaunchDawImportInput): (() => void) => {
+    return (): void => {
         if (importingDawProject) {
             return;
         }
@@ -307,21 +315,13 @@ const createLaunchDawActions = ({
             }
         })();
     };
-
-    const handleExportDawProject = (): void => {
-        void executeUserAppAction({ type: 'exportDawProject' });
-    };
-
-    return { handleImportDawProject, handleExportDawProject };
 };
 
 export type LaunchFlow = {
     view: LaunchView;
-    galleryCategory: GalleryCategory;
     loadingName: string;
     importingDawProject: boolean;
     isDragOver: boolean;
-    quipIndex: number;
     recentProjects: RecentProject[];
     storedProjects: readonly StoredProject[];
     storedProjectsLoading: boolean;
@@ -332,14 +332,14 @@ export type LaunchFlow = {
     setIsDragOver: Dispatch<SetStateAction<boolean>>;
     handleNewProject: () => void;
     handleImportDawProject: () => void;
-    handleExportDawProject: () => void;
-    handleOpenGrid: (category: GalleryCategory) => void;
     handleOpenAllProjects: () => void;
     handleRetryStoredProjects: () => void;
     handleRecentProjectSelect: (entry: RecentProject) => void;
     handleStoredProjectSelect: (entry: ReadableStoredProject) => void;
     handleTemplateSelect: (templateId: string) => void;
     handleDrop: (event: DragEvent<HTMLDivElement>) => void;
+    handleExportDawProject: () => void;
+    handleOpenGrid: (category: string) => void;
 };
 
 const useStoredProjectsState = () => {
@@ -419,7 +419,6 @@ const useLaunchLifecycle = (
 
 export const useLaunchFlow = (): LaunchFlow => {
     const [view, setView] = useState<LaunchView>('home');
-    const [galleryCategory, setGalleryCategory] = useState<GalleryCategory>('all');
     const [loadingName, setLoadingName] = useState('');
     const [openingKey, setOpeningKey] = useState<string | null>(null);
     const [importingDawProject, setImportingDawProject] = useState(false);
@@ -430,7 +429,6 @@ export const useLaunchFlow = (): LaunchFlow => {
     const stored = useStoredProjectsState();
     useLaunchLifecycle(view, setView, stored.requestRefresh);
     const templates = getTemplates();
-    const quipIndex = useQuipRotation(view);
     const projectActions = useLaunchProjectActions({
         templates,
         setOpeningKey,
@@ -439,7 +437,7 @@ export const useLaunchFlow = (): LaunchFlow => {
         setRecentProjects,
     });
     const handleDrop = createLaunchDropHandler({ setView, setLoadingName, setIsDragOver });
-    const dawActions = createLaunchDawActions({
+    const handleImportDawProject = createLaunchDawImportHandler({
         importingDawProject,
         setImportingDawProject,
         setView,
@@ -447,23 +445,25 @@ export const useLaunchFlow = (): LaunchFlow => {
         setRecentProjects,
     });
 
-    const handleOpenGrid = (category: GalleryCategory): void => {
-        setGalleryCategory(category);
-        setView('grid');
-    };
-
     const handleOpenAllProjects = (): void => {
         setView('all-projects');
         stored.requestRefresh();
     };
 
+    const handleExportDawProject = (): void => {
+        void executeUserAppAction({ type: 'exportDawProject' });
+    };
+
+    // The templates and demos are on the home view.
+    const handleOpenGrid = (): void => {
+        setView('home');
+    };
+
     return {
         view,
-        galleryCategory,
         loadingName,
         importingDawProject,
         isDragOver,
-        quipIndex,
         recentProjects,
         storedProjects: stored.storedProjects,
         storedProjectsLoading: stored.storedProjectsLoading,
@@ -472,11 +472,12 @@ export const useLaunchFlow = (): LaunchFlow => {
         templates,
         setView,
         setIsDragOver,
-        handleOpenGrid,
         handleOpenAllProjects,
         handleRetryStoredProjects: stored.requestRefresh,
         handleDrop,
+        handleImportDawProject,
+        handleExportDawProject,
+        handleOpenGrid,
         ...projectActions,
-        ...dawActions,
     };
 };

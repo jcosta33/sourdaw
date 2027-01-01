@@ -4,7 +4,12 @@ import {
     hasRemainingScheduledBatches,
     trackActiveSince,
 } from '../../models/AgentRun';
-import { persistAgentRunState, readAgentRunState, resetAgentRunState } from '../../stores/agentRunStore';
+import {
+    persistAgentRunState,
+    persistAgentRunStateAtomically,
+    readAgentRunState,
+    resetAgentRunState,
+} from '../../stores/agentRunStore';
 import { reduceAgentRunTransition } from '../agentRequestOrchestration/reduceAgentRunTransition';
 import { retainedRenderReceipts } from '../agentRequestOrchestration/retainedRenderReceipts';
 import { requireAdmittedAgentRun } from '../requireAdmittedAgentRun';
@@ -133,7 +138,12 @@ function releaseRetainedRenderReceiptsOnTerminalPhase(current: AgentRun, next: A
     }
 }
 
-function updateAgentRun(runId: string, updatedAt: number, update: (run: AgentRun) => AgentRun): AgentRun {
+function updateAgentRun(
+    runId: string,
+    updatedAt: number,
+    update: (run: AgentRun) => AgentRun,
+    atomic = false
+): AgentRun {
     const state = readAgentRunState();
     const index = state.runs.findIndex((run) => run.runId === runId);
     const current = state.runs[index];
@@ -145,7 +155,11 @@ function updateAgentRun(runId: string, updatedAt: number, update: (run: AgentRun
     );
     const runs = [...state.runs];
     runs[index] = next;
-    persistAgentRunState({ ...state, runs }, updatedAt);
+    if (atomic) {
+        persistAgentRunStateAtomically({ ...state, runs }, updatedAt);
+    } else {
+        persistAgentRunState({ ...state, runs }, updatedAt);
+    }
     releaseRetainedRenderReceiptsOnTerminalPhase(current, next);
     return structuredClone(next);
 }

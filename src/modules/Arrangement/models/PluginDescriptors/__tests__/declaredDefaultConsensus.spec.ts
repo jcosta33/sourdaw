@@ -590,11 +590,11 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                 unresolved: [],
             },
             // The 105-row parameter table, re-exported through
-            // `useCases/fermenterQueries/` and read by `MacroMatrixEditor`. A
-            // fourth declaration of every Fermenter default, invisible to this
+            // `useCases/fermenterQueries/` and read by the macro targets and
+            // the parameter writers. A fourth declaration of every Fermenter default, invisible to this
             // census until the scanner learned to read arrays.
             {
-                file: 'src/modules/Fermenter/models/FermenterPatch.ts',
+                file: 'src/modules/Fermenter/models/FermenterParams.ts',
                 exportName: 'FERMENTER_PARAMS',
                 shape: 'table',
                 resolved: 105,
@@ -610,8 +610,8 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
         noPatchReason:
             'Toaster has no device-level default declaration. Its four descriptor parameters (masterGain, ' +
             'reverbMix, delayMix, swing) are kit-level and live in the store the kit loader seeds; ' +
-            '`models/ToasterKit.ts` exports pad identity (`DEFAULT_PAD_NAMES`, `DEFAULT_ENGINE_TYPES`, ' +
-            '`PAD_COLORS`) and no parameter values at all.',
+            '`models/ToasterKit.ts` exports pad identity (`DEFAULT_PAD_NAMES`, `DEFAULT_ENGINE_TYPES`) and no ' +
+            'parameter values at all; the shared `PAD_COLORS` palette lives in `utils/UI/padColors.ts`.',
         noPanelReason: '',
     },
     levain: {
@@ -673,9 +673,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
             },
         ],
         noPatchReason: '',
-        noPanelReason:
-            '`CrustControlZone` declares two reset literals and both forward a prop (`defaultValue={def}`) from a ' +
-            'shared knob wrapper, so neither is a literal at the call site this scanner reads.',
+        noPanelReason: '',
     },
     bacteria: {
         moduleDir: 'src/modules/Bacteria',
@@ -963,6 +961,27 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
             'strings, so it declares no default at all.',
     },
     {
+        file: 'src/modules/Fermenter/models/FermenterFilterType.ts',
+        exportName: 'FILTER_MODEL',
+        reason:
+            'The names of the filter models to the engine’s numbers for them. Its keys are model names, not ' +
+            'parameter ids, so it declares no default.',
+    },
+    {
+        file: 'src/modules/Fermenter/models/FermenterEnvelopeShape.ts',
+        exportName: 'ENVELOPE_TIME_RANGES',
+        reason:
+            'The shortest and longest time of the attack, decay and release stages, for the envelope knobs, the ' +
+            'picture and its drag. Bounds keyed by stage name, so it declares no default.',
+    },
+    {
+        file: 'src/modules/Fermenter/models/FermenterEffectChain.ts',
+        exportName: 'FERMENTER_EFFECT_NAMES',
+        reason:
+            'The display name of each effect in the chain, for its key and its picture. Keyed by effect name and ' +
+            'valued with strings, so it declares no default.',
+    },
+    {
         file: 'src/modules/Crumbs/models/CrumbsParameterMap.ts',
         exportName: 'CRUMBS_PARAM_TARGETS',
         reason:
@@ -987,10 +1006,9 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
         reason:
             'Per-space preset overlays applied *on top of* `DEFAULT_PARAMS`, so they are presets rather than ' +
             'defaults. Note for the `damping` row below, where an earlier revision of this file counted the ' +
-            '`hall` overlay as a third vote for 0.3: it is not one. `expandSpacePreset` has a single production ' +
-            'caller — the space-tile click handler in `ProofChamberPanel` — so no overlay runs until a user ' +
-            'picks a space, and `DEFAULT_PARAMS.space` naming `hall` does not mean the hall overlay has been ' +
-            'applied.',
+            '`hall` overlay as a third vote for 0.3: it is not one. The only production write of an expanded ' +
+            'space is the Dutch Oven preset choice, so no overlay is applied until a user picks a space, and ' +
+            '`DEFAULT_PARAMS.space` naming `hall` does not mean the hall overlay has been applied.',
     },
     {
         file: 'src/modules/ProofChamber/models/ProofChamberState.ts',
@@ -1195,51 +1213,75 @@ const KNOWN_DEFAULT_DIVERGENCES: readonly DefaultDivergence[] = [];
  */
 const PANEL_FILES: readonly { readonly file: string; readonly declared?: number; readonly readable: number }[] = [
     { file: 'src/modules/Bacteria/presentations/components/BandStrip.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 1, readable: 1 },
+    // Draws every band knob from the typed knob table, so it writes no literal.
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaBandKnob.tsx', readable: 0 },
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaBandStrip.tsx', declared: 1, readable: 1 },
+    // The input and output trims.
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 2, readable: 2 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaMixKnob.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Bacteria/presentations/views/BacteriaPanel.tsx', readable: 0 },
-    { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 14, readable: 10 },
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelMorphSections.tsx', readable: 0 },
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelParts.tsx', readable: 0 },
+    { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 13, readable: 10 },
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/AdditiveSection.tsx', declared: 4, readable: 4 },
-    { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', declared: 2, readable: 2 },
-    { file: 'src/modules/Fermenter/presentations/components/EffectsSection.tsx', declared: 22, readable: 21 },
-    { file: 'src/modules/Fermenter/presentations/components/EnvelopeSection.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/FilterSection.tsx', declared: 5, readable: 5 },
-    { file: 'src/modules/Fermenter/presentations/components/FmSection.tsx', declared: 4, readable: 2 },
-    { file: 'src/modules/Fermenter/presentations/components/GranularSection.tsx', declared: 7, readable: 6 },
+    { file: 'src/modules/Crust/presentations/components/CrustDetectorSection.tsx', declared: 3, readable: 3 },
+    { file: 'src/modules/Crust/presentations/components/CrustKnob.tsx', readable: 0 },
+    { file: 'src/modules/Crust/presentations/components/CrustSaturationSection.tsx', declared: 2, readable: 2 },
+    { file: 'src/modules/Crust/presentations/components/CrustTimingSection.tsx', declared: 3, readable: 3 },
+    { file: 'src/modules/Fermenter/presentations/components/AdditiveSection.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/EffectKnobs.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/EnvelopeKnobs.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/FilterControlRow.tsx', declared: 5, readable: 5 },
+    { file: 'src/modules/Fermenter/presentations/components/FmSection.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/GranularSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/KarplusSection.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/LayerStack.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/LfoSection.tsx', declared: 3, readable: 3 },
+    { file: 'src/modules/Fermenter/presentations/components/LayerStack.tsx', declared: 2, readable: 2 },
+    { file: 'src/modules/Fermenter/presentations/components/LfoSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/MacroStrip.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/ModulationSection.tsx', declared: 3, readable: 3 },
-    { file: 'src/modules/Fermenter/presentations/components/NoiseSection.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Fermenter/presentations/components/OscillatorSection.tsx', declared: 4, readable: 4 },
-    { file: 'src/modules/Fermenter/presentations/components/UnisonSection.tsx', declared: 3, readable: 3 },
+    { file: 'src/modules/Fermenter/presentations/components/ModulationSection.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/SourceRow.tsx', declared: 8, readable: 8 },
     { file: 'src/modules/Fermenter/presentations/components/WarpSection.tsx', declared: 3, readable: 3 },
-    { file: 'src/modules/Gluten/presentations/views/GlutenPanel.tsx', declared: 25, readable: 22 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenAdvancedStrip.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenCurveColumn.tsx', declared: 3, readable: 2 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenFetControls.tsx', declared: 5, readable: 5 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenKnob.tsx', readable: 0 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenKnobRow.tsx', declared: 6, readable: 5 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenRoutingStrip.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenSidechainStrip.tsx', declared: 5, readable: 5 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenVcaControls.tsx', declared: 2, readable: 2 },
     { file: 'src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/components/MorphPanel.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/components/PerNoteEditor.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/views/GrandBoulePanelSections.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/views/GrandBouleSectionPrimitives.tsx', readable: 0 },
-    { file: 'src/modules/Grinder/presentations/views/GrinderPanel.tsx', declared: 33, readable: 25 },
+    { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderAmpSection.tsx', declared: 2, readable: 2 },
+    { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderCabSection.tsx', declared: 9, readable: 6 },
+    { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderDriveSection.tsx', readable: 0 },
+    { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderLabSection.tsx', declared: 10, readable: 10 },
+    { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderNeuralSection.tsx', declared: 2, readable: 2 },
+    { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderPanelPrimitives.tsx', readable: 0 },
+    { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderToneControls.tsx', declared: 5, readable: 5 },
     { file: 'src/modules/Levain/presentations/components/ExpressionPanel.tsx', readable: 0 },
     { file: 'src/modules/Levain/presentations/components/HumanizePanel.tsx', readable: 0 },
     { file: 'src/modules/Levain/presentations/components/LegatoTuning.tsx', readable: 0 },
+    { file: 'src/modules/Levain/presentations/components/LevainLegatoControls.tsx', readable: 0 },
     { file: 'src/modules/Levain/presentations/components/LevainMacroStrip.tsx', readable: 0 },
+    { file: 'src/modules/Levain/presentations/components/LevainMicGroup.tsx', readable: 0 },
+    { file: 'src/modules/Levain/presentations/components/LevainOutputGroup.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Levain/presentations/components/MicBlendSlider.tsx', readable: 0 },
-    { file: 'src/modules/Levain/presentations/views/LevainPanel.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Proof/presentations/components/ProofDynSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofEqSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofExciterSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofImagerSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofLimiterSection.tsx', readable: 0 },
+    { file: 'src/modules/Proof/presentations/views/ProofMacrosSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/views/ProofPanel.tsx', readable: 0 },
+    { file: 'src/modules/Proof/presentations/views/ProofSignalChainSection.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx', readable: 0 },
-    { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 17, readable: 17 },
+    { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 15, readable: 15 },
     { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Toaster/presentations/views/toaster/panelControls.tsx', readable: 0 },
-    { file: 'src/modules/Toaster/presentations/views/toaster/performanceSection.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/kitKnobs.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/padKnobs.tsx', readable: 0 },
     { file: 'src/modules/Tuner/presentations/views/TunerPanelSections.tsx', readable: 0 },
 ];
 

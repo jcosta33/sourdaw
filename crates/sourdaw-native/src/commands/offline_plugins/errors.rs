@@ -59,8 +59,7 @@ pub const OFFLINE_RENDER_CLOSED: &str = "offline-render-closed";
 
 /// Why an offline render, or a cancel of one, refused.
 ///
-/// `Display` is the text the renderer receives, byte-identical to the text it
-/// replaced (ADR 0059); `isNativeOfflineRenderCancelled.ts` matches the
+/// `Display` is the text the renderer receives; the renderer matches the
 /// [`OFFLINE_RENDER_CANCELLED`] prefix of [`Self::Cancelled`].
 #[derive(Debug)]
 pub(crate) enum OfflineRenderError {
@@ -74,6 +73,19 @@ pub(crate) enum OfflineRenderError {
     Closed,
     RenderIdInUse {
         render_id: String,
+    },
+    /// A second section pull reached a session whose worker is already
+    /// rendering one: sections are sequential.
+    SessionBusy {
+        render_id: String,
+    },
+    /// A pull named an id no retained sectioned session holds.
+    SessionUnknown {
+        render_id: String,
+    },
+    /// The retained session's dedicated render worker could not start.
+    SessionStart {
+        cause: String,
     },
     /// A state store's mutex was poisoned.
     Lock {
@@ -133,6 +145,19 @@ impl fmt::Display for OfflineRenderError {
                 f,
                 "offline-render-id-in-use: a render under id '{render_id}' is already in flight"
             ),
+            Self::SessionBusy { render_id } => write!(
+                f,
+                "offline-render-session-busy: render '{render_id}' is already rendering a section; \
+                 pull the next section after the previous one returns"
+            ),
+            Self::SessionUnknown { render_id } => write!(
+                f,
+                "offline-render-session-unknown: no sectioned render is in flight under id \
+                 '{render_id}'"
+            ),
+            Self::SessionStart { cause } => {
+                write!(f, "offline-render-session-start: {cause}")
+            }
             Self::Lock { store, cause } => write!(f, "Failed to lock {store}: {cause}"),
             Self::Cancelled { render_id, frames } => {
                 write!(f, "{OFFLINE_RENDER_CANCELLED}: render")?;

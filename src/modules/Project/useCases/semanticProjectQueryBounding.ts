@@ -1,12 +1,12 @@
 import type { SemanticProjectRevision, SemanticQueryItem } from '../models/SemanticProjectQuery';
 
 const MAX_NESTED_VALUES = 100;
-const MAX_TEXT_LENGTH = 2_048;
+export const MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH = 2_048;
 const MAX_VALUE_DEPTH = 6;
 const MAX_WARNINGS = 20;
 
 function pushWarning(warnings: string[], warning: string): void {
-    const boundedWarning = warning.slice(0, MAX_TEXT_LENGTH);
+    const boundedWarning = warning.slice(0, MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH);
     if (warnings.length >= MAX_WARNINGS || warnings.includes(boundedWarning)) {
         return;
     }
@@ -21,11 +21,11 @@ function boundedValues<TValue>(values: readonly TValue[], label: string, warning
 }
 
 function boundString(value: string, warnings: string[], path: string): string {
-    if (value.length <= MAX_TEXT_LENGTH) {
+    if (value.length <= MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH) {
         return value;
     }
     pushWarning(warnings, `${path} text was truncated.`);
-    return value.slice(0, MAX_TEXT_LENGTH);
+    return value.slice(0, MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH);
 }
 
 function boundNumber(value: number, warnings: string[], path: string): number | null {
@@ -95,9 +95,9 @@ function boundRevision(revision: SemanticProjectRevision, warnings: string[]): S
         documentIdentityEpoch: revision.documentIdentityEpoch,
         mutationEpoch: revision.mutationEpoch,
         documents: boundedValues(revision.documents, 'Automerge documents', warnings).map((document) => ({
-            docId: document.docId.slice(0, MAX_TEXT_LENGTH),
+            docId: document.docId.slice(0, MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH),
             heads: boundedValues(document.heads, `Automerge heads for ${document.docId}`, warnings).map((head) =>
-                head.slice(0, MAX_TEXT_LENGTH)
+                head.slice(0, MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH)
             ),
         })),
     };

@@ -14,6 +14,7 @@ pub use self::plugin_records::{
     EditorTeardownSignal, EnginePluginControlError, EnginePluginInstanceData, PluginInstanceData,
     PluginRegistryEntry, PluginWindowRecords,
 };
+pub(crate) use self::retirement::retain_retired_engine_plugin_in;
 #[cfg(test)]
 use self::retirement::*;
 pub(crate) use self::store_access::locked_or_poisoned;

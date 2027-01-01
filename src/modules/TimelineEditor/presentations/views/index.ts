@@ -1,6 +1,4 @@
-// TimelineEditor/presentations/views — public contract surface for the
-// arrange/timeline editing surface (mounted by Workspace's AppShell,
-// WorkspaceRouteView, and TransportBar).
+// Public contract surface for the arrange/timeline editing surface.
 export { ArrangeView } from './ArrangeView';
 export { AutomationBottomPanel } from './AutomationBottomPanel';
 export { AutomationView } from './AutomationView';

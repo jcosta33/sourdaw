@@ -1,6 +1,6 @@
 //! Pending host parameter writes: the lock-free queue, coalescing and drain order.
 
-use daw_plugin_host::HostParameterUpdate;
+use daw_plugin_host::{HostParameterOrigin, HostParameterUpdate};
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 /// Bounded pending parameter capacity, matched to ClapWrapper's process-event scratch.
@@ -17,6 +17,7 @@ pub(super) const PENDING_PARAMETER_CAPACITY: usize = 64;
 pub(super) const PENDING_PARAMETER_EMPTY: u8 = 0;
 pub(super) const PENDING_PARAMETER_WRITING: u8 = 1;
 pub(super) const PENDING_PARAMETER_READY: u8 = 2;
+pub(super) const PENDING_PARAMETER_INITIALIZING: u8 = 3;
 
 pub(super) type PendingParameterUpdate = HostParameterUpdate;
 
@@ -34,6 +35,7 @@ pub(super) struct PendingParameterSlot {
     pub(super) value_bits: AtomicU64,
     pub(super) sample_offset: AtomicU32,
     pub(super) sequence: AtomicU64,
+    origin: AtomicU8,
     pub(super) state: AtomicU8,
 }
 
@@ -44,6 +46,7 @@ impl PendingParameterSlot {
             value_bits: AtomicU64::new(0.0f64.to_bits()),
             sample_offset: AtomicU32::new(0),
             sequence: AtomicU64::new(0),
+            origin: AtomicU8::new(0),
             state: AtomicU8::new(PENDING_PARAMETER_EMPTY),
         }
     }
@@ -52,6 +55,7 @@ impl PendingParameterSlot {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct PendingParameterDrainEntry {
     update: PendingParameterUpdate,
+    origin: HostParameterOrigin,
     sequence: u64,
 }
 
@@ -90,10 +94,20 @@ impl PendingParameterQueue {
     }
 
     pub(super) fn enqueue(&self, param_id: u32, value: f64, sample_offset: u32) -> Result<(), ()> {
+        self.enqueue_with_origin(param_id, value, sample_offset, HostParameterOrigin::Live)
+    }
+
+    pub(super) fn enqueue_with_origin(
+        &self,
+        param_id: u32,
+        value: f64,
+        sample_offset: u32,
+        origin: HostParameterOrigin,
+    ) -> Result<(), ()> {
         let value_bits = value.to_bits();
         let sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
 
-        if self.coalesce(param_id, sample_offset, value_bits, sequence) {
+        if self.coalesce(param_id, sample_offset, value_bits, sequence, origin) {
             return Ok(());
         }
 
@@ -102,26 +116,27 @@ impl PendingParameterQueue {
                 .state
                 .compare_exchange(
                     PENDING_PARAMETER_EMPTY,
-                    PENDING_PARAMETER_WRITING,
+                    PENDING_PARAMETER_INITIALIZING,
                     Ordering::Acquire,
                     Ordering::Relaxed,
                 )
                 .is_ok()
             {
-                slot.param_id.store(param_id, Ordering::Relaxed);
+                slot.param_id.store(param_id, Ordering::Release);
                 slot.value_bits.store(value_bits, Ordering::Relaxed);
                 slot.sample_offset.store(sample_offset, Ordering::Relaxed);
                 slot.sequence.store(sequence, Ordering::Relaxed);
+                slot.origin.store(origin as u8, Ordering::Relaxed);
                 slot.state.store(PENDING_PARAMETER_READY, Ordering::Release);
                 return Ok(());
             }
         }
 
-        if self.coalesce(param_id, sample_offset, value_bits, sequence) {
+        if self.coalesce(param_id, sample_offset, value_bits, sequence, origin) {
             return Ok(());
         }
 
-        if self.fold_into_newest_point(param_id, sample_offset, value_bits, sequence) {
+        if self.fold_into_newest_point(param_id, sample_offset, value_bits, sequence, origin) {
             return Ok(());
         }
 
@@ -145,6 +160,7 @@ impl PendingParameterQueue {
         sample_offset: u32,
         value_bits: u64,
         sequence: u64,
+        origin: HostParameterOrigin,
     ) -> bool {
         let late_through = self.late_through.load(Ordering::Acquire);
         let newest = self
@@ -187,6 +203,7 @@ impl PendingParameterQueue {
             slot.sample_offset
                 .store(held_offset.max(new_offset), Ordering::Relaxed);
             slot.sequence.store(sequence, Ordering::Relaxed);
+            slot.origin.store(origin as u8, Ordering::Relaxed);
         }
         slot.state.store(PENDING_PARAMETER_READY, Ordering::Release);
         true
@@ -203,7 +220,14 @@ impl PendingParameterQueue {
     /// value the automation had already moved past. A write the slot subsumes
     /// still counts as queued: the parameter's pending value is at least as new
     /// as the one being folded in.
-    fn coalesce(&self, param_id: u32, sample_offset: u32, value_bits: u64, sequence: u64) -> bool {
+    fn coalesce(
+        &self,
+        param_id: u32,
+        sample_offset: u32,
+        value_bits: u64,
+        sequence: u64,
+        origin: HostParameterOrigin,
+    ) -> bool {
         let late_through = self.late_through.load(Ordering::Acquire);
         for slot in &self.slots {
             if slot.state.load(Ordering::Acquire) != PENDING_PARAMETER_READY {
@@ -214,13 +238,14 @@ impl PendingParameterQueue {
                 continue;
             }
 
-            if Self::fold_into_ready_slot(
+            if Self::fold_into_ready_slot_with_origin(
                 slot,
                 param_id,
                 sample_offset,
                 value_bits,
                 sequence,
                 late_through,
+                origin,
             ) {
                 return true;
             }
@@ -238,6 +263,7 @@ impl PendingParameterQueue {
     ///
     /// Both sides compare effective samples: a write issued before the last
     /// unserved block is late and names sample 0, whatever offset it carries.
+    #[cfg(test)]
     pub(super) fn fold_into_ready_slot(
         slot: &PendingParameterSlot,
         param_id: u32,
@@ -245,6 +271,26 @@ impl PendingParameterQueue {
         value_bits: u64,
         sequence: u64,
         late_through: u64,
+    ) -> bool {
+        Self::fold_into_ready_slot_with_origin(
+            slot,
+            param_id,
+            sample_offset,
+            value_bits,
+            sequence,
+            late_through,
+            HostParameterOrigin::Live,
+        )
+    }
+
+    fn fold_into_ready_slot_with_origin(
+        slot: &PendingParameterSlot,
+        param_id: u32,
+        sample_offset: u32,
+        value_bits: u64,
+        sequence: u64,
+        late_through: u64,
+        origin: HostParameterOrigin,
     ) -> bool {
         if !Self::claim_ready(slot) {
             return false;
@@ -266,6 +312,7 @@ impl PendingParameterQueue {
             slot.value_bits.store(value_bits, Ordering::Relaxed);
             slot.sample_offset.store(sample_offset, Ordering::Relaxed);
             slot.sequence.store(sequence, Ordering::Relaxed);
+            slot.origin.store(origin as u8, Ordering::Relaxed);
         }
         slot.state.store(PENDING_PARAMETER_READY, Ordering::Release);
         true
@@ -279,13 +326,22 @@ impl PendingParameterQueue {
     /// plugin would end on the older value. Writes issued after the snapshot
     /// keep their offsets.
     pub(super) fn drain(&self, out: &mut [PendingParameterUpdate]) -> usize {
+        let mut origins = [HostParameterOrigin::Live; PENDING_PARAMETER_CAPACITY];
+        self.drain_with_origins(out, &mut origins)
+    }
+
+    pub(super) fn drain_with_origins(
+        &self,
+        out: &mut [PendingParameterUpdate],
+        origins: &mut [HostParameterOrigin],
+    ) -> usize {
         let mut count = 0;
         let mut entries = [PendingParameterDrainEntry::default(); PENDING_PARAMETER_CAPACITY];
         let issued_before_drain = self.next_sequence.load(Ordering::Acquire).saturating_sub(1);
         let late_through = self.late_through.load(Ordering::Acquire);
 
         for slot in &self.slots {
-            if count >= out.len() {
+            if count >= out.len().min(origins.len()) {
                 break;
             }
 
@@ -312,15 +368,24 @@ impl PendingParameterQueue {
                     late_through,
                 ),
             };
+            let origin = slot_origin(slot);
             if let Some(existing) = entries[..count].iter_mut().find(|entry| {
                 entry.update.param_id == update.param_id
                     && entry.update.sample_offset == update.sample_offset
             }) {
                 if sequence > existing.sequence {
-                    *existing = PendingParameterDrainEntry { update, sequence };
+                    *existing = PendingParameterDrainEntry {
+                        update,
+                        sequence,
+                        origin,
+                    };
                 }
             } else {
-                entries[count] = PendingParameterDrainEntry { update, sequence };
+                entries[count] = PendingParameterDrainEntry {
+                    update,
+                    sequence,
+                    origin,
+                };
                 count += 1;
             }
             slot.state.store(PENDING_PARAMETER_EMPTY, Ordering::Release);
@@ -331,15 +396,114 @@ impl PendingParameterQueue {
         sort_pending_parameter_entries(&mut entries[..count]);
         for (index, entry) in entries[..count].iter().enumerate() {
             out[index] = entry.update;
+            origins[index] = entry.origin;
         }
 
         count
+    }
+
+    pub(super) fn acquire_live(
+        &self,
+        param_id: u32,
+        value: f64,
+        acquire_runtime: impl FnOnce() -> bool,
+    ) -> bool {
+        if !value.is_finite() {
+            return false;
+        }
+        let mut previous = [PENDING_PARAMETER_EMPTY; PENDING_PARAMETER_CAPACITY];
+        for (index, slot) in self.slots.iter().enumerate() {
+            let state = slot.state.load(Ordering::Acquire);
+            let claim = match state {
+                PENDING_PARAMETER_EMPTY => PENDING_PARAMETER_INITIALIZING,
+                PENDING_PARAMETER_READY => PENDING_PARAMETER_WRITING,
+                _ => {
+                    self.restore_claims(&previous, index);
+                    return false;
+                }
+            };
+            if slot
+                .state
+                .compare_exchange(state, claim, Ordering::Acquire, Ordering::Relaxed)
+                .is_err()
+            {
+                self.restore_claims(&previous, index);
+                return false;
+            }
+            previous[index] = state;
+        }
+        let claimed = previous;
+        let reusable = |index: usize| {
+            claimed[index] == PENDING_PARAMETER_EMPTY
+                || (self.slots[index].param_id.load(Ordering::Relaxed) == param_id
+                    && slot_origin(&self.slots[index]) == HostParameterOrigin::Scheduled)
+        };
+        let Some(destination) = (0..self.slots.len()).find(|&index| reusable(index)) else {
+            self.restore_claims(&previous, self.slots.len());
+            return false;
+        };
+        if !acquire_runtime() {
+            self.restore_claims(&previous, self.slots.len());
+            return false;
+        }
+        for (index, slot) in self.slots.iter().enumerate() {
+            if reusable(index) {
+                previous[index] = PENDING_PARAMETER_EMPTY;
+            }
+            if index == destination {
+                slot.param_id.store(param_id, Ordering::Release);
+                slot.value_bits.store(value.to_bits(), Ordering::Relaxed);
+                slot.sample_offset.store(0, Ordering::Relaxed);
+                slot.sequence.store(
+                    self.next_sequence.fetch_add(1, Ordering::Relaxed),
+                    Ordering::Relaxed,
+                );
+                slot.origin
+                    .store(HostParameterOrigin::Live as u8, Ordering::Relaxed);
+                previous[index] = PENDING_PARAMETER_READY;
+            }
+        }
+        self.restore_claims(&previous, self.slots.len());
+        true
+    }
+
+    fn restore_claims(&self, previous: &[u8; PENDING_PARAMETER_CAPACITY], count: usize) {
+        for (slot, state) in self.slots.iter().zip(previous).take(count) {
+            slot.state.store(*state, Ordering::Release);
+        }
     }
 
     pub(super) fn has_pending(&self) -> bool {
         self.slots
             .iter()
             .any(|slot| slot.state.load(Ordering::Acquire) != PENDING_PARAMETER_EMPTY)
+    }
+
+    /// Control-side snapshot while the caller excludes drains, clear and
+    /// control enqueues. Audio enqueues may still claim published slots, whose
+    /// IDs stay valid through `WRITING`. Late folds move writes only to earlier
+    /// slots, so a reverse traversal that misses the source still sees its
+    /// destination. The caller must complete traversal under those exclusions.
+    pub(super) fn published_parameter_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.slots.iter().rev().filter_map(|slot| {
+            if !matches!(
+                slot.state.load(Ordering::Acquire),
+                PENDING_PARAMETER_READY | PENDING_PARAMETER_WRITING
+            ) {
+                return None;
+            }
+
+            // Seeing a reused slot's new ID acquires its INITIALIZING claim
+            // too, so the following state read cannot accept its old READY.
+            let param_id = slot.param_id.load(Ordering::Acquire);
+            if matches!(
+                slot.state.load(Ordering::Acquire),
+                PENDING_PARAMETER_READY | PENDING_PARAMETER_WRITING
+            ) {
+                return Some(param_id);
+            }
+            None
+        })
     }
 
     /// Move every pending write to the head of whichever block delivers it.
@@ -404,6 +568,8 @@ impl PendingParameterQueue {
                         .store(other.value_bits.load(Ordering::Relaxed), Ordering::Relaxed);
                     slot.sequence
                         .store(other.sequence.load(Ordering::Relaxed), Ordering::Relaxed);
+                    slot.origin
+                        .store(other.origin.load(Ordering::Relaxed), Ordering::Relaxed);
                 }
                 other
                     .state
@@ -429,9 +595,9 @@ impl PendingParameterQueue {
     /// Drop every write this queue holds, leaving any slot mid-publish to the
     /// producer that owns it.
     ///
-    /// A slot in `WRITING` belongs to whoever won the CAS into it, and storing
-    /// `EMPTY` over one hands its address to the next producer while its owner
-    /// is still writing the value: the owner's later store of the value lands
+    /// A slot in `INITIALIZING` or `WRITING` belongs to whoever won the CAS into
+    /// it, and storing `EMPTY` over one hands its address to the next producer
+    /// while its owner is still writing the value: the owner's later store lands
     /// on the id the new producer just put there, and the plugin is handed one
     /// parameter carrying another's value. Two producers reach this queue, one
     /// of them the audio thread, so the overlap is real rather than
@@ -470,5 +636,13 @@ fn sort_pending_parameter_entries(entries: &mut [PendingParameterDrainEntry]) {
             cursor -= 1;
         }
         entries[cursor] = entry;
+    }
+}
+
+fn slot_origin(slot: &PendingParameterSlot) -> HostParameterOrigin {
+    if slot.origin.load(Ordering::Relaxed) == HostParameterOrigin::Scheduled as u8 {
+        HostParameterOrigin::Scheduled
+    } else {
+        HostParameterOrigin::Live
     }
 }

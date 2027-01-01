@@ -1,23 +1,13 @@
-/**
- * Drum pattern generation algorithm.
- * Accepts an optional seed for deterministic, reproducible output.
- */
+/** Deterministic generation: the same seed reproduces the same output. */
 
 import { createSeededRandom, generateSeed } from '#/utils/SeededRandom/SeededRandom';
 
-// See `AiGeneration/models/GenerationStyles.ts` for the canonical
-// AiGeneration style unions.
 import type { DrumPatternStyle } from '../../models/GenerationStyles';
 
 /**
  * Runtime roster of every {@link DrumPatternStyle} the algorithm handles —
- * the single source the handler layer derives `VALID_DRUM_STYLES` from, so a
- * style can never be advertised as valid without a matching `switch` arm.
- *
- * The two `satisfies`-style guards below make this list and the
- * `DrumPatternStyle` union fail the type-check the moment they drift: the
- * `satisfies` clause rejects any member not in the union, and
- * `assertCoversUnion` rejects any union member missing from the list.
+ * the source the handler layer derives `VALID_DRUM_STYLES` from, so a style
+ * can never be advertised as valid without a matching `switch` arm.
  */
 export const DRUM_PATTERN_STYLES = [
     'four-on-floor',

@@ -7,13 +7,13 @@ import { wasmArtifacts } from '../wasm-artifacts';
 import { workspaceDependencyNames, workspaceManifestFingerprintInput } from '../workspaceManifestFingerprint';
 
 /**
- * #3473: the WASM crate closure hash used to hash the raw bytes of the
- * workspace-root `Cargo.toml`, so an unrelated `[workspace].members` edit — a
- * new crate, a comment, reflowed whitespace — moved every wasm package's
- * recorded hash for no byte change in any cdylib. These specs pin the
- * canonical rendering (`workspaceManifestFingerprintInput`) and the
- * used-dependency scan (`workspaceDependencyNames`) it depends on, and the
- * revision closure hash itself.
+ * The WASM crate closure hash used to hash the raw bytes of the workspace-root
+ * Cargo manifest, so an unrelated `[workspace].members` edit — a new crate, a
+ * comment, reflowed whitespace — moved every wasm package's recorded hash for
+ * no byte change in any cdylib. These specs pin the canonical rendering
+ * (`workspaceManifestFingerprintInput`) and the used-dependency scan
+ * (`workspaceDependencyNames`) it depends on, and the revision closure hash
+ * itself.
  */
 
 const baseManifest = `[workspace]
@@ -279,7 +279,7 @@ never closed
 
         const rendered = workspaceManifestFingerprintInput(rootManifest, new Set(['windows']));
 
-        // Pinned from the pre-change implementation: any drift moves every wasm package hash.
+        // Any drift moves every wasm package hash.
         expect(createHash('sha256').update(rendered).digest('hex')).toBe(
             'ee4051abae18785c645356c92957fd78e011b0fbc033d12b8b3044127f0490ef'
         );

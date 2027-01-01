@@ -17,6 +17,7 @@ import { resolveTakeMedia } from '../resolveTakeMedia';
 import { withMediaOffsetBeats } from '../withMediaOffsetBeats';
 
 import { resolveCompBaseGapWindow } from './resolveCompBaseGapWindow';
+import { resolveEffectiveCompRegions } from './resolveEffectiveCompRegions';
 
 function selectedAudioSource(
     region: TakeLaneStoreState['lanes'][number]['activeCompRegions'][number],
@@ -176,24 +177,24 @@ export function resolveCompingProgramme(
 ): ResolvedClip[] {
     const { clips, window } = normalizeCompingInput(input);
     const lane = laneState?.lanes.find((candidate) => candidate.trackId === trackId);
-    if (!lane || (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
+    if (!lane) {
+        return projectOrdinaryClips(clips, window);
+    }
+    const effectiveRegions = resolveEffectiveCompRegions(lane, clips);
+    if (effectiveRegions.length === 0 && !lane.baseGapAudioSources?.length) {
         return projectOrdinaryClips(clips, window);
     }
 
     const resolved: ResolvedClip[] = [];
 
-    for (const region of lane.activeCompRegions) {
+    for (const region of effectiveRegions) {
         const fragment = resolveSelectedTakeRegion(region, lane, clips, timeline);
         if (fragment) {
             resolved.push(fragment);
         }
     }
 
-    // §79.2 — setCompRegion.ts is the only writer and already sorts on
-    // insert, so activeCompRegions is always already sorted. Use the
-    // array directly instead of allocating a fresh \`[...x].sort(...)\`
-    // copy on every comping resolution call.
-    const sortedRegions = lane.activeCompRegions;
+    const sortedRegions = effectiveRegions;
 
     for (const clip of clips) {
         for (const gap of compBaseGapWindows(clip, sortedRegions)) {

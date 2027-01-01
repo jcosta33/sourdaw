@@ -30,6 +30,7 @@ vi.mock('#/modules/ElasticAudio/useCases', async (importOriginal) => {
 async function loadFreshModules() {
     vi.resetModules();
     const [
+        aiRuntimePorts,
         arrangement,
         browserAi,
         collaboration,
@@ -44,6 +45,7 @@ async function loadFreshModules() {
         midiStores,
         onboarding,
         project,
+        projectPorts,
         sampleLibrary,
         sampleLibraryStores,
         app,
@@ -51,6 +53,7 @@ async function loadFreshModules() {
         transport,
         transportPorts,
     ] = await Promise.all([
+        import('#/modules/AiRuntime/ports'),
         import('#/modules/Arrangement/useCases'),
         import('#/modules/BrowserAi/useCases'),
         import('#/modules/Collaboration/useCases'),
@@ -65,6 +68,7 @@ async function loadFreshModules() {
         import('#/modules/MIDI/stores'),
         import('#/modules/Onboarding/useCases'),
         import('#/modules/Project/useCases'),
+        import('#/modules/Project/ports'),
         import('#/modules/SampleLibrary/useCases'),
         import('#/modules/SampleLibrary/stores'),
         import('../registerSupportingServicePorts'),
@@ -73,6 +77,7 @@ async function loadFreshModules() {
         import('#/modules/Transport/ports'),
     ]);
     return {
+        aiRuntimePorts,
         sessionLauncherStores,
         transport,
         transportPorts,
@@ -90,6 +95,7 @@ async function loadFreshModules() {
         midiStores,
         onboarding,
         project,
+        projectPorts,
         sampleLibrary,
         sampleLibraryStores,
         app,
@@ -125,7 +131,22 @@ describe('registerSupportingServicePorts before registration', () => {
             ['tourCaller', () => commandInterface.onboardingTourLauncher.read('tourCaller')],
             ['discoveryCaller', () => project.sampleDiscoverySource.read('discoveryCaller')],
             ['captureCaller', () => modules.transportPorts.loopStationCapturePort.read('captureCaller')],
+            ['loopSlotsCaller', () => modules.projectPorts.committedLoopSlotsPort.read('loopSlotsCaller')],
+            ['labelsCaller', () => modules.aiRuntimePorts.commandPaletteLabelsPort.read('labelsCaller')],
         ];
+
+        expect(() => modules.projectPorts.yeastScalarReadPort.read('device')).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.read('device')).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.parsePattern([])).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 0)).toThrow(
+            'registerSupportingServicePorts()'
+        );
 
         for (const [caller, read] of reads) {
             expect(read).toThrow(
@@ -140,6 +161,14 @@ describe('registerSupportingServicePorts before registration', () => {
 describe('registerSupportingServicePorts after registration', () => {
     beforeEach(() => {
         modules.app.registerSupportingServicePorts();
+    });
+
+    it('registers the Yeast scalar reader', () => {
+        expect(modules.projectPorts.yeastScalarReadPort.read('missing')).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.read('missing')).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.parsePattern([])).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 0)).toBe(true);
+        expect(modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 101)).toBe(false);
     });
 
     it('registers Arrangement operations and the active root witness for Knead', () => {
@@ -257,6 +286,47 @@ describe('registerSupportingServicePorts after registration', () => {
         });
 
         expect(transport.seekWouldInterruptCapture()).toBe(true);
+    });
+
+    it("reads and hears SessionLauncher's own committed loop slots for Project", () => {
+        const { sessionLauncherStores, projectPorts } = modules;
+        const slots = projectPorts.committedLoopSlotsPort.read('spec');
+        const committed = {
+            slots: [
+                {
+                    id: 'loop-1',
+                    trackId: 't1',
+                    row: 0,
+                    column: 0,
+                    lengthBeats: 4,
+                    audioBufferId: 'loop-buffer',
+                    layers: [],
+                    volume: 1,
+                    quantize: true,
+                    fadeBeats: 0,
+                },
+            ],
+        };
+        const listener = vi.fn();
+
+        const unsubscribe = slots.subscribe(listener);
+        sessionLauncherStores.committedLoopStationStore.set(committed);
+
+        expect(slots.readSlots()).toEqual(committed.slots);
+        expect(listener).toHaveBeenCalled();
+
+        unsubscribe();
+        listener.mockClear();
+        sessionLauncherStores.committedLoopStationStore.set({ slots: [] });
+
+        expect(slots.readSlots()).toEqual([]);
+        expect(listener).not.toHaveBeenCalled();
+    });
+
+    it("names the palette controls to AiRuntime with CommandInterface's own labels", () => {
+        const { aiRuntimePorts, commandInterface } = modules;
+
+        expect(aiRuntimePorts.commandPaletteLabelsPort.read('spec')).toBe(commandInterface.COMMAND_PALETTE_LABELS);
     });
 
     it("starts Onboarding's own tour from the palette", () => {

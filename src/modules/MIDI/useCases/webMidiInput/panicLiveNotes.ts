@@ -36,12 +36,12 @@ type PanicLiveNotesInput = {
 
 /**
  * Release every voice the live MIDI input is holding and tell downstream
- * hardware to do the same (audit MD-6).
+ * hardware to do the same.
  *
  * This is the live half of a panic: the notes this app knows are held, plus the
  * channel-mode broadcast for the ones it does not. It is invoked both by the
  * user-facing panic and by an incoming All Sound Off / All Notes Off from the
- * controller itself, which had no effect at all before.
+ * controller itself.
  */
 export const panicLiveNotes = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
@@ -118,7 +118,7 @@ function silenceWebAudioGrandBoule(engine: TrackStripEngine, trackId: string, de
  * All Sound Off kills the voices; Reset All Controllers lifts the pedals that
  * made the kill necessary, and discharges the renderer's memory of them on the
  * way through, so the body built for the next play does not come up standing on
- * a pedal this panic just raised (`liveMidiControlLatch.ts`).
+ * a pedal this panic just raised.
  *
  * Sent regardless of whether a session holds the device: the latch must
  * discharge even while stopped, when a topology teardown has already left

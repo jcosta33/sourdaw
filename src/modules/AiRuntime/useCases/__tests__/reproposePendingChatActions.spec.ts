@@ -58,7 +58,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     refreshVersionedCommandBatchForApproval: mocks.refresh,
 }));
 
-vi.mock('../../stores/chatStore', () => ({
+vi.mock('../../stores/chatStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../stores/chatStore')>()),
     appendChatMessage: mocks.appendChatMessage,
     removeChatMessage: mocks.removeChatMessage,
     updateChatMessage: mocks.updateChatMessage,
@@ -350,19 +351,16 @@ describe('reproposePendingChatActions', () => {
         expectOnlyRefusalLine('The run this proposal belongs to is no longer recorded.');
     });
 
-    // Red when a proposal holding prepared stems is replaced: retiring it discards the lease whose
-    // release frees the very audio buffers and staged asset leases the replacement still names.
-    it('refuses a proposal holding prepared stem resources before any write', async () => {
+    it('keeps the original when the prepared stem replacement is refused', async () => {
         propose('confirmation-stems', [stemImportAction()]);
+        mocks.persistConfirmation.mockReturnValueOnce(null);
 
         await expect(reproposePendingChatActions({ confirmationId: 'confirmation-stems' })).resolves.toEqual({
             status: 'rejected',
-            reason: 'This proposal holds prepared stem resources. Cancel it and ask again to re-prepare them.',
+            reason: 'This proposal or its prepared stem resources are no longer available for re-preview.',
         });
-        expectOnlyRefusalLine(
-            'This proposal holds prepared stem resources. Cancel it and ask again to re-prepare them.'
-        );
-        expect(mocks.persistConfirmation).not.toHaveBeenCalled();
+        expect(mocks.persistConfirmation).toHaveBeenCalledOnce();
+        expect(mocks.removeChatMessage).toHaveBeenCalledOnce();
         expect(mocks.settleBestEffort).not.toHaveBeenCalled();
         expect(getPendingActionConfirmation('confirmation-stems')).toMatchObject({
             status: 'proposed',

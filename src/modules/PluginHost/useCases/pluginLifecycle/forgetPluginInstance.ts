@@ -26,9 +26,12 @@ import {
     loadedExternalInstancePortableIds,
     loadedExternalInstances,
 } from './loadedExternalInstances';
+import { pluginGuiShownWindowLabels } from './pluginGuiState';
+import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 
 export function forgetPluginInstance(instanceId: string): void {
+    setExternalPluginEditorTouchActivation(instanceId, undefined);
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     loadedExternalInstances.delete(instanceId);
     loadedExternalInstancePluginIds.delete(instanceId);
@@ -56,6 +59,7 @@ export function forgetPluginInstance(instanceId: string): void {
     });
     // Unloading destroys the editor window without the OS reporting a close, so
     // nothing else will ever retract an `isOpen` left standing here.
+    pluginGuiShownWindowLabels.delete(instanceId);
     pluginGuiStore.update((state) => {
         const byInstanceId = { ...(state ?? defaultPluginGuiState).byInstanceId };
         delete byInstanceId[instanceId];

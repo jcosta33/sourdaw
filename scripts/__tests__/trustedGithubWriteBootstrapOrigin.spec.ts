@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
 import {
     GITHUB_ORIGIN_URL,
     type OriginFetchSpawn,
-    defaultPort,
     fetchOriginMain,
     resolveTrustedExecutable,
     verifiedObjectReader,
@@ -338,8 +337,9 @@ describe('verifiedObjectReader', () => {
             expect(() => verifiedObjectReader(root, gitPath)(commit, 'scripts/closure.ts')).toThrow(
                 `blob object ${blob} hashes to`
             );
-            const port = defaultPort({ primaryRoot: root, commonDir: join(root, '.git'), gitPath, ghPath: gitPath });
-            expect(() => port.readOriginSource(commit, 'scripts/closure.ts')).toThrow(`blob object ${blob} hashes to`);
+            expect(() => verifiedObjectReader(root, gitPath)(commit, 'scripts/closure.ts')).toThrow(
+                `blob object ${blob} hashes to`
+            );
         } finally {
             rmSync(root, { recursive: true, force: true });
         }

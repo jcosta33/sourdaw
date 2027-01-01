@@ -261,6 +261,11 @@ pub(in crate::vst3_wrapper::tests) unsafe fn component_set_state(
     state: &FakeState,
     stream: *mut IBStream,
 ) -> tresult {
+    state
+        .state_calls
+        .lock()
+        .expect("state calls")
+        .push(StateCall::Component);
     if state.refuses_set_state.load(Ordering::Acquire) {
         return kResultFalse;
     }
@@ -402,7 +407,7 @@ pub(in crate::vst3_wrapper::tests) unsafe fn carries_value(
 /// `process` requires of the host: nothing else accesses it during the call;
 /// its `inputs`/`outputs` hold `numInputs`/`numOutputs` buses, each with
 /// `numChannels` channel pointers of `numSamples` floats; `processContext`,
-/// `inputParameterChanges` and `inputEvents` are null or live.
+/// `inputParameterChanges`, `inputEvents` and `outputEvents` are null or live.
 pub(in crate::vst3_wrapper::tests) unsafe fn fake_process(
     state: &FakeState,
     data: *mut ProcessData,
@@ -417,6 +422,53 @@ pub(in crate::vst3_wrapper::tests) unsafe fn fake_process(
     state
         .block_process_mode
         .store(process_mode, Ordering::Release);
+    let notes = state.output_notes.lock().expect("output notes mutex");
+    if !notes.is_empty() {
+        let mut results = state.output_note_results.lock().expect("output results");
+        results.clear();
+        // SAFETY: `data` points to the host's live process data for this call.
+        let output_events = unsafe { (*data).outputEvents };
+        // SAFETY: the output list is null or live for this call.
+        let events = unsafe { ComRef::from_raw(output_events) };
+        for note in notes.iter() {
+            // SAFETY: the ABI event is plain C data with valid zeroed fields.
+            let mut event: Event = unsafe { std::mem::zeroed() };
+            event.sampleOffset = note.frame_offset as int32;
+            let velocity = f32::from(note.velocity) / 127.0;
+            if note.is_note_on {
+                event.r#type = EventTypes_::kNoteOnEvent as u16;
+                event.__field0 = Event__type0 {
+                    noteOn: NoteOnEvent {
+                        channel: note.channel,
+                        pitch: i16::from(note.note),
+                        tuning: 0.0,
+                        velocity,
+                        length: 0,
+                        noteId: -1,
+                    },
+                };
+            } else {
+                event.r#type = EventTypes_::kNoteOffEvent as u16;
+                event.__field0 = Event__type0 {
+                    noteOff: NoteOffEvent {
+                        channel: note.channel,
+                        pitch: i16::from(note.note),
+                        velocity,
+                        noteId: -1,
+                        tuning: 0.0,
+                    },
+                };
+            }
+            let result = match events.as_ref() {
+                // SAFETY: the list and the event are live for this call.
+                Some(events) => unsafe { events.addEvent(&mut event) },
+                None => kInvalidArgument,
+            };
+            results.push(result);
+        }
+    }
+    drop(notes);
+
     let poison = *state.fails_on_value.lock().expect("poison");
     // SAFETY: `data` is non-null (checked above) and live for the call.
     let parameters = unsafe { (*data).inputParameterChanges };

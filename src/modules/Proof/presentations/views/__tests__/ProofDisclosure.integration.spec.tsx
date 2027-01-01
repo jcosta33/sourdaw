@@ -64,7 +64,6 @@ import { unregisterProofDevice } from '../../../useCases/proofParamBridge/unregi
 import { PROOF_PRESETS } from '../../../useCases/proofPresets';
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
 import { selectProofPatch } from '../../../useCases/selectProofPatch';
-import { setProofPanelUiLevel } from '../../../useCases/setProofPanelUiLevel';
 import { ProofPanel } from '../ProofPanel';
 
 const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn() }));
@@ -253,6 +252,116 @@ describe('Proof cumulative disclosure in project truth', () => {
         clearUndoHistory();
         sessionStorage.removeItem(SESSION_KEY);
         configureAutomergeStoragePort(null);
+    });
+
+    it('replays a limiter lookahead keyboard edit through project history', async () => {
+        seedProofParameters({ lim_lookahead: 5 });
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Limiter');
+        const lookahead = screen.getByRole('slider', { name: 'Limiter lookahead' });
+        const before = captureUndoHistory();
+
+        fireEvent.keyDown(lookahead, { key: 'End' });
+        await waitFor(() => expect(documentParameter('a', 'lim_lookahead')).toBe(10));
+        expect(captureUndoHistory().past).toHaveLength(before.past.length + 1);
+
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(5);
+        expect(projectParameter('a', 'lim_lookahead')).toBe(5);
+        expect(lookahead).toHaveAttribute('aria-valuenow', '5');
+
+        await act(() => redo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(10);
+        expect(projectParameter('a', 'lim_lookahead')).toBe(10);
+        expect(lookahead).toHaveAttribute('aria-valuenow', '10');
+    });
+
+    it('commits one lookahead drag and cancels a later preview without history', async () => {
+        seedProofParameters({ lim_lookahead: 5, lim_ceiling: -1 });
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Limiter');
+        const lookahead = screen.getByRole('slider', { name: 'Limiter lookahead' });
+        const before = captureUndoHistory();
+
+        beginCeilingDrag(lookahead);
+        fireEvent.pointerMove(lookahead, { pointerId: 1, clientY: 70 });
+        const preview = Number(lookahead.getAttribute('aria-valuenow'));
+        expect(preview).toBeGreaterThan(5);
+        expect(documentParameter('a', 'lim_lookahead')).toBe(5);
+        expect(captureUndoHistory()).toEqual(before);
+        fireEvent.pointerUp(lookahead, { pointerId: 1 });
+        await waitFor(() => expect(documentParameter('a', 'lim_lookahead')).toBe(preview));
+        expect(projectParameter('a', 'lim_lookahead')).toBe(preview);
+        expect(captureUndoHistory().past).toHaveLength(before.past.length + 1);
+
+        beginCeilingDrag(lookahead);
+        fireEvent.pointerMove(lookahead, { pointerId: 1, clientY: 70 });
+        expect(Number(lookahead.getAttribute('aria-valuenow'))).toBeGreaterThan(preview);
+        fireEvent.pointerCancel(lookahead, { pointerId: 1 });
+        fireEvent.pointerUp(lookahead, { pointerId: 1 });
+        expect(lookahead).toHaveAttribute('aria-valuenow', String(preview));
+        expect(documentParameter('a', 'lim_lookahead')).toBe(preview);
+        expect(captureUndoHistory().past).toHaveLength(before.past.length + 1);
+
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(5);
+        await act(() => redo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(preview);
+    });
+
+    it('settles a lookahead edit before a subsequent ceiling edit', async () => {
+        seedProofParameters({ lim_lookahead: 5, lim_ceiling: -1 });
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Limiter');
+        const lookahead = screen.getByRole('slider', { name: 'Limiter lookahead' });
+        const ceiling = screen.getByRole('slider', { name: 'Limiter ceiling' });
+        const before = captureUndoHistory();
+
+        fireEvent.keyDown(lookahead, { key: 'End' });
+        fireEvent.keyDown(ceiling, { key: 'ArrowUp' });
+        await waitFor(() => expect(captureUndoHistory().past).toHaveLength(before.past.length + 2));
+        expect(documentParameter('a', 'lim_lookahead')).toBe(10);
+        expect(documentParameter('a', 'lim_ceiling')).toBeCloseTo(-0.9);
+
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_ceiling')).toBe(-1);
+        expect(documentParameter('a', 'lim_lookahead')).toBe(10);
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(5);
+    });
+
+    it('carries a held lookahead preview into the first bridge and restores a sparse row on Undo', async () => {
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Limiter');
+        const lookahead = screen.getByRole('slider', { name: 'Limiter lookahead' });
+        const before = captureUndoHistory();
+
+        beginCeilingDrag(lookahead);
+        fireEvent.pointerMove(lookahead, { pointerId: 1, clientY: 70 });
+        const preview = Number(lookahead.getAttribute('aria-valuenow'));
+        expect(preview).toBeGreaterThan(5);
+        const previewWrite = audioEngine.updateDeviceParam.mock.calls.at(-1);
+        expect(previewWrite).toEqual(['track', 'a', 'lim_lookahead', preview, expect.any(Symbol)]);
+
+        audioEngine.updateDeviceParam.mockClear();
+        act(() => {
+            registerProofDevice({ deviceId: 'a', bridge: { reorderModules: vi.fn(), resetIntegrated: vi.fn() } });
+            syncFullPatch('a');
+        });
+        expect(audioEngine.updateDeviceParam.mock.calls).toContainEqual(previewWrite);
+        expect(documentParameter('a', 'lim_lookahead')).toBeUndefined();
+        expect(captureUndoHistory()).toEqual(before);
+
+        fireEvent.pointerUp(lookahead, { pointerId: 1 });
+        await waitFor(() => expect(documentParameter('a', 'lim_lookahead')).toBe(preview));
+        expect(captureUndoHistory().past).toHaveLength(before.past.length + 1);
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_lookahead')).toBeUndefined();
+        expect(projectParameter('a', 'lim_lookahead')).toBeUndefined();
+        expect(lookahead).toHaveAttribute('aria-valuenow', '5');
+        await act(() => redo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(preview);
+        expect(lookahead).toHaveAttribute('aria-valuenow', String(preview));
     });
 
     it.each([
@@ -695,7 +804,12 @@ describe('Proof cumulative disclosure in project truth', () => {
             expect(getProofState('a').patch).toBe(patch);
             expect(captureUndoHistory()).toEqual(history);
         }
-        await act(() => setProofPanelUiLevel('a', 4));
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'a', state: { version: 1, data: { disclosureTier: 'route' } } },
+            });
+        });
         expect(getProofState('a').uiLevel).toBe(4);
         await act(() =>
             executeUserAppAction({

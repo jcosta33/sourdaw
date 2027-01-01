@@ -1,6 +1,6 @@
 # State management
 
-This document explains our approach to client-side state management for UI and domain state. For server state, use TanStack Query (installed and wired via `src/app/queryClient.ts`; no call sites yet — treat this as the adopted direction, not current usage). For cross-domain UI updates, use [domain events](./04-events.md).
+This document explains our approach to client-side state management for UI and domain state. For server state and other fetched data, use TanStack Query, installed and wired via `src/app/queryClient.ts` and mounted by `QueryClientProvider` in `src/app/App.tsx`. The current query reads the user's Fermenter patches (`loadUserPatches` in `src/modules/Fermenter/presentations/views/useFermenterUserPatches.ts`); saving a patch invalidates that query key. Treat wider adoption as gradual. For cross-domain UI updates, use [domain events](./04-events.md).
 
 ---
 
@@ -90,7 +90,7 @@ export const useWorkspacePreferences = (): WorkspacePreferences => {
 
 Pass a storage adapter into `createStore` when persistence is required (see `#/infra/store/storage/*`). Prefer project patterns already used by WorkspaceShell/Arrangement stores over ad-hoc `localStorage` access.
 
-Persisted blobs must hydrate through a validator: pass `createStore({ sanitize })` so a stored value is re-validated on load and rewritten if it has drifted. The dangerous case is a **present-but-invalid** blob, not a missing one -- an empty store simply seeds `initialData`, but a blob whose shape no longer matches the current schema will hydrate straight into live state unless `sanitize` narrows or discards it first.
+Persisted blobs must hydrate through a validator: pass `createStore({ sanitize })` so a stored value is re-validated on load. Ordinary local adapters rewrite the backing value when the sanitized result differs. Shared document stores only project the sanitized result to their read view and intentionally leave the stored content intact rather than deleting it, so a validator that cannot recognize a row cannot destroy it for peers. Versioned local stores can opt into that same preserve-source projection. The dangerous case is a **present-but-invalid** blob, not a missing one -- an empty store simply seeds `initialData`, but a blob whose shape no longer matches the current schema will hydrate straight into live state unless `sanitize` narrows or discards it first.
 
 ### 4. Update the store through the owning write path
 
@@ -146,4 +146,4 @@ export const PanelHeader = ({ title }: { title: string }): ReactElement => {
 
 ## Async and server state
 
-Use TanStack Query for fetched data with loading, caching, invalidation, or refetch semantics (once adoption begins — no call sites exist yet). Sourdaw does not have a `ReadonlyStore` API; do not invent one or put server data in a vanilla store.
+Use TanStack Query for fetched data with loading, caching, invalidation, or refetch semantics. The current call site reads the user's Fermenter patches and invalidates the query when the patch-save flow succeeds. Sourdaw's store read contract is `ReadableStore<TData>` from `#/infra/store/types`, which `useStore` accepts; use that contract instead of inventing a `ReadonlyStore` type or putting server data in a vanilla store.

@@ -7,9 +7,8 @@ import { buildTrackGainAutomationRangeLane } from '../buildTrackGainAutomationRa
 /**
  * The lane this service returns carries its own range, and that range is the
  * one `paintDrawPoint` clamps to and the one the lane's Y axis is drawn
- * against. Nothing else observed it: `handleAutomateTrackGainRange.spec.ts`
- * asserts the point *values* and never the lane's `minValue`/`maxValue`, so
- * this file is what makes a ceiling regression here fail.
+ * against. Nothing else observes it, so this file is what makes a ceiling
+ * regression here fail.
  */
 describe('buildTrackGainAutomationRangeLane', () => {
     function build(overrides: Partial<Parameters<typeof buildTrackGainAutomationRangeLane>[0]> = {}) {

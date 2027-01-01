@@ -69,7 +69,6 @@ import {
     failedAgentAcceptanceThresholds,
     scoreAgentAcceptanceCase,
 } from '../services/agentAcceptanceScorer';
-import { formatAnswerNumber, quoteSourceData } from '../services/answerSourceFormat';
 import { clearAiHistory } from '../stores/aiActionHistoryStore';
 import { chatStore } from '../stores/chatStore';
 import {
@@ -138,9 +137,7 @@ const runtimeMocks = vi.hoisted(() => ({
     renderOfflineInput: vi.fn<typeof import('#/modules/AudioEngine/useCases').renderOfflineInput>(),
     renderTrackSubgraphOffline: vi.fn<typeof import('#/modules/AudioEngine/useCases').renderTrackSubgraphOffline>(),
     resolveToasterPadBinding: vi.fn(() => null),
-    retainAgentMeasurementRenders: vi.fn<
-        typeof import('#/modules/AudioRendering/useCases').retainAgentMeasurementRenders
-    >(() => []),
+    retainAgentAuditionPair: vi.fn<typeof import('#/modules/AudioRendering/useCases').retainAgentAuditionPair>(),
     setTrackGain: vi.fn(),
     setTrackMute: vi.fn(),
     setTrackPan: vi.fn(),
@@ -250,7 +247,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/AudioRendering/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioRendering/useCases')>()),
-    retainAgentMeasurementRenders: runtimeMocks.retainAgentMeasurementRenders,
+    retainAgentAuditionPair: runtimeMocks.retainAgentAuditionPair,
 }));
 
 vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
@@ -4696,6 +4693,20 @@ function textStatesValue(text: string, value: Fact): boolean {
     const wordAfter = typeof value === 'number' ? '(?![\\p{L}\\p{N}_/])' : '(?![\\p{L}\\p{N}_])';
     const decimalAfter = '(?![.,]\\p{N})';
     return new RegExp(`${wordBefore}${decimalBefore}${escaped}${wordAfter}${decimalAfter}`, 'u').test(text);
+}
+
+/** Names are attributed data, including digits, units and Markdown metacharacters. */
+function quoteSourceData(value: string): string {
+    return `“${value.replaceAll(/[\\`*_{}[\]()<>!#|~]/g, '\\$&').replaceAll(/[\r\n]/g, ' ')}”`;
+}
+
+/** Answer figures round to two decimals; negative zero reads as 0. */
+function formatAnswerNumber(value: number): string {
+    if (!Number.isFinite(value)) {
+        return 'unavailable';
+    }
+    const rounded = Math.round(value * 100) / 100;
+    return String(Object.is(rounded, -0) ? 0 : rounded);
 }
 
 /**

@@ -66,6 +66,35 @@ describe('onPluginParameterEvents', () => {
         ]);
     });
 
+    it('preserves native activation and editor loss provenance through the preload boundary', async () => {
+        const { push, received } = await subscribed();
+        const payload = {
+            instance_id: 'inst-1',
+            generation: 55,
+            events: [
+                { param_id: 4, kind: 'gesture_begin', editor: true },
+                { param_id: 4, kind: 'value', editor: true, value: 0.7 },
+                { param_id: 4, kind: 'gesture_end', cancelled: true },
+            ],
+        };
+        push({ payload });
+        expect(received).toEqual([payload]);
+        push({ payload: { ...payload, generation: Number.MAX_SAFE_INTEGER + 1 } });
+        push({ payload: { ...payload, events: [{ param_id: 4, kind: 'gesture_begin', editor: 'true' }] } });
+        expect(received).toHaveLength(1);
+    });
+
+    it.each([
+        { param_id: 4, kind: 'gesture_begin', editor: false },
+        { param_id: 4, kind: 'gesture_end', cancelled: false },
+        { param_id: 4, kind: 'gesture_begin', cancelled: true },
+        { param_id: 4, kind: 'value', value: 0.7, cancelled: true },
+    ])('refuses malformed provenance on $kind', async (event) => {
+        const { push, received } = await subscribed();
+        push({ payload: { instance_id: 'inst-1', generation: 55, events: [event] } });
+        expect(received).toEqual([]);
+    });
+
     /// A `value` with no number is not a reading. Admitting one would publish
     /// `undefined` as a control position and blank the knob the user is watching.
     it('refuses a value event carrying no number', async () => {

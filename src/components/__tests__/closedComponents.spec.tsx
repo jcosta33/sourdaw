@@ -5,16 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { type ClosedProps } from '../closedProps';
 import { DawBlockedState } from '../daw/DawBlockedState';
 import { DawCompactCheckbox } from '../daw/DawCompactCheckbox';
-import { DawEffectDisclosure } from '../daw/DawEffectDisclosure';
 import { DawEmptyState } from '../daw/DawEmptyState';
 import { DawGridHeaderCell } from '../daw/DawGridHeaderCell';
-import { DawHierarchyRow } from '../daw/DawHierarchyRow';
 import { DawMenuInlineEditor } from '../daw/DawMenuInlineEditor';
 import { DawMenuDisabledRow } from '../daw/DawMenuParts';
-import { DawMetricCluster } from '../daw/DawMetricCluster';
 import { DawMiniSectionHeader } from '../daw/DawMiniSectionHeader';
-import { DawPluginMetricStrip } from '../daw/DawPluginMetricStrip';
-import { DawPluginRail } from '../daw/DawPluginRail';
 import { DawPluginReadoutList } from '../daw/DawPluginReadoutList';
 import { DawTransportCluster } from '../daw/DawTransportCluster';
 import { Fader } from '../daw/Fader';
@@ -63,10 +58,6 @@ function exerciseStylingRefusals(): void {
     void ('p-4' satisfies ComponentProps<typeof DawCompactCheckbox>['className']);
     // @ts-expect-error -- DawCompactCheckbox owns its inline style.
     void ({ color: 'red' } satisfies ComponentProps<typeof DawCompactCheckbox>['style']);
-    // @ts-expect-error -- DawEffectDisclosure owns its classes.
-    void ('p-4' satisfies ComponentProps<typeof DawEffectDisclosure>['className']);
-    // @ts-expect-error -- DawEffectDisclosure owns its inline style.
-    void ({ color: 'red' } satisfies ComponentProps<typeof DawEffectDisclosure>['style']);
     // @ts-expect-error -- DawEmptyState owns its classes.
     void ('p-4' satisfies ComponentProps<typeof DawEmptyState>['className']);
     // @ts-expect-error -- DawEmptyState owns its inline style.
@@ -75,10 +66,6 @@ function exerciseStylingRefusals(): void {
     void ('p-4' satisfies ComponentProps<typeof DawGridHeaderCell>['className']);
     // @ts-expect-error -- DawGridHeaderCell owns its inline style.
     void ({ color: 'red' } satisfies ComponentProps<typeof DawGridHeaderCell>['style']);
-    // @ts-expect-error -- DawHierarchyRow owns its classes.
-    void ('p-4' satisfies ComponentProps<typeof DawHierarchyRow>['className']);
-    // @ts-expect-error -- DawHierarchyRow owns its inline style.
-    void ({ color: 'red' } satisfies ComponentProps<typeof DawHierarchyRow>['style']);
     // @ts-expect-error -- DawMenuDisabledRow owns its classes.
     void ('p-4' satisfies ComponentProps<typeof DawMenuDisabledRow>['className']);
     // @ts-expect-error -- DawMenuDisabledRow owns its inline style.
@@ -87,22 +74,10 @@ function exerciseStylingRefusals(): void {
     void ('p-4' satisfies ComponentProps<typeof DawMenuInlineEditor>['className']);
     // @ts-expect-error -- DawMenuInlineEditor owns its inline style.
     void ({ color: 'red' } satisfies ComponentProps<typeof DawMenuInlineEditor>['style']);
-    // @ts-expect-error -- DawMetricCluster owns its classes.
-    void ('p-4' satisfies ComponentProps<typeof DawMetricCluster>['className']);
-    // @ts-expect-error -- DawMetricCluster owns its inline style.
-    void ({ color: 'red' } satisfies ComponentProps<typeof DawMetricCluster>['style']);
     // @ts-expect-error -- DawMiniSectionHeader owns its classes.
     void ('p-4' satisfies ComponentProps<typeof DawMiniSectionHeader>['className']);
     // @ts-expect-error -- DawMiniSectionHeader owns its inline style.
     void ({ color: 'red' } satisfies ComponentProps<typeof DawMiniSectionHeader>['style']);
-    // @ts-expect-error -- DawPluginMetricStrip owns its classes.
-    void ('p-4' satisfies ComponentProps<typeof DawPluginMetricStrip>['className']);
-    // @ts-expect-error -- DawPluginMetricStrip owns its inline style.
-    void ({ color: 'red' } satisfies ComponentProps<typeof DawPluginMetricStrip>['style']);
-    // @ts-expect-error -- DawPluginRail owns its classes.
-    void ('p-4' satisfies ComponentProps<typeof DawPluginRail>['className']);
-    // @ts-expect-error -- DawPluginRail owns its inline style.
-    void ({ color: 'red' } satisfies ComponentProps<typeof DawPluginRail>['style']);
     // @ts-expect-error -- DawPluginReadoutList owns its classes.
     void ('p-4' satisfies ComponentProps<typeof DawPluginReadoutList>['className']);
     // @ts-expect-error -- DawPluginReadoutList owns its inline style.
@@ -171,16 +146,11 @@ describe('closed components', () => {
             CompressorCurve,
             DawBlockedState,
             DawCompactCheckbox,
-            DawEffectDisclosure,
             DawEmptyState,
             DawGridHeaderCell,
-            DawHierarchyRow,
             DawMenuDisabledRow,
             DawMenuInlineEditor,
-            DawMetricCluster,
             DawMiniSectionHeader,
-            DawPluginMetricStrip,
-            DawPluginRail,
             DawPluginReadoutList,
             DawTransportCluster,
             DelayTaps,

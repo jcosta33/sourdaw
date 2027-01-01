@@ -25,8 +25,8 @@ let registeredReads: MacroCoreReads | null = null;
 
 /**
  * Command is the shared execution kernel and may not import Transport or
- * Automation, so the composition root (`#/app/registerKernelPorts`) fills this
- * once at boot, before any macro can replay.
+ * Automation, so the composition root fills this once at boot, before any
+ * macro can replay.
  */
 export const macroCoreReads = {
     /**

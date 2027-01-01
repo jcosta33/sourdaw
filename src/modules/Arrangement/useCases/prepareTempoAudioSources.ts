@@ -11,9 +11,11 @@ import { getTrackStoreState } from './getTrackStoreState';
 export function prepareTempoAudioSources(input: {
     readonly timeline: TempoTimeline;
     readonly priorActions?: readonly AppAction[];
+    readonly replaysRecordedHistory?: boolean;
 }) {
     if (input.priorActions?.length) {
-        const prefix = projectClipReplayPrefix(input.priorActions);
+        const replayContext = input.replaysRecordedHistory === true ? { replaysRecordedHistory: true } : undefined;
+        const prefix = projectClipReplayPrefix(input.priorActions, undefined, replayContext);
         return prefix?.tracks ? captureCurrentTempoAudioSources(prefix.tracks, prefix.takeLanes, input.timeline) : null;
     }
     return captureCurrentTempoAudioSources(

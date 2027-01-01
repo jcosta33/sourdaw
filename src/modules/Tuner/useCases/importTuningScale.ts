@@ -6,9 +6,10 @@ import { mergeDeviceState } from '../stores/tunerStore';
 /**
  * Import a Scala (.scl) or AnaMark (.tun) tuning file into the Tuner device's scoring engine.
  *
- * Mirrors `setA4Reference.ts`: checks `resolveEligibleDeviceWriteTarget(deviceId)`
- * before addressing the engine device, and on a successful import updates
- * the loaded scale description in `tunerStore` so the UI immediately reflects the active temperament.
+ * Checks `resolveEligibleDeviceWriteTarget(deviceId)` before addressing the
+ * engine device, and on a successful import updates the loaded scale
+ * description in `tunerStore` so the UI immediately reflects the active
+ * temperament.
  */
 export async function importTuningScale(
     deviceId: string,

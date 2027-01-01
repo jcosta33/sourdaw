@@ -70,6 +70,7 @@ import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { observeGlutenModulationRecovery } from './observeGlutenModulationRecovery';
+import { publishNativeFermenterTelemetry } from './publishNativeFermenterTelemetry';
 import { publishNativeTunerTelemetry } from './publishNativeTunerTelemetry';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
 import { pumpNativeLiveMidiWriter } from './pumpNativeLiveMidiWriter';
@@ -217,6 +218,7 @@ export function pollNativeEnginePlayheadOnce(): void {
             }
             publishClapAuxReturnInvalidation(reading, auxiliary);
             nativeEnginePlayheadFeed.reading = reading;
+            publishNativeFermenterTelemetry(reading);
             observeGlutenModulationRecovery(reading, epoch, sentSeconds, glutenAuthority);
             nativeRecordingCaptureClockState.observe(reading, sentSeconds, performance.now() / 1000);
             // Before the stopped-transport return below, deliberately. A tuner

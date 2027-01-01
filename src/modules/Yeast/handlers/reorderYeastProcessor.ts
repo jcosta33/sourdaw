@@ -15,6 +15,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { isReorderYeastProcessorSessionEntry } from './yeastSessionEntryValidators';
 
 function isSameOrder(left: readonly string[], right: readonly string[]): boolean {
     return left.length === right.length && left.every((id, index) => id === right[index]);
@@ -145,5 +146,6 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isReorderYeastProcessorSessionEntry,
     undoable: true,
 });
