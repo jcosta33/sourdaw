@@ -5563,3 +5563,255 @@ describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
         }
     });
 });
+
+describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
+    const luminance = ([red, green, blue]: Rgba) => {
+        const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+    };
+
+    const contrast = (first: Rgba, second: Rgba) => {
+        const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+        return (high! + 0.05) / (low! + 0.05);
+    };
+
+    const makeNotes = () =>
+        Array.from({ length: 24 }, (_unused, index) => ({
+            id: `n-${index}`,
+            startBeat: 0,
+            duration: 16,
+            pitch: 60 + index,
+            velocity: 100,
+        }));
+
+    beforeEach(() => {
+        applyShippedTheme('light');
+        mocks.takeLanes = { lanes: [] };
+        set_device_pixel_ratio(1);
+    });
+
+    afterEach(() => {
+        removeShippedTheme();
+        mocks.takeLanes = { lanes: [] };
+        set_device_pixel_ratio(1);
+    });
+
+    const decodeTextQuads = (handles: WebGpuMockHandles, canvas: HTMLCanvasElement) => {
+        const data = handles.textQuadWrites.at(-1);
+        if (!data) {
+            return [];
+        }
+        const floatsPerQuad = 24;
+        const quads: { x1: number; y1: number; x2: number; y2: number }[] = [];
+        for (let offset = 0; offset < data.length; offset += floatsPerQuad) {
+            quads.push({
+                x1: Math.round(((data[offset]! + 1) / 2) * canvas.width),
+                y1: Math.round(((1 - data[offset + 1]!) / 2) * canvas.height),
+                x2: Math.round(((data[offset + 6]! + 1) / 2) * canvas.width),
+                y2: Math.round(((1 - data[offset + 13]!) / 2) * canvas.height),
+            });
+        }
+        return quads;
+    };
+
+    it.each([false, true])('backs an inline MIDI take name over notes in light mode, comp %s', async (comp) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 120;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const palette = readTimelinePalette();
+        const noteInk = palette.clipInk('#336699', 'rest').content.rgba;
+        const clip = full_width_clip('midi-1', {
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 8,
+            audioBufferId: undefined,
+            isInlineEditing: true,
+            midiNotes: makeNotes(),
+        });
+
+        const renderWithTake = (startBeat: number, endBeat: number) => {
+            handles.passLog.length = 0;
+            handles.startFrameRecording();
+            mocks.takeLanes = {
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'row-0',
+                        takes: [{ id: 'take-0', name: 'Take 0', startBeat, endBeat, selected: true }],
+                        activeCompRegions: comp ? [{ startBeat: 0, endBeat: 12, takeId: 'take-0' }] : [],
+                    },
+                ],
+            };
+            renderer.render({ ...create_test_model(), tracks: [one_clip_track(0, 64, clip)] });
+        };
+
+        renderWithTake(2, 6);
+
+        const rects = decode_rects(handles, canvas);
+        const textQuads = decodeTextQuads(handles, canvas);
+        expect(textQuads).toHaveLength(1);
+        const label = textQuads[0]!;
+
+        const box = takeBox(
+            { startBeat: 2, endBeat: 6 },
+            { viewportStartBeat: 0, pixelsPerBeat: 25, dpr: 1 },
+            { laneBottom: 64, rowHeight: takeRowHeight(64, 1) },
+            0
+        );
+        const line = takeLinePixels(true, 1);
+
+        const noteRgb = channels_of(noteInk).join();
+        const noteIndices = rects.flatMap((rect, index) =>
+            rect.rgb.join() === noteRgb &&
+            Math.abs(rect.alpha - 1) < 1e-6 &&
+            rect.x1 < label.x2 &&
+            rect.x2 > label.x1 &&
+            rect.y1 < box.bottom &&
+            rect.y2 > box.top
+                ? [index]
+                : []
+        );
+        expect(noteIndices.length).toBeGreaterThan(0);
+        const lastNoteIndex = Math.max(...noteIndices);
+
+        const compRgb = channels_of(palette.comp.rgba).join();
+        const compIndices = rects.flatMap((rect, index) =>
+            rect.rgb.join() === compRgb && Math.abs(rect.alpha - COMP_REGION_ALPHA) < 1e-6 ? [index] : []
+        );
+        if (comp) {
+            expect(compIndices.length).toBeGreaterThan(0);
+        }
+
+        const laneRgb = channels_of(palette.lane.rgba).join();
+        const backingIndices = rects.flatMap((rect, index) =>
+            rect.rgb.join() === laneRgb &&
+            Math.abs(rect.alpha - 1) < 1e-6 &&
+            rect.x2 - rect.x1 < 400 &&
+            rect.y1 === box.top + line &&
+            rect.y2 === box.bottom - line
+                ? [index]
+                : []
+        );
+        expect(backingIndices).toHaveLength(1);
+        const backingIndex = backingIndices[0]!;
+        const backing = rects[backingIndex]!;
+
+        expect(backingIndex).toBeGreaterThan(lastNoteIndex);
+        if (comp) {
+            expect(backingIndex).toBeGreaterThan(Math.max(...compIndices));
+        }
+
+        // Verify the backing quad's rect draw executes before the take label's text draw in passLog.
+        let pipeline = '';
+        let backingDrawStep = -1;
+        let textDrawStep = -1;
+        for (const [stepIndex, step] of handles.passLog.entries()) {
+            if (step[0] === 'pipeline') {
+                pipeline = step[1];
+            } else if (step[0] === 'draw') {
+                const firstQuad = step[2] / 6;
+                const quadCount = step[1] / 6;
+                if (pipeline === 'rects' && backingIndex >= firstQuad && backingIndex < firstQuad + quadCount) {
+                    backingDrawStep = stepIndex;
+                }
+                if (pipeline === 'text') {
+                    textDrawStep = stepIndex;
+                }
+            }
+        }
+        expect(backingDrawStep).toBeGreaterThan(-1);
+        expect(textDrawStep).toBeGreaterThan(backingDrawStep);
+
+        expect(backing.x1).toBeLessThanOrEqual(label.x1);
+        expect(backing.x2).toBeGreaterThanOrEqual(label.x2);
+        expect(backing.y1).toBe(box.top + line);
+        expect(backing.y2).toBe(box.bottom - line);
+        expect(contrast(palette[TAKE_NAME_INK].rgba, palette.lane.rgba)).toBeGreaterThanOrEqual(4.5);
+
+        // Disjoint control: moving the take to beats [12, 16] draws no backing plate while notes remain full-strength.
+        renderWithTake(12, 16);
+        const disjointRects = decode_rects(handles, canvas);
+        const disjointBackings = disjointRects.filter(
+            (rect) =>
+                rect.rgb.join() === laneRgb &&
+                Math.abs(rect.alpha - 1) < 1e-6 &&
+                rect.x2 - rect.x1 < 400 &&
+                rect.y1 >= box.top &&
+                rect.y2 <= box.bottom
+        );
+        expect(disjointBackings).toEqual([]);
+        const disjointNotes = disjointRects.filter(
+            (rect) => rect.rgb.join() === noteRgb && Math.abs(rect.alpha - 1) < 1e-6
+        );
+        expect(disjointNotes.length).toBeGreaterThan(0);
+    });
+
+    it('keeps smallest-row (14 px) take backing plates inside each take outline and disjoint across rows', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 120;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const palette = readTimelinePalette();
+        const laneRgb = channels_of(palette.lane.rgba).join();
+        const clip = full_width_clip('midi-1', {
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 8,
+            audioBufferId: undefined,
+            isInlineEditing: true,
+            midiNotes: makeNotes(),
+        });
+
+        mocks.takeLanes = {
+            lanes: [
+                {
+                    id: 'lane',
+                    trackId: 'row-0',
+                    takes: [
+                        { id: 'take-0', name: 'Take 0', startBeat: 1, endBeat: 5, selected: false },
+                        { id: 'take-1', name: 'Take 1', startBeat: 1, endBeat: 5, selected: true },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+        renderer.render({ ...create_test_model(), tracks: [one_clip_track(0, 48, clip)] });
+
+        const rowHeight = takeRowHeight(48, 2);
+        expect(rowHeight).toBe(14);
+        const view = { viewportStartBeat: 0, pixelsPerBeat: 25, dpr: 1 };
+        const box0 = takeBox({ startBeat: 1, endBeat: 5 }, view, { laneBottom: 48, rowHeight }, 0);
+        const box1 = takeBox({ startBeat: 1, endBeat: 5 }, view, { laneBottom: 48, rowHeight }, 1);
+        const line0 = takeLinePixels(false, 1);
+        const line1 = takeLinePixels(true, 1);
+
+        const rects = decode_rects(handles, canvas);
+        const backings = rects.filter(
+            (rect) =>
+                rect.rgb.join() === laneRgb &&
+                Math.abs(rect.alpha - 1) < 1e-6 &&
+                rect.x2 - rect.x1 < 400 &&
+                rect.y1 >= box1.top &&
+                rect.y2 <= box0.bottom
+        );
+        expect(backings.map((rect) => [rect.y1, rect.y2])).toEqual([
+            [box0.top + line0, box0.bottom - line0],
+            [box1.top + line1, box1.bottom - line1],
+        ]);
+        expect(backings[1]!.y2).toBeLessThan(box0.top);
+
+        const textQuads = decodeTextQuads(handles, canvas);
+        expect(textQuads).toHaveLength(2);
+        expect(textQuads[0]!.y1).toBe(box0.top);
+        expect(textQuads[1]!.y1).toBe(box1.top);
+    });
+});

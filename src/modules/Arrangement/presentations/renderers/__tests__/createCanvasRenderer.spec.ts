@@ -1695,3 +1695,280 @@ describe('createCanvasRenderer muted rows', () => {
         expect(fillTextLog).toEqual([]);
     });
 });
+
+describe('createCanvasRenderer inline MIDI take-name contrast', () => {
+    const rgbaOf = (css: string): Rgba => clampRgba(parseCssColor(css)!);
+
+    const luminance = ([red, green, blue]: Rgba) => {
+        const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+    };
+
+    const contrast = (first: Rgba, second: Rgba) => {
+        const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+        return (high! + 0.05) / (low! + 0.05);
+    };
+
+    const makeNotes = () =>
+        Array.from({ length: 24 }, (_unused, index) => ({
+            id: `n-${index}`,
+            startBeat: 0,
+            duration: 16,
+            pitch: 60 + index,
+            velocity: 100,
+        }));
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        applyTimelineTestTokens();
+        applyShippedTheme('light');
+        takeLaneMock.takeLanes = { lanes: [] };
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
+    });
+
+    afterEach(() => {
+        mocks.drawClip.mockReset();
+        removeShippedTheme();
+        removeTimelineTestTokens();
+        vi.restoreAllMocks();
+    });
+
+    type DrawEvent =
+        | { kind: 'fillRect'; fillStyle: unknown; alpha: number; x: number; y: number; w: number; h: number }
+        | { kind: 'fillRoundRect'; fillStyle: unknown; alpha: number; x: number; y: number; w: number; h: number }
+        | { kind: 'strokeRect'; strokeStyle: unknown; lineWidth: number; x: number; y: number; w: number; h: number }
+        | { kind: 'fillText'; fillStyle: unknown; text: string; x: number; y: number };
+
+    const createInstrumentedCanvas = () => {
+        const events: DrawEvent[] = [];
+        const { ctx } = createMockCtx();
+        let pendingRoundRect: { x: number; y: number; w: number; h: number } | null = null;
+        Object.assign(ctx, {
+            createLinearGradient: () => ({ addColorStop: vi.fn() }),
+        });
+        vi.mocked(ctx.beginPath).mockImplementation(() => {
+            pendingRoundRect = null;
+        });
+        Object.assign(ctx, {
+            roundRect: vi.fn((x: number, y: number, w: number, h: number) => {
+                pendingRoundRect = { x, y, w, h };
+            }),
+        });
+        vi.mocked(ctx.fill).mockImplementation(() => {
+            if (pendingRoundRect) {
+                events.push({
+                    kind: 'fillRoundRect',
+                    fillStyle: ctx.fillStyle,
+                    alpha: ctx.globalAlpha,
+                    ...pendingRoundRect,
+                });
+                pendingRoundRect = null;
+            }
+        });
+        vi.mocked(ctx.fillRect).mockImplementation((x, y, w, h) => {
+            events.push({ kind: 'fillRect', fillStyle: ctx.fillStyle, alpha: ctx.globalAlpha, x, y, w, h });
+        });
+        vi.mocked(ctx.strokeRect).mockImplementation((x, y, w, h) => {
+            events.push({
+                kind: 'strokeRect',
+                strokeStyle: ctx.strokeStyle,
+                lineWidth: ctx.lineWidth,
+                x,
+                y,
+                w,
+                h,
+            });
+        });
+        vi.mocked(ctx.fillText).mockImplementation((text, x, y) => {
+            events.push({ kind: 'fillText', fillStyle: ctx.fillStyle, text, x, y });
+        });
+        const canvas = document.createElement('canvas');
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+            ((id: string) => (id === '2d' ? ctx : null)) as unknown as typeof HTMLCanvasElement.prototype.getContext
+        );
+        return { canvas, events };
+    };
+
+    it.each([false, true])('backs an inline MIDI take name over notes in light mode, comp %s', async (comp) => {
+        const { drawClip } = await vi.importActual<typeof import('../clipDrawing')>('../clipDrawing');
+        mocks.drawClip.mockImplementation(drawClip);
+        const { canvas, events } = createInstrumentedCanvas();
+        const palette = readTimelinePalette();
+        const noteInk = palette.clipInk('#336699', 'rest').content.css;
+
+        const renderWithTake = (startBeat: number, endBeat: number) => {
+            events.length = 0;
+            takeLaneMock.takeLanes = {
+                lanes: [
+                    {
+                        trackId: 't1',
+                        takes: [{ id: 'take-0', name: 'Take 0', startBeat, endBeat, selected: true }],
+                        activeCompRegions: comp ? [{ startBeat: 0, endBeat: 12, takeId: 'take-0' }] : [],
+                    },
+                ],
+            };
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 120);
+            const clip = createTestClip({
+                id: 'midi-1',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 6,
+                color: '#336699',
+                isInlineEditing: true,
+                midiNotes: makeNotes(),
+            });
+            renderer.render(
+                createTestModel({
+                    tracks: [createTestTrack({ id: 't1', index: 0, height: 64, clips: [clip] })],
+                })
+            );
+            renderer.dispose();
+        };
+
+        renderWithTake(2, 6);
+
+        const labelIndex = events.findIndex((event) => event.kind === 'fillText' && event.text === 'Take 0');
+        expect(labelIndex).toBeGreaterThan(-1);
+        const label = events[labelIndex] as Extract<DrawEvent, { kind: 'fillText' }>;
+
+        const boxTop = 46;
+        const boxBottom = 61;
+        const line = 1;
+        const noteIndices = events.flatMap((event, index) =>
+            event.kind === 'fillRoundRect' &&
+            event.fillStyle === noteInk &&
+            event.alpha === 1 &&
+            event.x < label.x + 10 &&
+            event.x + event.w > label.x &&
+            event.y < boxBottom &&
+            event.y + event.h > boxTop
+                ? [index]
+                : []
+        );
+        expect(noteIndices.length).toBeGreaterThan(0);
+        const lastNoteIndex = Math.max(...noteIndices);
+
+        const compIndices = events.flatMap((event, index) =>
+            event.kind === 'fillRect' && event.fillStyle === palette.comp.css && event.alpha === COMP_REGION_ALPHA
+                ? [index]
+                : []
+        );
+        if (comp) {
+            expect(compIndices.length).toBeGreaterThan(0);
+        }
+
+        const backingIndices = events.flatMap((event, index) =>
+            event.kind === 'fillRect' &&
+            event.fillStyle === palette.lane.css &&
+            event.alpha === 1 &&
+            event.w < 400 &&
+            event.h === boxBottom - boxTop - line * 2 &&
+            event.y === boxTop + line
+                ? [index]
+                : []
+        );
+        expect(backingIndices).toHaveLength(1);
+        const backingIndex = backingIndices[0]!;
+        const backing = events[backingIndex] as Extract<DrawEvent, { kind: 'fillRect' }>;
+
+        expect(backingIndex).toBeGreaterThan(lastNoteIndex);
+        if (comp) {
+            expect(backingIndex).toBeGreaterThan(Math.max(...compIndices));
+        }
+        expect(backingIndex).toBeLessThan(labelIndex);
+        expect(backing.x).toBeLessThanOrEqual(label.x);
+        expect(backing.x + backing.w).toBeGreaterThanOrEqual(label.x + 10);
+        expect(backing.y).toBe(boxTop + line);
+        expect(backing.y + backing.h).toBe(boxBottom - line);
+        expect(contrast(rgbaOf(String(label.fillStyle)), palette.lane.rgba)).toBeGreaterThanOrEqual(4.5);
+
+        // Disjoint control: moving the take to beats [8, 12] draws no backing plate while notes stay full-strength.
+        renderWithTake(8, 12);
+        const disjointBackings = events.filter(
+            (event) =>
+                event.kind === 'fillRect' &&
+                event.fillStyle === palette.lane.css &&
+                event.alpha === 1 &&
+                event.w < 400 &&
+                event.y >= boxTop
+        );
+        expect(disjointBackings).toEqual([]);
+        const disjointNotes = events.filter(
+            (event) => event.kind === 'fillRoundRect' && event.fillStyle === noteInk && event.alpha === 1
+        );
+        expect(disjointNotes.length).toBeGreaterThan(0);
+    });
+
+    it('keeps smallest-row (14 px) take backing plates and labels strictly inside each take outline', async () => {
+        const { drawClip } = await vi.importActual<typeof import('../clipDrawing')>('../clipDrawing');
+        mocks.drawClip.mockImplementation(drawClip);
+        const { canvas, events } = createInstrumentedCanvas();
+        const palette = readTimelinePalette();
+
+        takeLaneMock.takeLanes = {
+            lanes: [
+                {
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-0', name: 'Take 0', startBeat: 1, endBeat: 5, selected: false },
+                        { id: 'take-1', name: 'Take 1', startBeat: 1, endBeat: 5, selected: true },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 120);
+        const clip = createTestClip({
+            id: 'midi-1',
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 8,
+            color: '#336699',
+            isInlineEditing: true,
+            midiNotes: makeNotes(),
+        });
+        renderer.render(
+            createTestModel({
+                tracks: [createTestTrack({ id: 't1', index: 0, height: 48, clips: [clip] })],
+            })
+        );
+        renderer.dispose();
+
+        // Two takes on a 48 px lane yield rowHeight = 14, boxHeight = 13:
+        // take 0 at [32, 45], take 1 at [18, 31], each with 1 px outline.
+        const borders = events
+            .filter((event): event is Extract<DrawEvent, { kind: 'strokeRect' }> => event.kind === 'strokeRect')
+            .map((border) => ({
+                top: border.y - border.lineWidth / 2,
+                bottom: border.y + border.h + border.lineWidth / 2,
+                line: border.lineWidth,
+            }));
+        expect(borders).toEqual([
+            { top: 32, bottom: 45, line: 1 },
+            { top: 18, bottom: 31, line: 1 },
+        ]);
+
+        const backings = events.filter(
+            (event): event is Extract<DrawEvent, { kind: 'fillRect' }> =>
+                event.kind === 'fillRect' &&
+                event.fillStyle === palette.lane.css &&
+                event.alpha === 1 &&
+                event.w < 400 &&
+                event.h === 11
+        );
+        expect(backings.map(({ y, h }) => [y, y + h])).toEqual([
+            [33, 44],
+            [19, 30],
+        ]);
+
+        const labels = events.filter(
+            (event): event is Extract<DrawEvent, { kind: 'fillText' }> =>
+                event.kind === 'fillText' && event.text.startsWith('Take ')
+        );
+        expect(labels.map((label) => label.y)).toEqual([42, 28]);
+        expect(labels[0]!.y).toBeLessThanOrEqual(borders[0]!.bottom - 3);
+        expect(labels[1]!.y).toBeLessThanOrEqual(borders[1]!.bottom - 3);
+    });
+});
