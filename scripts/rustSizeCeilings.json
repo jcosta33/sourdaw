@@ -1,6 +1,6 @@
 {
     "crates/daw-dsp/src/bacteria/crossover.rs": 839,
-    "crates/daw-dsp/src/crumbs/voice.rs": 1299,
+    "crates/daw-dsp/src/crumbs/voice.rs": 1319,
     "crates/daw-dsp/src/fermenter/layer.rs": 872,
     "crates/daw-dsp/src/gluten/engine.rs": 823,
     "crates/daw-dsp/src/grand_boule/engine.rs": 923,
@@ -23,7 +23,6 @@
     "crates/proof-chamber/src/fdn.rs": 854,
     "crates/proof-chamber/src/lib.rs": 715,
     "crates/scoring/src/lib.rs": 853,
-    "crates/sourdaw-harness-fx/src/clap_front.rs": 1447,
     "crates/sourdaw-harness-fx/src/vst3_emitter.rs": 890,
     "crates/sourdaw-harness-fx/src/vst3_front.rs": 1054,
     "crates/sourdaw-native/src/addon/mod.rs": 2099,

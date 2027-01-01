@@ -136,13 +136,7 @@ describe('countRustProductionLines', () => {
 
     it('counts same-line production code before #[cfg(test)] or after the closing brace of #[cfg(test)] mod', () => {
         expect(countRustProductionLines('same_line_before.rs', 'fn prod_1() {} #[cfg(test)] mod t1 {}\n')).toBe(1);
-        const sameLineAfter = [
-            '#[cfg(test)]',
-            'mod tests {',
-            '    fn t() {}',
-            '} fn prod_after() {}',
-            '',
-        ].join('\n');
+        const sameLineAfter = ['#[cfg(test)]', 'mod tests {', '    fn t() {}', '} fn prod_after() {}', ''].join('\n');
         expect(countRustProductionLines('same_line_after.rs', sameLineAfter)).toBe(1);
     });
 

@@ -32,10 +32,7 @@ const WHITESPACE = /^\s+/u;
 const IDENT_CONTINUE = /[_\p{XID_Continue}]/u;
 
 type LexState =
-    | { kind: 'code' }
-    | { kind: 'block'; depth: number }
-    | { kind: 'string' }
-    | { kind: 'raw'; hashes: number };
+    { kind: 'code' } | { kind: 'block'; depth: number } | { kind: 'string' } | { kind: 'raw'; hashes: number };
 type Token = { kind: 'ident' | 'punct' | 'other'; text: string; line: number };
 type Stage = 'idle' | 'hash' | 'attr' | 'cfg' | 'pub' | 'scope' | 'scoped' | 'mod' | 'name' | 'body';
 type SpanStart = { line: number; token: number };
