@@ -169,8 +169,8 @@ function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: bo
     if (!options.webOnly) {
         grinderNeuralHydration.recordBuiltinSlot(live.deviceId, slot);
     }
-    const builtinPatch =
-        slot === null ? { neuralModelMode: 'builtin' } : { neuralModelMode: 'builtin', neuralModelSlot: slot };
+    const defaultSlot = getNeuralModelSlot(DEFAULT_PATCH.neuralModelId) ?? 0;
+    const builtinPatch = { neuralModelMode: 'builtin', neuralModelSlot: slot ?? defaultSlot };
     pushNeuralPatch(live, builtinPatch, options.webOnly);
 }
 

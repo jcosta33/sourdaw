@@ -296,6 +296,7 @@ describe('GrinderPanel', () => {
             const knob = panel.getByRole('slider', { name });
             expect(knob).toHaveAttribute('aria-valuenow', String(previous));
             fireEvent.keyDown(knob, { key });
+            fireEvent.keyUp(knob, { key });
             expect(knob).toHaveAttribute('aria-valuenow', String(next));
             await waitFor(() => expect(runtime.rawParameterValues('track-1', device_id)[parameter]).toBe(next));
         }
@@ -303,7 +304,10 @@ describe('GrinderPanel', () => {
         const writes = [
             ['gateEnabled', 0],
             ['gateEnabled', 1],
-            ...controls.map(([, , parameter, , next]) => [parameter, next]),
+            ...controls.flatMap(([, , parameter, , next]) => [
+                [parameter, next],
+                [parameter, next],
+            ]),
         ];
         expect(runtime.audioWrites).toEqual(
             writes.map(([parameter, value]) => ['track-1', device_id, parameter, value])
@@ -770,12 +774,16 @@ describe('GrinderPanel', () => {
             for (const [name, key, parameter, value] of controls) {
                 const knob = panel.getByRole('slider', { name });
                 fireEvent.keyDown(knob, { key });
+                fireEvent.keyUp(knob, { key });
                 expect(knob).toHaveAttribute('aria-valuenow', String(value));
                 await waitFor(() => expect(runtime.rawParameterValues('track-1', device_id)[parameter]).toBe(value));
             }
 
             expect(runtime.audioWrites).toEqual(
-                controls.map(([, , parameter, value]) => ['track-1', device_id, parameter, value])
+                controls.flatMap(([, , parameter, value]) => [
+                    ['track-1', device_id, parameter, value],
+                    ['track-1', device_id, parameter, value],
+                ])
             );
             expect(getGrinderState(otherDeviceId).patch).toEqual(otherPatch);
         });

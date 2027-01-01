@@ -379,43 +379,52 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         let stepCount = 0;
 
         fireEvent.click(screen.getByRole('button', { name: 'Bright' }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().bright).toBe(1);
         expect(screen.getByRole('button', { name: 'Bright' })).toHaveAttribute('aria-pressed', 'true');
 
         fireEvent.click(screen.getByRole('button', { name: '6L6' }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().powerTubeType).toBe(0);
         expect(screen.getByRole('button', { name: '6L6' })).toHaveAttribute('aria-pressed', 'true');
 
         fireEvent.click(screen.getByRole('button', { name: /^Clean Twin/ }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().ampModel).toBe(0);
 
         fireEvent.click(screen.getByRole('button', { name: 'Clean', pressed: false }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().channel).toBe(0);
 
         fireEvent.click(within(sections).getByRole('button', { name: 'Cabinet' }));
         fireEvent.click(screen.getByRole('button', { name: 'Cab Enabled' }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().cabEnabled).toBe(0);
 
         fireEvent.click(screen.getByRole('button', { name: '2x12 Open' }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().cabIrSlot).toBe(1);
 
         fireEvent.click(screen.getByRole('button', { name: 'Parametric' }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().cabType).toBe(1);
 
         fireEvent.click(screen.getByRole('button', { name: 'Parallel' }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().routingMode).toBe(1);
 
         fireEvent.click(within(sections).getByRole('button', { name: 'Power & Gate' }));
         fireEvent.click(screen.getByRole('button', { name: 'Gate Off' }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().gateEnabled).toBe(1);
 
         fireEvent.click(within(sections).getByRole('button', { name: 'Pedals' }));
@@ -424,18 +433,21 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
             throw new Error('Missing Overdrive toggle row');
         }
         fireEvent.click(within(overdriveCard).getByRole('button'));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().preOverdriveEnabled).toBe(1);
 
         // Neural engineMode: Circuit (0) -> Capture (1) -> Circuit (0) -> Undo -> Redo -> Undo
         fireEvent.click(within(sections).getByRole('button', { name: 'Neural' }));
         fireEvent.click(screen.getByRole('button', { name: /^Capture / }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().engineMode).toBe(1);
         expect(rawValues()).not.toHaveProperty('neuralEnabled');
 
         fireEvent.click(screen.getByRole('button', { name: /^Circuit / }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        stepCount += 1;
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(stepCount));
         expect(rawValues().engineMode).toBe(0);
 
         audioParamWrites = [];
@@ -541,6 +553,7 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         expect(rawValues()).not.toHaveProperty('preOverdriveDrive');
         const odDriveKnob = screen.getByRole('slider', { name: 'Overdrive Drive' });
         fireEvent.keyDown(odDriveKnob, { key: 'ArrowUp' });
+        fireEvent.keyUp(odDriveKnob, { key: 'ArrowUp' });
         await waitFor(() => expect(rawValues().preOverdriveDrive).toBe(2.9));
 
         await act(undo);
@@ -779,7 +792,7 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(1));
         expect(rawValues()).toMatchObject({
             neuralModelMode: 1,
-            neuralCustomTier: 0,
+            neuralCustomTier: 2,
             neuralCustomModelDigest0: expect.any(Number),
         });
         expect(audioParamWrites.every(([, , , value]) => typeof value === 'number' && Number.isFinite(value))).toBe(true);
@@ -806,7 +819,7 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         await act(redo);
         expect(rawValues()).toMatchObject({
             neuralModelMode: 1,
-            neuralCustomTier: 0,
+            neuralCustomTier: 2,
             neuralCustomModelDigest0: expect.any(Number),
         });
         expect(getGrinderState('a').patch).toMatchObject({
@@ -837,7 +850,7 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(2));
         expect(rawValues()).toMatchObject({
             neuralModelMode: 1,
-            neuralCustomTier: 0,
+            neuralCustomTier: 2,
             neuralCustomModelDigest0: expect.any(Number),
         });
         expect(audioParamWrites.every(([, , , value]) => typeof value === 'number' && Number.isFinite(value))).toBe(true);

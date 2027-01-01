@@ -147,8 +147,7 @@ export function applyGrinderProjectParameters(
 ): GrinderPatch {
     const cabSlot = Math.round(readNumber(parameterValues, 'cabIrSlot', 0));
     const neuralSlot = Math.round(readNumber(parameterValues, 'neuralModelSlot', -1));
-    const importedModel =
-        readNumber(parameterValues, 'neuralModelMode', Number(patch.neuralModelSource === 'imported')) > 0.5;
+    const importedModel = readNumber(parameterValues, 'neuralModelMode', 0) > 0.5;
     const next: GrinderPatch = {
         ...patch,
         cabIrId: GRINDER_CAB_LIBRARY[cabSlot]?.id ?? DEFAULT_PATCH.cabIrId,
