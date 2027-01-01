@@ -377,6 +377,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     createProjectFromTemplate: describeAsPlanned,
     setProductionBrief: describeExactProductionBrief,
     repairProjectData: describeAsPlanned,
+    setProjectPanLaw: describeAsPlanned,
     setProjectTuning: describeAsPlanned,
     setMidiOutput: describeAsPlanned,
     setTrackVca: describeAsPlanned,

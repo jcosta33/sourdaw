@@ -47,48 +47,48 @@ const SetlistName = ({ name }: { name: string }): ReactElement => {
         setIsEditing(false);
     };
 
-    if (isEditing) {
-        return (
-            <DawCompactInput
-                size="micro"
-                className="w-48"
-                autoFocus
-                defaultValue={name}
-                onBlur={(event) => commit(event.target.value)}
-                onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) {
-                        event.stopPropagation();
-                        return;
-                    }
-                    if (event.key === 'Enter') {
-                        event.preventDefault();
-                        commit(event.currentTarget.value);
-                        returnFocusToOpener();
-                    } else if (event.key === 'Escape') {
-                        event.preventDefault();
-                        setIsEditing(false);
-                        returnFocusToOpener();
-                    }
-                }}
-            />
-        );
-    }
-
     return (
-        <Button
-            ref={openerRef}
-            variant="bare"
-            size="bare"
-            type="button"
-            className="h-[26px] min-w-0 shrink px-1.5 text-[15px] leading-5 [font-weight:var(--weight-medium)] text-text-primary"
-            title={name}
-            onClick={(event) => {
-                noteOpening(event);
-                setIsEditing(true);
-            }}
-        >
-            <span className="truncate">{name}</span>
-        </Button>
+        <span className="flex min-w-0 shrink items-center text-[15px] leading-5 [font-weight:var(--weight-medium)]">
+            {isEditing ? (
+                <DawCompactInput
+                    size="inherit"
+                    className="h-[26px] w-48 max-w-full px-1.5"
+                    autoFocus
+                    defaultValue={name}
+                    onBlur={(event) => commit(event.target.value)}
+                    onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) {
+                            event.stopPropagation();
+                            return;
+                        }
+                        if (event.key === 'Enter') {
+                            event.preventDefault();
+                            commit(event.currentTarget.value);
+                            returnFocusToOpener();
+                        } else if (event.key === 'Escape') {
+                            event.preventDefault();
+                            setIsEditing(false);
+                            returnFocusToOpener();
+                        }
+                    }}
+                />
+            ) : (
+                <Button
+                    ref={openerRef}
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    className="h-[26px] min-w-0 shrink px-1.5 text-text-primary"
+                    title={name}
+                    onClick={(event) => {
+                        noteOpening(event);
+                        setIsEditing(true);
+                    }}
+                >
+                    <span className="truncate">{name}</span>
+                </Button>
+            )}
+        </span>
     );
 };
 

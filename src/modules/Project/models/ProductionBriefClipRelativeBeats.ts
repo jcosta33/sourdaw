@@ -300,6 +300,7 @@ export const carriesClipRelativeBeatsByActionType: { readonly [Type in AppAction
     createProjectFromTemplate: false,
     setProductionBrief: false,
     repairProjectData: false,
+    setProjectPanLaw: false,
     setProjectTuning: false,
     setMidiOutput: false,
     setTrackVca: false,

@@ -1,6 +1,7 @@
 import { isLosslessMixerSnapshotState, isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
 import { isFrozenMidiTakeSource, isGrooveTemplateState, isValidMidiNoteExpression } from '#/modules/MIDI/stores';
 import { isPersistedClapAuxReturn, isSavedClapDetectorRoute } from '#/modules/Routing/stores';
+import { isPanLawDb } from '#/utils/audioLevelLaw';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
 import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 import { type CommittedLoopStation } from '#/utils/loopStationProjectData';
@@ -221,6 +222,7 @@ function isMeta(value: unknown): value is ProjectMeta {
         isRecord(value.tuning) &&
         typeof value.tuning.name === 'string' &&
         hasOnlyNumbers(value.tuning.frequencies) &&
+        (value.panLawDb === undefined || isPanLawDb(value.panLawDb)) &&
         (value.productionBrief === undefined || isProductionBrief(value.productionBrief))
     );
 }

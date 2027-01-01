@@ -6,6 +6,7 @@
  * everything is a plain object with no class methods or engine refs.
  */
 
+import { type PanLawDb } from '#/utils/audioLevelLaw';
 import { type AudioSourceSnapshot, type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type AppAction } from '#/utils/handlerContract';
 import { type CommittedLoopStation } from '#/utils/loopStationProjectData';
@@ -199,6 +200,7 @@ export type ProjectMeta = {
         name: string;
         frequencies: number[];
     };
+    panLawDb?: PanLawDb;
     productionBrief?: ProductionBrief;
 };
 

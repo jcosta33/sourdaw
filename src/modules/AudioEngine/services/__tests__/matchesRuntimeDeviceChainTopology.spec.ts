@@ -89,6 +89,7 @@ function createTrackStrip(
         vcaGainNode: createGainNode(),
         postFaderGain: createGainNode(),
         panNode: createStereoPannerNode(),
+        panLawGain: createGainNode(),
         meterNode: null,
         analyserNode: createAnalyserNode(),
         carrierGate: createGainNode(),

@@ -42,6 +42,7 @@ function createStrip(trackId: string, deviceNodes: BuiltinDeviceNode[]): TrackCh
         vcaGainNode: createGainNode(),
         postFaderGain: createGainNode(),
         panNode,
+        panLawGain: createGainNode(),
         meterNode: null,
         analyserNode,
         carrierGate: createGainNode(),

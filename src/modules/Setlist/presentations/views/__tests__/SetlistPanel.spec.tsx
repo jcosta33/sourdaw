@@ -1216,6 +1216,27 @@ describe('SetlistPanel', () => {
             fireEvent.keyDown(input, { key: 'Escape' });
             expect(renameSetlist).not.toHaveBeenCalled();
         });
+
+        it('keeps the setlist name typography when entering edit mode', () => {
+            seed({ name: 'Tour 2026' });
+            render(<SetlistPanel />);
+            const nameButton = screen.getByRole('button', { name: 'Tour 2026' });
+            const wrapper = nameButton.parentElement;
+            expect(wrapper).toHaveClass('text-[15px]', 'leading-5', '[font-weight:var(--weight-medium)]');
+            expect(nameButton).toHaveClass('h-[26px]', 'px-1.5');
+
+            fireEvent.click(nameButton);
+            const input = screen.getByRole('textbox');
+            expect(wrapper).toContainElement(input);
+            expect(input).toHaveClass(
+                'text-[length:inherit]',
+                'leading-[inherit]',
+                '[font-weight:inherit]',
+                'h-[26px]',
+                'px-1.5'
+            );
+            expect(input).not.toHaveClass('text-xs', 'h-6', 'px-2');
+        });
     });
 
     describe('per-item name editing', () => {
@@ -1263,6 +1284,31 @@ describe('SetlistPanel', () => {
             expect(updateSetlistItem).not.toHaveBeenCalled();
             // original name is preserved
             expect(screen.getByRole('button', { name: 'Opener' })).toBeTruthy();
+        });
+
+        it('keeps the song name typography when entering edit mode', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener' })] });
+            render(<SetlistPanel />);
+            const row = screen.getByRole('row');
+            const nameButton = screen.getByRole('button', { name: 'Opener' });
+            const wrapper = nameButton.parentElement;
+            expect(row).toHaveClass('text-sm');
+            expect(row).toContainElement(wrapper);
+            expect(wrapper).toHaveClass('leading-5');
+
+            fireEvent.click(nameButton);
+            const input = screen.getByRole('textbox');
+            expect(wrapper).toContainElement(input);
+            expect(row).toContainElement(wrapper);
+            expect(input).toHaveClass(
+                'text-[length:inherit]',
+                'leading-[inherit]',
+                '[font-weight:inherit]',
+                '-ml-1',
+                'h-6',
+                'px-1'
+            );
+            expect(input).not.toHaveClass('text-xs', 'px-2', '-mx-1');
         });
     });
 

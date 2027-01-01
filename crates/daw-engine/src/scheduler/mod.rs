@@ -64,6 +64,7 @@ pub use crate::stock_delay::StockDelayBody;
 pub use crate::stock_eq::StockEqBody;
 pub use crate::stock_filter::StockFilterBody;
 pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
+pub use crate::timeline::PanLaw;
 
 pub(crate) use self::effects::table::RETIREMENT_QUEUE_CAPACITY;
 pub(crate) use self::telemetry::{

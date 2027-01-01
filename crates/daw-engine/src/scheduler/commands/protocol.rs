@@ -29,6 +29,7 @@ use crate::timeline::ClipPlayback;
 use crate::timeline::DetectorRoute;
 use crate::timeline::DeviceParam;
 use crate::timeline::DeviceParamTarget;
+use crate::timeline::PanLaw;
 use crate::timeline::RetiredTimelineObject;
 use crate::timeline::RouteTarget;
 use crate::timeline::SendTap;
@@ -458,6 +459,8 @@ pub enum GraphCommand {
     ReleaseTrackInputCarrier(usize),
     /// Close or open the post-fader mute gate.
     SetTrackMute(usize, bool),
+    /// Bypass the project-wide pan law for a single track (stays at -3 dB).
+    SetTrackPanLawBypass(usize, bool),
     /// Close or open the pre-fader solo gate — the gate that silences the
     /// tracks the engineer is *not* soloing. Separate from the mute because it
     /// acts at a different point of the strip and for a different reason; see
@@ -643,6 +646,14 @@ pub enum GraphCommand {
     SetMasterGain {
         value: f32,
         smoothing: f32,
+    },
+    /// Set the project-wide pan law applied across tracks and buses.
+    ///
+    /// `smoothing` is the optional one-pole exponential time constant in
+    /// seconds (`None` snaps immediately; live UI switches use `Some(0.005)`).
+    SetPanLaw {
+        pan_law: PanLaw,
+        smoothing: Option<f32>,
     },
     /// A time-stamped change to a device parameter — a built-in's, addressed
     /// without a name, or a hosted plugin's, addressed by the plugin's own id

@@ -735,6 +735,16 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         }
     });
 
+    it('omits --no-error-on-unmatched-pattern from oxlint-plugins in direct focused runs', () => {
+        const { result, invocations } = runLintRunner([ROUTE_TREE], false);
+        expect(result.status, result.stderr).toBe(0);
+
+        const plugins = invocations.find((line) => line.includes('--config=.oxlint-plugins.json'));
+
+        expect(plugins).toContain(ROUTE_TREE);
+        expect(plugins).not.toContain('--no-error-on-unmatched-pattern');
+    });
+
     it('runs every focused engine with a lintable target alongside an ignored target', () => {
         const targets = [ROUTE_TREE, PRODUCT];
         const { result, invocations } = runLintRunner(targets, true);

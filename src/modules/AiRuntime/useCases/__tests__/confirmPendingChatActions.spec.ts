@@ -177,6 +177,7 @@ function createRuntimeTestStrip(): NonNullable<ReturnType<typeof audioEngineUseC
         vcaGainNode: context.createGain(),
         postFaderGain: context.createGain(),
         panNode: context.createStereoPanner(),
+        panLawGain: context.createGain(),
         meterNode: null,
         analyserNode: context.createAnalyser(),
         carrierGate: context.createGain(),

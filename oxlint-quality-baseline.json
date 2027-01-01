@@ -1433,11 +1433,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/models/SemanticCommandList.ts": {
-        "eslint/complexity": {
-            "count": 3
-        }
-    },
     "src/modules/AiRuntime/models/__tests__/WorkflowCapability.spec.ts": {
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
@@ -7133,7 +7128,7 @@
     },
     "src/modules/AudioEngine/useCases/livePlayback/projectLiveGraphTopology.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/livePlayback/projectLiveMidiProgramme.ts": {
@@ -14532,11 +14527,6 @@
     },
     "src/utils/UI/applyDocumentTheme.ts": {
         "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
-    "src/utils/__tests__/audioLevelLaw.spec.ts": {
-        "vitest/no-conditional-expect": {
             "count": 1
         }
     },

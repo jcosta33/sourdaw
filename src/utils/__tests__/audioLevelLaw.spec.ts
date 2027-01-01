@@ -10,6 +10,7 @@ import {
     CLIP_GAIN_LAW,
     CLIP_MAX_GAIN,
     dbToGain,
+    DEFAULT_PAN_LAW_DB,
     describeLinearCeilingRefusal,
     faderPositionToValue,
     faderValueToPosition,
@@ -17,11 +18,16 @@ import {
     fromStereoPan,
     gainLaneLevelLaw,
     gainToDb,
+    isPanLawDb,
     type LevelArgument,
     type LevelLaw,
     levelToSendPosition,
     METER_FLOOR_DB,
+    PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS,
+    PAN_LAW_OPTIONS,
     PAN_SCALE_MAX,
+    panLawCompensationGain,
+    panLawStereoGains,
     resolveLevelArgument,
     resolveLevelFields,
     SEND_LEVEL_LAW,
@@ -418,10 +424,98 @@ describe('relative level identity', () => {
         expect(resolveLevelFields({ linear: 0.3, deltaDb: 0 }, 0.3, TRACK_FADER_LAW).ok).toBe(false);
         const tiny = resolveLevelArgument({ deltaDb: 1e-12 }, 0.3, TRACK_FADER_LAW);
         expect(tiny.ok).toBe(true);
-        if (tiny.ok) {
-            expect(tiny.linear).not.toBe(0.3);
-        }
+        expect(tiny).not.toEqual({ ok: true, linear: 0.3 });
         expect(resolveLevelArgument({ linear: 0.3 }, 0.5, TRACK_FADER_LAW)).toEqual({ ok: true, linear: 0.3 });
         expect(resolveLevelArgument({ absoluteDb: 0 }, 0.3, TRACK_FADER_LAW)).toEqual({ ok: true, linear: 1 });
+    });
+});
+
+describe('project pan law math', () => {
+    it('exports the supported pan law options, default, and 5 ms glide time constant', () => {
+        expect(PAN_LAW_OPTIONS).toEqual([0, -3, -4.5, -6]);
+        expect(DEFAULT_PAN_LAW_DB).toBe(-3);
+        expect(PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS).toBe(0.005);
+    });
+
+    it('validates pan law choices strictly while accepting signed zero', () => {
+        for (const valid of [0, -0, -3, -4.5, -6]) {
+            expect(isPanLawDb(valid)).toBe(true);
+        }
+        for (const invalid of [-1.5, -2, -12, 3, '0', '-3', null, undefined, Number.NaN, {}]) {
+            expect(isPanLawDb(invalid)).toBe(false);
+        }
+    });
+
+    it.each([
+        // lawDb, pan, expectedCompensationGain
+        [0, -1, 1],
+        [0, -0.5, dbToGain(3 * Math.SQRT1_2)],
+        [0, 0, dbToGain(3)],
+        [0, 0.5, dbToGain(3 * Math.SQRT1_2)],
+        [0, 1, 1],
+        [-3, -1, 1],
+        [-3, -0.5, 1],
+        [-3, 0, 1],
+        [-3, 0.5, 1],
+        [-3, 1, 1],
+        [-4.5, -1, 1],
+        [-4.5, -0.5, dbToGain(-1.5 * Math.SQRT1_2)],
+        [-4.5, 0, dbToGain(-1.5)],
+        [-4.5, 0.5, dbToGain(-1.5 * Math.SQRT1_2)],
+        [-4.5, 1, 1],
+        [-6, -1, 1],
+        [-6, -0.5, dbToGain(-3 * Math.SQRT1_2)],
+        [-6, 0, dbToGain(-3)],
+        [-6, 0.5, dbToGain(-3 * Math.SQRT1_2)],
+        [-6, 1, 1],
+    ] as const)(
+        'computes panLawCompensationGain(%s, %s) matching centerDeltaDb * cos(pan * pi/2)',
+        (lawDb, pan, expected) => {
+            expect(panLawCompensationGain(pan, lawDb)).toBeCloseTo(expected, 12);
+        }
+    );
+
+    it.each(PAN_LAW_OPTIONS)('matches center (pan = 0) W3C dual-mono and stereo gains under %s dB', (lawDb) => {
+        const comp = panLawCompensationGain(0, lawDb);
+        const [lToL, rToL, lToR, rToR] = panLawStereoGains(0, lawDb);
+
+        expect(lToL + rToL).toBeCloseTo(comp, 12);
+        expect(lToR + rToR).toBeCloseTo(comp, 12);
+        expect(0.8 * lToL + 0.2 * rToL).toBeCloseTo(0.8 * comp, 12);
+        expect(0.8 * lToR + 0.2 * rToR).toBeCloseTo(0.2 * comp, 12);
+    });
+
+    it.each(PAN_LAW_OPTIONS.flatMap((lawDb) => [-1, -0.5].map((pan) => [lawDb, pan] as const)))(
+        'matches left-panned W3C dual-mono gains under %s dB at pan %s',
+        (lawDb, pan) => {
+            const comp = panLawCompensationGain(pan, lawDb);
+            const [lToL, rToL, lToR, rToR] = panLawStereoGains(pan, lawDb);
+            const angle = (pan + 1) * (Math.PI / 2);
+
+            expect(lToL + rToL).toBeCloseTo((1 + Math.cos(angle)) * comp, 12);
+            expect(lToR + rToR).toBeCloseTo(Math.sin(angle) * comp, 12);
+        }
+    );
+
+    it.each(PAN_LAW_OPTIONS.flatMap((lawDb) => [0.5, 1].map((pan) => [lawDb, pan] as const)))(
+        'matches right-panned W3C dual-mono gains under %s dB at pan %s',
+        (lawDb, pan) => {
+            const comp = panLawCompensationGain(pan, lawDb);
+            const [lToL, rToL, lToR, rToR] = panLawStereoGains(pan, lawDb);
+            const angle = pan * (Math.PI / 2);
+
+            expect(lToL + rToL).toBeCloseTo(Math.cos(angle) * comp, 12);
+            expect(lToR + rToR).toBeCloseTo((1 + Math.sin(angle)) * comp, 12);
+        }
+    );
+
+    it.each(PAN_LAW_OPTIONS)('routes hard-panned stereo signals cleanly under %s dB', (lawDb) => {
+        const [lToLLeft, rToLLeft, lToRLeft, rToRLeft] = panLawStereoGains(-1, lawDb);
+        expect(0.8 * lToLLeft + 0.2 * rToLLeft).toBeCloseTo(1.0, 12);
+        expect(0.8 * lToRLeft + 0.2 * rToRLeft).toBeCloseTo(0.0, 12);
+
+        const [lToLRight, rToLRight, lToRRight, rToRRight] = panLawStereoGains(1, lawDb);
+        expect(0.8 * lToLRight + 0.2 * rToLRight).toBeCloseTo(0.0, 12);
+        expect(0.8 * lToRRight + 0.2 * rToRRight).toBeCloseTo(1.0, 12);
     });
 });

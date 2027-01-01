@@ -7,9 +7,11 @@ import {
     type AudioGraphDevice,
     type AudioGraphRouteTarget,
 } from '../../models/AudioGraphBackend';
+import { panLawState } from '../engineAccess/panLawState';
 
 import { buildActiveVcaTrackCommands } from './buildActiveVcaTrackCommands';
 import { isTrackMutedWithVca } from './isTrackMutedWithVca';
+import { type TargetMixerDisposition } from './projectStripTrack';
 import { resolveContributorVcaMultiplier } from './resolveContributorVcaMultiplier';
 import { resolveOutputTarget } from './resolveOutputTarget';
 
@@ -20,6 +22,7 @@ type BuildNativeSubgraphGraphCommandsInput = Readonly<{
     targetTrackId: string;
     printTrackIds: readonly string[];
     includeAutomation: boolean;
+    targetMixer?: TargetMixerDisposition;
     includeTargetVca: boolean;
     contributingTrackIds: ReadonlySet<string>;
     honorMutedTrackIds: ReadonlySet<string>;
@@ -131,6 +134,11 @@ function buildSubgraphStripCommands(input: ResolvedSubgraphCommandsInput): Audio
         if (track.kind === 'bus') {
             return { kind: 'create-bus-strip', busId: track.id, ...shared };
         }
+        const bypassPanLaw =
+            track.id === input.targetTrackId && (input.targetMixer === 'keepLive' || !input.includeAutomation);
+        if (bypassPanLaw) {
+            return { kind: 'create-track-strip', trackId: track.id, ...shared, bypassPanLaw: true };
+        }
         return { kind: 'create-track-strip', trackId: track.id, ...shared };
     });
     const sinkStrip: AudioGraphCommand = {
@@ -145,7 +153,12 @@ function buildSubgraphStripCommands(input: ResolvedSubgraphCommandsInput): Audio
     const vcaCommands = neutralizeSubgraphVcaSoloAndMute(
         buildActiveVcaTrackCommands(input.projectTracks, input.renderableTracks)
     );
-    return [...vcaCommands, ...stripCommands, sinkStrip];
+    return [
+        ...vcaCommands,
+        ...stripCommands,
+        sinkStrip,
+        { kind: 'set-pan-law', panLawDb: panLawState.panLawDb, smoothed: false },
+    ];
 }
 
 function resolveSubgraphOutputTarget(

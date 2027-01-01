@@ -1,4 +1,7 @@
 import { type ClipGainEnvelope, type Track } from '#/modules/Arrangement/stores';
+import { type PanLawDb } from '#/utils/audioLevelLaw';
+
+import { panLawState } from '../engineAccess/panLawState';
 
 import { affectsTrack } from './affectsTrack';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
@@ -57,6 +60,8 @@ export type SubgraphPrintInput = {
     adjustmentLayersByTrack: readonly (readonly OfflineRenderSessionSource['adjustmentLayers'][number][])[];
     /** The modulators mapped onto a track of `tracks`. */
     modulators: readonly OfflineRenderSessionSource['modulators'][number][];
+    /** Project pan law when upstream tracks besides `targetTrackId` are printed; null for single-track freezes. */
+    upstreamPanLawDb: PanLawDb | null;
     refs: readonly unknown[];
 };
 
@@ -221,6 +226,7 @@ export function selectSubgraphPrintInput({
         modulators: source.modulators
             .filter((modulator) => modulator.mappings.some((mapping) => memberIds.has(mapping.targetTrackId)))
             .map((modulator) => takePrinted(modulator, listPrintedFieldRefs(readPrintedModulator(modulator)))),
+        upstreamPanLawDb: sourceTracks.length > 0 ? take(panLawState.panLawDb) : null,
         refs,
     };
 }
