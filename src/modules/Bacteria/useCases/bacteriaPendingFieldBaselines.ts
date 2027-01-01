@@ -2,9 +2,9 @@ import { type BacteriaModAssignment, type BacteriaSnapshot } from '../models/Bac
 
 import { type captureBacteriaDeviceIncarnation } from './captureBacteriaDeviceIncarnation';
 
-export type BacteriaFieldBaseline<T> = {
-    value: T;
-    current: T;
+export type BacteriaFieldBaseline<TValue> = {
+    value: TValue;
+    current: TValue;
     authority: NonNullable<ReturnType<typeof captureBacteriaDeviceIncarnation>>;
 };
 

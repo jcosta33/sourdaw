@@ -63,6 +63,7 @@ beforeEach(() => {
     });
     vi.mocked(captureDevicePatchCommitValidation).mockReturnValue({
         isCurrent: () => true,
+        isSameIncarnation: () => true,
         matchesCommittedParameters: () => false,
         start,
     });

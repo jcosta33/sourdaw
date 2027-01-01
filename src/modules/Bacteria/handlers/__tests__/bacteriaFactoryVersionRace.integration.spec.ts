@@ -36,7 +36,16 @@ import { hydrateBacteriaPatchFromProject } from '../../useCases/hydrateBacteriaP
 import { initBacteriaModAssignmentsPersistence } from '../../useCases/initBacteriaModAssignmentsPersistence';
 import { handleSetBacteriaFactoryPatch } from '../handleSetBacteriaFactoryPatch';
 
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
 type Root = { tracks: TrackStoreState };
+
+function expectSyncResult<TResult>(result: TResult | Promise<TResult>): TResult {
+    if (result instanceof Promise) {
+        throw new Error('Expected synchronous handler result');
+    }
+    return result;
+}
 
 function root() {
     const document = getCrdtDoc<Root>('root');
@@ -58,6 +67,7 @@ describe('Bacteria factory publication version race', () => {
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     afterEach(() => {
@@ -89,10 +99,12 @@ describe('Bacteria factory publication version race', () => {
             selectedTrackId: 'owner',
         });
         const state = { version: 2, data: { opaque: 'legacy' } };
-        const result = getArrangementHandlers().setDeviceState.execute({
-            type: 'setDeviceState',
-            payload: { deviceId: 'bacteria-1', state },
-        });
+        const result = expectSyncResult(
+            getArrangementHandlers().setDeviceState.execute({
+                type: 'setDeviceState',
+                payload: { deviceId: 'bacteria-1', state },
+            })
+        );
         expect(result).toEqual({ status: 'written' });
         expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(state);
     });
@@ -118,6 +130,7 @@ describe('Bacteria factory publication version race', () => {
             ],
             selectedTrackId: 'owner',
         });
+        const { setDeviceState: setDeviceStateHandler } = getArrangementHandlers();
         const action = {
             type: 'setDeviceState' as const,
             payload: { deviceId: 'bacteria-1', state: { version: 1, data: { sibling: 'changed' } } },
@@ -134,12 +147,12 @@ describe('Bacteria factory publication version race', () => {
             { trackId: 'owner', version: 1, before: { ...before, extra: true } },
         ]) {
             Reflect.set(action.payload, 'precondition', precondition);
-            expect(getArrangementHandlers().setDeviceState.execute(action)?.status).toBe('conflict');
+            expect(expectSyncResult(setDeviceStateHandler.execute(action))?.status).toBe('conflict');
             expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(before);
         }
         Reflect.set(action.payload, 'precondition', { trackId: 'owner', version: 1, before });
         Reflect.set(action.payload.state.data, 'invalid', Number.NaN);
-        expect(getArrangementHandlers().setDeviceState.execute(action)?.status).toBe('conflict');
+        expect(expectSyncResult(setDeviceStateHandler.execute(action))?.status).toBe('conflict');
         expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(before);
         Reflect.deleteProperty(action.payload.state.data, 'invalid');
         const precondition = { trackId: 'owner', version: 1, before };
@@ -147,7 +160,7 @@ describe('Bacteria factory publication version race', () => {
         for (const target of [action.payload, action.payload.state, precondition, before]) {
             for (const key of [Symbol('extra'), 'hidden']) {
                 Object.defineProperty(target, key, { value: true, configurable: true });
-                expect(getArrangementHandlers().setDeviceState.execute(action)?.status).toBe('conflict');
+                expect(expectSyncResult(setDeviceStateHandler.execute(action))?.status).toBe('conflict');
                 Reflect.deleteProperty(target, key);
             }
         }
@@ -204,11 +217,8 @@ describe('Bacteria factory publication version race', () => {
                     if (kind === 'unrelated') {
                         return { status: 'conflict' };
                     }
-                    const result = handlers.setDeviceState.execute(action, context);
-                    if (!result || result instanceof Promise) {
-                        return result;
-                    }
-                    if (result.status !== 'written' || !result.commitValidation) {
+                    const result = expectSyncResult(handlers.setDeviceState.execute(action, context));
+                    if (!result || result.status !== 'written' || !result.commitValidation) {
                         return result;
                     }
                     const guard = result.commitValidation;
@@ -392,7 +402,7 @@ describe('Bacteria factory publication version race', () => {
                 },
             };
             const transaction = runWithAutomergeStorageTransaction(undefined, () => {
-                const result = getArrangementHandlers().setDeviceState.execute(action);
+                const result = expectSyncResult(getArrangementHandlers().setDeviceState.execute(action));
                 if (!result || result.status !== 'written' || !result.commitValidation) {
                     throw new Error('Expected a guarded device state write');
                 }
@@ -502,17 +512,19 @@ describe('Bacteria factory publication version race', () => {
         const context = { actions: [action], actionIndex: 0 };
         expect(handleSetBacteriaFactoryPatch.validate?.(action, context)).toBe(true);
         const transaction = runWithAutomergeStorageTransaction(undefined, () => {
-            const result = handleSetBacteriaFactoryPatch.execute(action, context);
-            if (!result || result instanceof Promise || result.status !== 'written' || !result.commitValidation) {
+            const result = expectSyncResult(handleSetBacteriaFactoryPatch.execute(action, context));
+            if (!result || result.status !== 'written' || !result.commitValidation) {
                 throw new Error('Expected a guarded factory write');
             }
             return result;
         });
-        if (transaction.status !== 'returned' || !transaction.value.commitValidation) {
+        if (transaction.status !== 'returned') {
             throw new Error('Expected a prepared factory transaction');
         }
-        const result = transaction.value;
-        const guard = result.commitValidation;
+        const guard = transaction.value.commitValidation;
+        if (!guard) {
+            throw new Error('Expected a prepared factory transaction');
+        }
         const installPeer = (): void => {
             const peer = change(clone(root()), (document) => {
                 const device = document.tracks.tracks[0]?.devices[0];

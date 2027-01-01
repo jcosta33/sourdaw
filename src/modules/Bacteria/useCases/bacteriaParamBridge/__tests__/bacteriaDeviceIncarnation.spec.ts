@@ -35,6 +35,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 
 describe('Bacteria device incarnation authority', () => {
     beforeEach(async () => {
+        vi.clearAllMocks();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
         const project = runProjectLoadTransaction();
         expect(await project.prepare()).toBe(true);
