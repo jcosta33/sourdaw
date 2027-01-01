@@ -398,13 +398,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             await addProofDevice('a');
             render(<ProofPanel deviceId="a" />);
             selectSection(section);
-            let toggle: HTMLElement;
-            if (section === 'EQ' || section === 'Dynamics' || section === 'Imager' || section === 'Exciter') {
-                toggle = screen.getByRole('button', { name: buttonName });
-            } else {
-                const controls = screen.getByRole('region', { name: `${section} controls` });
-                toggle = within(controls).getByRole('button', { name: buttonName });
-            }
+            const toggle = screen.getByRole('button', { name: buttonName });
             const baseHistory = historyLength();
             const toggledBypassed = !initialBypassed;
             const initialEncoded = initialBypassed ? 1 : 0;
@@ -471,40 +465,41 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         render(<ProofPanel deviceId="a" />);
         selectSection('Limiter');
         const limiter = within(screen.getByRole('region', { name: 'Limiter controls' }));
-        const [ditherModeSelect, ditherBitsSelect] = limiter.getAllByRole('combobox');
-        if (!ditherModeSelect || !ditherBitsSelect) {
-            throw new Error('Expected dither selects');
-        }
+        const ditherGroup = limiter.getByRole('radiogroup', { name: 'Dither' });
+        const bitsGroup = limiter.getByRole('radiogroup', { name: 'Bits' });
         const baseHistory = historyLength();
 
-        fireEvent.change(ditherModeSelect, { target: { value: '2' } });
+        fireEvent.click(within(ditherGroup).getByRole('radio', { name: 'Noise shaped' }));
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 1));
         expect(projectParameter('a', 'dither_mode')).toBe(2);
         expect(rawParameter('a', 'dither_mode')).toBe(2);
         expect(getProofState('a').patch.ditherMode).toBe('noise_shaped');
-        expect(ditherModeSelect).toHaveValue('2');
+        expect(within(ditherGroup).getByRole('radio', { name: 'Noise shaped' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
         expect(enginePlays('a', 'dither_mode')).toBe(2);
 
-        fireEvent.change(ditherBitsSelect, { target: { value: '24' } });
+        fireEvent.click(within(bitsGroup).getByRole('radio', { name: '24' }));
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
         expect(projectParameter('a', 'dither_bits')).toBe(24);
         expect(rawParameter('a', 'dither_bits')).toBe(24);
         expect(getProofState('a').patch.ditherBits).toBe(24);
-        expect(ditherBitsSelect).toHaveValue('24');
+        expect(within(bitsGroup).getByRole('radio', { name: '24' })).toHaveAttribute('aria-checked', 'true');
         expect(enginePlays('a', 'dither_bits')).toBe(24);
 
         await act(() => undo());
         expect(projectParameter('a', 'dither_bits')).toBeUndefined();
         expect(rawParameter('a', 'dither_bits')).toBeUndefined();
         expect(getProofState('a').patch.ditherBits).toBe(16);
-        expect(ditherBitsSelect).toHaveValue('16');
+        expect(within(bitsGroup).getByRole('radio', { name: '16' })).toHaveAttribute('aria-checked', 'true');
         expect(enginePlays('a', 'dither_bits')).toBe(16);
 
         await act(() => undo());
         expect(projectParameter('a', 'dither_mode')).toBeUndefined();
         expect(rawParameter('a', 'dither_mode')).toBeUndefined();
         expect(getProofState('a').patch.ditherMode).toBe('off');
-        expect(ditherModeSelect).toHaveValue('0');
+        expect(within(ditherGroup).getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
         expect(enginePlays('a', 'dither_mode')).toBe(0);
 
         await act(() => redo());

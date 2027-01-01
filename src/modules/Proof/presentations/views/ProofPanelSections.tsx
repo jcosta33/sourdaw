@@ -4,15 +4,19 @@ import { type GestureAuthority } from '#/components/daw/RotaryKnob';
 
 import { type ProofPatch } from '../../models/ProofPatch';
 import { getProofLoudnessAlert } from '../../stores/proofLoudnessAlert';
+import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetIntegratedMeters';
 import { ProofDynTab } from '../components/ProofDynTab';
 import { ProofEqTab } from '../components/ProofEqTab';
 import { ProofExciterTab } from '../components/ProofExciterTab';
 import { ProofImagerTab } from '../components/ProofImagerTab';
-import { ProofLimiterSection } from '../components/ProofLimiterSection';
+import { ProofLimiterTab } from '../components/ProofLimiterTab';
+import { ProofMeteringTab } from '../components/ProofMeteringTab';
+import { resolveLimiterTaps, type TapPeakPair } from '../helpers/proofChainStageMath';
+import { useProofAnalyser } from '../hooks/useProofAnalyser';
+import { useProofLoudnessHistory } from '../hooks/useProofLoudnessHistory';
 import { useProofMeter } from '../hooks/useProofMeter';
 
 import { ProofChainRow } from './ProofChainRow';
-import { ProofMetering } from './ProofMeteringSection';
 import { areDynGrEqual } from './ProofMeterLeaves';
 import { type ProofPatchChange, type ProofSection } from './proofPanelModel';
 
@@ -58,9 +62,9 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
         return <ProofExciterTabWithAlert {...sharedProps} />;
     }
     if (section === 'Limiter') {
-        return <ProofLimiterSectionWithMeters {...sharedProps} onLookaheadCancel={onLookaheadCancel} />;
+        return <ProofLimiterTabWithMeters {...sharedProps} onLookaheadCancel={onLookaheadCancel} />;
     }
-    return <ProofMetering patch={patch} deviceId={deviceId} />;
+    return <ProofMeteringTabWithMeters patch={patch} deviceId={deviceId} />;
 }
 
 export const ProofSectionContent = (props: ProofSectionContentProps): ReactElement => {
@@ -72,21 +76,8 @@ export const ProofSectionContent = (props: ProofSectionContentProps): ReactEleme
         );
     }
 
-    if (
-        props.section === 'EQ' ||
-        props.section === 'Dynamics' ||
-        props.section === 'Imager' ||
-        props.section === 'Exciter'
-    ) {
-        return (
-            <section aria-label={`${props.section} controls`} className="flex min-h-0 min-w-0 flex-1 flex-col">
-                {renderSectionBody(props)}
-            </section>
-        );
-    }
-
     return (
-        <section aria-label={`${props.section} controls`} className="proof-window min-w-0 p-3">
+        <section aria-label={`${props.section} controls`} className="flex min-h-0 min-w-0 flex-1 flex-col">
             {renderSectionBody(props)}
         </section>
     );
@@ -99,6 +90,20 @@ type SectionWithMetersProps = {
     gestureAuthority?: GestureAuthority;
     onPatchChange: ProofPatchChange;
 };
+
+function areTapPeaksListEqual(a: readonly TapPeakPair[], b: readonly TapPeakPair[]): boolean {
+    if (a.length !== b.length) {
+        return false;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+        const left = a[i];
+        const right = b[i];
+        if (left?.peakL !== right?.peakL || left?.peakR !== right?.peakR) {
+            return false;
+        }
+    }
+    return true;
+}
 
 function useProofHasAlert(deviceId: string, patch: ProofPatch): boolean {
     return useProofMeter(
@@ -202,7 +207,7 @@ const ProofExciterTabWithAlert = ({
     );
 };
 
-const ProofLimiterSectionWithMeters = ({
+const ProofLimiterTabWithMeters = ({
     onLookaheadCancel,
     patch,
     deviceId,
@@ -212,16 +217,54 @@ const ProofLimiterSectionWithMeters = ({
 }: SectionWithMetersProps & { onLookaheadCancel: () => void }): ReactElement => {
     const limiterGrDb = useProofMeter(deviceId, (state) => state.limiterGrDb);
     const truePeakDb = useProofMeter(deviceId, (state) => state.truePeakDb);
+    const tapPeaks = useProofMeter(deviceId, (state) => state.tapPeaks, areTapPeaksListEqual);
+    const hasAlert = useProofHasAlert(deviceId, patch);
+    const { before, after } = resolveLimiterTaps({
+        chainOrder: patch.chainOrder,
+        tapPeaks,
+        inputGain: patch.inputGain,
+    });
 
     return (
-        <ProofLimiterSection
-            onLookaheadCancel={onLookaheadCancel}
+        <ProofLimiterTab
             patch={patch}
             limiterGrDb={limiterGrDb}
             truePeakDb={truePeakDb}
+            beforeTap={before}
+            afterTap={after}
+            hasAlert={hasAlert}
             gestureOwner={gestureOwner}
             gestureAuthority={gestureAuthority}
             onPatchChange={onPatchChange}
+            onLookaheadCancel={onLookaheadCancel}
+        />
+    );
+};
+
+const ProofMeteringTabWithMeters = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string }): ReactElement => {
+    const { status, fftData, fftVersion, sampleRate, fftSize } = useProofAnalyser(deviceId);
+    const samples = useProofLoudnessHistory(deviceId);
+    const inputLufs = useProofMeter(deviceId, (state) => state.inputLufs);
+    const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
+    const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
+    const correlation = useProofMeter(deviceId, (state) => state.correlation);
+    const hasAlert = useProofHasAlert(deviceId, patch);
+
+    return (
+        <ProofMeteringTab
+            patch={patch}
+            samples={samples}
+            inputLufs={inputLufs}
+            outputLufs={outputLufs}
+            integratedLufs={integratedLufs}
+            correlation={correlation}
+            analyserStatus={status}
+            fftData={fftData}
+            fftVersion={fftVersion}
+            sampleRate={sampleRate}
+            fftSize={fftSize}
+            hasAlert={hasAlert}
+            onResetLoudness={() => resetIntegratedMeters(deviceId)}
         />
     );
 };
