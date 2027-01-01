@@ -4,12 +4,11 @@ import { DawInlineHint } from '#/components/daw/DawInlineHint';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useFontRevision } from '#/components/useFontRevision';
-import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 
-import { fitChordLabel, getChordEventName, measureChordLabel } from './chordLabel';
+import { fitChordLabel, getChordEventName, getShownRootName, measureChordLabel } from './chordLabel';
 import {
     type ChordTrackEvent,
     type DragState,
@@ -74,7 +73,7 @@ const ChordTrackBlock = ({
     onKeyDown,
     onPointerDown,
 }: ChordTrackBlockProps): ReactElement => {
-    const rootName = formatChordName({ ...event, quality: 'major' }, useFlats);
+    const rootName = getShownRootName(event, useFlats);
     const fontRevision = useFontRevision();
     const measure = (text: string): number => measureChordLabel(text, fontRevision);
     const nameWidth = dragged ? chipWidth : getUncoveredWidth(chipWidth, beat, starts, pixelsPerBeat);
@@ -97,7 +96,7 @@ const ChordTrackBlock = ({
             // The ring and the forced-colours edge are drawn inside the chip, since the lane clips what
             // reaches past it.
             className={cn(
-                'absolute top-px bottom-px flex items-start justify-center overflow-hidden rounded-[2px] bg-timeline-chord-chip p-0 text-center text-text-secondary cursor-grab hover:brightness-110 active:cursor-grabbing outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring forced-colors:-outline-offset-1',
+                'absolute top-px bottom-px flex items-start justify-center overflow-hidden rounded-[2px] bg-timeline-chord-chip p-0 text-center text-text-secondary cursor-grab hover:bg-accent active:cursor-grabbing outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring forced-colors:-outline-offset-1',
                 FILLED_SHAPE_EDGE_CLASS_NAME,
                 dragged && 'z-10'
             )}

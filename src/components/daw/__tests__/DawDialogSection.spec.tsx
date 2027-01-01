@@ -57,7 +57,7 @@ describe('DawDialogSection', () => {
         expect(body).toHaveTextContent('Content');
     });
 
-    it('renders the title as plain bright text with no warm tint on the section or header', () => {
+    it('renders the title in the name tone with no warm tint on the section or header', () => {
         render(
             <DawDialogSection data-testid="dialog-section" title="Danger zone">
                 Content
@@ -73,7 +73,8 @@ describe('DawDialogSection', () => {
         expect(section).not.toHaveClass('border-lit/25');
         expect(header).not.toHaveClass('border-b');
         expect(header).not.toHaveClass('border-lit/25');
-        expect(title).toHaveClass('text-foreground');
+        expect(title).toHaveClass('text-text-name');
+        expect(title).not.toHaveClass('text-text-tertiary');
         expect(title).not.toHaveClass('text-lit');
     });
 

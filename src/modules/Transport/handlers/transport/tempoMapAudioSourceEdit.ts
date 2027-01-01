@@ -7,12 +7,15 @@ import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import {
     type AppAction,
     type HandlerCommitValidation,
+    type HandlerMaterializationContext,
     type HandlerSessionActionEntry,
     type HandlerValidationContext,
 } from '#/utils/handlerContract';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
+import { DEFAULT_TEMPO_BPM } from '#/utils/tempoDefaults';
 import {
     decodeTempoMapRowPlan,
+    getTempoMapInitialAddAnchor,
     isTempoMapEdit,
     observeTempoMapRowPlan,
     readTempoMapRows,
@@ -28,7 +31,7 @@ import {
     samplesToBeat,
     secondsBetweenBeats,
 } from '../../models/TempoMap';
-import { isTempoAudioSourcePromotion } from '../../stores/tempoAudioSourcePromotion';
+import { isTempoAudioSourcePromotion, readTempoSourceClockValue } from '../../stores/tempoAudioSourcePromotion';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { runWithTempoMapRowWriteIntent, runWithTempoSourcePreservation } from '../../stores/tempoWriteIntent';
 import { transportStore } from '../../stores/transportStore';
@@ -64,30 +67,26 @@ function admittedPlan(value: unknown): TempoMapRowPlan | null {
     return plan;
 }
 
-function planMatchesEdit(edit: EditAction['payload']['edit'], plan: TempoMapRowPlan): boolean {
-    if (edit.type !== plan.operation) {
-        return false;
-    }
+function boundedTempo(tempo: number): number {
+    return Math.max(MIN_TEMPO_MAP_TEMPO, Math.min(MAX_TEMPO_MAP_TEMPO, tempo));
+}
+
+function matchesReplacement(
+    edit: Extract<EditAction['payload']['edit'], { type: 'replace' }>,
+    plan: TempoMapRowPlan
+): boolean {
+    return (
+        edit.changes.length === plan.after.length &&
+        edit.changes.every((row, index) => {
+            const captured = plan.after[index];
+            return captured && valuesEqual(row, { beat: captured.beat, tempo: captured.tempo, curve: captured.curve });
+        })
+    );
+}
+
+function matchesAdd(edit: Extract<EditAction['payload']['edit'], { type: 'add' }>, plan: TempoMapRowPlan): boolean {
     const before = plan.before[0];
-    const after = plan.after[0];
-    const bounded = (tempo: number) => Math.max(MIN_TEMPO_MAP_TEMPO, Math.min(MAX_TEMPO_MAP_TEMPO, tempo));
-    if (edit.type === 'replace') {
-        return (
-            edit.changes.length === plan.after.length &&
-            edit.changes.every((row, index) => {
-                const captured = plan.after[index];
-                return (
-                    captured && valuesEqual(row, { beat: captured.beat, tempo: captured.tempo, curve: captured.curve })
-                );
-            })
-        );
-    }
-    if (edit.type === 'remove') {
-        return before?.id === edit.id;
-    }
-    if (edit.type === 'update') {
-        return before?.id === edit.id && after?.tempo === bounded(edit.tempo);
-    }
+    const after = getTempoMapInitialAddAnchor(plan) ? plan.after[1] : plan.after[0];
     if (
         !after ||
         !plan.collision ||
@@ -97,9 +96,28 @@ function planMatchesEdit(edit: EditAction['payload']['edit'], plan: TempoMapRowP
         return false;
     }
     if (plan.collision.targetId === null) {
-        return Object.is(after.beat, edit.beat) && after.tempo === bounded(edit.tempo);
+        return Object.is(after.beat, edit.beat) && after.tempo === boundedTempo(edit.tempo);
     }
     return before !== undefined && Math.abs(before.beat - edit.beat) <= BEAT_EPSILON && after.tempo === edit.tempo;
+}
+
+function planMatchesEdit(edit: EditAction['payload']['edit'], plan: TempoMapRowPlan): boolean {
+    if (edit.type === 'remove' && plan.operation === 'add') {
+        return plan.after.at(-1)?.id === edit.id;
+    }
+    if (edit.type !== plan.operation) {
+        return false;
+    }
+    if (edit.type === 'replace') {
+        return matchesReplacement(edit, plan);
+    }
+    if (edit.type === 'remove') {
+        return plan.before[0]?.id === edit.id;
+    }
+    if (edit.type === 'update') {
+        return plan.before[0]?.id === edit.id && plan.after[0]?.tempo === boundedTempo(edit.tempo);
+    }
+    return matchesAdd(edit, plan);
 }
 
 export function isTempoMapEditCapture(value: unknown): value is CapturedEditPayload {
@@ -158,12 +176,7 @@ function sourceInput(payload: RestoreAction['payload']) {
     };
 }
 
-export function materializeTempoMapEdit(action: EditAction): void {
-    delete action.payload.rowPlan;
-    delete action.payload.audioSourcePromotion;
-    if (!isTempoMapEdit(action.payload.edit)) {
-        return;
-    }
+function normalizeEditCoordinates(action: EditAction): void {
     // New coordinates use the map adapter's existing zero representation.
     // Captured current rows remain exact FROM witnesses, including their sign.
     const edit = action.payload.edit;
@@ -175,10 +188,27 @@ export function materializeTempoMapEdit(action: EditAction): void {
             changes: edit.changes.map((row) => ({ ...row, beat: row.beat === 0 ? 0 : row.beat })),
         };
     }
+}
+
+export function materializeTempoMapEdit(action: EditAction, context?: HandlerMaterializationContext): void {
+    const captured = context?.replaysRecordedAction && isTempoMapEditCapture(action.payload) ? action.payload : null;
+    if (captured && captured.edit.type === 'remove' && captured.rowPlan.operation === 'add') {
+        return;
+    }
+    const preserveInitial =
+        !context?.replaysRecordedAction ||
+        (captured !== null && getTempoMapInitialAddAnchor(captured.rowPlan) !== null);
+    delete action.payload.rowPlan;
+    delete action.payload.audioSourcePromotion;
+    if (!isTempoMapEdit(action.payload.edit)) {
+        return;
+    }
+    normalizeEditCoordinates(action);
     const result = planTempoMapEdit({
         changes: tempoMapStore.value?.changes ?? null,
         edit: action.payload.edit,
         createRow: createTempoChange,
+        initialTempo: preserveInitial ? transportStore.value?.tempo : undefined,
     });
     const transport = transportStore.value;
     if (result.status !== 'ready' || !transport) {
@@ -214,12 +244,17 @@ export function capturedTempoMapReplay(action: EditAction, rowDirection: 'apply'
     if (!isTempoMapEditCapture(action.payload)) {
         return null;
     }
+    const reverse = action.payload.edit.type === 'remove' && action.payload.rowPlan.operation === 'add';
+    let direction = rowDirection;
+    if (reverse) {
+        direction = rowDirection === 'apply' ? 'restore' : 'apply';
+    }
     return {
         type: 'restoreTempoMapEdit',
         payload: {
             rowPlan: structuredClone(action.payload.rowPlan),
-            rowDirection,
-            sourceDirection: rowDirection === 'apply' ? 'promote' : 'restore',
+            rowDirection: direction,
+            sourceDirection: direction === 'apply' ? 'promote' : 'restore',
             audioSourcePromotion: structuredClone(action.payload.audioSourcePromotion),
         },
     };
@@ -239,6 +274,16 @@ function rowCommitGuard(payload: RestoreAction['payload']): HandlerCommitValidat
     const beforeCommit = () => {
         const document = getCrdtDoc('root');
         const changes = document ? readTempoMapRows(document) : null;
+        const anchor = getTempoMapInitialAddAnchor(plan);
+        if (document && anchor && payload.rowDirection === 'apply') {
+            let tempo: number | null = DEFAULT_TEMPO_BPM;
+            if (document.transport !== undefined) {
+                tempo = readTempoSourceClockValue(document, null);
+            }
+            if (tempo !== anchor.tempo) {
+                return 'Tempo-map base tempo changed before commit';
+            }
+        }
         return changes && applyTempoMapRowPlan({ changes, plan, direction: payload.rowDirection })
             ? null
             : 'Tempo-map row owner changed before commit';

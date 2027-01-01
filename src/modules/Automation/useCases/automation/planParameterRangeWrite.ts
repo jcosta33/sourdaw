@@ -12,6 +12,7 @@ import { getDeviceAutomationParameterId } from '#/utils/automationDeviceTarget';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { createAutomationLaneWithId, type AutomationLane, type AutomationPoint } from '../../models/Automation';
+import { automationDeviceBaseValuePort } from '../../ports/automationDeviceBaseValue';
 import { buildParameterRangePoints } from '../../services/buildParameterRangePoints';
 import { sampleStoredLaneCurve } from '../../services/sampleStoredLaneCurve';
 import { automationStore } from '../../stores/automationStore';
@@ -122,7 +123,7 @@ function deviceTarget(track: Track, parameterId: string): ParameterTarget | Refu
     if (!range) {
         return refuse('not-automatable', `Parameter ${paramId} of "${device.name}" cannot be automated.`);
     }
-    const staticValue = device.parameterValues[paramId];
+    const staticValue = automationDeviceBaseValuePort.read()(device, paramId);
     if (staticValue === undefined || !Number.isFinite(staticValue)) {
         return refuse(
             'no-parameter-value',

@@ -56,6 +56,19 @@ function linearChannels(channels: string): number[] {
     });
 }
 
+/** A fill's strength, written as a number or as a theme token holding a percentage. */
+export function alphaOf(theme: Theme, strength: string): number {
+    const token = /^\((--[\w-]+)\)$/u.exec(strength)?.[1];
+    if (token === undefined) {
+        return Number(strength) / 100;
+    }
+    const percent = /^(\d+)%$/u.exec(readThemeToken(theme, token))?.[1];
+    if (percent === undefined) {
+        throw new Error(`${token} is not a whole percentage in ${theme}`);
+    }
+    return Number(percent) / 100;
+}
+
 /** `top` at `alpha` over an opaque `under`, as the browser composites a tint. */
 export function mix(top: string, under: string, alpha: number): string {
     const channels = [1, 3, 5].map((offset) => {
@@ -132,6 +145,11 @@ function hexFromOklab(level: number, green: number, blue: number): string {
             .padStart(2, '0');
     });
     return `#${channels.join('')}`;
+}
+
+/** The OKLab lightness of a colour, the `l` that `oklch(from …)` reads. */
+export function lightnessOf(hex: string): number {
+    return oklab(hex)[0];
 }
 
 /** The OKLCH hue of a colour, in degrees. */

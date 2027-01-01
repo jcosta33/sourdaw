@@ -10,52 +10,22 @@ import { DawTabStrip, type DawTabStripItem } from '#/components/daw/DawTabStrip'
 export type FermenterSection = 'osc' | 'filter' | 'env' | 'mod' | 'fx' | 'layers' | 'flow' | 'scene' | 'spectrum';
 
 const SECTIONS: readonly DawTabStripItem<FermenterSection>[] = [
-    {
-        id: 'osc',
-        label: 'Oscillator',
-        activeClassName: '[--key-light:var(--color-accent-lavender)] text-key-label hover:text-key-label',
-    },
-    {
-        id: 'filter',
-        label: 'Filter',
-        activeClassName: '[--key-light:var(--color-accent-cyan)] text-key-label hover:text-key-label',
-    },
-    {
-        id: 'env',
-        label: 'Envelopes',
-        activeClassName: '[--key-light:var(--color-accent-mint)] text-key-label hover:text-key-label',
-    },
-    {
-        id: 'mod',
-        label: 'Modulation',
-        activeClassName: '[--key-light:var(--color-accent-peach)] text-key-label hover:text-key-label',
-    },
-    {
-        id: 'fx',
-        label: 'Effects',
-        activeClassName: '[--key-light:var(--color-accent-lavender)] text-key-label hover:text-key-label',
-    },
-    {
-        id: 'layers',
-        label: 'Layers',
-        activeClassName: '[--key-light:var(--color-accent-mint)] text-key-label hover:text-key-label',
-    },
-    {
-        id: 'flow',
-        label: 'Signal Flow',
-        activeClassName: '[--key-light:var(--color-accent-cyan)] text-key-label hover:text-key-label',
-    },
-    {
-        id: 'scene',
-        label: 'Scene Morph',
-        activeClassName: '[--key-light:var(--color-accent-lavender)] text-key-label hover:text-key-label',
-    },
-    {
-        id: 'spectrum',
-        label: 'Spectrum',
-        activeClassName: '[--key-light:var(--color-accent-peach)] text-key-label hover:text-key-label',
-    },
+    { id: 'osc', label: 'Oscillator' },
+    { id: 'filter', label: 'Filter' },
+    { id: 'env', label: 'Envelopes' },
+    { id: 'mod', label: 'Modulation' },
+    { id: 'fx', label: 'Effects' },
+    { id: 'layers', label: 'Layers' },
+    { id: 'flow', label: 'Signal Flow' },
+    { id: 'scene', label: 'Scene Morph' },
+    { id: 'spectrum', label: 'Spectrum' },
 ];
+
+// In a window under 24rem the tabs tighten, so the first five stay in view.
+const NARROW_TABS =
+    '@max-[24rem]/device-window:text-[11px] @max-[24rem]/device-window:[&_[data-slot=tab-shape]]:px-[5px]';
+// The gap between the tabs gives the width their 5px sides take.
+const NARROW_TAB_ROW = '@max-[24rem]/device-window:gap-0';
 
 type SectionNavProps = {
     active: FermenterSection;
@@ -72,8 +42,8 @@ export const SectionNav = ({ active, onChange, idPrefix, panelId }: SectionNavPr
         items={SECTIONS}
         activeId={active}
         onChange={onChange}
-        className="max-w-full"
-        scrollerClassName="pr-1"
-        tabClassName="h-6 px-1 py-0.5 text-[length:var(--text-metadata)]"
+        size="panel"
+        tabClassName={NARROW_TABS}
+        scrollerClassName={NARROW_TAB_ROW}
     />
 );

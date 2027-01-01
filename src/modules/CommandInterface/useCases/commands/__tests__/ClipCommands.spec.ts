@@ -9,7 +9,6 @@ vi.mock('#/utils/Notification/promptUser', () => ({ promptUser: vi.fn() }));
 vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
     removeTrack: vi.fn(),
-    renameClip: vi.fn(),
 }));
 
 const { mockTrackStore } = vi.hoisted(() => ({

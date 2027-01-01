@@ -58,18 +58,51 @@ describe('ErrorBoundary', () => {
         );
 
         const fallback = screen.getByText('Something went wrong').parentElement;
+        expect(screen.getByRole('heading', { name: 'Something went wrong' })).toHaveClass('text-text-name');
         expect(fallback?.style.height).toBe('100%');
-        expect(screen.getByRole('button', { name: 'Try Again' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Reload App' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Try Again' })).toHaveAttribute('data-size', 'default');
+        expect(screen.getByRole('button', { name: 'Reload App' })).toHaveAttribute('data-size', 'default');
+        expect(screen.queryByRole('img', { name: 'Sourdaw logo' })).not.toBeInTheDocument();
+    });
+
+    // Some panels lie over the tracks, so a fallback that let them show through would be unreadable.
+    it('gives the inline fallback an opaque ground', () => {
+        render(
+            <ErrorBoundary variant="inline">
+                <MaybeThrow />
+            </ErrorBoundary>
+        );
+
+        const fallback = screen.getByText('Something went wrong').parentElement;
+        expect(fallback).toHaveProperty('style.backgroundColor', 'var(--color-background)');
     });
 
     it('sizes the fallback to the viewport by default', () => {
-        render(
+        const { container } = render(
             <ErrorBoundary>
                 <MaybeThrow />
             </ErrorBoundary>
         );
 
-        expect(screen.getByText('Something went wrong').parentElement?.style.height).toBe('100vh');
+        expect(container.firstElementChild).toHaveProperty('style.height', '100vh');
+    });
+
+    it('says what to do above the message and offers both ways out on the page', () => {
+        render(
+            <ErrorBoundary titleStrip={<div data-testid="title-strip" />}>
+                <MaybeThrow />
+            </ErrorBoundary>
+        );
+
+        const advice = screen.getByText(
+            "Sourdaw hit a problem it couldn't recover from. Try again, or reload the app."
+        );
+        expect(advice.compareDocumentPosition(screen.getByText('unit-test failure'))).toBe(
+            Node.DOCUMENT_POSITION_FOLLOWING
+        );
+        expect(screen.getByRole('button', { name: 'Try Again' })).toHaveAttribute('data-size', 'lg');
+        expect(screen.getByRole('button', { name: 'Reload App' })).toHaveAttribute('data-size', 'lg');
+        expect(screen.getByRole('img', { name: 'Sourdaw logo' })).toBeInTheDocument();
+        expect(screen.getByTestId('title-strip')).toBeInTheDocument();
     });
 });

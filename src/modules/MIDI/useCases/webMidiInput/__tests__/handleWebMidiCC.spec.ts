@@ -1489,6 +1489,67 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
 });
 
 describe('handleWebMidiCC routed live input', () => {
+    it('sends routed sustain press and lift only to the destination hosted instrument', async () => {
+        target_track_id.value = 'source-track';
+        const send_hosted = vi.fn<typeof sendNativeLiveMidiChannel>(async () => true);
+        const release_holds = vi.fn(async () => undefined);
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'source-track',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            devices: [
+                                { id: 'source-plugin', type: 'external-plugin', externalInstanceId: 'source-instance' },
+                            ],
+                            clips: [],
+                        },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            midiOutputTrackId: null,
+                            devices: [
+                                { id: 'dest-plugin', type: 'external-plugin', externalInstanceId: 'dest-instance' },
+                            ],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+                isDeviceCarriedByNativeSession: () => true,
+                sendNativeLiveMidiChannel: send_hosted,
+                releaseNativeLiveHolds: release_holds,
+            })
+        );
+
+        fn(3, 64, 127);
+        fn(3, 64, 0);
+        await Promise.all(send_hosted.mock.results.map((result) => result.value));
+
+        expect(send_hosted.mock.calls).toEqual([
+            [
+                {
+                    trackId: 'dest-track',
+                    deviceId: 'dest-plugin',
+                    channel: 3,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+            [
+                {
+                    trackId: 'dest-track',
+                    deviceId: 'dest-plugin',
+                    channel: 3,
+                    message: { kind: 'control-change', controller: 64, value: 0 },
+                    letsGo: { holds: ['sustain'] },
+                },
+            ],
+        ]);
+        expect(release_holds).not.toHaveBeenCalled();
+    });
+
     const routed_control_tracks = () => ({
         tracks: [
             {

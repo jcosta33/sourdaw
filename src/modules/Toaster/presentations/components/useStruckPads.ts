@@ -7,6 +7,16 @@ export function useStruckPads(liveCount: number) {
     const [struckPads, setStruckPads] = useState(() => new Set<number>());
     const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
+    const liveStruckPads = new Set(struckPads);
+    for (const index of struckPads) {
+        if (index >= liveCount) {
+            liveStruckPads.delete(index);
+        }
+    }
+    if (liveStruckPads.size !== struckPads.size) {
+        setStruckPads(liveStruckPads);
+    }
+
     function strike(index: number): void {
         setStruckPads((previous) => new Set(previous).add(index));
         const existingTimer = timersRef.current.get(index);
@@ -27,9 +37,6 @@ export function useStruckPads(liveCount: number) {
         );
     }
 
-    // Prune the pending timer for any pad that leaves the rendered list so its deferred callback can't set
-    // state for a removed pad (Finding #33). A stale entry left in the set for a departed index is
-    // harmless — it is only read for live indices.
     useEffect(() => {
         for (const [index, timer] of timersRef.current) {
             if (index >= liveCount) {

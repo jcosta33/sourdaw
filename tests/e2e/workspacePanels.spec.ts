@@ -18,13 +18,14 @@ test.describe('Workspace Panels', () => {
         }
 
         // The AI chat panel empty state should appear
-        const chatPanelEmptyState = page.getByText('The kitchen is quiet');
+        const chatPanelEmptyState = page.getByText(
+            'Ask about music production, finding your way around, or your project.',
+            { exact: true }
+        );
         await expect(chatPanelEmptyState).toBeVisible();
 
-        // Check for basic chat UI element (ChatComposer placeholder usually says 'Message...' or similar)
-        // ChatComposer uses a standard textarea
-        const input = page.getByPlaceholder(/message/i).or(page.getByRole('textbox'));
-        await expect(input.first()).toBeVisible();
+        const input = page.getByRole('textbox', { name: 'Chat message input' });
+        await expect(input).toBeVisible();
 
         // Close it
         await toggleButton.click();
@@ -64,15 +65,14 @@ test.describe('Workspace Panels', () => {
         await sessionTabButton.click();
 
         // The Session View panel should appear
-        // Depending on if the new project creates a default track, we see either the empty state or the grid
-        const emptyStateText = page.getByText('No session tracks yet');
-        const sceneHeader = page.getByText('Scene', { exact: true });
+        // Stop all stands in the view with and without tracks
+        const stopAll = page.getByRole('button', { name: 'Stop all clips' });
 
-        await expect(emptyStateText.or(sceneHeader)).toBeVisible();
+        await expect(stopAll).toBeVisible();
 
         // Close the bottom dock
         await bottomDockButton.click();
-        await expect(emptyStateText.or(sceneHeader)).not.toBeVisible();
+        await expect(stopAll).not.toBeVisible();
     });
 
     test('Can open Loop Station via bottom tab', async ({ page }) => {
@@ -87,7 +87,7 @@ test.describe('Workspace Panels', () => {
         await loopStationTabButton.click();
 
         // Check for Loop Station unique UI
-        const armButton = page.getByRole('button', { name: /Arm loop station/i });
+        const armButton = page.getByRole('button', { name: 'Arm keys', exact: true });
         await expect(armButton).toBeVisible();
 
         // Close the bottom dock

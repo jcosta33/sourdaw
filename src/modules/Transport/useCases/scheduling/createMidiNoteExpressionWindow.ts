@@ -17,6 +17,7 @@ export type SchedulerTrack = NonNullable<(typeof trackStore)['value']>['tracks']
 
 export type MidiTrackPlaybackReceiverFacts = {
     playbackReceiverId: string | undefined;
+    instrumentTrackId: string;
     frozenBufferId: string | undefined;
 };
 
@@ -55,8 +56,16 @@ export type MidiNoteExpressionWindow = {
     resolveScheduledMpeParams(note: ScheduledMpeParams): ScheduledMpeParams | undefined;
     postNoteExpression(input: PostNoteExpressionInput): void;
     holdNoteExpression(input: HoldMidiNoteExpressionInput): void;
-    createChannelBendReader(track: SchedulerTrack): () => ReturnType<typeof projectChannelBend>;
-    postHeldNoteExpression(track: SchedulerTrack, posts: SameFramePostQueue, resumesAfterMute: boolean): void;
+    createChannelBendReader(
+        track: SchedulerTrack,
+        instrumentTrackId: string
+    ): () => ReturnType<typeof projectChannelBend>;
+    postHeldNoteExpression(
+        track: SchedulerTrack,
+        instrumentTrackId: string,
+        posts: SameFramePostQueue,
+        resumesAfterMute: boolean
+    ): void;
     keepHeldNoteExpressionOnReceiver(trackId: string, receiverId: string | undefined): void;
     carrySoundingNotes(): void;
 };
@@ -139,13 +148,14 @@ function resolveChannelBendClipsOnTrack(state: CreateMidiNoteExpressionWindowInp
 // their own, so there is nothing to reset.
 function createChannelBendReaderFor(
     state: CreateMidiNoteExpressionWindowInput,
-    track: SchedulerTrack
+    track: SchedulerTrack,
+    instrumentTrackId: string
 ): () => ReturnType<typeof projectChannelBend> {
     let channelBend: ReturnType<typeof projectChannelBend> | undefined;
     return () => {
         channelBend ??= projectChannelBend({
             clips: resolveChannelBendClipsOnTrack(state, track),
-            frameAtBeat: state.clock.sampleFrameAtBeatOnTrack(track.id),
+            frameAtBeat: state.clock.sampleFrameAtBeatOnTrack(instrumentTrackId),
         });
         return channelBend;
     };
@@ -157,28 +167,35 @@ function createChannelBendReaderFor(
 // after a mute lists the moves from the start of the timeline, because the
 // instrument was told none of what the mute kept from it, and a note still
 // sounding is given the bend in force.
-function postHeldNoteExpressionFor(
-    state: CreateMidiNoteExpressionWindowInput,
-    track: SchedulerTrack,
-    posts: SameFramePostQueue,
-    resumesAfterMute: boolean
-): void {
+function postHeldNoteExpressionFor({
+    state,
+    track,
+    instrumentTrackId,
+    posts,
+    resumesAfterMute,
+}: {
+    state: CreateMidiNoteExpressionWindowInput;
+    track: SchedulerTrack;
+    instrumentTrackId: string;
+    posts: SameFramePostQueue;
+    resumesAfterMute: boolean;
+}): void {
     for (const { pitch, channel, change } of takeHeldNoteExpression({
         trackId: track.id,
         fromBeat: state.fromBeat,
         toBeat: state.toBeat,
-        fromFrame: state.clock.sampleFrameAtBeatOnTrack(track.id)(state.fromBeat),
+        fromFrame: state.clock.sampleFrameAtBeatOnTrack(instrumentTrackId)(state.fromBeat),
         readChannelBend: () =>
             projectChannelBend({
                 clips: resolveChannelBendClipsOnTrack(state, track),
-                frameAtBeat: state.clock.sampleFrameAtBeatOnTrack(track.id),
+                frameAtBeat: state.clock.sampleFrameAtBeatOnTrack(instrumentTrackId),
                 fromBeat: resumesAfterMute ? Number.NEGATIVE_INFINITY : state.fromBeat,
                 toBeat: state.toBeat,
             }),
     })) {
         postNoteExpression({
             posts,
-            trackId: track.id,
+            trackId: instrumentTrackId,
             pitch,
             channel,
             sampleFrame: change.frame,
@@ -210,18 +227,26 @@ function carrySoundingNotesFor(state: CreateMidiNoteExpressionWindowInput): void
         if (facts.frozenBufferId) {
             continue;
         }
-        const atFrame = state.clock.sampleFrameAtBeatOnTrack(track.id)(state.fromBeat);
+        const instrumentTrackId = facts.instrumentTrackId;
+        const atFrame = state.clock.sampleFrameAtBeatOnTrack(instrumentTrackId)(state.fromBeat);
         const posts = createSameFramePostQueue();
         for (const { pitch, channel, expression } of relocateHeldNoteExpression({
             trackId: track.id,
             notes: soundingNotes,
             receiverId: facts.playbackReceiverId,
             atFrame,
-            frameAtBeat: state.clock.sampleFrameAtBeatOnTrack(track.id, relocationClockTime),
-            beatAtFrame: state.clock.beatAtFrameOnTrack(track.id, relocationClockTime),
-            readChannelBend: createChannelBendReaderFor(state, track),
+            frameAtBeat: state.clock.sampleFrameAtBeatOnTrack(instrumentTrackId, relocationClockTime),
+            beatAtFrame: state.clock.beatAtFrameOnTrack(instrumentTrackId, relocationClockTime),
+            readChannelBend: createChannelBendReaderFor(state, track, instrumentTrackId),
         })) {
-            postNoteExpression({ posts, trackId: track.id, pitch, channel, sampleFrame: atFrame, expression });
+            postNoteExpression({
+                posts,
+                trackId: instrumentTrackId,
+                pitch,
+                channel,
+                sampleFrame: atFrame,
+                expression,
+            });
         }
         posts.flush(state.isCurrent);
     }
@@ -242,11 +267,11 @@ export function createMidiNoteExpressionWindow(state: CreateMidiNoteExpressionWi
         holdNoteExpression(request) {
             holdHeldNoteExpression(request);
         },
-        createChannelBendReader(track) {
-            return createChannelBendReaderFor(state, track);
+        createChannelBendReader(track, instrumentTrackId) {
+            return createChannelBendReaderFor(state, track, instrumentTrackId);
         },
-        postHeldNoteExpression(track, posts, resumesAfterMute) {
-            postHeldNoteExpressionFor(state, track, posts, resumesAfterMute);
+        postHeldNoteExpression(track, instrumentTrackId, posts, resumesAfterMute) {
+            postHeldNoteExpressionFor({ state, track, instrumentTrackId, posts, resumesAfterMute });
         },
         keepHeldNoteExpressionOnReceiver(trackId, receiverId) {
             keepOnReceiver(trackId, receiverId);

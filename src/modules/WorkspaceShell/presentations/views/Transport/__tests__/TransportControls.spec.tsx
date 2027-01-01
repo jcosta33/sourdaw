@@ -148,7 +148,11 @@ describe('TransportControls', () => {
         renderWithTooltip(<TransportControls {...defaultProps} {...props} />);
         const toggle = screen.getByRole('button', { name, pressed: on });
 
-        expect(latchKeyPaint(toggle)).toEqual({ ...expectedLatchKey({ light: 'lit', on }), line: false });
+        // A tall key has room for the dot, so its icon keeps its own colour.
+        expect(latchKeyPaint(toggle)).toEqual({
+            ...expectedLatchKey({ light: 'lit', on }),
+            marks: ['daw-lamp-over'],
+        });
         expect(toggle).toHaveClass('daw-lamp-over', 'h-9', 'w-8');
     });
 
@@ -216,8 +220,8 @@ describe('TransportControls', () => {
             fills: ['bg-primary'],
             lit: false,
             plain: false,
-            line: false,
-            lamps: [],
+            marks: [],
+            label: [],
         });
         expect(play).toHaveClass('daw-brass', 'data-[active=true]:daw-brass-pressed');
         expect(play).toHaveAttribute('data-active', String(isPlaying));
@@ -455,7 +459,21 @@ describe('TransportControls', () => {
             openPlaybackOptions();
             const slider = screen.getByLabelText('Metronome volume: 50%');
             fireEvent.keyDown(slider, { key: 'ArrowRight' });
-            expect(mocks.setMetronomeVolume).toHaveBeenCalled();
+            expect(mocks.setMetronomeVolume).toHaveBeenCalledWith(0.51);
+        });
+
+        it('opens with the displayed percentage and commits typed percentages as normalized volume', () => {
+            renderWithTooltip(<TransportControls {...defaultProps} />);
+            openPlaybackOptions();
+            const slider = screen.getByRole('slider', { name: 'Metronome volume: 80%' });
+
+            fireEvent.doubleClick(slider);
+            const entry = within(slider).getByRole('textbox');
+            expect(entry).toHaveValue('80');
+            fireEvent.change(entry, { target: { value: '30' } });
+            fireEvent.keyDown(entry, { key: 'Enter' });
+
+            expect(mocks.setMetronomeVolume).toHaveBeenCalledExactlyOnceWith(0.3);
         });
     });
 

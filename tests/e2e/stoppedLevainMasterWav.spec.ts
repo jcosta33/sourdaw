@@ -28,15 +28,20 @@ declare global {
 
 async function prepareFixture(page: Page) {
     const editor = page.getByRole('region', { name: 'Levain editor', exact: true });
-    const section = editor.getByRole('combobox', { name: 'Levain section', exact: true });
     await expect(editor.getByRole('status', { name: 'Engine ready', exact: true })).toBeVisible({
         timeout: ENGINE_READY_TIMEOUT_MS,
     });
-    await section.selectOption('Instruments');
-    const cello = editor.getByRole('region', { name: 'Instrument results' }).getByRole('button', { name: /^Cellos/ });
+    const instruments = page
+        .getByRole('dialog', { name: 'Levain', exact: true })
+        .getByRole('button', { name: 'Instruments', exact: true });
+    await instruments.click();
+    const list = page.getByRole('dialog', { name: 'Levain instruments', exact: true });
+    const cello = list.getByRole('button', { name: 'Cellos', exact: true });
     await cello.click();
     await expect(cello).toHaveAttribute('aria-pressed', 'true');
-    await expect(editor.getByRole('status', { name: 'Samples', exact: true })).toHaveText('Samples: Ready', {
+    await instruments.click();
+    await expect(list).toHaveCount(0);
+    await expect(editor.getByRole('status', { name: 'Samples', exact: true })).toHaveText('Samples ready', {
         timeout: SAMPLE_READY_TIMEOUT_MS,
     });
 
@@ -106,7 +111,6 @@ async function prepareFixture(page: Page) {
         return { subjectId: subject.id, deviceId: device.id, clipId, referenceId };
     }, input);
 
-    await section.selectOption('Output');
     await expect(editor.getByRole('slider', { name: 'Master', exact: true })).toHaveAttribute('aria-valuenow', '0.8');
     return fixture;
 }
@@ -209,14 +213,14 @@ async function exportWav(page: Page, path: string) {
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
         for (const format of ['mp3', 'flac', 'ogg', 'opus']) {
-            await expect(dialog.getByTestId(`export-format-${format}`)).toHaveAttribute('aria-checked', 'false');
+            await expect(dialog.getByTestId(`export-format-${format}`)).not.toBeChecked();
         }
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
-        await dialog.getByLabel('Output channels', { exact: true }).selectOption('2');
+        await dialog.getByRole('radio', { name: 'Stereo', exact: true }).check();
         for (const name of ['48.0k', '32-bit', 'As mixed', 'Off']) {
-            await dialog.getByRole('button', { name, exact: true }).click();
+            await dialog.getByRole('radio', { name, exact: true }).click();
         }
         await dialog.getByLabel('Auto-detect', { exact: true }).uncheck();
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');

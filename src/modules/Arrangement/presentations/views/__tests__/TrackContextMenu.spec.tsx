@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, fireEvent, within, createEvent } from '@t
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import {
@@ -73,6 +74,7 @@ beforeEach(() => {
 });
 
 registerDeviceEnginePorts();
+fillCommittedLoopSlotsPort();
 
 // Mock external dependencies
 vi.mock('../../../useCases/removeTrack', () => ({
@@ -256,8 +258,8 @@ describe('TrackContextMenu', () => {
         );
         const track = screen.getByTestId('track');
         fireEvent.contextMenu(track);
-        expect(screen.getByText('Import Audio...')).toBeInTheDocument();
-        expect(screen.getByText('Import MIDI...')).toBeInTheDocument();
+        expect(screen.getByText('Import Audio…')).toBeInTheDocument();
+        expect(screen.getByText('Import MIDI…')).toBeInTheDocument();
     });
 
     it('should render Arm for Recording menu item', () => {
@@ -290,7 +292,34 @@ describe('TrackContextMenu', () => {
         );
         const track = screen.getByTestId('track');
         fireEvent.contextMenu(track);
-        expect(screen.getByText('Bounce...')).toBeInTheDocument();
+        expect(screen.getByText('Bounce…')).toBeInTheDocument();
+    });
+
+    it('offers Bounce without Freeze on an unfrozen bus', () => {
+        const bus = TrackDummy.create({ id: 'bus1', kind: 'bus' });
+        renderWithTooltip(
+            <TrackContextMenu track={bus}>
+                <div data-testid="track">Bus</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        expect(screen.queryByText('Freeze')).not.toBeInTheDocument();
+        expect(screen.getByText('Bounce…')).toBeInTheDocument();
+    });
+
+    it.each(['frozen', 'stale'] as const)('unfreezes a legacy %s bus from the menu', (status) => {
+        const bus = TrackDummy.create({ id: 'bus1', kind: 'bus', frozen: true, freezeState: { status } });
+        renderWithTooltip(
+            <TrackContextMenu track={bus}>
+                <div data-testid="track">Bus</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        fireEvent.click(screen.getByText('Unfreeze'));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'unfreezeTrack',
+            payload: { trackId: 'bus1' },
+        });
     });
 
     it('omits audio-path actions and Solo Safe for VCA tracks', () => {
@@ -305,13 +334,13 @@ describe('TrackContextMenu', () => {
 
         expect(screen.queryByText('Solo Safe')).not.toBeInTheDocument();
         expect(screen.queryByText('Add Clip')).not.toBeInTheDocument();
-        expect(screen.queryByText('Import Audio...')).not.toBeInTheDocument();
-        expect(screen.queryByText('Import MIDI...')).not.toBeInTheDocument();
+        expect(screen.queryByText('Import Audio…')).not.toBeInTheDocument();
+        expect(screen.queryByText('Import MIDI…')).not.toBeInTheDocument();
         expect(screen.queryByText('Arm for Recording')).not.toBeInTheDocument();
         expect(screen.queryByText('Freeze')).not.toBeInTheDocument();
-        expect(screen.queryByText('Bounce...')).not.toBeInTheDocument();
+        expect(screen.queryByText('Bounce…')).not.toBeInTheDocument();
         expect(screen.getByText('Duplicate Track')).toBeInTheDocument();
-        expect(screen.getByText('Rename')).toBeInTheDocument();
+        expect(screen.getByText('Rename…')).toBeInTheDocument();
         expect(screen.getByText('Delete Track')).toBeInTheDocument();
     });
 
@@ -323,7 +352,7 @@ describe('TrackContextMenu', () => {
         );
 
         fireEvent.contextMenu(screen.getByText('Track Content'));
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Bounce...' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Bounce…' }));
 
         const dialog = screen.getByRole('dialog', { name: 'Bounce Test Track' });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Render' }));
@@ -358,9 +387,11 @@ describe('TrackContextMenu', () => {
         );
         const track = screen.getByTestId('track');
         fireEvent.contextMenu(track);
-        const colorButton = screen.getByText('Track Color...');
+        const colorButton = screen.getByText('Track Color');
         fireEvent.click(colorButton);
         expect(screen.getByText('Track Color')).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Track Color' })).not.toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: /^Set color / })).toHaveLength(TRACK_COLOR_PRESETS.length);
     });
 
     it('should show input monitoring options for audio/midi tracks', () => {
@@ -520,12 +551,15 @@ describe('TrackContextMenu', () => {
     it('waits for confirmation before flattening a frozen track', () => {
         vi.mocked(confirmUser).mockReturnValue(new Promise<boolean>(() => {}));
         openFrozenMenu();
-        const confirmation: unknown = vi.mocked(confirmUser).mock.calls[0]?.[0];
-        expect(confirmation).toMatchObject({ confirmLabel: 'Flatten' });
-        if (!confirmation || typeof confirmation !== 'object') {
-            throw new Error('Flatten confirmation options were not supplied');
-        }
-        expect('message' in confirmation ? confirmation.message : undefined).toMatch(/clips.*devices/i);
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0]).toMatchObject({
+            title: expect.stringMatching(/^Flatten “.+”\?$/),
+            fate: {
+                removes: { what: 'Its clips and devices', detail: 'One rendered audio clip takes their place' },
+                undo: 'Only until you leave this arrangement, branch or project',
+            },
+            confirmLabel: 'Flatten',
+            variant: 'danger',
+        });
         expect(vi.mocked(executeUserAppAction)).not.toHaveBeenCalled();
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
@@ -760,7 +794,7 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: '  Renamed  ' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -777,7 +811,7 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: '   ' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -793,7 +827,7 @@ describe('TrackContextMenu', () => {
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText(/Input Monitor:/));
         // Pick the "On" option (mockTrack defaults to 'auto').
-        fireEvent.click(screen.getByRole('menuitem', { name: 'On' }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'On' }));
         expect(vi.mocked(setInputMonitoring)).toHaveBeenCalledWith('track1', 'on');
     });
 
@@ -820,6 +854,28 @@ describe('TrackContextMenu', () => {
         expect(item).toHaveAttribute('aria-checked', String(checked));
         expect(item.querySelector('.lucide-check') !== null).toBe(checked);
     };
+
+    it.each(['auto', 'on', 'off'] as const)('ticks the chosen input monitoring value alone: %s', (chosen) => {
+        openMenu({ ...mockTrack, inputMonitoring: chosen });
+        fireEvent.click(screen.getByText(/Input Monitor:/));
+
+        const items = screen.getAllByRole('menuitemradio');
+
+        expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(
+            ['auto', 'on', 'off'].map((value) => String(value === chosen))
+        );
+        expect(items.map((item) => item.querySelector('.lucide-check') !== null)).toEqual(
+            ['auto', 'on', 'off'].map((value) => value === chosen)
+        );
+    });
+
+    it.each(['Track Color', 'Input Monitor: Auto', 'Audio Input'])('marks %s as opening a second view', (name) => {
+        openMenu(mockTrack);
+
+        const item = screen.getByRole('menuitem', { name });
+
+        expect(item.querySelector('.lucide-chevron-right')).toHaveAttribute('aria-hidden', 'true');
+    });
 
     it('puts a checked switch tick in the left margin slot', () => {
         openMenu({ ...mockTrack, muted: true });
@@ -899,7 +955,7 @@ describe('TrackContextMenu', () => {
     ];
 
     const openInputs = (): void => {
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Audio Input…' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Audio Input' }));
     };
 
     it('asks for the audio devices only once the Audio Input view opens', async () => {
@@ -967,6 +1023,8 @@ describe('TrackContextMenu', () => {
 
         expect(stored).toHaveAttribute('aria-checked', 'true');
         expect(screen.getByRole('menuitemradio', { name: 'Default' })).toHaveAttribute('aria-checked', 'false');
+        expectChecked(stored, true);
+        expectChecked(screen.getByRole('menuitemradio', { name: 'Default' }), false);
     });
 
     it('lists no device the browser leaves nameless, as it does while permission is refused', async () => {
@@ -1033,7 +1091,7 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import Audio...'));
+        fireEvent.click(screen.getByText('Import Audio…'));
         const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const audioInput = fileInputs.find((i) => i.accept === 'audio/*')!;
         const file = new File(['data'], 'clip.wav', { type: 'audio/wav' });
@@ -1053,7 +1111,7 @@ describe('TrackContextMenu', () => {
         await Promise.resolve();
 
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import Audio...'));
+        fireEvent.click(screen.getByText('Import Audio…'));
         const successorFile = new File(['data'], 'successor.wav', { type: 'audio/wav' });
         Object.defineProperty(audioInput, 'files', { value: [successorFile], configurable: true });
         fireEvent.change(audioInput);
@@ -1076,7 +1134,7 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import MIDI...'));
+        fireEvent.click(screen.getByText('Import MIDI…'));
         const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const midiInput = fileInputs.find((i) => i.accept.includes('.mid'))!;
         const file = new File(['data'], 'song.mid', { type: 'audio/midi' });
@@ -1096,7 +1154,7 @@ describe('TrackContextMenu', () => {
         resolveImport('superseded');
 
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import MIDI...'));
+        fireEvent.click(screen.getByText('Import MIDI…'));
         const successorFile = new File(['data'], 'successor.mid', { type: 'audio/midi' });
         Object.defineProperty(midiInput, 'files', { value: [successorFile], configurable: true });
         fireEvent.change(midiInput);
@@ -1113,7 +1171,7 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import Audio...'));
+        fireEvent.click(screen.getByText('Import Audio…'));
         projectEpoch.advance();
         expect(projectEpoch.latest()?.isCurrent()).toBe(false);
         expect(projectEpoch.currentAuthority().isCurrent()).toBe(true);
@@ -1130,7 +1188,7 @@ describe('TrackContextMenu', () => {
         expect(importAudioClipToTrack).not.toHaveBeenCalled();
 
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import Audio...'));
+        fireEvent.click(screen.getByText('Import Audio…'));
         const successorFile = new File(['data'], 'successor.wav', { type: 'audio/wav' });
         Object.defineProperty(audioInput, 'files', { value: [successorFile], configurable: true });
         fireEvent.change(audioInput);
@@ -1151,28 +1209,60 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Track Color...'));
+        fireEvent.click(screen.getByText('Track Color'));
 
-        const chips = screen.getAllByRole('button', { name: 'Set color' });
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
 
         expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual(
             TRACK_COLOR_PRESETS.map((_, index) => String(index === own))
         );
     });
 
-    it('applies a color from the color picker', () => {
+    it('names each color chip apart', () => {
         renderWithTooltip(
             <TrackContextMenu track={mockTrack}>
                 <div data-testid="track">Track Content</div>
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Track Color...'));
-        const swatches = screen.getAllByRole('button', { name: 'Set color' });
-        fireEvent.click(swatches[0]!);
-        expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledWith({
+        fireEvent.click(screen.getByText('Track Color'));
+
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+            'Set color steel blue',
+            'Set color muted coral',
+            'Set color sage green',
+            'Set color dusty amber',
+            'Set color muted plum',
+            'Set color dusty rose',
+            'Set color slate teal',
+            'Set color warm terracotta',
+            'Set color muted mint',
+            'Set color muted indigo',
+            'Set color olive sage',
+            'Set color muted brick',
+        ]);
+    });
+
+    it.each([
+        { name: 'steel blue', color: 'oklch(0.42 0.07 250)' },
+        { name: 'muted coral', color: 'oklch(0.40 0.07 20)' },
+        { name: 'muted brick', color: 'oklch(0.40 0.07 0)' },
+    ])('writes $color when the $name chip is picked', ({ name, color }) => {
+        renderWithTooltip(
+            <TrackContextMenu track={mockTrack}>
+                <div data-testid="track">Track Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        fireEvent.click(screen.getByText('Track Color'));
+
+        fireEvent.click(screen.getByRole('button', { name: `Set color ${name}` }));
+
+        expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledExactlyOnceWith({
             type: 'setTrackColor',
-            payload: { trackId: 'track1', color: expect.any(String) },
+            payload: { trackId: 'track1', color },
         });
     });
 
@@ -1244,7 +1334,7 @@ describe('TrackContextMenu', () => {
         const toggleBtn = screen.getByLabelText('Variation lanes for Test Track');
         toggleBtn.focus();
         fireEvent.contextMenu(toggleBtn);
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: 'Renamed Track' } });
@@ -1286,7 +1376,7 @@ describe('TrackContextMenu', () => {
         const toggleBtn = screen.getByLabelText('Variation lanes for Test Track');
         toggleBtn.focus();
         fireEvent.contextMenu(toggleBtn);
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: 'Different Track' } });
@@ -1325,7 +1415,7 @@ describe('TrackContextMenu', () => {
         const toggleBtn = screen.getByLabelText('Variation lanes for Test Track');
         toggleBtn.focus();
         fireEvent.contextMenu(toggleBtn);
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: 'Renamed Track Again' } });
@@ -1367,7 +1457,7 @@ describe('TrackContextMenu', () => {
         const toggleBtn = screen.getByLabelText('Variation lanes for Test Track');
         toggleBtn.focus();
         fireEvent.contextMenu(toggleBtn);
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
         const input = screen.getByDisplayValue('Test Track');
         const escapeEvent = createEvent.keyDown(input, { key: 'Escape', cancelable: true });

@@ -6,6 +6,7 @@ import {
 } from '../deliverLedgerMeasurement.ts';
 import { ledgerMeasurementRefShellPort } from '../deliverLedgerMeasurementShell.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from '../deliveryGit.ts';
+import { type ManualTestReport } from '../deliveryReceipt.ts';
 import {
     classifiedDeliveryPort,
     classifyDeliveryTarget,
@@ -129,7 +130,8 @@ function markTrackerMutationAttempts(
 
 export async function coordinateDelivery(
     number: number,
-    dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
+    dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd()),
+    manualTestReport?: ManualTestReport
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
     const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
@@ -178,7 +180,8 @@ export async function coordinateDelivery(
                                     trackerPort
                                 ),
                         },
-                        boundary.markRemoteMutationKnownAbsent
+                        boundary.markRemoteMutationKnownAbsent,
+                        manualTestReport
                     );
                 } catch (error) {
                     if (!(error instanceof LedgerMeasurementDispatchRequired)) {
@@ -208,7 +211,7 @@ export async function coordinateDelivery(
             await dependencies.cleanupAfterDelivery(primaryRoot, deliveredHead);
         } catch {
             dependencies.reportCleanupFailure?.(
-                'Delivery completed; lane cleanup is pending. Inspect pnpm lane:cleanup --status and worker-error.log.'
+                'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.'
             );
         }
     }

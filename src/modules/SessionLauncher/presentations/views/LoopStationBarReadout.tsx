@@ -12,11 +12,11 @@ type LoopStationBarReadoutProps = {
     discretePlayheadPosition: number;
 };
 
-function formatHeaderText(syncToTransport: boolean, positionBeats: number, numerator: number): string {
+function formatHeaderValue(syncToTransport: boolean, positionBeats: number, numerator: number): string {
     if (!syncToTransport) {
         return 'Free';
     }
-    return `Bar ${formatBarBeat(positionBeats, numerator)}`;
+    return formatBarBeat(positionBeats, numerator);
 }
 
 /** Tick only the header readout while synced playback runs, without re-rendering LoopStationPanel. */
@@ -26,15 +26,15 @@ export const LoopStationBarReadout = ({
     numerator,
     discretePlayheadPosition,
 }: LoopStationBarReadoutProps): ReactElement => {
-    const readoutRef = useRef<HTMLSpanElement>(null);
+    const valueRef = useRef<HTMLSpanElement>(null);
     const shouldTick = syncToTransport && isTicking;
 
     useEffect(() => {
         const updateOnce = (): void => {
             const positionBeats = shouldTick ? playheadPositionRef.current : discretePlayheadPosition;
-            const nextText = formatHeaderText(syncToTransport, positionBeats, numerator);
-            if (readoutRef.current && readoutRef.current.textContent !== nextText) {
-                readoutRef.current.textContent = nextText;
+            const nextText = formatHeaderValue(syncToTransport, positionBeats, numerator);
+            if (valueRef.current && valueRef.current.textContent !== nextText) {
+                valueRef.current.textContent = nextText;
             }
         };
         updateOnce();
@@ -54,14 +54,17 @@ export const LoopStationBarReadout = ({
 
     return (
         <span
-            ref={readoutRef}
-            className={cn(
-                'font-mono text-[10px] tabular-nums',
-                syncToTransport ? 'text-[var(--color-accent-mint)]' : 'text-muted-foreground'
-            )}
+            className="daw-recess flex h-[26px] w-[88px] shrink-0 items-center justify-between rounded-sm px-[9px] text-dense"
             aria-live="polite"
+            aria-atomic="true"
         >
-            {formatHeaderText(syncToTransport, initialPositionBeats, numerator)}
+            <span className="text-text-tertiary">Bar </span>
+            <span
+                ref={valueRef}
+                className={cn('ml-auto text-sm tabular-nums', syncToTransport ? 'text-lit' : 'text-text-tertiary')}
+            >
+                {formatHeaderValue(syncToTransport, initialPositionBeats, numerator)}
+            </span>
         </span>
     );
 };

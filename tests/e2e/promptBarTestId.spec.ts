@@ -188,7 +188,6 @@ test.describe('Concrete Pulse selection tags', () => {
     test('shows the demo selection names whole in the opened command field', async ({ page }) => {
         test.setTimeout(120_000);
         await setupWorkspace(page);
-        await page.locator('#launch-demo-project').click();
         await page.getByRole('button', { name: /Concrete Pulse/i }).click();
         await wait_for_workspace_ready(page);
         const input = page.getByRole('combobox', { name: 'Prompt command input', exact: true });

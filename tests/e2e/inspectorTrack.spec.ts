@@ -15,9 +15,10 @@ test.describe('Inspector — Track Properties', () => {
     test('Inspector shows track properties with interactive controls for selected track', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await expect(inspector).toBeVisible();
-        await expect(inspector.getByText('Kind:')).toBeVisible();
+        await expect(inspector.getByRole('button', { name: 'Rename track: MIDI 1', exact: true })).toHaveText('MIDI 1');
+        await expect(inspector.getByText(/^midi$/i)).toHaveCount(0);
         await expect(inspector.getByText('Color')).toBeVisible();
-        await expect(inspector.getByText('Level')).toBeVisible();
+        await expect(inspector.getByText('Volume', { exact: true })).toBeVisible();
         await expect(inspector.getByText('Devices')).toBeVisible();
         const color_buttons = inspector.getByRole('button', { name: /Set color/i });
         const color_count = await color_buttons.count();
@@ -44,9 +45,9 @@ test.describe('Inspector — Track Properties', () => {
     });
 
     // inspectorTestId owns the gain step; this case checks only the displayed value.
-    test('Track gain slider shows a numeric value', async ({ page }) => {
+    test('Track gain readout shows a numeric value', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        const gain = inspector.getByRole('slider', { name: /gain/i });
+        const gain = inspector.getByRole('spinbutton', { name: /volume$/i });
         await expect(gain).toBeVisible();
         const value = await gain.getAttribute('aria-valuenow');
         expect(value).not.toBeNull();

@@ -111,8 +111,9 @@ within a lane.
 ## Checks
 
 Pull request CI owns checking; Nightly owns the complete unit suite. Fix the named cause and push
-the lane for fresh CI. Optional human verification may inform the PR but is never a delivery gate.
-Follow the
+the lane for fresh CI. An open delivery requires a manual test report: write what you tested and
+observed, and for anything you did not test say "Did not test" and give the reason it could not be
+tested. Do not substitute automated test or CI results for manual verification. Follow the
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
 
@@ -168,8 +169,8 @@ Never rerun to obtain green or bump a head to reroll CI. Preserve failures, incl
 infrastructure failures and flaky passes. Follow [Gate recovery](.agents/skills/delivery-orchestration/SKILL.md#recovering-a-blocked-gate).
 Before approval and delivery require the whole exact-head `Health gates` workflow to succeed.
 Check mergeability and resolve every thread. Only `pnpm deliver` may squash-merge to `main`, with
-an exact-head reviewer App approval and its recorded authorization. Optional human verification is
-never a delivery gate. Merge promptly when eligible.
+an exact-head reviewer App approval, its recorded authorization and the required manual test report.
+Report untested behaviors and their concrete reasons. Merge promptly when eligible.
 Verify the receipt, tracker outcome and [cleanup](.agents/skills/delivery-orchestration/SKILL.md#m-after-delivery).
 
 ## Artifacts

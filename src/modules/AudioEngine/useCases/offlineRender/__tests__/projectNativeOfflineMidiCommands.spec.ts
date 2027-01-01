@@ -389,4 +389,100 @@ describe('projectNativeOfflineMidiCommands — the region end', () => {
 
         expect(messages).toEqual([]);
     });
+
+    it('projects routed source tracks onto the destination hosted instrument strip', () => {
+        const sourceTrack: Track = {
+            ...keys,
+            id: 'midi-src',
+            name: 'Source',
+            devices: [],
+            midiOutputTrackId: 'midi-1',
+            clips: [{ ...keys.clips[0]!, id: 'clip-src', trackId: 'midi-src' }],
+        };
+        const destTrack: Track = { ...keys, clips: [] };
+
+        const [command] = projectNativeOfflineMidiCommands({
+            track: destTrack,
+            stripTracks: [sourceTrack, destTrack],
+            hostedRuntime,
+            durationSeconds: 4,
+            compensationDelaySeconds: COMPENSATION_SECONDS,
+            source: {
+                notesByClipId: { 'clip-src': [{ id: 'n1', pitch: 64, startBeat: 1, duration: 1, velocity: 90 }] },
+                takeLanes: null,
+                tempoTimeline: liveTempoTimeline,
+                probabilitySeed: 1,
+                defaultTempo: 120,
+                sampleRate: SAMPLE_RATE,
+                changes: [],
+                projectPpqEndpoints,
+                projectMidiEvents,
+                selectProbability: shouldPlayMidiEvent,
+                projectChordPitch: null,
+                resolveArticulationId: null,
+                hostedChannelMessages: {
+                    ccByClipId: {},
+                    pitchBendByClipId: {},
+                    projectClipControllers: projectClipControllerEvents,
+                    projectChannelBend,
+                    registeredParameterChase: 'none',
+                },
+            },
+        });
+
+        expect(command?.target).toEqual({ trackId: 'midi-1', deviceId: 'synth-1' });
+        expect(command?.notes).toEqual([
+            { time: 0.5 + COMPENSATION_SECONDS, note: 64, velocity: 90, channel: 0, isNoteOn: true },
+            { time: 1 + COMPENSATION_SECONDS, note: 64, velocity: 0, channel: 0, isNoteOn: false },
+        ]);
+    });
+
+    it('leaves a muted routed source out by default and includes it in an isolated render', () => {
+        const sourceTrack: Track = {
+            ...keys,
+            id: 'midi-src',
+            name: 'Source',
+            muted: true,
+            devices: [],
+            midiOutputTrackId: 'midi-1',
+            clips: [{ ...keys.clips[0]!, id: 'clip-src', trackId: 'midi-src' }],
+        };
+        const destTrack: Track = { ...keys, clips: [] };
+        const project = (honorMuted?: boolean) =>
+            projectNativeOfflineMidiCommands({
+                track: destTrack,
+                stripTracks: [sourceTrack, destTrack],
+                hostedRuntime,
+                honorMuted,
+                durationSeconds: 4,
+                compensationDelaySeconds: COMPENSATION_SECONDS,
+                source: {
+                    notesByClipId: { 'clip-src': [{ id: 'n1', pitch: 64, startBeat: 1, duration: 1, velocity: 90 }] },
+                    takeLanes: null,
+                    tempoTimeline: liveTempoTimeline,
+                    probabilitySeed: 1,
+                    defaultTempo: 120,
+                    sampleRate: SAMPLE_RATE,
+                    changes: [],
+                    projectPpqEndpoints,
+                    projectMidiEvents,
+                    selectProbability: shouldPlayMidiEvent,
+                    projectChordPitch: null,
+                    resolveArticulationId: null,
+                    hostedChannelMessages: {
+                        ccByClipId: {},
+                        pitchBendByClipId: {},
+                        projectClipControllers: projectClipControllerEvents,
+                        projectChannelBend,
+                        registeredParameterChase: 'none',
+                    },
+                },
+            });
+
+        expect(project()).toEqual([]);
+        expect(project(false)[0]?.notes).toEqual([
+            { time: 0.5 + COMPENSATION_SECONDS, note: 64, velocity: 90, channel: 0, isNoteOn: true },
+            { time: 1 + COMPENSATION_SECONDS, note: 64, velocity: 0, channel: 0, isNoteOn: false },
+        ]);
+    });
 });

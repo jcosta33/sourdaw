@@ -6,7 +6,9 @@ import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { AppActionConflictError } from '../../../errors/AppActionExecutionError';
+import { type MacroReplayIdMappings } from '../../../models/MacroReplayIdMappings';
 import { clearHandlerRegistry, registerHandlerMap } from '../../../stores/handlerRegistry';
+import { readHandlerMintedApplicationIds } from '../../readHandlerMintedApplicationIds';
 import { replayTempoMapMacroAction } from '../tempoMapMacroReplay';
 
 const { execute } = vi.hoisted(() => ({ execute: vi.fn<typeof import('../../executeAppAction').executeAppAction>() }));
@@ -74,6 +76,7 @@ describe('macro tempo row aliases use admitted arguments only after success', ()
         ]);
         execute.mockImplementation(async (_action, options) => {
             options?.observeMaterializedAction?.(admittedAdd());
+            options?.onCommitted?.();
         });
         await replayTempoMapMacroAction(inverseRemove(), ids, {});
         expect(ids).toEqual(
@@ -105,6 +108,75 @@ describe('macro tempo row aliases use admitted arguments only after success', ()
         const ids = new Map([['recorded', 'previous']]);
         await replayTempoMapMacroAction(inverseRemove(), ids, {});
         expect(ids).toEqual(new Map([['recorded', 'previous']]));
+    });
+
+    it('does not classify captured reverse rows as newly minted IDs', () => {
+        const forward = admittedAdd();
+        if (forward.type !== 'editTempoMap') {
+            throw new Error('Expected tempo Add');
+        }
+        const reverse = { ...forward.payload, edit: { type: 'remove', id: 'actual' } };
+        expect(readHandlerMintedApplicationIds('editTempoMap', reverse)).toEqual([]);
+    });
+
+    it('does not bind an observed write that does not commit', async () => {
+        const ids = new Map([['recorded', 'previous']]);
+        execute.mockImplementation(async (_action, options) => {
+            options?.observeMaterializedAction?.(admittedAdd());
+        });
+        await replayTempoMapMacroAction(inverseRemove(), ids, {});
+        expect(ids).toEqual(new Map([['recorded', 'previous']]));
+    });
+
+    it('does not treat a committed Add without its observed capture as a noop', async () => {
+        const action = admittedAdd();
+        execute.mockImplementation(async (_action, options) => {
+            options?.onCommitted?.();
+        });
+        await expect(replayTempoMapMacroAction(action, new Map(), {})).rejects.toBeInstanceOf(AppActionConflictError);
+    });
+
+    it('does not match a reverse whose captured zero has a different sign', async () => {
+        const paired: Restore['payload']['rowPlan'] = {
+            operation: 'add',
+            before: [],
+            after: [
+                { id: 'anchor', beat: -0, tempo: 120, curve: 'instant' },
+                { id: 'target', beat: 4, tempo: 90, curve: 'instant' },
+            ],
+            order: [
+                { beat: -0, before: [], after: ['anchor'] },
+                { beat: 4, before: [], after: ['target'] },
+            ],
+            collision: { beat: 4, targetId: null },
+        };
+        const forward: AppAction = {
+            type: 'editTempoMap',
+            payload: { edit: { type: 'add', beat: 4, tempo: 90 }, rowPlan: paired, audioSourcePromotion: promotion },
+        };
+        const different: Restore['payload']['rowPlan'] = {
+            ...paired,
+            after: [{ ...paired.after[0]!, beat: 0 }, paired.after[1]!],
+            order: [{ ...paired.order[0]!, beat: 0 }, paired.order[1]!],
+        };
+        const reverse: Restore = {
+            type: 'restoreTempoMapEdit',
+            payload: {
+                rowPlan: different,
+                rowDirection: 'restore',
+                sourceDirection: 'restore',
+                audioSourcePromotion: promotion,
+            },
+        };
+        execute.mockImplementation(async (_action, options) => {
+            options?.observeMaterializedAction?.(admittedAdd());
+            options?.onCommitted?.();
+        });
+        const captures: MacroReplayIdMappings['tempoAdds'] = new Map();
+        await replayTempoMapMacroAction(forward, new Map(), {}, captures);
+        await expect(replayTempoMapMacroAction(reverse, new Map(), {}, captures)).rejects.toBeInstanceOf(
+            AppActionConflictError
+        );
     });
 
     it('uses the real planner collision owner when a successful add is a noop', async () => {

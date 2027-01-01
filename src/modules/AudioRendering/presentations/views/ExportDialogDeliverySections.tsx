@@ -1,168 +1,154 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
-import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawDialogSection } from '#/components/daw/DawDialogSection';
-import { Grid, Row, Stack } from '#/components/layout';
+import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 
-import { FORMAT_OPTIONS } from './exportDialogText';
+import { WAV_LOUDNESS_REPORT_REFUSAL } from '../../useCases/audioExport/validateWavLoudnessReportPlan';
+
+import { readExportAudioContext } from './exportDialogDraft';
+import { allowsWavLoudnessReports } from './exportDialogTargets';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
 
-const PodcastMetadataFields = ({
-    draft,
-    exporting,
-}: {
+type DeliveryProps = {
     draft: ExportDialogDraftModel;
     exporting: boolean;
-}): ReactElement => (
-    <Stack gap={2}>
-        <p className="text-dense text-text-tertiary">
-            Loudness and peak targets apply before encoding. MP3 encoding can alter peaks.
-        </p>
-        <DawCompactInput
-            aria-label="Episode title"
-            placeholder="Episode title"
-            disabled={exporting}
-            value={draft.podcastMetadata.title}
-            onChange={(event) => draft.setPodcastMetadata({ ...draft.podcastMetadata, title: event.target.value })}
-        />
-        <DawCompactInput
-            aria-label="Artist"
-            placeholder="Artist"
-            disabled={exporting}
-            value={draft.podcastMetadata.artist}
-            onChange={(event) => draft.setPodcastMetadata({ ...draft.podcastMetadata, artist: event.target.value })}
-        />
-        <DawCompactInput
-            aria-label="Description"
-            placeholder="Description"
-            disabled={exporting}
-            value={draft.podcastMetadata.description}
-            onChange={(event) =>
-                draft.setPodcastMetadata({ ...draft.podcastMetadata, description: event.target.value })
-            }
-        />
-    </Stack>
-);
+};
 
-export const DeliveryTargetsSection = ({
-    draft,
+const EXPORT_HEADING_CLASS_NAME = 'text-[13px] leading-[18px] text-foreground';
+
+/** One delivery target: the box says whether it is exported, the name picks the one being edited. */
+const DeliveryTargetRow = ({
+    name,
+    chosen,
+    edited,
     exporting,
+    onToggle,
+    onEdit,
 }: {
-    draft: ExportDialogDraftModel;
+    name: string;
+    chosen: boolean;
+    edited: boolean;
     exporting: boolean;
+    onToggle: () => void;
+    onEdit: () => void;
 }): ReactElement => {
-    const optionNameClassName = exporting ? 'text-label-unavailable' : undefined;
+    // The edited target is the chosen entry, a current value, so an export does not quiet its name.
+    const exportingNameClassName = edited
+        ? 'text-text-secondary forced-colors:text-[CanvasText]'
+        : 'text-label-unavailable';
     return (
-        <DawDialogSection title="Delivery targets">
-            <DawCompactSelect
-                aria-label="Delivery preset"
-                size="md"
-                value={draft.deliveryPreset}
+        <li
+            className={cn(
+                'flex min-h-[26px] items-center gap-2 rounded-sm pr-1 pl-2',
+                edited
+                    ? 'bg-choice-fill text-choice forced-colors:outline forced-colors:outline-1'
+                    : 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice'
+            )}
+        >
+            <DawCompactCheckbox
+                aria-label={`Export ${name}`}
+                checked={chosen}
                 disabled={exporting}
-                onChange={(event) => draft.selectDeliveryPreset(event.target.value)}
+                onChange={onToggle}
+            />
+            <Button
+                type="button"
+                variant="bare"
+                size="bare"
+                className="min-h-[26px] min-w-0 flex-1 justify-start text-left text-xs whitespace-normal disabled:opacity-100"
+                aria-current={edited ? 'true' : undefined}
+                disabled={exporting}
+                onClick={onEdit}
             >
-                <option value="custom">Custom</option>
-                {draft.deliveryPresets.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                        {preset.name}
-                    </option>
-                ))}
-            </DawCompactSelect>
-            <Stack gap={2} className="mt-2">
-                {draft.deliveryPresets.map((preset) => (
-                    <Row as="label" key={preset.id} gap={2} className="text-dense">
-                        <DawCompactCheckbox
-                            aria-label={`Export ${preset.name}`}
-                            checked={draft.selectedTargetIds.includes(preset.id)}
-                            disabled={exporting}
-                            onChange={() => draft.toggleDeliveryTarget(preset.id)}
-                        />
-                        <span className={optionNameClassName}>{preset.name}</span>
-                    </Row>
-                ))}
-            </Stack>
-            {draft.activeFactory ? (
-                <>
-                    <p className="mt-2 text-dense text-text-tertiary">{draft.activeFactory.description}</p>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={exporting}
-                        onClick={draft.resetDeliveryTarget}
-                    >
-                        Reset this target
-                    </Button>
-                </>
-            ) : null}
-            <p className="mt-2 text-dense text-text-tertiary">
-                {draft.channels === 2 ? 'Stereo (2 channels)' : 'Mono (1 channel)'}
-            </p>
-            {draft.deliveryPreset === 'podcast-rss-mp3' ? (
-                <PodcastMetadataFields draft={draft} exporting={exporting} />
-            ) : null}
-        </DawDialogSection>
+                <span className={cn('leading-4', exporting && exportingNameClassName)}>{name}</span>
+            </Button>
+        </li>
     );
 };
 
-export const LoudnessReportsSection = ({
-    draft,
-    exporting,
-}: {
-    draft: ExportDialogDraftModel;
-    exporting: boolean;
-}): ReactElement => {
-    const optionNameClassName = exporting ? 'text-label-unavailable' : undefined;
+const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElement => {
+    const helpId = useId();
+    const allowed = allowsWavLoudnessReports({
+        selectedTargetIds: draft.selectedTargetIds,
+        customDraft: draft.customDraft,
+        targetDrafts: draft.targetDrafts,
+        podcastMetadata: draft.podcastMetadata,
+        deliveryPresets: draft.deliveryPresets,
+        sourceSampleRate: readExportAudioContext()?.sampleRate,
+    });
+    // A tick the chosen formats no longer fit stays operable, so that it can be cleared.
+    const refused = !allowed && !draft.includeWavLoudnessReports;
+    const locked = exporting || refused;
+    // Disabling a focused box drops the keyboard's place, so a box cleared in focus waits until focus leaves.
+    const [clearedInFocus, setClearedInFocus] = useState(false);
+    const help = allowed
+        ? 'Stems, WAV only: a .loudness.json beside each stem measures the exact file written.'
+        : WAV_LOUDNESS_REPORT_REFUSAL;
     return (
-        <DawDialogSection
-            title="Loudness reports"
-            detail="Stems, WAV only: a .loudness.json beside each stem measures the exact file written."
-        >
-            <Row as="label" gap={2} className="text-dense">
+        <div className="relative mt-2.5 px-2" title={help}>
+            <Row as="label" gap={2} className="h-[26px] text-xs text-foreground">
                 <DawCompactCheckbox
                     aria-label="WAV loudness reports"
+                    aria-describedby={helpId}
                     checked={draft.includeWavLoudnessReports}
-                    disabled={exporting}
-                    onChange={(event) => draft.setIncludeWavLoudnessReports(event.target.checked)}
+                    disabled={exporting || (refused && !clearedInFocus)}
+                    aria-disabled={locked}
+                    onBlur={() => setClearedInFocus(false)}
+                    onChange={(event) => {
+                        const ticked = event.target.checked;
+                        if (ticked && !allowed) {
+                            return;
+                        }
+                        setClearedInFocus(!allowed && document.activeElement === event.target);
+                        draft.setIncludeWavLoudnessReports(ticked);
+                    }}
                 />
-                <span className={optionNameClassName}>WAV loudness reports</span>
+                <span className={cn(locked && 'text-label-unavailable')}>WAV loudness reports</span>
             </Row>
-        </DawDialogSection>
+            <p id={allowed ? undefined : helpId} className="pl-[22px] text-caption leading-[15px] text-text-tertiary">
+                {allowed ? 'A .loudness.json beside each WAV stem.' : WAV_LOUDNESS_REPORT_REFUSAL}
+            </p>
+            {allowed ? (
+                <span id={helpId} className="sr-only">
+                    {help}
+                </span>
+            ) : null}
+        </div>
     );
 };
 
-export const FormatsSection = ({
-    draft,
-    exporting,
-}: {
-    draft: ExportDialogDraftModel;
-    exporting: boolean;
-}): ReactElement => (
-    <DawDialogSection title="Ingredients">
-        <Grid cols={3} gap={2}>
-            {FORMAT_OPTIONS.map((freq) => {
-                const active = draft.formats.has(freq.value);
-                return (
-                    <DawChooserCard
-                        type="button"
-                        key={freq.value}
-                        data-testid={`export-format-${freq.value}`}
-                        title={freq.label}
-                        description={freq.desc}
-                        compact
-                        active={active}
-                        selection="multi-select"
-                        onClick={() => draft.toggleFormat(freq.value)}
-                        role="checkbox"
-                        aria-checked={active}
-                        disabled={exporting}
+export const DeliveryTargetsSection = ({ draft, exporting }: DeliveryProps): ReactElement => {
+    const headingId = useId();
+    return (
+        <section aria-labelledby={headingId}>
+            <h2 id={headingId} className={cn('h-[26px]', EXPORT_HEADING_CLASS_NAME)}>
+                Delivery targets
+            </h2>
+            <ul aria-labelledby={headingId}>
+                {/* Custom is what gets exported while no other box is ticked, so its box ticks itself. */}
+                <DeliveryTargetRow
+                    name="Custom"
+                    chosen={draft.selectedTargetIds.length === 0}
+                    edited={draft.deliveryPreset === 'custom'}
+                    exporting={exporting}
+                    onToggle={() => draft.selectDeliveryPreset('custom')}
+                    onEdit={() => draft.selectDeliveryPreset('custom')}
+                />
+                {draft.deliveryPresets.map((preset) => (
+                    <DeliveryTargetRow
+                        key={preset.id}
+                        name={preset.name}
+                        chosen={draft.selectedTargetIds.includes(preset.id)}
+                        edited={draft.deliveryPreset === preset.id}
+                        exporting={exporting}
+                        onToggle={() => draft.toggleDeliveryTarget(preset.id)}
+                        onEdit={() => draft.selectDeliveryPreset(preset.id)}
                     />
-                );
-            })}
-        </Grid>
-    </DawDialogSection>
-);
+                ))}
+            </ul>
+            {draft.mode === 'stems' ? <LoudnessReportsChoice draft={draft} exporting={exporting} /> : null}
+        </section>
+    );
+};

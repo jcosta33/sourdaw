@@ -1,4 +1,4 @@
-import { parseDeliveryReceipt } from '../deliveryReceipt.ts';
+import { parseDeliveryReceipt, receiptHasReport } from '../deliveryReceipt.ts';
 import { fail, PR_STATE } from '../prContract.ts';
 
 import {
@@ -125,7 +125,7 @@ export function releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(
         return;
     }
     if (current.phase === 'prepared' && current.postMergeValidation !== undefined) {
-        if (samePreparedDeliveryInputsForOpenRetry(pullRequest, current)) {
+        if (samePreparedDeliveryInputsForOpenRetry(pullRequest, current) && receiptHasReport(current.receiptBody)) {
             return;
         }
         replacePersistedDeliveryReceiptAuthorityIfUnchanged(

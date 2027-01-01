@@ -4,6 +4,7 @@ import {
     sameDeliveryReceiptMode,
     sameExactDeliveryReceipt,
     type DeliveryReceiptPayload,
+    type ManualTestReport,
 } from '../deliveryReceipt.ts';
 import { isAuthorBotNodeId } from '../githubAppIdentity.ts';
 import { fail } from '../prContract.ts';
@@ -537,9 +538,10 @@ export function ensureDeliveryReceipt(
     pullRequest: PullRequestSnapshot,
     closingIssue: number | undefined,
     port: DeliveryPort,
-    ciAdmissionMode: CiAdmissionMode
+    ciAdmissionMode: CiAdmissionMode,
+    manualTestReport?: ManualTestReport
 ): DeliveryReceiptComment {
-    const expected = expectedDeliveryReceipt(pullRequest, closingIssue, ciAdmissionMode, port);
+    const expected = expectedDeliveryReceipt(pullRequest, closingIssue, ciAdmissionMode, port, manualTestReport);
     const expectedBody = composeDeliveryReceipt(expected);
     const persistedAuthority = port.readDeliveryReceiptAuthority(pullRequest.number);
     const currentPersistedAuthority =

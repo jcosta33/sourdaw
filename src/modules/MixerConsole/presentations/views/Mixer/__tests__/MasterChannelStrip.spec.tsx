@@ -1,8 +1,11 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { dbToGain, FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
+import { createTrack } from '#/modules/Arrangement/useCases';
+import { readThemeToken } from '#/styles/testing/themeTokens';
+import { dbToGain, FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
+import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { MasterChannelStrip } from '../MasterChannelStrip';
 
 import type { AppAction } from '#/utils/handlerContract';
@@ -184,6 +187,18 @@ describe('MasterChannelStrip', () => {
         expect(screen.getByText('Master')).toBeInTheDocument();
     });
 
+    it.each([
+        { state: 'resting', isSelected: false, dark: '--color-text-secondary' },
+        { state: 'selected', isSelected: true, dark: '--color-text-primary' },
+    ])('draws the name of a $state strip small, in its tone', ({ isSelected, dark }) => {
+        render(<MasterChannelStrip isSelected={isSelected} />);
+        const name = screen.getByText('Master');
+
+        expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', dark));
+        expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
+    });
+
     it('opens the master gain context menu and commits Reset to Default through the typed action', async () => {
         storeMocks.useStore.mockReturnValue({ masterGain: 60 });
         storeMocks.transportStoreValue = { masterGain: 60 };
@@ -204,6 +219,18 @@ describe('MasterChannelStrip', () => {
             },
             { onCommitted: expect.any(Function) }
         );
+    });
+
+    it('keeps the strip menu closed on a right-click inside the fader menu', () => {
+        // A right-click opens the strip menu only once the project has a master row.
+        const track = createTrack({ id: 'master', name: 'Master', kind: 'master' });
+        render(<MasterChannelStrip track={track} />);
+        fireEvent.contextMenu(screen.getByRole('slider', { name: 'Master gain' }));
+
+        fireEvent.contextMenu(screen.getByRole('menuitem', { name: 'Reset to Default' }));
+
+        expect(screen.getByRole('menu', { name: 'Master gain actions' })).toBeInTheDocument();
+        expect(screen.queryByRole('menu', { name: 'Master channel actions' })).not.toBeInTheDocument();
     });
 
     it('offers Enter Value from the master gain context menu', () => {
@@ -232,9 +259,7 @@ describe('MasterChannelStrip', () => {
             },
             expect.objectContaining({ shouldExecute: expect.any(Function), coalesceWithPrevious: false })
         );
-        expect(promptMocks.promptUser).toHaveBeenCalledWith(
-            expect.objectContaining({ initialValue: `${formatGainDb(0.8)} dB` })
-        );
+        expect(promptMocks.promptUser).toHaveBeenCalledWith(expect.objectContaining({ initialValue: '−1.9 dB' }));
     });
 
     it('keeps typed entries separate from a just-recorded drag and from each other', async () => {
@@ -251,7 +276,7 @@ describe('MasterChannelStrip', () => {
         fader.removeAttribute('data-transient');
         fireEvent.change(fader, { target: { value: '0.6' } });
         await waitFor(() => expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(1));
-        await waitFor(() => expect(screen.getByTestId('level-value').textContent).toBe('-1.9'));
+        await waitFor(() => expect(screen.getByTestId('level-value').textContent).toBe('−1.9'));
 
         fireEvent.contextMenu(fader);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Enter Value' }));
@@ -503,7 +528,7 @@ describe('MasterChannelStrip', () => {
         // and dB readout tracking the transient sample instead of 0.8/-1.9dB
         // can only come from the component's own gesture-local display state.
         expect(screen.getByTestId('fader')).toHaveValue('0.5');
-        expect(screen.getByTestId('level-value').textContent).toBe(formatGainDb(0.5));
+        expect(screen.getByTestId('level-value').textContent).toBe('−6.0');
     });
 
     it('drives the engine from a settle with no preceding transient sample before the persisted commit lands', async () => {
@@ -602,7 +627,7 @@ describe('MasterChannelStrip', () => {
         // — clearing `gestureGain` ahead of the dispatch would snap them back
         // to project truth before the commit has actually landed.
         expect(screen.getByTestId('fader')).toHaveValue('0.6');
-        expect(screen.getByTestId('level-value').textContent).toBe(formatGainDb(0.6));
+        expect(screen.getByTestId('level-value').textContent).toBe('−4.4');
 
         await act(async () => {
             resolveDispatch?.();
@@ -678,7 +703,7 @@ describe('MasterChannelStrip', () => {
         });
 
         expect(screen.getByTestId('fader')).toHaveValue('0.3');
-        expect(screen.getByTestId('level-value').textContent).toBe(formatGainDb(0.3));
+        expect(screen.getByTestId('level-value').textContent).toBe('−10.5');
         // A's late-landing continuation re-asserts gesture B's own live
         // sample on the engine — not A's restored project truth (65) — by
         // making exactly one more engine call: the not-owner re-send.
@@ -769,7 +794,7 @@ describe('MasterChannelStrip', () => {
         });
 
         expect(screen.getByTestId('fader')).toHaveValue('0.45');
-        expect(screen.getByTestId('level-value').textContent).toBe(formatGainDb(0.45));
+        expect(screen.getByTestId('level-value').textContent).toBe('−6.9');
         // Checked by count, not just value, because B's own transient
         // sample already wrote (45, true) to the engine earlier — a
         // resend that silently never fires (a settle that clears
@@ -854,7 +879,7 @@ describe('MasterChannelStrip', () => {
         });
 
         expect(screen.getByTestId('fader')).toHaveValue('0.83');
-        expect(screen.getByTestId('level-value').textContent).toBe(formatGainDb(0.83));
+        expect(screen.getByTestId('level-value').textContent).toBe('−1.6');
         expect(setMasterGain).toHaveBeenLastCalledWith(83, true);
     });
 
@@ -963,7 +988,7 @@ describe('MasterChannelStrip', () => {
         // The real gain law (`20 * log10(linear)`), not the old hand-rolled
         // `(masterGain / 80 - 1) * 12` formula that reported "0.0 dB" here.
         // True unity is masterGain 100 (linear 1.0); 80 is about -1.9 dB.
-        expect(screen.getByTestId('level-value').textContent).toBe('-1.9');
+        expect(screen.getByTestId('level-value').textContent).toBe('−1.9');
     });
 
     it('should display -∞ when master gain is 0', () => {
@@ -971,7 +996,7 @@ describe('MasterChannelStrip', () => {
 
         render(<MasterChannelStrip />);
 
-        expect(screen.getByTestId('level-value')).toHaveTextContent('-∞');
+        expect(screen.getByTestId('level-value')).toHaveTextContent('−∞');
     });
 
     it('should display 0.0 dB at true unity (masterGain 100)', () => {
@@ -987,7 +1012,7 @@ describe('MasterChannelStrip', () => {
 
         render(<MasterChannelStrip />);
 
-        expect(screen.getByTestId('level-value').textContent).toBe('-8.0');
+        expect(screen.getByTestId('level-value').textContent).toBe('−8.0');
     });
 
     it('should scale master gain to the 0-1 fader range', () => {

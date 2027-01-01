@@ -196,8 +196,8 @@ export function PianoRollContextMenuVelocitySection({ handlers, disabled }: Disa
 }
 
 const HUMANIZE_ACTIONS = [
-    { amount: 0.02, label: 'subtle' },
-    { amount: 0.05, label: 'medium' },
+    { amount: 0.02, velocityAmount: 0.25, label: 'subtle' },
+    { amount: 0.05, velocityAmount: 0.5, label: 'medium' },
 ] as const;
 
 export function PianoRollContextMenuHumanizeSection({ handlers }: HandlersSectionProps): ReactElement {
@@ -205,8 +205,12 @@ export function PianoRollContextMenuHumanizeSection({ handlers }: HandlersSectio
         <>
             {/* Humanize */}
             <DawMenuSeparator />
-            {HUMANIZE_ACTIONS.map(({ amount, label }) => (
-                <DawMenuButton key={label} role="menuitem" onClick={() => handlers.humanize(amount, label)}>
+            {HUMANIZE_ACTIONS.map(({ amount, velocityAmount, label }) => (
+                <DawMenuButton
+                    key={label}
+                    role="menuitem"
+                    onClick={() => handlers.humanize(amount, velocityAmount, label)}
+                >
                     Humanize ({label})
                 </DawMenuButton>
             ))}
@@ -260,7 +264,7 @@ export function PianoRollContextMenuGrooveSection({
             <DawMenuSeparator />
             <DawMenuButton
                 role="menuitem"
-                className="font-medium text-[var(--color-accent-lavender)]"
+                className="font-medium text-[var(--color-accent-lavender)] focus-visible:text-[var(--color-accent-lavender)]"
                 onClick={handlers.aiComplete}
             >
                 AI Auto-Complete

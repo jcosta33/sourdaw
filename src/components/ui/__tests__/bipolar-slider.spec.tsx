@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 
 import { BipolarSlider } from '../bipolar-slider';
 
@@ -54,11 +54,72 @@ describe('BipolarSlider', () => {
             />
         );
         fireEvent.doubleClick(screen.getByRole('slider', { name: 'Threshold' }));
-        fireEvent.change(screen.getByRole('textbox'), { target: { value: '50' } });
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '-30' } });
         fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
         fireEvent.blur(screen.getByRole('slider', { name: 'Threshold' }));
         expect(onValueChange).toHaveBeenCalledWith(-30);
         expect(onValueCommit.mock.calls).toEqual([[-30]]);
+    });
+
+    const typeInto = (value: number, typed: string) => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <BipolarSlider
+                value={value}
+                onValueChange={onValueChange}
+                onValueCommit={onValueCommit}
+                min={-60}
+                max={24}
+                step={0.4}
+                aria-label="Gain"
+            />
+        );
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Gain' }));
+        const box = screen.getByRole('textbox');
+        fireEvent.change(box, { target: { value: typed } });
+        fireEvent.keyDown(box, { key: 'Enter' });
+        return { changes: onValueChange.mock.calls, commits: onValueCommit.mock.calls };
+    };
+
+    it.each([-6, -18, 0])('opens its typing box on the value %s itself, without float noise', (value) => {
+        render(<BipolarSlider value={value} onValueChange={vi.fn()} min={-60} max={24} step={0.4} />);
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Bipolar value' }));
+
+        expect(screen.getByRole('textbox')).toHaveValue(String(value));
+    });
+
+    it.each([
+        { typed: '-6', written: -6 },
+        { typed: ' \u22126 ', written: -6 },
+        { typed: '-6.25', written: -6.25 },
+        { typed: '0', written: 0 },
+        { typed: '-90', written: -60 },
+        { typed: '100', written: 24 },
+    ])('writes exactly $written once for a typed "$typed"', ({ typed, written }) => {
+        const { changes, commits } = typeInto(-20, typed);
+
+        expect(changes).toEqual([[written]]);
+        expect(commits).toEqual([[written]]);
+    });
+
+    it.each(['', '   ', 'loud'])('writes nothing for %j', (typed) => {
+        const { changes, commits } = typeInto(-20, typed);
+
+        expect(changes).toEqual([]);
+        expect(commits).toEqual([]);
+    });
+
+    it('takes a typed value on a range of no width', () => {
+        const onValueCommit = vi.fn();
+        render(<BipolarSlider value={0} onValueChange={vi.fn()} onValueCommit={onValueCommit} min={0} max={0} />);
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Bipolar value' }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '5' } });
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(onValueCommit.mock.calls).toEqual([[0]]);
     });
 
     it('settles a keyboard edit once before a later blur', () => {
@@ -107,6 +168,43 @@ describe('BipolarSlider', () => {
         fireEvent.blur(window);
         expect(onValueChange.mock.calls).toEqual([[0]]);
         expect(onValueCommit.mock.calls).toEqual([[0]]);
+    });
+
+    it.each([
+        { press: 'a Ctrl press on a Mac', platform: 'MacIntel', init: { button: 0, ctrlKey: true } },
+        { press: 'a secondary press with Cmd', platform: 'MacIntel', init: { button: 2, metaKey: true } },
+        { press: 'a secondary press with Ctrl', platform: 'Win32', init: { button: 2, ctrlKey: true } },
+    ])('leaves the value alone on $press', ({ platform, init }) => {
+        const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+        onTestFinished(() => platformSpy.mockRestore());
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <BipolarSlider value={0.5} onValueChange={onValueChange} onValueCommit={onValueCommit} min={-1} max={1} />
+        );
+        const slider = screen.getByRole('slider', { name: 'Bipolar value' });
+
+        expect(fireEvent.pointerDown(slider, { pointerId: 1, ...init })).toBe(false);
+        fireEvent.pointerUp(slider, { pointerId: 1 });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+    });
+
+    it.each(['metaKey', 'ctrlKey'])('leaves a %s press inside the typed-value box to the box', (modifier) => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <BipolarSlider value={0.5} onValueChange={onValueChange} onValueCommit={onValueCommit} min={-1} max={1} />
+        );
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Bipolar value' }));
+        const box = screen.getByRole('textbox');
+
+        fireEvent.pointerDown(box, { pointerId: 1, [modifier]: true });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+        expect(screen.getByRole('textbox')).toBe(box);
     });
 
     it('previews the End callback value before settling a held pointer edit', () => {

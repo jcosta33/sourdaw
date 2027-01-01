@@ -41,7 +41,7 @@ const sizes: [string, () => ReactElement, string[]][] = [
     [
         'Button icon-panel',
         () => <Button size="icon-panel">Key</Button>,
-        ['size-7', 'p-0', 'aria-pressed:daw-lamp-line'],
+        ['size-7', 'p-0', 'aria-pressed:daw-lamp-icon'],
     ],
     [
         'segment Button panel-segment',

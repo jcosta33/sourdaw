@@ -7,8 +7,10 @@ import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPai
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+import { readThemeToken } from '#/styles/testing/themeTokens';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
+import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
 
 import type { Track } from '../../../../models/TrackViewTypes';
@@ -199,7 +201,7 @@ describe('ExpandedChannelStrip', () => {
         );
     });
 
-    it.each([true, false])('draws the solo safe and hidden marks only while there is no armed key (%s)', (armed) => {
+    it.each([true, false])('draws the first mark, solo safe, only while there is no armed key (%s)', (armed) => {
         renderWithTooltip(
             <ExpandedChannelStrip
                 track={{ ...mockTrack, armed, soloSafe: true, hidden: true }}
@@ -209,9 +211,7 @@ describe('ExpandedChannelStrip', () => {
         );
         const marks = [screen.getByRole('img', { name: 'Solo safe' }), screen.getByTestId('channel-hidden-track-1')];
 
-        for (const mark of marks) {
-            expect(mark.classList.contains('sr-only')).toBe(armed);
-        }
+        expect(marks.map((mark) => mark.classList.contains('sr-only'))).toEqual([armed, true]);
     });
 
     it.each([true, false])('marks input monitoring, read out only while the key stands there (armed: %s)', (armed) => {
@@ -236,7 +236,7 @@ describe('ExpandedChannelStrip', () => {
 
     it.each([
         { state: 'narrow', width: 'narrow', armed: false, seen: [true, false, false] },
-        { state: 'normal', width: 'normal', armed: false, seen: [true, true, false] },
+        { state: 'normal', width: 'normal', armed: false, seen: [true, false, false] },
         { state: 'armed', width: 'normal', armed: true, seen: [false, false, false] },
     ] as const)(
         'draws the marks that fit and names the others in the name’s title ($state)',
@@ -330,7 +330,7 @@ describe('ExpandedChannelStrip', () => {
         // The real gain law (`20 * log10(gain)`), not the old hand-rolled
         // `(gain - 0.8) * 40` formula that reported "0.0 dB" for this same
         // 0.8 default. True unity-relative level at 0.8 is about -1.9 dB.
-        expect(screen.getByText('-1.9')).toBeInTheDocument();
+        expect(screen.getByText('−1.9')).toBeInTheDocument();
         expect(screen.getByText('C')).toBeInTheDocument();
     });
 
@@ -376,7 +376,7 @@ describe('ExpandedChannelStrip', () => {
 
     it('renders the -∞ form at zero gain', () => {
         renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, gain: 0 }} isSelected={false} width="normal" />);
-        expect(screen.getByText('-∞')).toBeInTheDocument();
+        expect(screen.getByText('−∞')).toBeInTheDocument();
     });
 
     it('gives the fader real travel up to the +6 dB ceiling instead of dead space above unity', () => {
@@ -384,7 +384,7 @@ describe('ExpandedChannelStrip', () => {
         const fader = screen.getByRole('slider', { name: 'Track 1 gain' });
         expect(Number(fader.getAttribute('aria-valuemax'))).toBeCloseTo(FADER_MAX_GAIN, 5);
         expect(fader).toHaveAttribute('aria-valuenow', '0.8');
-        expect(fader).toHaveAttribute('aria-valuetext', '-1.9 dB');
+        expect(fader).toHaveAttribute('aria-valuetext', '−1.9 dB');
     });
 
     /**
@@ -440,6 +440,34 @@ describe('ExpandedChannelStrip', () => {
 
         fireEvent.keyUp(fader, { key: 'ArrowUp' });
         expect(mocks.releaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
+    });
+
+    it.each(['audio', 'bus'] as const)('draws the name of a resting %s strip small and below near-white', (kind) => {
+        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, kind }} isSelected={false} width="normal" />);
+        const name = screen.getByText('Track 1');
+
+        expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', '--color-text-secondary'));
+        expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-[13px]']);
+    });
+
+    it.each(['audio', 'bus'] as const)('draws the name of a selected %s strip near-white', (kind) => {
+        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, kind }} isSelected width="normal" />);
+        const name = screen.getByText('Track 1');
+
+        expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', '--color-text-primary'));
+        expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-[13px]']);
+    });
+
+    it('renames in a field of the same size as the name', () => {
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
+
+        fireEvent.doubleClick(screen.getByText('Track 1'));
+
+        const field = screen.getByRole('textbox');
+        expect(field).toHaveClass('text-[10px]');
+        expect(field).not.toHaveClass('text-xs');
     });
 
     // Closes #9447: selection paints the ground, so the focus outline is what a focused selected strip adds.
@@ -604,7 +632,7 @@ describe('ExpandedChannelStrip', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         openContextMenu();
 
-        const swatchRow = screen.getAllByRole('button', { name: 'Set color' })[0]?.parentElement;
+        const swatchRow = screen.getAllByRole('button', { name: /^Set color / })[0]?.parentElement;
 
         expect(swatchRow?.parentElement).toHaveClass('pl-[26px]', 'pr-2', 'pt-1', 'pb-1.5');
     });
@@ -692,7 +720,7 @@ describe('ExpandedChannelStrip', () => {
         );
     });
 
-    it('opens the four track pan scalar actions from the pan knob', () => {
+    it('opens the four track pan scalar actions from the pointer with the first action focused', () => {
         trackStore.set({ tracks: [createProjectTrack({ pan: 12.25 })], selectedTrackId: null, ghostClips: [] });
         renderWithTooltip(
             <ExpandedChannelStrip track={{ ...mockTrack, pan: 12.25 }} isSelected={false} width="normal" />
@@ -705,6 +733,12 @@ describe('ExpandedChannelStrip', () => {
         expect(['Reset to Default', 'Enter Value', 'Copy Value', 'Paste Value']).toEqual(
             Array.from(menu.querySelectorAll('[role="menuitem"]'), (item) => item.textContent)
         );
+
+        const reset = screen.getByRole('menuitem', { name: 'Reset to Default' });
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'Escape' });
+        expect(screen.queryByRole('menu', { name: 'Track 1 pan actions' })).not.toBeInTheDocument();
+        expect(knob).toHaveFocus();
     });
 
     it('opens the pan menu from Shift+F10, focuses its first action, and restores knob focus on Escape', () => {
@@ -1151,23 +1185,36 @@ describe('ExpandedChannelStrip', () => {
         expect(slider).toHaveFocus();
     });
 
-    it('moves between gain menu actions with wrap, Home, and End', () => {
+    it('focuses pointer-opened gain actions and navigates once per key with typeahead and Escape', () => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
-        fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
+        const slider = screen.getByRole('slider', { name: 'Track 1 gain' });
+        fireEvent.contextMenu(slider);
         const menu = screen.getByRole('menu', { name: 'Track 1 gain actions' });
-        const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-        expect(items).toHaveLength(4);
-        fireEvent.keyDown(menu, { key: 'ArrowDown' });
-        expect(items[0]).toHaveFocus();
-        fireEvent.keyDown(menu, { key: 'ArrowUp' });
-        expect(items[3]).toHaveFocus();
-        fireEvent.keyDown(menu, { key: 'Home' });
-        expect(items[0]).toHaveFocus();
-        fireEvent.keyDown(menu, { key: 'End' });
-        expect(items[3]).toHaveFocus();
-        fireEvent.keyDown(menu, { key: 'ArrowDown' });
-        expect(items[0]).toHaveFocus();
+        expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(4);
+        const reset = screen.getByRole('menuitem', { name: 'Reset to Default' });
+        const enter = screen.getByRole('menuitem', { name: 'Enter Value' });
+        const copy = screen.getByRole('menuitem', { name: 'Copy Value' });
+        const paste = screen.getByRole('menuitem', { name: 'Paste Value' });
+
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'ArrowDown' });
+        expect(enter).toHaveFocus();
+        fireEvent.keyDown(enter, { key: 'ArrowUp' });
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'ArrowUp' });
+        expect(paste).toHaveFocus();
+        fireEvent.keyDown(paste, { key: 'Home' });
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'End' });
+        expect(paste).toHaveFocus();
+        fireEvent.keyDown(paste, { key: 'ArrowDown' });
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'c' });
+        expect(copy).toHaveFocus();
+        fireEvent.keyDown(copy, { key: 'Escape' });
+        expect(screen.queryByRole('menu', { name: 'Track 1 gain actions' })).not.toBeInTheDocument();
+        expect(slider).toHaveFocus();
     });
 
     it('focuses the first gain action when the keyboard opens the menu', () => {

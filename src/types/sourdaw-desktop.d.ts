@@ -110,7 +110,7 @@ type SourdawDesktopBridge = {
         readonly cancel: (sessionId: string) => Promise<void>;
         readonly listenTerminal: (sessionId: string, callback: (event: string, payload: unknown) => void) => () => void;
     };
-    /** The frameless window chrome's controls (Linux). */
+    /** The window chrome's controls: the frameless Linux buttons and the window's own states. */
     windowControls: {
         readonly minimize: () => Promise<void>;
         /** Maximizes or restores; resolves with the resulting maximized state. */
@@ -118,6 +118,9 @@ type SourdawDesktopBridge = {
         readonly close: () => Promise<void>;
         readonly isMaximized: () => Promise<boolean>;
         readonly listenMaximized: (callback: (maximized: boolean) => void) => () => void;
+        readonly isFullScreen: () => Promise<boolean>;
+        /** Subscribe to native full-screen transitions. Returns the unsubscribe function. */
+        readonly listenFullScreen: (callback: (fullScreen: boolean) => void) => () => void;
         readonly isHidden: () => Promise<boolean>;
         /** Subscribe to hide/show and minimise/restore transitions. Returns the unsubscribe function. */
         readonly listenHidden: (callback: (hidden: boolean) => void) => () => void;

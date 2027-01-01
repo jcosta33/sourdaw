@@ -9,9 +9,13 @@ binds the PR, base branch, merge base and head. Re-prepare when the head or merg
 
 Write `review.json` in the bundle. An approval carries `format: "compact-v1"`, `event: "APPROVE"`,
 a short public `body`, an empty `comments` array and head-bound `evidence` with `headSha` and
-`claims` entries (`observable`, `verification`, `observed`). A request for changes carries
-`event: "REQUEST_CHANGES"`, a public body and changed-line `comments` with `path`, `line`, `side`,
-`defect`, `consequence` and `done`. Keep recorded text bounded, single-line and free of credentials.
+`claims` entries (`observable`, `verification`, `observed`). The public approval body is limited
+to 600 Unicode code points. A request for changes carries `event: "REQUEST_CHANGES"`, a public body
+and changed-line `comments` with `path`, `line`, `side`, `defect`, `consequence` and `done`.
+Each composed inline comment must be one line and no more than 600 UTF-8 bytes; this byte limit
+applies to the composed `defect`, `consequence` and `done` text, not to the request's top-level
+body. Keep recorded text bounded and free of credentials. `APPROVE` must have no inline comments;
+`REQUEST_CHANGES` must have at least one changed-line comment and must not carry approval evidence.
 Do not include reviewer dispatch metadata. Independence is an operator duty, not an App assertion.
 
 From the primary run `pnpm review:publish <pr>`. Before a fresh POST it verifies the live head,
@@ -19,8 +23,8 @@ governing merge base and exact patch. It persists a canonical `dossier-v2` conta
 findings and approval evidence, then binds the actual reviewer-App review and, for a valid approval,
 delivery authorization. Exact replay checks the live public review and posts nothing. Recovery uses
 the original journal and persisted dossier; it does not create a new review. Historical governing
-revisions keep their original plan and dossier contracts. Their detailed guidance is available at
-[the prior revision](https://github.com/jcosta33/sourdaw/blob/b5d946a2555371360555fce3217b053b2fe4ba90/.agents/skills/delivery-orchestration/references/review-records.md).
+revisions keep their original plan and dossier contracts. Their detailed guidance is in this page as of commit
+b5d946a2555371360555fce3217b053b2fe4ba90.
 
 For a blocker found after approval, obtain a fresh independent review and write a `REQUEST_CHANGES` document at
 `<bundle>/after-approval/<approval-review-id>/review.json`, then run
@@ -49,7 +53,7 @@ A retained publication lock
 is reconciled with `pnpm review:publish:recover <pr> --owner <oid>`.
 
 A stack is reviewed against its bound parent; delivery to main still requires a landed and reconciled
-parent. The ten-round advisory and escalation remain in [Review](../../../../AGENTS.md#review).
+parent. The ten-round advisory and escalation remain in the root agent rules' review section.
 
 ## acceptance.json: legacy pre-policy heads only
 

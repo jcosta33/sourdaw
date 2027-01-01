@@ -29,6 +29,7 @@ export type EmitMidiWindowEventInput = {
     voice: BuiltinSynthVoicePort;
     synthAutomation: SynthAutomationWindow;
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     expression: MidiNoteExpressionWindow;
     strip: SchedulerTrackStrip;
 };
@@ -124,7 +125,7 @@ function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEv
     // the voice this noteOn just started.
     input.expression.postNoteExpression({
         posts,
-        trackId: input.track.id,
+        trackId: input.instrumentTrack.id,
         pitch: event.pitch,
         channel: event.noteChannel,
         sampleFrame: event.sampleFrame,
@@ -176,7 +177,7 @@ function emitFaustNote(event: PlannedFaustNote, track: SchedulerTrack): boolean 
 
 function emitBuiltinNote(event: PlannedBuiltinNote, input: EmitMidiWindowEventInput): boolean {
     const synthVoice = input.synthAutomation.startNote({
-        track: input.track,
+        track: input.instrumentTrack,
         startBeat: event.noteStartBeat,
         endBeat: event.noteEndBeat,
         ctx: getAudioContext(),
@@ -213,7 +214,7 @@ export function emitMidiWindowEvent(input: EmitMidiWindowEventInput): boolean {
         case 'workletSynth':
             return emitWorkletNote(event, input);
         case 'faust':
-            return emitFaustNote(event, input.track);
+            return emitFaustNote(event, input.instrumentTrack);
         case 'builtin':
             return emitBuiltinNote(event, input);
     }

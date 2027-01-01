@@ -82,9 +82,9 @@ async function configureDialog(page: Page, startBeat: number, endBeat: number): 
     await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
     const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+    await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
     for (const format of ['mp3', 'flac', 'ogg', 'opus']) {
-        await expect(dialog.getByTestId(`export-format-${format}`)).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId(`export-format-${format}`)).not.toBeChecked();
     }
     const loop = dialog.getByRole('radio', {
         name: `Loop region (beat ${startBeat.toFixed(2)} → ${endBeat.toFixed(2)})`,
@@ -93,9 +93,9 @@ async function configureDialog(page: Page, startBeat: number, endBeat: number): 
     await loop.check();
     await expect(loop).toBeChecked();
     await expect(dialog.getByRole('radio', { name: 'Whole project', exact: true })).not.toBeChecked();
-    await dialog.getByLabel('Output channels', { exact: true }).selectOption('2');
+    await dialog.getByRole('radio', { name: 'Stereo', exact: true }).check();
     for (const name of ['48.0k', '24-bit', 'As mixed', 'Off']) {
-        await dialog.getByRole('button', { name, exact: true }).click();
+        await dialog.getByRole('radio', { name, exact: true }).click();
     }
     await dialog.getByLabel('Auto-detect', { exact: true }).uncheck();
     await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
@@ -283,7 +283,7 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
         await expect.poll(async () => (await readProof(page)).transactions[1].aborts).toBe(1);
         await expect(dialog.getByText('Export cancelled.', { exact: true })).toBeVisible();
         await expect(dialog.getByRole('button', { name: 'Export mixdown', exact: true })).toBeEnabled();
-        await expect(dialog.getByText('Ready in browser', { exact: true })).toBeVisible();
+        await expect(dialog.getByRole('group', { name: 'Export summary' })).toBeVisible();
         expect((await readProof(page)).transactions[1]).toMatchObject({ writes: 1, closes: 0, aborts: 1, held: false });
         expect(await readDestination(page, directory)).toEqual(original);
         await expectOnlyDestination(page, directory);

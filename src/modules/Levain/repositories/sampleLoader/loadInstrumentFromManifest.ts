@@ -8,6 +8,7 @@ import { createSampleBankHandshake, type SampleBankHandshake, type UploadDecisio
 import { portLoadsOf } from './sampleBankPortLifecycle';
 import { sampleBankUploads } from './sampleBankUploads';
 
+import type { LevainBankSummary } from '../../models/LevainBankSummary';
 import type { LevainZoneSpan, LevainZoneTableBuilder } from '../../models/LevainZoneTables';
 import type { DecodedBank, DecodedBankLease } from './createDecodedBankResource';
 
@@ -43,6 +44,8 @@ export type LoadInstrumentFromManifestInput = {
     velocityFallback?: boolean;
     lod?: SampleLodConfig;
     onProgress?: (progress: number | { type: 'activity' }) => void;
+    /** Told which recordings this load keeps as soon as the manifest is read. */
+    onBankSummary?: (summary: LevainBankSummary) => void;
     signal?: AbortSignal;
 };
 
@@ -405,12 +408,13 @@ export async function loadInstrumentFromManifest({
     velocityFallback,
     lod = DEFAULT_LOD,
     onProgress,
+    onBankSummary,
     signal,
 }: LoadInstrumentFromManifestInput): Promise<DecodedBank | undefined> {
     const portClosed = getLevainPortCloseSignal(nodePort);
     portClosed.throwIfAborted();
     const acquiredLease = await acquireBankForPort(
-        { manifestUrl, basePath, expectedInstrumentId, lod, onProgress, signal },
+        { manifestUrl, basePath, expectedInstrumentId, lod, onProgress, onBankSummary, signal },
         portClosed
     );
     if (!acquiredLease) {
