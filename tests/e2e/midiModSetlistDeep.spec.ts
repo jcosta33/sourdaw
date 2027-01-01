@@ -90,10 +90,11 @@ test.describe('Setlist — items and auto-advance', () => {
     // Owns the auto-advance transition formerly claimed by setlistLoopStation.
     test('Adding items grows the list and auto-advance toggle flips aria-pressed', async ({ page }) => {
         const add_btn = page.getByRole('button', { name: 'Add setlist item' });
+        const rows = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row');
         await add_btn.click();
+        await expect(rows).toHaveCount(1);
         await add_btn.click();
-        const items = page.getByRole('grid', { name: 'Setlist items' });
-        expect(await items.getByRole('row').count()).toBe(2);
+        await expect(rows).toHaveCount(2);
 
         const auto = page.getByRole('button', { name: /Auto-advance/i });
         const before = await auto.getAttribute('aria-pressed');

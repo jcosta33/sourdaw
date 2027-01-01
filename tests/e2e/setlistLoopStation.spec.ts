@@ -1,7 +1,16 @@
-import { type Locator } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+
+async function addSongs(page: Page, count: number): Promise<void> {
+    const add = page.getByTestId('setlist-add-item');
+    const rows = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row');
+    for (let i = 1; i <= count; i += 1) {
+        await add.click();
+        await expect(rows).toHaveCount(i);
+    }
+}
 
 test.describe('Bottom Dock — Setlist & Loop Station', () => {
     test.beforeEach(async ({ page }) => {
@@ -74,9 +83,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
         // setlistLoopStationTestId owns Add and the named new item.
 
         test('Previous and next keys are offered once the set has songs', async ({ page }) => {
-            const add = page.getByTestId('setlist-add-item');
-            await add.click();
-            await add.click();
+            await addSongs(page, 2);
 
             const prev = page.getByRole('button', { name: 'Previous song', exact: true });
             const next = page.getByRole('button', { name: 'Next, Song 2', exact: true });
@@ -87,10 +94,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
         });
 
         test('Space stays with the transport after the mouse has pressed a row and a step key', async ({ page }) => {
-            const add = page.getByTestId('setlist-add-item');
-            await add.click();
-            await add.click();
-            await add.click();
+            await addSongs(page, 3);
             const rows = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row');
             const play = page.getByTestId('transport-play');
 
@@ -111,9 +115,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
         test('Auto-advance, Count-in and Add share a second line in a narrow panel', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
-            const add = page.getByTestId('setlist-add-item');
-            await add.click();
-            await add.click();
+            await addSongs(page, 2);
             // A little narrower than the panel in a 900px window.
             await toolbar.evaluate((element) => element.parentElement?.style.setProperty('width', '380px'));
             await expect(toolbar).toHaveCSS('width', '380px');
@@ -139,9 +141,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
         test('The bar keys sit right on one line and start at the left edge once wrapped', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
-            const add = page.getByTestId('setlist-add-item');
-            await add.click();
-            await add.click();
+            await addSongs(page, 2);
 
             const boxOf = async (target: Locator) => {
                 const box = await target.boundingBox();
@@ -178,9 +178,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
         test('A narrow panel keeps one left edge and fits without overflowing', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
-            const add = page.getByTestId('setlist-add-item');
-            await add.click();
-            await add.click();
+            await addSongs(page, 2);
 
             const boxOf = async (target: Locator) => {
                 const box = await target.boundingBox();
@@ -221,9 +219,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
         test('A hovered row keeps a readable name, clear of its keys', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
-            const add = page.getByTestId('setlist-add-item');
-            await add.click();
-            await add.click();
+            await addSongs(page, 2);
 
             const row = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row').first();
             // A name short enough to fit would be narrow at every panel width.
@@ -285,9 +281,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
         test('The list goes under the Now strip where it has no room beside a 300px column', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
-            const add = page.getByTestId('setlist-add-item');
-            await add.click();
-            await add.click();
+            await addSongs(page, 2);
 
             const column = page.getByTestId('setlist-now').locator('..');
             const list = page.getByRole('grid', { name: 'Setlist items' });
