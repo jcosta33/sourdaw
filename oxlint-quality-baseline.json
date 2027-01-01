@@ -10041,9 +10041,6 @@
         }
     },
     "src/modules/Crumbs/stores/crumbsStore.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
         }
