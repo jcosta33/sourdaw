@@ -3,7 +3,7 @@ import { type ComponentProps, type ReactElement } from 'react';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+type DistributiveOmit<TObj, TKey extends PropertyKey> = TObj extends unknown ? Omit<TObj, TKey> : never;
 
 type ReasonKnobProps = DistributiveOmit<
     ComponentProps<typeof DeviceKnob>,

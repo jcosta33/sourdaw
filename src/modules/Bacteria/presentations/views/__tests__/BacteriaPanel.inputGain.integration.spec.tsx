@@ -872,7 +872,7 @@ describe('Bacteria panel parameter writes', () => {
 
             expect(knob).toHaveAttribute('aria-valuetext', after);
             expect(valueLine.textContent).toBe(after);
-            await waitFor(() => expect(rawParameterValues()).toHaveProperty(param, next));
+            await waitFor(() => expect(rawParameterValues()[param]).toBeCloseTo(next, 10));
         }
     );
 
@@ -897,6 +897,6 @@ describe('Bacteria panel parameter writes', () => {
         expect(knob).toHaveAttribute('aria-valuetext', '+0.05 dB');
         expect(valueLine.textContent).toBe('+0.05 dB');
         expect(valueLine.style.minWidth).toBe('9ch');
-        await waitFor(() => expect(rawParameterValues()).toHaveProperty('band0_gain', 0.05));
+        await waitFor(() => expect(rawParameterValues().band0_gain).toBeCloseTo(0.05, 10));
     });
 });

@@ -38,7 +38,7 @@ export const ChamberGroup = ({
     );
 };
 
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+type DistributiveOmit<TObj, TKey extends PropertyKey> = TObj extends unknown ? Omit<TObj, TKey> : never;
 
 type ChamberKnobProps = DistributiveOmit<
     ComponentProps<typeof DeviceKnob>,
