@@ -6,7 +6,7 @@ import { installAuditionHandoffControl } from './agentMixingAuditionHandoffContr
 import { installOutputProbe } from './agentMixingAuditionProbe';
 import { fixtureState, projectTruth, seedMixingFixture } from './agentMixingRequestFixture';
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 import { startScriptedToolProvider } from './scriptedToolProvider';
 
 const PROMPT = 'Match Drums loudness to Bass over Chorus';
@@ -585,7 +585,7 @@ test('auditions one genuine retained measured request before Confirm without pro
         if ((await agentTab.count()) === 0) {
             await page.getByTestId('toggle-bottom-dock').click();
         }
-        await agentTab.click({ timeout: 10_000 });
+        await select_dock_tab(page, 'Agent');
         const history = page.getByTestId('agent-workspace').getByRole('region', { name: 'Agent change history' });
         await expect(history).toBeVisible();
         const revert = history.getByRole('button', { name: /^Revert agent changes / });

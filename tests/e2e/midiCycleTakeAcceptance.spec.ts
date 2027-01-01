@@ -8,6 +8,7 @@ import { expect, test } from './e2eTest';
 import {
     choose_view_entry,
     launch_new_project,
+    select_dock_tab,
     setupWorkspace,
     show_variation_lanes,
     wait_for_launch_first_paint,
@@ -215,10 +216,7 @@ async function openTakesPanel(page: Page): Promise<void> {
     if ((await dockToggle.getAttribute('aria-pressed')) !== 'true') {
         await dockToggle.click();
     }
-    const takesTab = page.getByRole('tab', { name: 'Takes' });
-    await expect(takesTab).toBeVisible();
-    await takesTab.click();
-    await expect(takesTab).toHaveAttribute('aria-selected', 'true');
+    await select_dock_tab(page, 'Takes');
 }
 
 async function selectTake(page: Page, take: CapturedTake): Promise<void> {

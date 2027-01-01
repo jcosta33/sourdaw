@@ -15,28 +15,19 @@
 
 import { logger } from '#/infra/logger/appLogger';
 
-import { type DdspArtifact } from '../models/DdspArtifactManifest';
-import {
-    type DdspSettings,
-    type DdspStoredArtifact,
-    type WorkerRequest,
-    type WorkerResponse,
-} from '../models/InferenceRequest';
+import { type DdspSettings, type WorkerRequest, type WorkerResponse } from '../models/InferenceRequest';
 import { computeDdspSessionKey } from '../services/computeDdspSessionKey';
-import { updateActiveRenderProgress } from '../stores/inferenceProgressStore';
 
-import { modelStorageWorkerBridge } from './modelStorageWorkerBridge';
-
-type PendingRequest = {
-    resolve: (value: WorkerResponse) => void;
-    reject: (reason: unknown) => void;
-};
-
-type WorkerState = {
-    worker: Worker | null;
-    pendingRequests: Map<string, PendingRequest>;
-    initialized: boolean;
-};
+import { readDdspArtifacts } from './inferenceWorkerBridge/readDdspArtifacts';
+import {
+    type LoadDdspSessionInput,
+    type LoadSessionInput,
+    type RunDdspInput,
+    type RunDiffSingerInput,
+    type RunKokoroInput,
+    type WorkerState,
+} from './inferenceWorkerBridge/types';
+import { createInferenceWorkerTransport } from './inferenceWorkerBridge/workerTransport';
 
 // One state object coalesces worker initialization and request ownership.
 const workerState: {
@@ -53,57 +44,12 @@ const workerState: {
 
 const TFJS_IDLE_TIMEOUT_MS = 60_000; // 1 minute — destroy TF.js worker after idle
 
-function createMessageHandler(state: WorkerState, worker: Worker): (event: MessageEvent<WorkerResponse>) => void {
-    return (event: MessageEvent<WorkerResponse>): void => {
-        const msg = event.data;
-
-        if (msg.type === 'worker-fatal-error') {
-            resetWorkerAfterFailure(state, worker, new Error(msg.error));
-            return;
-        }
-
-        // Progress events don't resolve a pending request
-        if (msg.type === 'inference-progress') {
-            updateActiveRenderProgress({
-                requestId: msg.requestId,
-                stage: msg.stage,
-                progress: msg.progress,
-            });
-            return;
-        }
-
-        const requestId = 'requestId' in msg ? msg.requestId : '';
-        const pending = state.pendingRequests.get(requestId);
-        if (!pending) {
-            return;
-        }
-
-        state.pendingRequests.delete(requestId);
-
-        if (msg.type === 'error') {
-            pending.reject(new Error(msg.error));
-        } else {
-            pending.resolve(msg);
-        }
-    };
-}
-
-function toError(reason: unknown, fallback: string): Error {
-    if (reason instanceof Error) {
-        return reason;
+const transport = createInferenceWorkerTransport((state) => {
+    if (state === workerState.tfjs && workerState.tfjsIdleTimer !== null) {
+        clearTimeout(workerState.tfjsIdleTimer);
+        workerState.tfjsIdleTimer = null;
     }
-    return new Error(typeof reason === 'string' && reason ? reason : fallback);
-}
-
-function createAbortError(): DOMException {
-    return new DOMException('Render cancelled', 'AbortError');
-}
-
-function throwIfAborted(signal: AbortSignal | undefined): void {
-    if (signal?.aborted) {
-        throw createAbortError();
-    }
-}
+});
 
 async function waitForAbortableTfjsRequest<TResult>(
     request: Promise<TResult>,
@@ -125,56 +71,16 @@ async function waitForAbortableTfjsRequest<TResult>(
     }
 }
 
-async function waitForAbortableModelRead(
-    read: Promise<MessagePort | null>,
-    signal: AbortSignal | undefined
-): Promise<MessagePort | null> {
-    if (signal === undefined) {
-        return read;
-    }
-    if (signal.aborted) {
-        void read.then(
-            (port) => port?.close(),
-            () => undefined
-        );
-        throw createAbortError();
-    }
-    return new Promise((resolve, reject) => {
-        let aborted = false;
-        const cancel = (): void => {
-            aborted = true;
-            reject(createAbortError());
-        };
-        signal.addEventListener('abort', cancel, { once: true });
-        void read.then(
-            (port) => {
-                signal.removeEventListener('abort', cancel);
-                if (aborted) {
-                    port?.close();
-                    return;
-                }
-                resolve(port);
-            },
-            (error: unknown) => {
-                signal.removeEventListener('abort', cancel);
-                if (!aborted) {
-                    reject(error);
-                }
-            }
-        );
-    });
-}
-
 async function waitForAbortableShutdown(shutdown: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
     if (signal === undefined) {
         await shutdown.catch(() => undefined);
         return;
     }
-    throwIfAborted(signal);
+    transport.throwIfAborted(signal);
     await new Promise<void>((resolve, reject) => {
         const cancel = (): void => {
             signal.removeEventListener('abort', cancel);
-            reject(createAbortError());
+            reject(transport.createAbortError());
         };
         signal.addEventListener('abort', cancel, { once: true });
         void shutdown.then(
@@ -190,41 +96,6 @@ async function waitForAbortableShutdown(shutdown: Promise<void>, signal: AbortSi
     });
 }
 
-function stopWorker(state: WorkerState, stoppedWorker: Worker): void {
-    stoppedWorker.onmessage = null;
-    stoppedWorker.onerror = null;
-    stoppedWorker.onmessageerror = null;
-    stoppedWorker.terminate();
-    if (state.worker === stoppedWorker) {
-        state.worker = null;
-        state.initialized = false;
-    }
-    if (state === workerState.tfjs && workerState.tfjsIdleTimer !== null) {
-        clearTimeout(workerState.tfjsIdleTimer);
-        workerState.tfjsIdleTimer = null;
-    }
-}
-
-function resetWorkerAfterFailure(state: WorkerState, failedWorker: Worker, reason: Error): void {
-    if (state.worker !== failedWorker) {
-        return;
-    }
-    for (const { reject } of state.pendingRequests.values()) {
-        reject(reason);
-    }
-    state.pendingRequests.clear();
-    stopWorker(state, failedWorker);
-}
-
-function installFailureHandlers(state: WorkerState, worker: Worker, label: string): void {
-    worker.onerror = (event) => {
-        resetWorkerAfterFailure(state, worker, new Error(event.message || `${label} inference worker failed`));
-    };
-    worker.onmessageerror = () => {
-        resetWorkerAfterFailure(state, worker, new Error(`${label} inference worker returned an unreadable response`));
-    };
-}
-
 // eslint-disable-next-line @typescript-eslint/require-await -- consistent async API; callers await this; worker creation is currently synchronous
 async function getOnnxWorker(): Promise<Worker> {
     if (workerState.onnx.worker && workerState.onnx.initialized) {
@@ -232,10 +103,10 @@ async function getOnnxWorker(): Promise<Worker> {
     }
 
     const worker = new Worker(new URL('../workers/onnxInferenceWorker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = createMessageHandler(workerState.onnx, worker);
+    worker.onmessage = transport.createMessageHandler(workerState.onnx, worker);
     workerState.onnx.worker = worker;
     workerState.onnx.initialized = true;
-    installFailureHandlers(workerState.onnx, worker, 'ONNX');
+    transport.installFailureHandlers(workerState.onnx, worker, 'ONNX');
     return worker;
 }
 
@@ -249,30 +120,30 @@ async function getTfjsWorker(signal?: AbortSignal): Promise<Worker> {
     if (workerState.tfjsShutdownPromise !== null) {
         await waitForAbortableShutdown(workerState.tfjsShutdownPromise, signal);
     }
-    throwIfAborted(signal);
+    transport.throwIfAborted(signal);
 
     if (workerState.tfjs.worker && workerState.tfjs.initialized) {
         return workerState.tfjs.worker;
     }
 
     const worker = new Worker(new URL('../workers/tfjsInferenceWorker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = createMessageHandler(workerState.tfjs, worker);
+    worker.onmessage = transport.createMessageHandler(workerState.tfjs, worker);
     workerState.tfjs.worker = worker;
     workerState.tfjs.initialized = true;
-    installFailureHandlers(workerState.tfjs, worker, 'TF.js');
+    transport.installFailureHandlers(workerState.tfjs, worker, 'TF.js');
     return worker;
 }
 
 async function disposeTfjsWorker(worker: Worker): Promise<void> {
     const requestId = crypto.randomUUID();
     try {
-        const response = await sendRequest(worker, workerState.tfjs, { type: 'dispose-worker', requestId });
+        const response = await transport.sendRequest(worker, workerState.tfjs, { type: 'dispose-worker', requestId });
         if (response.type !== 'worker-disposed') {
             throw new Error(`TF.js worker did not confirm disposal: ${response.type}`);
         }
     } finally {
         if (workerState.tfjs.worker === worker) {
-            stopWorker(workerState.tfjs, worker);
+            transport.stopWorker(workerState.tfjs, worker);
         }
     }
 }
@@ -298,110 +169,6 @@ function scheduleTfjsDestroy(): void {
             void tracked.catch(() => undefined);
         }
     }, TFJS_IDLE_TIMEOUT_MS);
-}
-
-function sendRequest(
-    worker: Worker,
-    state: WorkerState,
-    request: WorkerRequest,
-    transferable?: Transferable[]
-): Promise<WorkerResponse> {
-    return new Promise<WorkerResponse>((resolve, reject) => {
-        const requestId = 'requestId' in request ? request.requestId : '';
-        if (requestId) {
-            state.pendingRequests.set(requestId, { resolve, reject });
-        }
-        try {
-            if (transferable && transferable.length > 0) {
-                worker.postMessage(request, transferable);
-            } else {
-                worker.postMessage(request);
-            }
-        } catch (error) {
-            for (const item of transferable ?? []) {
-                if (typeof MessagePort !== 'undefined' && item instanceof MessagePort) {
-                    item.close();
-                }
-            }
-            resetWorkerAfterFailure(state, worker, toError(error, 'Inference worker request failed'));
-            return;
-        }
-        // For fire-and-forget messages (no requestId), resolve immediately
-        if (!requestId) {
-            resolve({ type: 'status', requestId: '', loadedModels: [], memoryUsageBytes: 0 });
-        }
-    });
-}
-
-type LoadSessionInput = { modelId: string; modelData: ArrayBuffer } | { modelId: string; modelDataPort: MessagePort };
-
-type RunKokoroInput = {
-    requestId: string;
-    inputIds: BigInt64Array;
-    style: Float32Array;
-    speed: number;
-};
-
-type RunDiffSingerInput = Extract<WorkerRequest, { type: 'run-diffsinger-phrase' }>;
-
-type RunDdspInput = Extract<WorkerRequest, { type: 'run-ddsp-inference' }>;
-
-type LoadDdspSessionInput = {
-    artifactVersion: string;
-    artifacts: readonly DdspArtifact[];
-    instrumentId: string;
-    requestId?: string;
-};
-
-const DDSP_ARTIFACT_PATHS = ['model.json', 'group1-shard1of1.bin', 'settings.json'] as const;
-
-function validateDdspArtifacts(artifacts: readonly DdspArtifact[]): void {
-    const paths = artifacts.map(({ path }) => path);
-    if (
-        paths.length !== DDSP_ARTIFACT_PATHS.length ||
-        new Set(paths).size !== paths.length ||
-        !DDSP_ARTIFACT_PATHS.every((path) => paths.includes(path))
-    ) {
-        throw new Error('DDSP artifact manifest is incomplete');
-    }
-}
-
-async function readDdspArtifacts(
-    { artifactVersion, artifacts, instrumentId }: LoadDdspSessionInput,
-    signal?: AbortSignal
-): Promise<DdspStoredArtifact[]> {
-    validateDdspArtifacts(artifacts);
-    const storedArtifacts: DdspStoredArtifact[] = [];
-    try {
-        for (const artifact of artifacts) {
-            throwIfAborted(signal);
-            const modelDataPort = await waitForAbortableModelRead(
-                modelStorageWorkerBridge.readModel({
-                    family: 'ddsp',
-                    modelId: `${instrumentId}/${artifactVersion}/${artifact.path}`,
-                    expectedSizeBytes: artifact.sizeBytes,
-                    expectedSha256: artifact.sha256,
-                }),
-                signal
-            );
-            if (modelDataPort === null) {
-                throw new Error(`Verified DDSP artifact is missing: ${artifact.path}`);
-            }
-            storedArtifacts.push({
-                path: artifact.path,
-                sizeBytes: artifact.sizeBytes,
-                sha256: artifact.sha256,
-                modelDataPort,
-            });
-        }
-        throwIfAborted(signal);
-        return storedArtifacts;
-    } catch (error) {
-        for (const artifact of storedArtifacts) {
-            artifact.modelDataPort.close();
-        }
-        throw error;
-    }
 }
 
 function isOnnxExecutionProviderList(value: unknown): value is Array<'webgpu' | 'wasm'> {
@@ -443,7 +210,7 @@ export const inferenceWorkerBridge = {
                 modelDataPort: input.modelDataPort,
                 options: {},
             };
-            response = await sendRequest(worker, workerState.onnx, request, [input.modelDataPort]);
+            response = await transport.sendRequest(worker, workerState.onnx, request, [input.modelDataPort]);
         } else {
             const request: WorkerRequest = {
                 type: 'create-session',
@@ -452,7 +219,7 @@ export const inferenceWorkerBridge = {
                 modelData: input.modelData,
                 options: {},
             };
-            response = await sendRequest(worker, workerState.onnx, request, [input.modelData]);
+            response = await transport.sendRequest(worker, workerState.onnx, request, [input.modelData]);
         }
         if (
             !isOnnxSessionResponse(response) ||
@@ -474,7 +241,7 @@ export const inferenceWorkerBridge = {
         const worker = await getOnnxWorker();
         const requestId = crypto.randomUUID();
         const request: WorkerRequest = { type: 'get-status', requestId };
-        const response = await sendRequest(worker, workerState.onnx, request);
+        const response = await transport.sendRequest(worker, workerState.onnx, request);
         return response.type === 'status' ? response.loadedModels : [];
     },
 
@@ -482,14 +249,17 @@ export const inferenceWorkerBridge = {
         input: LoadDdspSessionInput,
         signal?: AbortSignal
     ): Promise<{ sessionKey: string; backend: 'webgpu'; modelFrameLength: number; settings: DdspSettings }> {
-        throwIfAborted(signal);
+        transport.throwIfAborted(signal);
         const sessionKey = await computeDdspSessionKey(input);
         logger.info(`[WorkerBridge] Loading verified DDSP session: ${sessionKey}`);
-        const artifacts = await readDdspArtifacts(input, signal);
+        const artifacts = await readDdspArtifacts(input, signal, {
+            createAbortError: transport.createAbortError,
+            toError: transport.toError,
+        });
         let handedOff = false;
         try {
             const worker = await getTfjsWorker(signal);
-            throwIfAborted(signal);
+            transport.throwIfAborted(signal);
             const requestId = input.requestId ?? crypto.randomUUID();
             const request: WorkerRequest = {
                 type: 'create-ddsp-session',
@@ -497,7 +267,7 @@ export const inferenceWorkerBridge = {
                 sessionKey,
                 artifacts,
             };
-            const pending = sendRequest(
+            const pending = transport.sendRequest(
                 worker,
                 workerState.tfjs,
                 request,
@@ -535,7 +305,7 @@ export const inferenceWorkerBridge = {
         const worker = await getOnnxWorker();
         const request: WorkerRequest = { type: 'run-kokoro-tts', ...input };
         // Transfer typed array buffers (zero-copy) — they are consumed by the worker
-        const response = await sendRequest(worker, workerState.onnx, request, [
+        const response = await transport.sendRequest(worker, workerState.onnx, request, [
             input.inputIds.buffer,
             input.style.buffer,
         ]);
@@ -546,7 +316,7 @@ export const inferenceWorkerBridge = {
         input: RunDiffSingerInput
     ): Promise<Extract<WorkerResponse, { type: 'diffsinger-result' }>> {
         const worker = await getOnnxWorker();
-        const response = await sendRequest(worker, workerState.onnx, input);
+        const response = await transport.sendRequest(worker, workerState.onnx, input);
         return response as Extract<WorkerResponse, { type: 'diffsinger-result' }>;
     },
 
@@ -554,12 +324,12 @@ export const inferenceWorkerBridge = {
         input: RunDdspInput,
         signal?: AbortSignal
     ): Promise<Extract<WorkerResponse, { type: 'ddsp-result' }>> {
-        throwIfAborted(signal);
+        transport.throwIfAborted(signal);
         const worker = await getTfjsWorker(signal);
-        throwIfAborted(signal);
+        transport.throwIfAborted(signal);
         try {
             const response = await waitForAbortableTfjsRequest(
-                sendRequest(worker, workerState.tfjs, input, [input.f0Hz.buffer, input.loudnessDb.buffer]),
+                transport.sendRequest(worker, workerState.tfjs, input, [input.f0Hz.buffer, input.loudnessDb.buffer]),
                 input.requestId,
                 signal
             );
@@ -596,7 +366,7 @@ export const inferenceWorkerBridge = {
         const requestId = crypto.randomUUID();
         const request: WorkerRequest = { type: 'release-ddsp-session', requestId, sessionKey };
         try {
-            const response = await sendRequest(worker, workerState.tfjs, request);
+            const response = await transport.sendRequest(worker, workerState.tfjs, request);
             if (
                 response.type !== 'ddsp-session-released' ||
                 response.requestId !== requestId ||
@@ -664,13 +434,17 @@ export const inferenceWorkerBridge = {
             return;
         }
         workerState.tfjs.pendingRequests.delete(requestId);
-        pending.reject(createAbortError());
+        pending.reject(transport.createAbortError());
         const worker = workerState.tfjs.worker;
         if (worker) {
             try {
                 worker.postMessage({ type: 'cancel-request', requestId } satisfies WorkerRequest);
             } catch (error) {
-                resetWorkerAfterFailure(workerState.tfjs, worker, toError(error, 'TF.js cancellation failed'));
+                transport.resetWorkerAfterFailure(
+                    workerState.tfjs,
+                    worker,
+                    transport.toError(error, 'TF.js cancellation failed')
+                );
                 return;
             }
         }
@@ -688,7 +462,7 @@ export const inferenceWorkerBridge = {
         workerState.tfjs.pendingRequests.clear();
         const worker = workerState.tfjs.worker;
         if (worker) {
-            stopWorker(workerState.tfjs, worker);
+            transport.stopWorker(workerState.tfjs, worker);
         }
         if (workerState.tfjsIdleTimer !== null) {
             clearTimeout(workerState.tfjsIdleTimer);

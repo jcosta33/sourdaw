@@ -101,6 +101,9 @@ export const DDSP_TFJS_LEGAL_PATHS = [
 export const DDSP_TFJS_APPLICATION_RUNTIME_PATHS = [
     'src/modules/BrowserAi/models/InferenceRequest.ts',
     'src/modules/BrowserAi/repositories/inferenceWorkerBridge.ts',
+    'src/modules/BrowserAi/repositories/inferenceWorkerBridge/readDdspArtifacts.ts',
+    'src/modules/BrowserAi/repositories/inferenceWorkerBridge/types.ts',
+    'src/modules/BrowserAi/repositories/inferenceWorkerBridge/workerTransport.ts',
     'src/modules/BrowserAi/services/computeDdspSessionKey.ts',
     'src/modules/BrowserAi/workers/tfjsInferenceWorker.ts',
     'src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts',
