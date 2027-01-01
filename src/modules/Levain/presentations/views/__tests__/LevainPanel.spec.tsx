@@ -460,10 +460,53 @@ describe('LevainPanel', () => {
             ...patch.humanize,
             dynamicMax: 0.085,
         });
+        press('Dynamic crossfade', 'ArrowUp');
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {
+            ...expression,
+            dynamicCrossfadeTime: 0.105,
+        });
         fireEvent.click(screen.getByRole('radio', { name: 'Linear' }));
         expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {
             ...expression,
             cc1Curve: 'linear',
+        });
+    });
+
+    it('dims idle Playing controls and colours Dynamics for the chosen articulation', () => {
+        const patch = createDefaultPatch('violin-1');
+        const expression = { ...patch.expression, vibratoDepthMax: 0 };
+        panelState = {
+            ...baseState(),
+            patch: {
+                ...patch,
+                currentArticulation: 'pizzicato',
+                expression,
+                legato: { ...patch.legato, enabled: false },
+                humanize: { ...patch.humanize, amount: 0 },
+                releaseTriggers: { enabled: false, dynamicScale: false },
+            },
+        };
+        render(<LevainPanel deviceId="test-device" />);
+        openTab('Playing');
+
+        expect(screen.getByRole('region', { name: 'Dynamics' })).toHaveClass('[--part-color:var(--color-part-amber)]');
+        expect(screen.getByRole('button', { name: 'Dynamic tails' })).toHaveClass('text-text-tertiary');
+        expect(screen.getByRole('button', { name: 'Adaptive legato' })).toHaveClass('text-text-tertiary');
+        for (const name of [
+            'Slowest, vibrato rate minimum',
+            'Fastest, vibrato rate maximum',
+            'Fade-in, vibrato onset delay',
+            'Humanize timing',
+        ]) {
+            expect(screen.getByRole('slider', { name }).querySelector('[style*="conic-gradient"]'), name).toHaveClass(
+                'opacity-45'
+            );
+        }
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Fade-in, vibrato onset delay' }), { key: 'ArrowUp' });
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {
+            ...expression,
+            vibratoOnsetDelay: 0.21,
         });
     });
 

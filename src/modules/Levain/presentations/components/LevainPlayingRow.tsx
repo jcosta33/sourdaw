@@ -27,7 +27,7 @@ export function LevainPlayingRow({
                 <h3 id={headingId} className="h-[18px] text-[13px] leading-[18px] font-medium text-text-primary">
                     {name}
                 </h3>
-                <div className="mt-auto flex min-h-[113px] flex-wrap items-end justify-between">{children}</div>
+                <div className="mt-auto flex min-h-[113px] flex-wrap items-end justify-between gap-y-3">{children}</div>
             </div>
             {screen}
         </section>
