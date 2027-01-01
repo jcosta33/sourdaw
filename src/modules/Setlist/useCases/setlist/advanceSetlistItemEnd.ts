@@ -7,14 +7,12 @@ import { setlistStore } from '../../stores/setlistStore';
 import { nextItem } from './nextItem';
 
 type PendingGap = {
-    fromIndex: number;
     endedItemId: string;
     autoAdvance: boolean;
     delayMs: number;
 };
 
 let startBeat: number | null = null;
-let armedIndex: number | null = null;
 let armedItemId: string | null = null;
 let wasPlaying = false;
 let itemEndConsumed = false;
@@ -33,7 +31,6 @@ function clearPendingAdvanceTimer(): void {
 
 function clearArm(): void {
     startBeat = null;
-    armedIndex = null;
     armedItemId = null;
     itemEndConsumed = false;
     lastPlayingBeat = null;
@@ -42,9 +39,8 @@ function clearArm(): void {
     clearPendingAdvanceTimer();
 }
 
-function armItemStart(currentBeat: number, currentIndex: number, itemId: string): void {
+function armItemStart(currentBeat: number, itemId: string): void {
     startBeat = currentBeat;
-    armedIndex = currentIndex;
     armedItemId = itemId;
     itemEndConsumed = false;
     pendingGap = null;
@@ -63,7 +59,7 @@ function reArmCurrentItem(currentBeat: number): void {
         clearArm();
         return;
     }
-    armItemStart(currentBeat, latest.currentIndex, item.id);
+    armItemStart(currentBeat, item.id);
 }
 
 function scheduleAdvanceAfterGap(gap: PendingGap): void {
@@ -79,12 +75,9 @@ function scheduleAdvanceAfterGap(gap: PendingGap): void {
         if (!latest || !scheduled.autoAdvance || !latest.autoAdvance) {
             return;
         }
-        if (latest.currentIndex !== scheduled.fromIndex) {
-            return;
-        }
-        const itemAtIndex = latest.items[scheduled.fromIndex];
-        if (itemAtIndex === undefined || itemAtIndex.id !== scheduled.endedItemId) {
-            // Successor inherited the index; do not leave consumed arm stuck on it.
+        const currentItem = latest.items[latest.currentIndex];
+        if (currentItem === undefined || currentItem.id !== scheduled.endedItemId) {
+            // Another item became current before the gap ended; avoid leaving the consumed arm stuck on it.
             reArmCurrentItem(playheadPositionRef.current);
             return;
         }
@@ -137,8 +130,8 @@ export function advanceSetlistItemEnd(): void {
             return;
         }
         // Re-arm only when unset (pause kept the arm) or after a stop relocate wiped it.
-        if (currentItem !== undefined && (startBeat === null || armedIndex === null || armedItemId === null)) {
-            armItemStart(currentBeat, currentIndex, currentItem.id);
+        if (currentItem !== undefined && (startBeat === null || armedItemId === null)) {
+            armItemStart(currentBeat, currentItem.id);
         }
         return;
     }
@@ -149,8 +142,8 @@ export function advanceSetlistItemEnd(): void {
         return;
     }
 
-    if (armedIndex !== currentIndex || armedItemId !== currentItem.id) {
-        armItemStart(currentBeat, currentIndex, currentItem.id);
+    if (armedItemId !== currentItem.id) {
+        armItemStart(currentBeat, currentItem.id);
         return;
     }
 
@@ -160,7 +153,7 @@ export function advanceSetlistItemEnd(): void {
         if (itemEndConsumed) {
             return;
         }
-        armItemStart(currentBeat, currentIndex, currentItem.id);
+        armItemStart(currentBeat, currentItem.id);
         return;
     }
 
@@ -169,7 +162,7 @@ export function advanceSetlistItemEnd(): void {
     }
 
     if (startBeat === null) {
-        armItemStart(currentBeat, currentIndex, currentItem.id);
+        armItemStart(currentBeat, currentItem.id);
         return;
     }
 
@@ -201,7 +194,6 @@ export function advanceSetlistItemEnd(): void {
 
     if (currentIndex + 1 < items.length) {
         scheduleAdvanceAfterGap({
-            fromIndex: currentIndex,
             endedItemId: currentItem.id,
             autoAdvance: setlist.autoAdvance,
             delayMs: Math.max(0, currentItem.gapSeconds) * 1000,
