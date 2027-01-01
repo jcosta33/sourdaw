@@ -28,6 +28,33 @@ type ProofSectionContentProps = {
     onChainReorder: (order: ProofPatch['chainOrder']) => void;
 };
 
+const ProofChainSection = ({
+    patch,
+    deviceId,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+    onChainReorder,
+}: Omit<ProofSectionContentProps, 'section' | 'onLookaheadCancel'>): ReactElement => (
+    <Stack gap={3}>
+        <ProofMacros
+            patch={patch}
+            deviceId={deviceId}
+            gestureOwner={gestureOwner}
+            gestureAuthority={gestureAuthority}
+            onPatchChange={onPatchChange}
+        />
+        <ProofSignalChain
+            patch={patch}
+            deviceId={deviceId}
+            gestureOwner={gestureOwner}
+            gestureAuthority={gestureAuthority}
+            onPatchChange={onPatchChange}
+            onChainReorder={onChainReorder}
+        />
+    </Stack>
+);
+
 function renderSectionBody(props: ProofSectionContentProps): ReactElement {
     const {
         section,
@@ -43,23 +70,14 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
     switch (section) {
         case 'Chain':
             return (
-                <Stack gap={3}>
-                    <ProofMacros
-                        patch={patch}
-                        deviceId={deviceId}
-                        gestureOwner={gestureOwner}
-                        gestureAuthority={gestureAuthority}
-                        onPatchChange={onPatchChange}
-                    />
-                    <ProofSignalChain
-                        patch={patch}
-                        deviceId={deviceId}
-                        gestureOwner={gestureOwner}
-                        gestureAuthority={gestureAuthority}
-                        onPatchChange={onPatchChange}
-                        onChainReorder={onChainReorder}
-                    />
-                </Stack>
+                <ProofChainSection
+                    patch={patch}
+                    deviceId={deviceId}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={onPatchChange}
+                    onChainReorder={onChainReorder}
+                />
             );
         case 'EQ':
             return (
