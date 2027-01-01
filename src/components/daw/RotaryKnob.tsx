@@ -13,7 +13,7 @@ import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
 import { buildBipolarArc, buildUnipolarArc, knobFraction } from './knobArc';
-import { clampKnobValue, computeKnobKeyValue, computeKnobRawDragValue, quantizeKnobValue } from './knobMath';
+import { computeKnobKeyValue, computeKnobRawDragValue, quantizeKnobValue } from './knobMath';
 import { KnobModulationHalos, type ModulationHalo } from './KnobModulationHalos';
 import { KnobReachArc, type KnobReach } from './KnobReachArc';
 import { KNOB_SIZES, type KnobSize } from './knobSizes';
