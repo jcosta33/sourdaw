@@ -56,7 +56,7 @@ describe('buildNativeSubgraphGraphCommands pan law & freeze bypass', () => {
         const target = makeTrack({ id: 'target' });
         const feeder = makeTrack({ id: 'feeder', outputId: 'target' });
 
-        const commands = buildNativeSubgraphGraphCommands({
+        const { stripCommands } = buildNativeSubgraphGraphCommands({
             renderableTracks: [feeder, target],
             projectTracks: [feeder, target],
             targetTrackId: 'target',
@@ -69,9 +69,9 @@ describe('buildNativeSubgraphGraphCommands pan law & freeze bypass', () => {
             projectDevice: () => ({ id: 'd', name: 'd', type: 'builtin-gain', bypassed: false, parameterValues: {} }),
         });
 
-        const targetCreate = commands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'target');
-        const feederCreate = commands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'feeder');
-        const panLawCommand = commands.find((cmd) => cmd.kind === 'set-pan-law');
+        const targetCreate = stripCommands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'target');
+        const feederCreate = stripCommands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'feeder');
+        const panLawCommand = stripCommands.find((cmd) => cmd.kind === 'set-pan-law');
 
         expect(targetCreate).toMatchObject({ kind: 'create-track-strip', trackId: 'target', bypassPanLaw: true });
         expect(feederCreate).not.toHaveProperty('bypassPanLaw');
@@ -93,7 +93,7 @@ describe('buildNativeSubgraphGraphCommands pan law & freeze bypass', () => {
         panLawState.panLawDb = 0;
         const target = makeTrack({ id: 'target' });
 
-        const commands = buildNativeSubgraphGraphCommands({
+        const { stripCommands } = buildNativeSubgraphGraphCommands({
             renderableTracks: [target],
             projectTracks: [target],
             targetTrackId: 'target',
@@ -106,9 +106,9 @@ describe('buildNativeSubgraphGraphCommands pan law & freeze bypass', () => {
             projectDevice: () => ({ id: 'd', name: 'd', type: 'builtin-gain', bypassed: false, parameterValues: {} }),
         });
 
-        const targetCreate = commands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'target');
+        const targetCreate = stripCommands.find((cmd) => cmd.kind === 'create-track-strip' && cmd.trackId === 'target');
         expect(targetCreate).not.toHaveProperty('bypassPanLaw');
-        expect(commands.find((cmd) => cmd.kind === 'set-pan-law')).toEqual({
+        expect(stripCommands.find((cmd) => cmd.kind === 'set-pan-law')).toEqual({
             kind: 'set-pan-law',
             panLawDb: 0,
             smoothed: false,

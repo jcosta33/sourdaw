@@ -396,6 +396,7 @@ const createProjectState = (overrides: Partial<ProjectState> = {}): ProjectState
         name: 'Equal Temperament',
         frequencies: Array.from({ length: 128 }, (_, index) => 440 * 2 ** ((index - 69) / 12)),
     },
+    panLawDb: -3,
     initialized: true,
     ...overrides,
     productionBrief: overrides.productionBrief ?? structuredClone(defaultProjectStoreState.productionBrief),

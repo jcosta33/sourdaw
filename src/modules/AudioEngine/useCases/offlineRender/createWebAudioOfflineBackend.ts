@@ -166,6 +166,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     const outputDelayNodesByTrack = new Map<string, DelayNode>();
     const vcaState = createWebAudioOfflineVcaState(trackStrips);
     const bypassedPanLawTracks = new Set<string>();
+    const lastScheduledStereoPanByTrack = new Map<string, number>();
     let panLawDb: PanLawDb = panLawState.panLawDb;
     let runtimeRevision = 0;
     let disposed = false;
@@ -281,7 +282,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 return;
             case 'hold':
                 param.cancelScheduledValues(write.time);
-                param.setValueAtTime(param.value, write.time);
+                param.setValueAtTime(panLawCompensationGain(startPan, panLawDb), write.time);
                 return;
         }
     }
@@ -364,6 +365,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                     strip.preFaderTap.gain.value = 0;
                 }
                 trackStrips.set(strip.trackId, strip);
+                lastScheduledStereoPanByTrack.set(strip.trackId, toStereoPan(command.state.pan));
                 deviceEntriesByTrack.set(strip.trackId, strip.deviceEntries);
                 vcaState.registerStrip(strip.trackId, command.state, command.honorMuted);
                 if (command.kind === 'create-bus-strip') {
@@ -472,17 +474,24 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 if (!resolved) {
                     return null;
                 }
+                const isTrackPan = command.target.kind === 'track-pan';
+                const panTrackId = isTrackPan ? command.target.trackId : undefined;
                 const startPan =
-                    command.target.kind === 'track-pan'
-                        ? (trackStrips.get(command.target.trackId)?.panNode.pan.value ?? 0)
+                    panTrackId !== undefined
+                        ? (lastScheduledStereoPanByTrack.get(panTrackId) ??
+                          trackStrips.get(panTrackId)?.panNode.pan.value ??
+                          0)
                         : 0;
                 applyParameterWrite(resolved.param, command.write, resolved.toNodeValue);
+                if (panTrackId !== undefined && command.write.shape !== 'hold') {
+                    lastScheduledStereoPanByTrack.set(panTrackId, toStereoPan(command.write.value));
+                }
                 if (
-                    command.target.kind === 'track-pan' &&
+                    panTrackId !== undefined &&
                     panLawDb !== DEFAULT_PAN_LAW_DB &&
-                    !bypassedPanLawTracks.has(command.target.trackId)
+                    !bypassedPanLawTracks.has(panTrackId)
                 ) {
-                    const strip = trackStrips.get(command.target.trackId);
+                    const strip = trackStrips.get(panTrackId);
                     if (strip) {
                         applyPanLawParameterWrite(strip.panLawGain.gain, command.write, startPan);
                     }
@@ -493,7 +502,8 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 panLawDb = command.panLawDb;
                 for (const [trackId, strip] of trackStrips) {
                     if (!bypassedPanLawTracks.has(trackId)) {
-                        strip.panLawGain.gain.value = panLawCompensationGain(strip.panNode.pan.value, panLawDb);
+                        const currentPan = lastScheduledStereoPanByTrack.get(trackId) ?? strip.panNode.pan.value;
+                        strip.panLawGain.gain.value = panLawCompensationGain(currentPan, panLawDb);
                     }
                 }
                 return null;

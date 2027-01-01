@@ -130,9 +130,6 @@ pub struct TimelineTrack {
     pub(super) sends: Vec<StripSend>,
     pub(super) gain: RampedParam,
     pub(super) pan: RampedParam,
-    /// Bypasses the project-wide pan law (stays at the -3 dB baseline), used
-    /// by freeze `keepLive` so frozen stems do not bake the target track's pan law.
-    pub pan_law_bypassed: bool,
     pub(super) muted: bool,
     pub(super) solo_gated: bool,
     pub(super) soloed: bool,
@@ -194,7 +191,6 @@ impl TimelineTrack {
             sends: Vec::with_capacity(MAX_TRACK_SENDS),
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
-            pan_law_bypassed: false,
             muted,
             solo_gated,
             soloed: false,
@@ -333,9 +329,6 @@ pub struct TimelineBus {
     pub(super) sends: Vec<StripSend>,
     pub(super) gain: RampedParam,
     pub(super) pan: RampedParam,
-    /// Bypasses the project-wide pan law (stays at the -3 dB baseline), used
-    /// by freeze `keepLive` so frozen stems do not bake the target track's pan law.
-    pub pan_law_bypassed: bool,
     pub(super) muted: bool,
     pub(super) solo_gated: bool,
     pub(super) soloed: bool,
@@ -379,7 +372,6 @@ impl TimelineBus {
             sends: Vec::with_capacity(MAX_TRACK_SENDS),
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
-            pan_law_bypassed: false,
             muted,
             solo_gated,
             soloed: false,

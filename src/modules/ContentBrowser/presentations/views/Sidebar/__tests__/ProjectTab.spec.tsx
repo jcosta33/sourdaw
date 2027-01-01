@@ -7,7 +7,7 @@ vi.mock('#/infra/store/useStore', () => ({
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    executeUserAppAction: vi.fn(() => Promise.resolve({ status: 'applied' })),
+    executeUserAppAction: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('#/modules/Project/useCases', () => ({

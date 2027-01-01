@@ -40,6 +40,7 @@ function legacyProject(projectId?: string): ProjectStoreState {
         keyRoot: 0,
         scaleName: 'chromatic',
         tuning: { name: 'Equal Temperament', frequencies: Array.from({ length: 128 }, () => 440) },
+        panLawDb: -3,
         productionBrief: createDefaultProductionBrief(1_700_000_000_000),
         initialized: false,
     };

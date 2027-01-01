@@ -793,12 +793,12 @@ describe('web offline backend pan law handling', () => {
                 {
                     kind: 'write-parameter',
                     target: { kind: 'track-pan', trackId: 't-normal' },
-                    write: { shape: 'set', value: -0.5, time: 0.25 },
+                    write: { shape: 'step', value: -25, time: 0.25 },
                 },
                 {
                     kind: 'write-parameter',
                     target: { kind: 'track-pan', trackId: 't-bypassed' },
-                    write: { shape: 'set', value: -0.5, time: 0.25 },
+                    write: { shape: 'step', value: -25, time: 0.25 },
                 },
             ],
         });
