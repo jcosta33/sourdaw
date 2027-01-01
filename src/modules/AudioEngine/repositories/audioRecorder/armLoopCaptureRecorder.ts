@@ -132,7 +132,9 @@ async function readFinalizedTake(
 ): Promise<void> {
     const frameCount = sampleCount / channelCount;
     const prefixFrames = session.endFrame === undefined ? frameCount : session.endFrame - sampleZeroContextFrame;
-    const ownsSession = (): boolean => session.status === 'stopping';
+    function ownsSession(): boolean {
+        return session.status === 'stopping';
+    }
     const buffer = await readRecordingPcm(
         session.resources,
         { frameCount, sampleRate, channelCount, prefixFrames },
@@ -165,6 +167,81 @@ function retireLoopCaptureRuntime(session: LoopRecorderSession, retireNodes: (re
     retireNodes(session.resources);
 }
 
+function bindWorkletStopListener(input: {
+    session: LoopRecorderSession;
+    worker: Worker;
+    node: AudioWorkletNode;
+    format: RecorderFormat;
+    publishFirstFrame: (frame: CaptureFrame) => void;
+    retireCaptureNodes: (resources: CaptureNodes) => void;
+    getStopped: () => StoppedCapture | null;
+    setStopped: (capture: StoppedCapture) => void;
+}): void {
+    const { session, worker, node, format, publishFirstFrame, retireCaptureNodes, getStopped, setStopped } = input;
+    node.port.onmessage = ({ data }: MessageEvent<{ type: string; publishedSampleCount?: number }>) => {
+        if (data.type !== 'stopped' || session.status !== 'stopping' || getStopped() !== null) {
+            return;
+        }
+        const publication = readRecordingPublication(format.control);
+        if (publication.status === 'protocol-error') {
+            return;
+        }
+        const captured = readCaptureFrame(publication, session.context.sampleRate, format.channelCount);
+        if (
+            captured === null ||
+            captured.sampleCount !== data.publishedSampleCount ||
+            !matchesCaptureWindow(session, captured, format.channelCount)
+        ) {
+            session.fail('No complete PCM was captured, or its frame count changed.');
+            return;
+        }
+        setStopped(captured);
+        publishFirstFrame(captured);
+        worker.postMessage({ type: 'stop', expectedFinalSampleCount: captured.sampleCount });
+        session.inputTrack?.removeEventListener('ended', session.inputEnded);
+        retireCaptureNodes(session.resources);
+    };
+}
+
+function bindWorkerMessageListener(input: {
+    session: LoopRecorderSession;
+    worker: Worker;
+    format: RecorderFormat;
+    beginCapturingFrames: () => void;
+    getStopped: () => StoppedCapture | null;
+    isReading: () => boolean;
+    setReading: () => void;
+    recoverPartial: (source: { kind: 'worker'; reply: Extract<WorkerReply, { type: 'partial' }> }) => void;
+}): void {
+    const { session, worker, format, beginCapturingFrames, getStopped, isReading, setReading, recoverPartial } = input;
+    worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+        if (data.type === 'error') {
+            session.fail(data.message);
+            return;
+        }
+        if (data.type === 'partial') {
+            recoverPartial({ kind: 'worker', reply: data });
+            return;
+        }
+        if (data.type === 'ready' && session.status === 'starting') {
+            beginCapturingFrames();
+            return;
+        }
+        const stopped = getStopped();
+        if (data.type !== 'finalized' || session.status !== 'stopping' || stopped === null || isReading()) {
+            return;
+        }
+        if (!matchesFinalizedTake(data, stopped, format.channelCount)) {
+            session.fail('The finalized recording did not match its capture clock or PCM format.');
+            return;
+        }
+        setReading();
+        void readFinalizedTake(session, stopped, format).catch((error: unknown) =>
+            session.fail('Could not read the recorded PCM.', error)
+        );
+    };
+}
+
 /** Wire worklet/worker listeners and partial-recovery handlers for a Loop Station capture. */
 export function armLoopCaptureRecorder(input: {
     session: LoopRecorderSession;
@@ -178,7 +255,9 @@ export function armLoopCaptureRecorder(input: {
     const { session, worker, node, format, beginCapturingFrames, publishFirstFrame, retireCaptureNodes } = input;
     let stopped: StoppedCapture | null = null;
     let reading = false;
-    const isStillActive = (): boolean => session.status === 'recording' || session.status === 'stopping';
+    function isStillActive(): boolean {
+        return session.status === 'recording' || session.status === 'stopping';
+    }
 
     function recoverPartial(
         source:
@@ -211,55 +290,30 @@ export function armLoopCaptureRecorder(input: {
 
     session.onFlushTimeout = () =>
         recoverPartial({ kind: 'flush-timeout', fallbackMessage: 'The recorder did not finish the pass in time.' });
-
-    node.port.onmessage = ({ data }: MessageEvent<{ type: string; publishedSampleCount?: number }>) => {
-        if (data.type !== 'stopped' || session.status !== 'stopping' || stopped !== null) {
-            return;
-        }
-        const publication = readRecordingPublication(format.control);
-        if (publication.status === 'protocol-error') {
-            return;
-        }
-        stopped = readCaptureFrame(publication, session.context.sampleRate, format.channelCount);
-        if (
-            stopped === null ||
-            stopped.sampleCount !== data.publishedSampleCount ||
-            !matchesCaptureWindow(session, stopped, format.channelCount)
-        ) {
-            session.fail('No complete PCM was captured, or its frame count changed.');
-            return;
-        }
-        publishFirstFrame(stopped);
-        worker.postMessage({ type: 'stop', expectedFinalSampleCount: stopped.sampleCount });
-        session.inputTrack?.removeEventListener('ended', session.inputEnded);
-        retireCaptureNodes(session.resources);
-    };
-
-    worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
-        if (data.type === 'error') {
-            session.fail(data.message);
-            return;
-        }
-        if (data.type === 'partial') {
-            recoverPartial({ kind: 'worker', reply: data });
-            return;
-        }
-        if (data.type === 'ready' && session.status === 'starting') {
-            beginCapturingFrames();
-            return;
-        }
-        if (data.type !== 'finalized' || session.status !== 'stopping' || stopped === null || reading) {
-            return;
-        }
-        if (!matchesFinalizedTake(data, stopped, format.channelCount)) {
-            session.fail('The finalized recording did not match its capture clock or PCM format.');
-            return;
-        }
-        reading = true;
-        void readFinalizedTake(session, stopped, format).catch((error: unknown) =>
-            session.fail('Could not read the recorded PCM.', error)
-        );
-    };
+    bindWorkletStopListener({
+        session,
+        worker,
+        node,
+        format,
+        publishFirstFrame,
+        retireCaptureNodes,
+        getStopped: () => stopped,
+        setStopped: (capture) => {
+            stopped = capture;
+        },
+    });
+    bindWorkerMessageListener({
+        session,
+        worker,
+        format,
+        beginCapturingFrames,
+        getStopped: () => stopped,
+        isReading: () => reading,
+        setReading: () => {
+            reading = true;
+        },
+        recoverPartial,
+    });
     worker.onerror = (event) => {
         logger.debug('Loop Station recording worker crashed', event);
         recoverPartial({ kind: 'crash', fallbackMessage: 'The recording worker stopped unexpectedly.' });

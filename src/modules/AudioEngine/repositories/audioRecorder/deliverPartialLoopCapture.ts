@@ -58,6 +58,25 @@ function isWorkerPartialReason(reason: unknown): reason is 'storage-write-failed
     return reason === 'storage-write-failed' || reason === 'ring-overrun' || reason === 'worker-error';
 }
 
+function isValidWorkerPartialFrameCount(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_MONO_FLOAT32_RIFF_SAMPLES;
+}
+
+function hasValidWorkerReplyFormat(
+    channelCount: unknown,
+    sampleRate: unknown,
+    expectedChannelCount: 1 | 2,
+    expectedSampleRate: number
+): sampleRate is number {
+    return (
+        channelCount === expectedChannelCount &&
+        typeof sampleRate === 'number' &&
+        Number.isInteger(sampleRate) &&
+        sampleRate === expectedSampleRate &&
+        expectedSampleRate > 0
+    );
+}
+
 function validateWorkerReply(
     reply: PartialWorkerReply,
     expectedSampleRate: number,
@@ -71,19 +90,10 @@ function validateWorkerReply(
     headerPatched: boolean;
 } | null {
     const { frameCount, channelCount, sampleZeroContextFrame, sampleRate, reason, message, headerPatched } = reply;
-    if (
-        typeof frameCount !== 'number' ||
-        !Number.isSafeInteger(frameCount) ||
-        frameCount <= 0 ||
-        frameCount > MAX_MONO_FLOAT32_RIFF_SAMPLES ||
-        channelCount !== expectedChannelCount ||
-        !Number.isInteger(sampleRate) ||
-        sampleRate !== expectedSampleRate ||
-        expectedSampleRate <= 0 ||
-        typeof sampleZeroContextFrame !== 'number' ||
-        !isRecordingSampleCount(sampleZeroContextFrame) ||
-        !isWorkerPartialReason(reason)
-    ) {
+    if (!isValidWorkerPartialFrameCount(frameCount) || !hasValidWorkerReplyFormat(channelCount, sampleRate, expectedChannelCount, expectedSampleRate)) {
+        return null;
+    }
+    if (typeof sampleZeroContextFrame !== 'number' || !isRecordingSampleCount(sampleZeroContextFrame) || !isWorkerPartialReason(reason)) {
         return null;
     }
     return {
@@ -101,11 +111,11 @@ function computePrefixFrames(
     endFrame: number | undefined,
     sampleZeroContextFrame: number | null
 ): number | undefined {
+    if (startFrame !== undefined && sampleZeroContextFrame !== null && sampleZeroContextFrame !== startFrame) {
+        return 0;
+    }
     if (endFrame === undefined || sampleZeroContextFrame === null) {
         return undefined;
-    }
-    if (startFrame !== undefined && sampleZeroContextFrame !== startFrame) {
-        return 0;
     }
     return Math.max(0, endFrame - sampleZeroContextFrame);
 }
@@ -192,6 +202,21 @@ async function deliverWorkerPartialLoop(
     }
 }
 
+function hasRecoverableFallbackLoopSamples(
+    resources: PartialLoopResources,
+    publication: ReturnType<typeof readRecordingPublication>,
+    stoppedSampleCount: number | null
+): boolean {
+    const { tempFile } = resources;
+    if (tempFile === null || recordingTempFilesBeingRead.has(tempFile) || publication.status === 'protocol-error') {
+        return false;
+    }
+    if (publication.status === 'stable' && publication.sampleCount === 0 && stoppedSampleCount === null) {
+        return false;
+    }
+    return true;
+}
+
 async function deliverFallbackPartialLoop(
     input: DeliverPartialLoopInput,
     source: { kind: 'crash' | 'flush-timeout'; fallbackMessage: string },
@@ -199,12 +224,7 @@ async function deliverFallbackPartialLoop(
     correctedQuanta: number
 ): Promise<void> {
     const { resources, channelCount, stoppedSampleCount, isStillActive, retireRuntime, fail } = input;
-    const { tempFile } = resources;
-    const noSamples =
-        tempFile === null ||
-        recordingTempFilesBeingRead.has(tempFile) ||
-        (publication.status === 'stable' && publication.sampleCount === 0 && stoppedSampleCount === null);
-    if (noSamples) {
+    if (!hasRecoverableFallbackLoopSamples(resources, publication, stoppedSampleCount)) {
         fail(source.fallbackMessage);
         return;
     }
@@ -216,10 +236,10 @@ async function deliverFallbackPartialLoop(
         fail(source.fallbackMessage);
         return;
     }
-    const expectedFrameCount =
-        stoppedSampleCount !== null && stoppedSampleCount > 0 && stoppedSampleCount % channelCount === 0
-            ? stoppedSampleCount / channelCount
-            : undefined;
+    let expectedFrameCount: number | undefined;
+    if (stoppedSampleCount !== null && stoppedSampleCount > 0 && stoppedSampleCount % channelCount === 0) {
+        expectedFrameCount = stoppedSampleCount / channelCount;
+    }
     try {
         await readAndSettlePartialLoop(input, {
             sampleZeroContextFrame,

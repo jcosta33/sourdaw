@@ -177,16 +177,6 @@ async function initWorker(
 
 type DrainResult = 'drained' | 'empty' | 'retry' | 'failed';
 
-function getPcmChunkError(chunkSamples: number, totalSamples: number, channelCount: 1 | 2): string | null {
-    if (chunkSamples % channelCount !== 0) {
-        return 'Recording ring contained an incomplete PCM frame; take abandoned';
-    }
-    if (!canAppendWavSamples(totalSamples, chunkSamples)) {
-        return `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`;
-    }
-    return null;
-}
-
 function createAcquireDiagnostic(ringSize: number): RecordingAcquireDiagnostic | undefined {
     if (!ringDiagnostics) {
         return undefined;

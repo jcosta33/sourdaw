@@ -99,6 +99,53 @@ async function readRawPartialFrames(
     return { buffer, frameCount };
 }
 
+function hasValidPartialReadRequest(
+    tempFile: string | null,
+    { sampleRate, expectedFrameCount, prefixFrames }: PartialRecordingFormat,
+    ownsSession: () => boolean
+): tempFile is string {
+    return (
+        tempFile !== null &&
+        !recordingTempFilesBeingRead.has(tempFile) &&
+        ownsSession() &&
+        Number.isInteger(sampleRate) &&
+        sampleRate > 0 &&
+        expectedFrameCount !== 0 &&
+        prefixFrames !== 0
+    );
+}
+
+async function tryReadPatchedPartialWav(
+    owner: PartialBackingOwner,
+    tempFile: string,
+    format: PartialRecordingFormat,
+    context: AudioContext,
+    ownsSession: () => boolean
+): Promise<{ buffer: AudioBuffer; frameCount: number } | null> {
+    const { sampleRate, channelCount, expectedFrameCount, prefixFrames, headerPatched } = format;
+    if (!headerPatched || expectedFrameCount === undefined || expectedFrameCount <= 0) {
+        return null;
+    }
+    try {
+        const boundedPrefix =
+            prefixFrames !== undefined ? Math.min(prefixFrames, expectedFrameCount) : expectedFrameCount;
+        const buffer = await readRecordingPcm(
+            owner,
+            { frameCount: expectedFrameCount, sampleRate, channelCount, prefixFrames: boundedPrefix },
+            context,
+            ownsSession
+        );
+        if (buffer && buffer.length > 0 && ownsSession()) {
+            return { buffer, frameCount: buffer.length };
+        }
+    } catch (error) {
+        if (ownsSession()) {
+            logger.debug(`Validated partial WAV read failed for ${tempFile}; falling back to raw PCM readback`, error);
+        }
+    }
+    return null;
+}
+
 /**
  * Read valid float32 PCM frames from an active session's OPFS temp file without
  * re-acquiring the Web Lock, preferring the validated WAV reader when the
@@ -111,46 +158,15 @@ export async function readPartialRecordingPcm(
     ownsSession: () => boolean
 ): Promise<{ buffer: AudioBuffer; frameCount: number } | null> {
     const { tempFile } = owner;
-    const { sampleRate, channelCount, expectedFrameCount, prefixFrames, headerPatched } = format;
-    if (
-        tempFile === null ||
-        recordingTempFilesBeingRead.has(tempFile) ||
-        !ownsSession() ||
-        !Number.isInteger(sampleRate) ||
-        sampleRate <= 0 ||
-        expectedFrameCount === 0 ||
-        prefixFrames === 0
-    ) {
+    if (!hasValidPartialReadRequest(tempFile, format, ownsSession)) {
         return null;
     }
 
-    if (headerPatched && expectedFrameCount !== undefined && expectedFrameCount > 0) {
-        try {
-            const boundedPrefix =
-                prefixFrames !== undefined ? Math.min(prefixFrames, expectedFrameCount) : expectedFrameCount;
-            const buffer = await readRecordingPcm(
-                owner,
-                { frameCount: expectedFrameCount, sampleRate, channelCount, prefixFrames: boundedPrefix },
-                context,
-                ownsSession
-            );
-            if (!ownsSession()) {
-                return null;
-            }
-            if (buffer && buffer.length > 0) {
-                return { buffer, frameCount: buffer.length };
-            }
-        } catch (error) {
-            if (!ownsSession()) {
-                return null;
-            }
-            logger.debug(`Validated partial WAV read failed for ${tempFile}; falling back to raw PCM readback`, error);
-        }
+    const patched = await tryReadPatchedPartialWav(owner, tempFile, format, context, ownsSession);
+    if (patched !== null || !ownsSession() || recordingTempFilesBeingRead.has(tempFile)) {
+        return patched;
     }
 
-    if (recordingTempFilesBeingRead.has(tempFile) || !ownsSession()) {
-        return null;
-    }
     recordingTempFilesBeingRead.add(tempFile);
     try {
         return await readRawPartialFrames(tempFile, format, context, ownsSession);

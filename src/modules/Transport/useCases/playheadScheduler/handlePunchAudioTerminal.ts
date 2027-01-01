@@ -9,8 +9,10 @@ import {
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { beatAtSecondsFromAnchor, type TempoChange } from '../../models/TempoMap';
+import { recoveredRecordingsScanState } from '../../stores/recoveredRecordingsStore';
 import { commitRecoveredAudioRecording } from '../transportControls/commitRecoveredAudioRecording';
 import { createRecordingCaptureClocks } from '../transportControls/createRecordingCaptureClocks';
+import { formatPartialRecordingNotice } from '../transportControls/formatPartialRecordingNotice';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
 import { commitPartialPunchedTake } from './commitPartialPunchedTake';
@@ -18,6 +20,10 @@ import { commitPartialPunchedTake } from './commitPartialPunchedTake';
 type RecordingClip = ReturnType<typeof startRecording>[number];
 type CaptureClocks = ReturnType<typeof createRecordingCaptureClocks>;
 type AudioTerminalResult = Parameters<Parameters<typeof startAudioRecording>[1]>[0];
+type PartialInfo = {
+    reason: Extract<AudioTerminalResult, { kind: 'partial' }>['reason'];
+    finalizeTempFile: Extract<AudioTerminalResult, { kind: 'partial' }>['finalizeTempFile'];
+};
 
 export type PunchAudioTrackAdmission = {
     trackId: string;
@@ -68,26 +74,40 @@ function commitUndatedPunchTake(input: {
     tempo: number;
     ownsCapture: () => boolean;
     takeHold?: ReturnType<typeof openCachedAudioBufferHold>;
-    partial?: {
-        reason: Extract<AudioTerminalResult, { kind: 'partial' }>['reason'];
-        finalizeTempFile: Extract<AudioTerminalResult, { kind: 'partial' }>['finalizeTempFile'];
-    };
+    partial?: PartialInfo;
 }): void {
     const { recClip, bufferId, buffer, changes, tempo, ownsCapture, takeHold, partial } = input;
     const endBeat = beatAtSecondsFromAnchor(changes, 0, buffer.duration, tempo);
-    const recovery = partial
-        ? commitRecoveredAudioRecording({ ...recClip, audioBufferId: bufferId }, endBeat, ownsCapture, {
-              partial: {
-                  finalizeTempFile: partial.finalizeTempFile,
-                  reason: partial.reason,
-                  mode: 'punch',
-                  durationSeconds: buffer.duration,
-              },
-          })
-        : commitRecoveredAudioRecording({ ...recClip, audioBufferId: bufferId }, endBeat, ownsCapture);
+    let recovery: ReturnType<typeof commitRecoveredAudioRecording>;
+    if (partial) {
+        recovery = commitRecoveredAudioRecording({ ...recClip, audioBufferId: bufferId }, endBeat, ownsCapture, {
+            partial: {
+                finalizeTempFile: partial.finalizeTempFile,
+                reason: partial.reason,
+                mode: 'punch',
+                durationSeconds: buffer.duration,
+            },
+        });
+    } else {
+        recovery = commitRecoveredAudioRecording({ ...recClip, audioBufferId: bufferId }, endBeat, ownsCapture);
+    }
     if (takeHold) {
         void recovery.finally(takeHold.release);
     }
+}
+
+function resolvePunchedEndBeat(
+    finalizedClip: RecordingClip,
+    lastGoodEndBeat: number,
+    partial: PartialInfo | undefined
+): number {
+    if (!partial) {
+        return finalizedClip.endBeat;
+    }
+    if (finalizedClip.endBeat > finalizedClip.startBeat) {
+        return Math.min(finalizedClip.endBeat, lastGoodEndBeat);
+    }
+    return lastGoodEndBeat;
 }
 
 function finalizePunchedAudioClip(input: {
@@ -100,17 +120,26 @@ function finalizePunchedAudioClip(input: {
     buffer: AudioBuffer;
     sampleZeroContextSeconds: number;
     takeHold?: ReturnType<typeof openCachedAudioBufferHold>;
-    partial?: {
-        reason: Extract<AudioTerminalResult, { kind: 'partial' }>['reason'];
-        finalizeTempFile: Extract<AudioTerminalResult, { kind: 'partial' }>['finalizeTempFile'];
-    };
+    partial?: PartialInfo;
 }): void {
-    const { changes, tempo, captureClocks, admission, recClip, bufferId, buffer, sampleZeroContextSeconds, takeHold, partial } =
-        input;
+    const {
+        changes,
+        tempo,
+        captureClocks,
+        admission,
+        recClip,
+        bufferId,
+        buffer,
+        sampleZeroContextSeconds,
+        takeHold,
+        partial,
+    } = input;
     const liveClip = trackStore.value?.tracks.flatMap((time) => time.clips).find((clip) => clip.id === recClip.id);
     const finalizedClip = liveClip ?? recClip;
     const occurrence = admission.captureClock.relocation ?? admission.captureAnchor;
-    const ownsCapture = (): boolean => ownsAudioCapture(captureClocks, admission.captureClock);
+    function ownsCapture(): boolean {
+        return ownsAudioCapture(captureClocks, admission.captureClock);
+    }
     if (!occurrence) {
         commitUndatedPunchTake({ recClip, bufferId, buffer, changes, tempo, ownsCapture, takeHold, partial });
         return;
@@ -118,11 +147,7 @@ function finalizePunchedAudioClip(input: {
     const mediaOriginSeconds =
         occurrence.songSeconds + sampleZeroContextSeconds - occurrence.contextSeconds - admission.latencySeconds;
     const lastGoodEndBeat = beatAtSecondsFromAnchor(changes, 0, mediaOriginSeconds + buffer.duration, tempo);
-    const endBeat = partial
-        ? finalizedClip.endBeat > finalizedClip.startBeat
-            ? Math.min(finalizedClip.endBeat, lastGoodEndBeat)
-            : lastGoodEndBeat
-        : finalizedClip.endBeat;
+    const endBeat = resolvePunchedEndBeat(finalizedClip, lastGoodEndBeat, partial);
     const recordedClip = { ...finalizedClip, audioBufferId: bufferId, endBeat };
     const capture = {
         provisionalStartBeat: admission.captureAnchor
@@ -156,6 +181,82 @@ function finalizePunchedAudioClip(input: {
     );
 }
 
+function preserveMissingClipPartial(
+    admission: PunchAudioTrackAdmission,
+    partial: PartialInfo,
+    durationSeconds: number
+): void {
+    admission.retireCommit();
+    void partial.finalizeTempFile('preserve-for-recovery');
+    void recoveredRecordingsScanState.requestSilentScan?.();
+    notifyUser(
+        formatPartialRecordingNotice({
+            reason: partial.reason,
+            endBeat: null,
+            durationSeconds,
+            mode: 'punch',
+            storageOutcome: 'preserved-temp',
+        }),
+        'error'
+    );
+}
+
+function requiresUndatedNativeRecovery(captureClock: PunchAudioTrackAdmission['captureClock']): boolean {
+    return (
+        captureClock.nativeOwned &&
+        (!captureClock.nativeHistory.isProjectionKnown() || !captureClock.relocation)
+    );
+}
+
+function cacheAndDeliverCapturedPunch(input: {
+    changes: readonly TempoChange[];
+    tempo: number;
+    captureClocks: CaptureClocks;
+    admission: PunchAudioTrackAdmission;
+    recClip: RecordingClip;
+    result: Extract<AudioTerminalResult, { kind: 'completed' | 'partial' }>;
+    ownsCapture: () => boolean;
+}): void {
+    const { changes, tempo, captureClocks, admission, recClip, result, ownsCapture } = input;
+    const { buffer } = result;
+    const bufferId = `rec-${crypto.randomUUID()}`;
+    const takeHold = result.kind === 'partial' ? openCachedAudioBufferHold() : undefined;
+    takeHold?.retain(bufferId);
+    cacheAudioBuffer({ buffer, bufferId });
+    const partial: PartialInfo | undefined =
+        result.kind === 'partial' ? { reason: result.reason, finalizeTempFile: result.finalizeTempFile } : undefined;
+
+    const sampleZeroContextFrame = result.sampleZeroContextFrame;
+    if (sampleZeroContextFrame === null) {
+        if (partial) {
+            commitUndatedPunchTake({ recClip, bufferId, buffer, changes, tempo, ownsCapture, takeHold, partial });
+        } else {
+            takeHold?.release();
+        }
+        return;
+    }
+    const sampleZeroContextSeconds = sampleZeroContextFrame / result.sampleRate;
+    if (admission.captureClock.nativeOwned || !admission.captureClock.frozen) {
+        admission.captureClock.freeze(sampleZeroContextSeconds, buffer.duration);
+    }
+    if (requiresUndatedNativeRecovery(admission.captureClock)) {
+        commitUndatedPunchTake({ recClip, bufferId, buffer, changes, tempo, ownsCapture, takeHold, partial });
+        return;
+    }
+    finalizePunchedAudioClip({
+        changes,
+        tempo,
+        captureClocks,
+        admission,
+        recClip,
+        bufferId,
+        buffer,
+        sampleZeroContextSeconds,
+        takeHold,
+        partial,
+    });
+}
+
 /** Handle a completed, partial, or failed punch-in audio capture terminal. */
 export function handlePunchAudioTerminal(input: {
     changes: readonly TempoChange[];
@@ -166,7 +267,9 @@ export function handlePunchAudioTerminal(input: {
 }): void {
     const { changes, tempo, captureClocks, admission, result } = input;
     captureClocks.remove(admission.trackId);
-    const ownsCapture = (): boolean => ownsAudioCapture(captureClocks, admission.captureClock);
+    function ownsCapture(): boolean {
+        return ownsAudioCapture(captureClocks, admission.captureClock);
+    }
     if (!ownsCapture()) {
         admission.retireCommit();
         if (result.kind === 'partial') {
@@ -183,58 +286,16 @@ export function handlePunchAudioTerminal(input: {
         }
         return;
     }
-    const { buffer } = result;
-    const bufferId = `rec-${crypto.randomUUID()}`;
-    const takeHold = result.kind === 'partial' ? openCachedAudioBufferHold() : undefined;
-    takeHold?.retain(bufferId);
-    cacheAudioBuffer({ buffer, bufferId });
     const recClip = admission.recClip;
-    const partial =
-        result.kind === 'partial' ? { reason: result.reason, finalizeTempFile: result.finalizeTempFile } : undefined;
-    if (result.kind === 'partial' && result.sampleZeroContextFrame === null) {
-        if (!recClip) {
-            admission.retireCommit();
-            takeHold?.release();
-            void result.finalizeTempFile('preserve-for-recovery');
-            return;
-        }
-        commitUndatedPunchTake({ recClip, bufferId, buffer, changes, tempo, ownsCapture, takeHold, partial });
-        return;
-    }
-    const sampleZeroContextFrame = result.sampleZeroContextFrame;
-    if (sampleZeroContextFrame === null) {
-        takeHold?.release();
-        return;
-    }
-    const sampleZeroContextSeconds = sampleZeroContextFrame / result.sampleRate;
-    if (admission.captureClock.nativeOwned || !admission.captureClock.frozen) {
-        admission.captureClock.freeze(sampleZeroContextSeconds, buffer.duration);
-    }
-    if (
-        recClip &&
-        admission.captureClock.nativeOwned &&
-        (!admission.captureClock.nativeHistory.isProjectionKnown() || !admission.captureClock.relocation)
-    ) {
-        commitUndatedPunchTake({ recClip, bufferId, buffer, changes, tempo, ownsCapture, takeHold, partial });
-        return;
-    }
     if (!recClip) {
-        takeHold?.release();
-        if (partial) {
-            void partial.finalizeTempFile('preserve-for-recovery');
+        if (result.kind === 'partial') {
+            preserveMissingClipPartial(
+                admission,
+                { reason: result.reason, finalizeTempFile: result.finalizeTempFile },
+                result.buffer.duration
+            );
         }
         return;
     }
-    finalizePunchedAudioClip({
-        changes,
-        tempo,
-        captureClocks,
-        admission,
-        recClip,
-        bufferId,
-        buffer,
-        sampleZeroContextSeconds,
-        takeHold,
-        partial,
-    });
+    cacheAndDeliverCapturedPunch({ changes, tempo, captureClocks, admission, recClip, result, ownsCapture });
 }

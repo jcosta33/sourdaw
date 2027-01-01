@@ -630,4 +630,47 @@ describe('scheduler terminal through the real snapshot queue', () => {
             recoveredRecordingsScanState.requestSilentScan = null;
         }
     });
+
+    it('returns refused without incrementing settledCommitCount when a partial punch is refused on root move', async () => {
+        await startGesture();
+        const entered = deferred();
+        const held = deferred();
+        const realWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        const spy = vi.spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction').mockImplementation((tx) => {
+            entered.resolve();
+            return realWait(tx);
+        });
+        const snapshotTransaction = transactSnapshot(async () => {
+            await held.promise;
+        });
+        const settledBefore = recordingLifecycle.settledCommitCount;
+        const finalizeTempFile = vi.fn().mockResolvedValue(undefined);
+
+        try {
+            mocks.releaseTerminal({
+                kind: 'partial',
+                buffer: { duration: 1 },
+                sampleZeroContextFrame: 0,
+                sampleRate: 48000,
+                frameCount: 48000,
+                reason: 'ring-overrun',
+                finalizeTempFile,
+            });
+            await entered.promise;
+            replaceRoot();
+            const before = state();
+            held.resolve();
+            await snapshotTransaction;
+            await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+            await settle();
+
+            expectSuccessorUnchanged(before);
+            expect(recordingLifecycle.settledCommitCount).toBe(settledBefore);
+            expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('not kept'), 'warning');
+        } finally {
+            held.resolve();
+            await snapshotTransaction;
+            spy.mockRestore();
+        }
+    });
 });

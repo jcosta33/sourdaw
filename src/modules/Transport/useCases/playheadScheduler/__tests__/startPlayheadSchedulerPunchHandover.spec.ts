@@ -255,6 +255,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         builtinSynthVoice: { read: vi.fn() },
         createNativeRecordingCaptureClock: captureMocks.createNativeRecordingCaptureClock,
         ensureCachedAudioBuffersDurable: captureMocks.ensureCachedAudioBuffersDurable,
+        openCachedAudioBufferHold: () => ({ retain: vi.fn(), release: vi.fn() }),
         analyzePitchForClip: vi.fn(),
         ensureBusStrip: vi.fn(),
         getEngineState: vi.fn(),

@@ -14,6 +14,7 @@ import { captureGestureClock, DEFAULT_TEMPO_BPM, tempoMapStore, transportStore }
 import {
     beatAtSecondsFromAnchor,
     createMusicalPositionProjector,
+    scanRecoverableRecordings,
     secondsBetweenBeats,
 } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -30,6 +31,7 @@ import { publishCommittedLoopTake } from './publishCommittedLoopTake';
 import { stopSlot } from './stopSlot';
 import { triggerSlot } from './triggerSlot';
 import { updateLoopSlot } from './updateLoopSlot';
+import { verifyLoopBufferDurable } from './verifyLoopBufferDurable';
 
 import type { LoopSlot } from '../../stores/loopStationStore';
 
@@ -298,6 +300,31 @@ async function publishFirstFrame(pass: FirstPass): Promise<void> {
     }
 }
 
+async function preserveLoopFirstPassForRecovery(
+    pass: FirstPass,
+    terminal: PartialCapture,
+    messageMode: 'preserved-temp' | 'branch-switch' = 'preserved-temp'
+): Promise<void> {
+    await terminal.finalizeTempFile('preserve-for-recovery');
+    if (messageMode === 'branch-switch' || captureProjectRootIdentity() !== pass.root) {
+        notifyUser(
+            'Loop recording stopped — the project switched branches while the take was finishing, so it was not kept.',
+            'warning'
+        );
+        return;
+    }
+    void scanRecoverableRecordings(getSettledProjectId() ?? null, { silent: true });
+    notifyUser(
+        formatLoopPartialNotice({
+            reason: terminal.reason,
+            durationSeconds: terminal.buffer.duration,
+            mode: 'loop-first-pass',
+            storageOutcome: 'preserved-temp',
+        }),
+        'error'
+    );
+}
+
 async function publishPartialFirstPass(pass: FirstPass, terminal: PartialCapture): Promise<void> {
     const { timing, firstFrame, trackId, slotId } = pass;
     if (
@@ -309,17 +336,8 @@ async function publishPartialFirstPass(pass: FirstPass, terminal: PartialCapture
             trackId
         )
     ) {
-        await terminal.finalizeTempFile('preserve-for-recovery');
         stopSlot(slotId);
-        notifyUser(
-            formatLoopPartialNotice({
-                reason: terminal.reason,
-                durationSeconds: terminal.buffer.duration,
-                mode: 'loop-first-pass',
-                storageOutcome: 'preserved-temp',
-            }),
-            'error'
-        );
+        await preserveLoopFirstPassForRecovery(pass, terminal);
         return;
     }
     const buffer = prepareCapturedLoop({
@@ -333,7 +351,20 @@ async function publishPartialFirstPass(pass: FirstPass, terminal: PartialCapture
     }
     pass.unsubscribeClock?.();
     try {
-        await installCapturedLoop(pass, buffer, null);
+        const layerId = await installCapturedLoop(pass, buffer, null);
+        if (layerId === null) {
+            await preserveLoopFirstPassForRecovery(
+                pass,
+                terminal,
+                captureProjectRootIdentity() === pass.root ? 'preserved-temp' : 'branch-switch'
+            );
+            return;
+        }
+        const durable = await verifyLoopBufferDurable(layerId, 'Loop Station partial first-pass');
+        if (!durable) {
+            await preserveLoopFirstPassForRecovery(pass, terminal);
+            return;
+        }
         await terminal.finalizeTempFile('committed');
         notifyUser(
             formatLoopPartialNotice({
@@ -345,18 +376,9 @@ async function publishPartialFirstPass(pass: FirstPass, terminal: PartialCapture
             'warning'
         );
     } catch (error) {
-        await terminal.finalizeTempFile('preserve-for-recovery');
         stopSlot(slotId);
         logger.error(new Error('Loop Station partial first-pass install failed', { cause: error }));
-        notifyUser(
-            formatLoopPartialNotice({
-                reason: terminal.reason,
-                durationSeconds: terminal.buffer.duration,
-                mode: 'loop-first-pass',
-                storageOutcome: 'preserved-temp',
-            }),
-            'error'
-        );
+        await preserveLoopFirstPassForRecovery(pass, terminal);
     }
 }
 
@@ -422,14 +444,18 @@ function matchesAdmittedCapture(
     );
 }
 
-async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selectedBeats: number | null): Promise<void> {
+async function installCapturedLoop(
+    pass: FirstPass,
+    buffer: AudioBuffer,
+    selectedBeats: number | null
+): Promise<string | null> {
     const {
         slotId,
         timing: { tempoChanges, anchorBeat, tempo, quantized, fixed },
     } = pass;
     const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
     if (!slot) {
-        return;
+        return null;
     }
     const layerId = getNextLayerId();
     const lengthBeats =
@@ -469,6 +495,7 @@ async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selecte
         if (!publication.holdTransferred && ownsCurrentPass(pass)) {
             throw new Error('The captured loop did not commit.');
         }
+        return publication.holdTransferred ? layerId : null;
     } finally {
         if (!publication.holdTransferred) {
             cacheHold.release();

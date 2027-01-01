@@ -6,7 +6,7 @@ export async function verifyPartialBufferDurable(bufferId: string, contextLabel:
     let receipt: Awaited<ReturnType<typeof ensureCachedAudioBuffersDurable>> | undefined;
     try {
         receipt = await ensureCachedAudioBuffersDurable([bufferId]);
-        if (receipt?.status !== 'durable') {
+        if (receipt.status !== 'durable') {
             return false;
         }
         return receipt.isCurrent();

@@ -10,6 +10,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { samplesToBeat, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
 import { getTransportState } from '../../repositories/transport/getTransportState';
+import { recoveredRecordingsScanState } from '../../stores/recoveredRecordingsStore';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { DEFAULT_TEMPO_BPM } from '../../stores/transportStore';
 
@@ -17,6 +18,7 @@ import { commitManualTake } from './commitManualTake';
 import { commitPartialManualTake } from './commitPartialManualTake';
 import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
 import { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
+import { formatPartialRecordingNotice } from './formatPartialRecordingNotice';
 import { prepareManualCapture } from './prepareManualCapture';
 import { recordingLifecycle } from './recordingLifecycle';
 
@@ -57,6 +59,23 @@ function captureToRollSeconds(
     return (hold.rolledAtContextSeconds ?? hold.endedAtContextSeconds ?? nowContextSeconds) - sourceContextSeconds;
 }
 
+function preserveMissingManualClipPartial(
+    result: Extract<ManualRecordingTerminalInput['result'], { kind: 'partial' }>
+): void {
+    void result.finalizeTempFile('preserve-for-recovery');
+    void recoveredRecordingsScanState.requestSilentScan?.();
+    notifyUser(
+        formatPartialRecordingNotice({
+            reason: result.reason,
+            endBeat: null,
+            durationSeconds: result.buffer.duration,
+            mode: 'manual',
+            storageOutcome: 'preserved-temp',
+        }),
+        'error'
+    );
+}
+
 function prepareManualNativeTerminal(
     input: ManualRecordingTerminalInput,
     result: Extract<ManualRecordingTerminalInput['result'], { kind: 'completed' | 'partial' }>,
@@ -71,6 +90,10 @@ function prepareManualNativeTerminal(
     if (!clock.nativeHistory.isOwnerCurrent()) {
         if (result.kind === 'partial') {
             void result.finalizeTempFile('preserve-for-recovery');
+            notifyUser(
+                'Recording stopped — the project switched branches while the take was finishing, so it was not kept.',
+                'warning'
+            );
         }
         return undefined;
     }
@@ -86,17 +109,28 @@ function prepareManualNativeTerminal(
     takeHold.retain(bufferId);
     cacheAudioBuffer({ buffer: result.buffer, bufferId });
     const endBeat = samplesToBeat(input.admissionChanges, result.buffer.duration, input.admissionTempo, 1);
-    const recovery =
-        result.kind === 'partial'
-            ? commitRecoveredAudioRecording({ ...recClip, audioBufferId: bufferId }, endBeat, input.stillOwnsCaptureRoot, {
-                  partial: {
-                      finalizeTempFile: result.finalizeTempFile,
-                      reason: result.reason,
-                      mode: 'manual',
-                      durationSeconds: result.buffer.duration,
-                  },
-              })
-            : commitRecoveredAudioRecording({ ...recClip, audioBufferId: bufferId }, endBeat, input.stillOwnsCaptureRoot);
+    let recovery: ReturnType<typeof commitRecoveredAudioRecording>;
+    if (result.kind === 'partial') {
+        recovery = commitRecoveredAudioRecording(
+            { ...recClip, audioBufferId: bufferId },
+            endBeat,
+            input.stillOwnsCaptureRoot,
+            {
+                partial: {
+                    finalizeTempFile: result.finalizeTempFile,
+                    reason: result.reason,
+                    mode: 'manual',
+                    durationSeconds: result.buffer.duration,
+                },
+            }
+        );
+    } else {
+        recovery = commitRecoveredAudioRecording(
+            { ...recClip, audioBufferId: bufferId },
+            endBeat,
+            input.stillOwnsCaptureRoot
+        );
+    }
     recovery
         .catch((error: unknown) => {
             logger.error(new Error('Recovered recording terminal failed', { cause: error }));
@@ -118,7 +152,7 @@ function commitPartialUnknownClockTake(
 ): void {
     const { recClip, admissionChanges, admissionTempo, stillOwnsCaptureRoot } = input;
     if (!recClip) {
-        void result.finalizeTempFile('preserve-for-recovery');
+        preserveMissingManualClipPartial(result);
         return;
     }
     const bufferId = `rec-${crypto.randomUUID()}`;
@@ -155,6 +189,41 @@ function retireFailedManualRecording({
     );
 }
 
+function computeManualRawOriginSeconds(input: {
+    recClipStartBeat: number;
+    rollLeadBeats: number;
+    totalLatencySec: number;
+    transportHold: ManualTransportHold;
+    captureClock: CaptureClock;
+    admissionChanges: readonly TempoChange[];
+    admissionTempo: number;
+    sampleZeroContextSeconds: number;
+    nowContextSeconds: number;
+}): number {
+    const {
+        recClipStartBeat,
+        rollLeadBeats,
+        totalLatencySec,
+        transportHold,
+        captureClock,
+        admissionChanges,
+        admissionTempo,
+        sampleZeroContextSeconds,
+        nowContextSeconds,
+    } = input;
+    const relocation = captureClock.relocation;
+    if (relocation) {
+        return relocation.songSeconds + sampleZeroContextSeconds - relocation.contextSeconds - totalLatencySec;
+    }
+    const offsetSeconds =
+        totalLatencySec + captureToRollSeconds(transportHold, sampleZeroContextSeconds, nowContextSeconds);
+    const captureStartBeat = recClipStartBeat - rollLeadBeats;
+    const captureStartSeconds =
+        transportHold.captureStartSongSeconds ??
+        secondsBetweenBeats(admissionChanges, 0, captureStartBeat, admissionTempo);
+    return captureStartSeconds - offsetSeconds;
+}
+
 function placeAndCommitOwnedTake(
     input: ManualRecordingTerminalInput,
     result: Extract<ManualRecordingTerminalInput['result'], { kind: 'completed' | 'partial' }>,
@@ -166,22 +235,22 @@ function placeAndCommitOwnedTake(
     const transport = getTransportState();
     const defaultTempo = transport?.tempo ?? DEFAULT_TEMPO_BPM;
     const tempoChanges = tempoMapStore.value?.changes ?? [];
-    const offsetSeconds =
-        totalLatencySec +
-        captureToRollSeconds(transportHold, sampleZeroContextFrame / result.sampleRate, nowContextSeconds);
     const rollLeadBeats = transportHold.rollLeadBeats ?? 0;
-    const captureStartBeat = recClip.startBeat - rollLeadBeats;
-    const captureStartSeconds =
-        transportHold.captureStartSongSeconds ??
-        secondsBetweenBeats(admissionChanges, 0, captureStartBeat, admissionTempo);
     const sampleZeroContextSeconds = sampleZeroContextFrame / result.sampleRate;
     if (!captureClock.frozen) {
         captureClock.freeze(sampleZeroContextSeconds);
     }
-    const relocation = captureClock.relocation;
-    const rawOriginSeconds = relocation
-        ? relocation.songSeconds + sampleZeroContextSeconds - relocation.contextSeconds - totalLatencySec
-        : captureStartSeconds - offsetSeconds;
+    const rawOriginSeconds = computeManualRawOriginSeconds({
+        recClipStartBeat: recClip.startBeat,
+        rollLeadBeats,
+        totalLatencySec,
+        transportHold,
+        captureClock,
+        admissionChanges,
+        admissionTempo,
+        sampleZeroContextSeconds,
+        nowContextSeconds,
+    });
 
     const prepared = prepareManualCapture({
         buffer: result.buffer,
@@ -221,19 +290,21 @@ function placeAndCommitOwnedTake(
         sourceContextOriginSeconds: sampleZeroContextFrame / result.sampleRate - totalLatencySec + trimSeconds,
         sourceDurationSeconds: captureBuffer.duration,
     };
-    const commitPromise =
-        result.kind === 'partial'
-            ? commitPartialManualTake({
-                  recordedClip,
-                  captureEvidence,
-                  bufferId,
-                  reason: result.reason,
-                  endBeat: exactEndBeat,
-                  durationSeconds: captureBuffer.duration,
-                  stillOwnsCaptureRoot,
-                  finalizeTempFile: result.finalizeTempFile,
-              })
-            : commitManualTake(recordedClip, captureEvidence, stillOwnsCaptureRoot);
+    let commitPromise: Promise<void | 'refused'>;
+    if (result.kind === 'partial') {
+        commitPromise = commitPartialManualTake({
+            recordedClip,
+            captureEvidence,
+            bufferId,
+            reason: result.reason,
+            endBeat: exactEndBeat,
+            durationSeconds: captureBuffer.duration,
+            stillOwnsCaptureRoot,
+            finalizeTempFile: result.finalizeTempFile,
+        });
+    } else {
+        commitPromise = commitManualTake(recordedClip, captureEvidence, stillOwnsCaptureRoot);
+    }
     recordingLifecycle.trackCommit(commitPromise.finally(takeHold.release));
 }
 
@@ -265,7 +336,7 @@ export function completeManualRecording(input: ManualRecordingTerminalInput): vo
     const recClip = prepareManualNativeTerminal(input, result, sampleZeroContextFrame);
     if (!recClip) {
         if (result.kind === 'partial' && !input.recClip) {
-            void result.finalizeTempFile('preserve-for-recovery');
+            preserveMissingManualClipPartial(result);
         }
         return;
     }

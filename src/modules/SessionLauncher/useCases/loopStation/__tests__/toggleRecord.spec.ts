@@ -25,6 +25,11 @@ import { undoLastLayer } from '../undoLastLayer';
 const audio = vi.hoisted(() => ({
     buffers: new Map<string, AudioBuffer>(),
     cacheAudioBuffer: vi.fn(),
+    ensureCachedAudioBuffersDurable: vi.fn(async () => ({
+        status: 'durable' as const,
+        isCurrent: () => true,
+        release: vi.fn(),
+    })),
     getAudioContext: vi.fn(),
     getCompensationDelay: vi.fn(() => 0.003),
     holdAudioBufferForSession: vi.fn(),
@@ -33,10 +38,12 @@ const audio = vi.hoisted(() => ({
     openCachedAudioBufferHold: vi.fn(),
     playLoopStationBuffer: vi.fn(),
 }));
+const scanRecoverableRecordings = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const notifyUser = vi.hoisted(() => vi.fn());
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     cacheAudioBuffer: audio.cacheAudioBuffer,
     createNativeRecordingCaptureClock: () => ({ read: audio.readNativeClock }),
+    ensureCachedAudioBuffersDurable: audio.ensureCachedAudioBuffersDurable,
     getAudioContext: audio.getAudioContext,
     getCachedAudioBuffer: ({ bufferId }: { bufferId: string }) => audio.buffers.get(bufferId) ?? null,
     getCompensationDelay: audio.getCompensationDelay,
@@ -94,6 +101,7 @@ vi.mock('#/modules/Transport/stores', async () => {
 vi.mock('#/modules/Transport/useCases', () => ({
     createMusicalPositionProjector: vi.fn(),
     beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
+    scanRecoverableRecordings,
     secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser }));
@@ -1495,6 +1503,32 @@ describe('Loop Station first-pass Record', () => {
 
         await vi.waitFor(() => expect(finalizePreserved).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
         expect(readSlot('slot-a')?.layers).toHaveLength(2);
+        expect(scanRecoverableRecordings).toHaveBeenCalledWith(null, { silent: true });
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('temporary overdub recording was kept for recovery'),
+            'error'
+        );
+    });
+
+    it('preserves overdub temp file for recovery when durability verification fails on a full disk', async () => {
+        playBase();
+        const overdubCapture = capture();
+        injectDependencies(beginLoopStationOverdub, { startCapture: vi.fn(() => overdubCapture.handle) });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        audio.ensureCachedAudioBuffersDurable.mockResolvedValueOnce({
+            status: 'failed',
+            failedIds: ['layer-2'],
+        } as unknown as Awaited<ReturnType<typeof audio.ensureCachedAudioBuffersDurable>>);
+
+        toggleRecord('slot-a');
+        overdubCapture.firstFrame.resolve(frame);
+        await overdubCapture.handle.firstFrame;
+        const recorded = createBuffer(2, 40, SAMPLE_RATE);
+        recorded.getChannelData(0)[12] = 0.2;
+        const finalizePreserved = overdubCapture.partial(recorded, frame, 'storage-write-failed');
+
+        await vi.waitFor(() => expect(finalizePreserved).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+        expect(scanRecoverableRecordings).toHaveBeenCalledWith(null, { silent: true });
         expect(notifyUser).toHaveBeenCalledWith(
             expect.stringContaining('temporary overdub recording was kept for recovery'),
             'error'

@@ -251,6 +251,51 @@ async function beginActualRecording(
     });
 }
 
+function createPlaybackRollHandler(
+    transportHold: TransportHold,
+    recordPointBeat: number
+): (contextSeconds: number, beat: number) => void {
+    return (contextSeconds, beat) => {
+        if (transportHold.endedAtContextSeconds !== null) {
+            return;
+        }
+        const rolled = getTransportState();
+        const changes = structuredClone(tempoMapStore.value?.changes ?? []);
+        const tempo = rolled?.tempo ?? DEFAULT_TEMPO_BPM;
+        transportHold.rolledAtContextSeconds = contextSeconds;
+        transportHold.rollTempoChanges = changes;
+        transportHold.rollDefaultTempo = tempo;
+        transportHold.captureStartSongSeconds = secondsBetweenBeats(changes, 0, beat, tempo);
+        const loopStart = rolled?.loopStart ?? recordPointBeat;
+        const firstPassBeat = Math.max(recordPointBeat, loopStart);
+        transportHold.firstPassContextSeconds =
+            contextSeconds + secondsBetweenBeats(changes, beat, firstPassBeat, tempo);
+    };
+}
+
+async function rollPlaybackAfterRecordingStart(
+    anchorBeat: number | undefined,
+    transportHold: TransportHold,
+    stillOwnsStoppedRecording: () => boolean
+): Promise<void> {
+    const current = getTransportState();
+    if (transportHold.endedAtContextSeconds !== null || !current || current.isPlaying) {
+        return;
+    }
+    const ctx = getAudioContext();
+    // The instant the transport is asked to roll, read on the clock the
+    // capture runs on: the take opened here is placed against it.
+    transportHold.requestedAtContextSeconds = ctx.currentTime;
+    const recordPointBeat = current.playheadPosition;
+    const rollStartBeat = resolveRollStartBeat(current, timeSignatureMapStore.value?.changes ?? []);
+    transportHold.rollLeadBeats = recordPointBeat - rollStartBeat;
+    const rollOptions = anchorBeat !== undefined ? { countIn: true } : undefined;
+    await startPlayback(createPlaybackRollHandler(transportHold, recordPointBeat), rollOptions);
+    if (transportHold.rolledAtContextSeconds === null && stillOwnsStoppedRecording()) {
+        await stopActiveRecording(stillOwnsStoppedRecording);
+    }
+}
+
 function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
     const startToken = recordingLifecycle.beginPendingRecordingStart();
     const requestRoot = captureProjectRootIdentity();
@@ -276,36 +321,8 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
     };
     void beginActualRecording(startToken, anchorBeat, transportHold)
         .then(async (started) => {
-            const current = getTransportState();
-            if (started && transportHold.endedAtContextSeconds === null && current && !current.isPlaying) {
-                const ctx = getAudioContext();
-                // The instant the transport is asked to roll, read on the clock the
-                // capture runs on: the take opened here is placed against it.
-                transportHold.requestedAtContextSeconds = ctx.currentTime;
-                const recordPointBeat = current.playheadPosition;
-                const rollStartBeat = resolveRollStartBeat(current, timeSignatureMapStore.value?.changes ?? []);
-                transportHold.rollLeadBeats = recordPointBeat - rollStartBeat;
-                await startPlayback(
-                    (contextSeconds, beat) => {
-                        if (transportHold.endedAtContextSeconds !== null) {
-                            return;
-                        }
-                        const rolled = getTransportState();
-                        const changes = structuredClone(tempoMapStore.value?.changes ?? []);
-                        const tempo = rolled?.tempo ?? DEFAULT_TEMPO_BPM;
-                        transportHold.rolledAtContextSeconds = contextSeconds;
-                        transportHold.rollTempoChanges = changes;
-                        transportHold.rollDefaultTempo = tempo;
-                        transportHold.captureStartSongSeconds = secondsBetweenBeats(changes, 0, beat, tempo);
-                        const firstPassBeat = Math.max(recordPointBeat, rolled?.loopStart ?? recordPointBeat);
-                        transportHold.firstPassContextSeconds =
-                            contextSeconds + secondsBetweenBeats(changes, beat, firstPassBeat, tempo);
-                    },
-                    anchorBeat !== undefined ? { countIn: true } : undefined
-                );
-                if (transportHold.rolledAtContextSeconds === null && stillOwnsStoppedRecording()) {
-                    await stopActiveRecording(stillOwnsStoppedRecording);
-                }
+            if (started) {
+                await rollPlaybackAfterRecordingStart(anchorBeat, transportHold, stillOwnsStoppedRecording);
             }
             return null;
         })

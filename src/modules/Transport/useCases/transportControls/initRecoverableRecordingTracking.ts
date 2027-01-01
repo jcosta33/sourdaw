@@ -33,7 +33,9 @@ export function initRecoverableRecordingTracking(): () => void {
         }
     }
 
-    const requestSilentScan = () => scanRecoverableRecordings(getSettledProjectId() ?? null, { silent: true });
+    function requestSilentScan() {
+        return scanRecoverableRecordings(getSettledProjectId() ?? null, { silent: true });
+    }
     recoveredRecordingsScanState.requestSilentScan = requestSilentScan;
     const unsubscribe = projectStore.subscribe(syncProject);
     syncProject();

@@ -1,5 +1,10 @@
 import { logger } from '#/infra/logger/appLogger';
-import { commitRecording, getTrackStoreState, prepareRecoveredRecording } from '#/modules/Arrangement/useCases';
+import {
+    commitRecording,
+    discardRecording,
+    getTrackStoreState,
+    prepareRecoveredRecording,
+} from '#/modules/Arrangement/useCases';
 import { ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -152,6 +157,9 @@ function commitProvisionalTake(
         .catch(async (error: unknown) => {
             const outcome = classifyCommitError(error, partial);
             if (partial) {
+                if (outcome === 'failed' && shouldExecute?.() !== false) {
+                    discardRecording(recovered.id);
+                }
                 await partial.finalizeTempFile('preserve-for-recovery');
                 if (outcome !== 'refused') {
                     void recoveredRecordingsScanState.requestSilentScan?.();
@@ -189,6 +197,10 @@ export function commitRecoveredAudioRecording(
 ): Promise<void | 'refused' | CrashedRecordingCommitOutcome> {
     if (shouldExecute?.() === false) {
         if (options?.partial) {
+            notifyUser(
+                'Recording stopped — the project switched branches while the take was finishing, so it was not kept.',
+                'warning'
+            );
             return options.partial.finalizeTempFile('preserve-for-recovery').then(() => 'refused' as const);
         }
         return Promise.resolve('refused');
@@ -199,7 +211,19 @@ export function commitRecoveredAudioRecording(
     const recovered = prepareRecoveredRecording(clip, endBeat);
     if (!recovered || !recovered.audioBufferId) {
         if (options?.partial) {
-            return options.partial.finalizeTempFile('preserve-for-recovery');
+            const { partial } = options;
+            void recoveredRecordingsScanState.requestSilentScan?.();
+            notifyUser(
+                formatPartialRecordingNotice({
+                    reason: partial.reason,
+                    endBeat: null,
+                    durationSeconds: partial.durationSeconds,
+                    mode: partial.mode,
+                    storageOutcome: 'preserved-temp',
+                }),
+                'error'
+            );
+            return partial.finalizeTempFile('preserve-for-recovery');
         }
         return Promise.resolve();
     }

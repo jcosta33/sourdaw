@@ -7,7 +7,11 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import { parseRecordingTempId, recordingMetaFileName } from '../../../models/RecordingRecovery';
-import { storeRecordingSampleCount, storeRecordingSampleZeroContextFrame } from '../../../models/RecordingRingProtocol';
+import {
+    publishInvalidRecordingInput,
+    storeRecordingSampleCount,
+    storeRecordingSampleZeroContextFrame,
+} from '../../../models/RecordingRingProtocol';
 import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { cleanupNodesForRecordingSession } from '../cleanupNodesForRecordingSession';
@@ -925,5 +929,30 @@ describe('stopAudioRecording', () => {
             sampleZeroContextFrame: 77,
             frameCount: 3,
         });
+    });
+
+    it('settles failed instead of partial when control ring reports protocol-error on crash or timeout', async () => {
+        const pcm = Float32Array.of(0.25, -0.5, 0.125);
+        mock_recording_storage(pcm);
+
+        const crashTerminal = vi.fn();
+        const crashed = await startAndArm('track-protocol-error-crash', crashTerminal);
+        const crashInit = crashed.worklet.port.postMessage.mock.calls[0]?.[0] as { sab: SharedArrayBuffer };
+        const crashControl = new Int32Array(crashInit.sab, 0, RECORDING_RING_CONTROL_INTS);
+        publishInvalidRecordingInput(crashControl);
+        crashed.worker.onerror?.({});
+
+        expect(crashTerminal).toHaveBeenCalledExactlyOnceWith({ kind: 'failed', reason: 'worker-crash' });
+
+        const timeoutTerminal = vi.fn();
+        const timedOut = await startAndArm('track-protocol-error-timeout', timeoutTerminal);
+        const timeoutInit = timedOut.worklet.port.postMessage.mock.calls[0]?.[0] as { sab: SharedArrayBuffer };
+        const timeoutControl = new Int32Array(timeoutInit.sab, 0, RECORDING_RING_CONTROL_INTS);
+        publishInvalidRecordingInput(timeoutControl);
+        const stopping = stopAudioRecording();
+        await vi.advanceTimersByTimeAsync(5_000);
+        await stopping;
+
+        expect(timeoutTerminal).toHaveBeenCalledExactlyOnceWith({ kind: 'failed', reason: 'flush-timeout' });
     });
 });

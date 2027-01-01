@@ -24,17 +24,17 @@ type CommitPartialPunchedTakeInput = {
 async function handlePartialPunchCommitFailure(
     error: unknown,
     input: CommitPartialPunchedTakeInput
-): Promise<void> {
+): Promise<void | 'refused'> {
     const { recordedClip, reason, endBeat, durationSeconds, ownsCapture, finalizeTempFile } = input;
     if (error instanceof Error && error.name === 'RecordingCommitOwnershipRefusal') {
         await finalizeTempFile('preserve-for-recovery');
         notifyUser('Recording changed while it was finishing; your current edit was kept.', 'warning');
-        return;
+        return 'refused';
     }
     if (error instanceof Error && error.name === 'RecordingRootMovedRefusal') {
         await finalizeTempFile('preserve-for-recovery');
         notifyUser('Punch-in recording stopped — the take was not kept on this branch.', 'warning');
-        return;
+        return 'refused';
     }
     logger.error(new Error('Partial punch-in recording commit failed', { cause: error }));
     if (ownsCapture()) {
@@ -51,24 +51,29 @@ async function handlePartialPunchCommitFailure(
             }),
             'error'
         );
-        return;
+        return undefined;
     }
     await finalizeTempFile('preserve-for-recovery');
     notifyUser('Punch-in recording failed — the take was not kept on this branch.', 'error');
+    return undefined;
 }
 
 /**
  * Commit a partial punch-in recording and verify project-storage durability
  * before retiring the OPFS temp file; preserve it for recovery if storage fails.
  */
-export async function commitPartialPunchedTake(input: CommitPartialPunchedTakeInput): Promise<void> {
+export async function commitPartialPunchedTake(input: CommitPartialPunchedTakeInput): Promise<void | 'refused'> {
     const { recordedClip, captureEvidence, bufferId, reason, endBeat, durationSeconds, ownsCapture, finalizeTempFile } =
         input;
+    if (!ownsCapture()) {
+        await finalizeTempFile('preserve-for-recovery');
+        notifyUser('Punch-in recording stopped — the take was not kept on this branch.', 'warning');
+        return 'refused';
+    }
     try {
         await commitRecording(recordedClip, captureEvidence, { shouldExecute: ownsCapture });
     } catch (error: unknown) {
-        await handlePartialPunchCommitFailure(error, input);
-        return;
+        return handlePartialPunchCommitFailure(error, input);
     }
 
     const durable = await verifyPartialBufferDurable(bufferId, 'Partial punch-in recording');
@@ -84,7 +89,7 @@ export async function commitPartialPunchedTake(input: CommitPartialPunchedTakeIn
             }),
             'warning'
         );
-        return;
+        return undefined;
     }
 
     await finalizeTempFile('preserve-for-recovery');
@@ -99,4 +104,5 @@ export async function commitPartialPunchedTake(input: CommitPartialPunchedTakeIn
         }),
         'error'
     );
+    return undefined;
 }

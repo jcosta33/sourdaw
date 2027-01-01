@@ -13873,12 +13873,6 @@
         }
     },
     "src/modules/Transport/useCases/transportControls/toggleRecording.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }
