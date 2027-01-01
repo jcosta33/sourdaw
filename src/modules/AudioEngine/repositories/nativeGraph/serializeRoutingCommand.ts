@@ -27,7 +27,14 @@ export type NativeRoutingWireCommand =
           connectedBatch: number;
       }>
     | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
-    | Readonly<{ kind: 'add-send'; trackId: string; busId: string; tap: AudioGraphSendTap; level: number }>
+    | Readonly<{
+          kind: 'add-send';
+          trackId: string;
+          busId: string;
+          tap: AudioGraphSendTap;
+          level: number;
+          soloGated?: boolean;
+      }>
     | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>;
 
 export function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeRoutingWireCommand {
@@ -48,14 +55,16 @@ export function serializeRoutingCommand(command: AudioGraphRoutingCommand): Nati
             return command;
         case 'set-track-output':
             return { kind: 'set-track-output', trackId: command.trackId, target: command.target };
-        case 'add-send':
-            return {
+        case 'add-send': {
+            const wire: NativeRoutingWireCommand = {
                 kind: 'add-send',
                 trackId: command.trackId,
                 busId: command.busId,
                 tap: command.tap,
                 level: command.level,
             };
+            return command.soloGated !== undefined ? { ...wire, soloGated: command.soloGated } : wire;
+        }
         case 'remove-send':
             return { kind: 'remove-send', trackId: command.trackId, busId: command.busId };
     }

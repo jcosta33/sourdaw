@@ -281,6 +281,7 @@ pub(in crate::commands::graph) fn add_send(
     bus_id: &str,
     tap: &SendTapPayload,
     level: &f64,
+    solo_gated: &bool,
 ) -> Result<(), GraphRefusal> {
     let source = registry
         .strip(track_id)
@@ -345,6 +346,22 @@ pub(in crate::commands::graph) fn add_send(
             delay,
         },
     });
+    if *solo_gated {
+        ops.push(match source_kind {
+            StripKind::Track => GraphCommand::SetSendSoloGate {
+                track_id: source_native,
+                bus_id: bus_native,
+                gated: true,
+                settled: true,
+            },
+            StripKind::Bus => GraphCommand::SetBusSendSoloGate {
+                source_bus_id: source_native,
+                bus_id: bus_native,
+                gated: true,
+                settled: true,
+            },
+        });
+    }
     if !registry.push_strip_send(track_id, bus_id.to_owned()) {
         return Err(GraphRefusal::UnknownStrip {
             command: "add-send",

@@ -196,6 +196,9 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 return { param: strip.postFaderGain.gain, toNodeValue: (value) => value };
             case 'track-solo-gate':
                 return { param: strip.preFaderTap.gain, toNodeValue: (value) => value };
+            case 'track-direct-output-gate':
+            case 'track-send-solo-gate':
+                return null;
             case 'track-send-level': {
                 const param = sendParamsByTrack.get(target.trackId)?.get(sendParameterKey(target.busId));
                 if (!param) {

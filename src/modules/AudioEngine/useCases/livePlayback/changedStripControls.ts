@@ -5,8 +5,10 @@ import { type LiveAutomationWriterPass } from './nativeLiveAutomationWriterState
 type Inputs = LiveAutomationWriterPass['inputs'];
 type StripControl = NonNullable<Inputs['inheritedStripControls']>[number];
 type VcaControl = NonNullable<Inputs['inheritedVcaControls']>[number];
+type SendSoloGate = NonNullable<Inputs['inheritedSendSoloGates']>[number];
 type StripValue = Inputs['strips'] extends ReadonlyMap<string, infer V> ? V : never;
 type VcaMap = NonNullable<Inputs['vcas']>;
+type SendSoloGateMap = NonNullable<Inputs['sendSoloGates']>;
 
 function collectVcaCreatesAndUpdates(input: {
     beforeVcas: VcaMap;
@@ -130,6 +132,46 @@ function collectSingleStripControls(input: {
             submitted.push({ trackId, control });
         }
     }
+    const oldDirectOutputMuted = Boolean(old.directOutputMuted);
+    const nextDirectOutputMuted = Boolean(next.directOutputMuted);
+    if (oldDirectOutputMuted !== nextDirectOutputMuted || mayStillApply('directOutputMuted')) {
+        controls.push({
+            kind: 'write-parameter',
+            target: { kind: 'track-direct-output-gate', trackId },
+            write: { shape: 'step', time: positionSeconds, value: nextDirectOutputMuted ? 0 : 1 },
+        });
+        submitted.push({ trackId, control: 'directOutputMuted' });
+    }
+}
+
+function collectSendSoloGates(input: {
+    beforeSendSoloGates: SendSoloGateMap;
+    afterSendSoloGates: SendSoloGateMap;
+    inheritedSendSoloGates: readonly SendSoloGate[];
+    positionSeconds: number;
+    controls: AudioGraphCommand[];
+    submittedSendSoloGates: SendSoloGate[];
+}): void {
+    const {
+        beforeSendSoloGates,
+        afterSendSoloGates,
+        inheritedSendSoloGates,
+        positionSeconds,
+        controls,
+        submittedSendSoloGates,
+    } = input;
+    const mayStillApplySend = (trackId: string, busId: string) =>
+        inheritedSendSoloGates.some((pending) => pending.trackId === trackId && pending.busId === busId);
+    for (const [send, nextGated] of afterSendSoloGates) {
+        if ((beforeSendSoloGates.get(send) ?? false) !== nextGated || mayStillApplySend(send.trackId, send.busId)) {
+            controls.push({
+                kind: 'write-parameter',
+                target: { kind: 'track-send-solo-gate', trackId: send.trackId, busId: send.busId },
+                write: { shape: 'step', time: positionSeconds, value: nextGated ? 0 : 1 },
+            });
+            submittedSendSoloGates.push({ trackId: send.trackId, busId: send.busId });
+        }
+    }
 }
 
 /** Reconcile accepted values and controls an unanswered batch may still apply. */
@@ -140,6 +182,9 @@ export function changedStripControls({
     afterVcas = new Map(),
     inherited,
     inheritedVcaControls = [],
+    beforeSendSoloGates = new Map(),
+    afterSendSoloGates = new Map(),
+    inheritedSendSoloGates = [],
     positionSeconds,
 }: Readonly<{
     before: Inputs['strips'];
@@ -148,6 +193,9 @@ export function changedStripControls({
     afterVcas?: VcaMap;
     inherited: readonly StripControl[];
     inheritedVcaControls?: readonly VcaControl[];
+    beforeSendSoloGates?: SendSoloGateMap;
+    afterSendSoloGates?: SendSoloGateMap;
+    inheritedSendSoloGates?: readonly SendSoloGate[];
     positionSeconds: number;
 }>): Readonly<{
     controls: AudioGraphCommand[];
@@ -155,12 +203,14 @@ export function changedStripControls({
     vcaFaders: Set<string>;
     submitted: readonly StripControl[];
     submittedVcaControls: readonly VcaControl[];
+    submittedSendSoloGates: readonly SendSoloGate[];
 }> {
     const controls: AudioGraphCommand[] = [];
     const faders = new Set<string>();
     const vcaFaders = new Set<string>();
     const submitted: StripControl[] = [];
     const submittedVcaControls: VcaControl[] = [];
+    const submittedSendSoloGates: SendSoloGate[] = [];
 
     collectVcaCreatesAndUpdates({
         beforeVcas,
@@ -180,6 +230,14 @@ export function changedStripControls({
     }
 
     collectVcaRemovals(beforeVcas, afterVcas, controls);
+    collectSendSoloGates({
+        beforeSendSoloGates,
+        afterSendSoloGates,
+        inheritedSendSoloGates,
+        positionSeconds,
+        controls,
+        submittedSendSoloGates,
+    });
 
-    return { controls, faders, vcaFaders, submitted, submittedVcaControls };
+    return { controls, faders, vcaFaders, submitted, submittedVcaControls, submittedSendSoloGates };
 }
