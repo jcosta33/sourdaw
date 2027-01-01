@@ -41,11 +41,9 @@ export const AutoSaveFailureBanner = ({ health, onExportProjectFile }: AutoSaveF
             return;
         }
         setExportPending(true);
-        void onExportProjectFile()
-            .catch(() => undefined)
-            .finally(() => {
-                setExportPending(false);
-            });
+        void onExportProjectFile().finally(() => {
+            setExportPending(false);
+        });
     };
 
     return (
@@ -57,7 +55,7 @@ export const AutoSaveFailureBanner = ({ health, onExportProjectFile }: AutoSaveF
             className="shrink-0 bg-[var(--color-state-danger)]/10 px-3 py-2"
         >
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--color-state-danger)]" aria-hidden="true" />
-            <Stack gap={0.5} grow>
+            <Stack gap={0.5} grow className="min-w-0">
                 <p className="text-xs font-semibold text-foreground">{heading}</p>
                 <p className="text-xs text-muted-foreground">{body}</p>
             </Stack>

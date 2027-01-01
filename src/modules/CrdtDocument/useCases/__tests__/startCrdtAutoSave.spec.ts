@@ -535,7 +535,7 @@ describe('startCrdtAutoSave', () => {
                 if (!failedPersist) {
                     throw new Error('Expected the incremental persist');
                 }
-                await failedPersist.catch(() => undefined);
+                await expect(failedPersist).rejects.toThrow('disk write failed');
                 expect(autoSaveHealthStore.value).toEqual({ status: 'healthy' });
             }
 
@@ -548,7 +548,7 @@ describe('startCrdtAutoSave', () => {
             if (!quotaFailure) {
                 throw new Error('Expected the quota-failing incremental persist');
             }
-            await quotaFailure.catch(() => undefined);
+            await expect(quotaFailure).rejects.toThrow('quota wrapper');
             expect(autoSaveHealthStore.value).toEqual({
                 status: 'failing',
                 consecutiveFailures: 4,
@@ -564,7 +564,7 @@ describe('startCrdtAutoSave', () => {
             if (!storageFailure) {
                 throw new Error('Expected the storage-failing incremental persist');
             }
-            await storageFailure.catch(() => undefined);
+            await expect(storageFailure).rejects.toThrow('generic storage failure');
             expect(autoSaveHealthStore.value).toEqual({
                 status: 'failing',
                 consecutiveFailures: 5,
@@ -650,7 +650,7 @@ describe('startCrdtAutoSave', () => {
             if (!flushedPersist) {
                 throw new Error('Expected the flushed incremental persist');
             }
-            await flushedPersist.catch(() => undefined);
+            await expect(flushedPersist).rejects.toThrow('combined failure');
             expect(autoSaveHealthStore.value).toEqual({ status: 'healthy' });
 
             await vi.advanceTimersByTimeAsync(250);
@@ -658,7 +658,7 @@ describe('startCrdtAutoSave', () => {
             if (!retriedPersist) {
                 throw new Error('Expected the retried incremental persist');
             }
-            await retriedPersist.catch(() => undefined);
+            await expect(retriedPersist).rejects.toThrow('combined failure');
             expect(autoSaveHealthStore.value).toEqual({
                 status: 'failing',
                 consecutiveFailures: 4,
@@ -697,7 +697,7 @@ describe('startCrdtAutoSave', () => {
             if (!failedPersist) {
                 throw new Error('Expected the incremental persist');
             }
-            await failedPersist.catch(() => undefined);
+            await expect(failedPersist).rejects.toThrow('persist failed');
         }
         expect(autoSaveHealthStore.value?.status).toBe('failing');
 
@@ -732,7 +732,7 @@ describe('startCrdtAutoSave', () => {
             if (!failedPersist) {
                 throw new Error('Expected the incremental persist');
             }
-            await failedPersist.catch(() => undefined);
+            await expect(failedPersist).rejects.toThrow('persist failed');
         }
 
         let rejectInFlightPersist: ((error: Error) => void) | undefined;
@@ -748,6 +748,47 @@ describe('startCrdtAutoSave', () => {
         rejectInFlightPersist?.(new Error('late incremental rejection'));
         await vi.advanceTimersByTimeAsync(0);
         expect(autoSaveHealthStore.value).toEqual({ status: 'healthy' });
+
+        let rejectCrossLifecyclePersist: ((error: Error) => void) | undefined;
+        compactProject.mockResolvedValue(undefined);
+        const stopFourth = startCrdtAutoSave();
+        await vi.advanceTimersByTimeAsync(0);
+        const listenerFourth = onChange.mock.calls.at(-1)?.[0];
+        if (!listenerFourth) {
+            throw new Error('Expected a repository change listener for fourth lifecycle');
+        }
+        persistCrdtProject.mockImplementationOnce(
+            () =>
+                new Promise<void>((_resolve, reject) => {
+                    rejectCrossLifecyclePersist = reject;
+                })
+        );
+        listenerFourth();
+        await vi.advanceTimersByTimeAsync(2_000);
+        stopFourth();
+
+        const stopFifth = startCrdtAutoSave();
+        await vi.advanceTimersByTimeAsync(0);
+        const listenerFifth = onChange.mock.calls.at(-1)?.[0];
+        if (!listenerFifth) {
+            throw new Error('Expected a repository change listener for fifth lifecycle');
+        }
+        persistCrdtProject.mockRejectedValue(new Error('fifth lifecycle failure'));
+        for (let attempt = 0; attempt < 3; attempt++) {
+            listenerFifth();
+            await vi.advanceTimersByTimeAsync(2_000);
+            const failedPersist = persistCrdtProject.mock.results.at(-1)?.value;
+            if (!failedPersist) {
+                throw new Error('Expected the incremental persist');
+            }
+            await expect(failedPersist).rejects.toThrow('fifth lifecycle failure');
+            expect(autoSaveHealthStore.value).toEqual({ status: 'healthy' });
+        }
+
+        rejectCrossLifecyclePersist?.(new Error('stale fourth lifecycle rejection'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(autoSaveHealthStore.value).toEqual({ status: 'healthy' });
+        stopFifth();
         expect(vi.getTimerCount()).toBe(0);
     });
 });

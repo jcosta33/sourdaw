@@ -2268,7 +2268,7 @@ describe('AppShell', () => {
             expect(exportProjectFileMock).toHaveBeenCalledOnce();
         });
 
-        it('stays hidden when background saving is healthy, loading, or uninitialized', () => {
+        it('stays hidden when background saving is healthy, loading, uninitialized, or load-failed, and clears on recovery', () => {
             const { rerender } = render(<AppShell>Content</AppShell>);
             expect(screen.queryByTestId('autosave-failure-banner')).not.toBeInTheDocument();
 
@@ -2278,6 +2278,19 @@ describe('AppShell', () => {
             expect(screen.queryByTestId('autosave-failure-banner')).not.toBeInTheDocument();
 
             projectState = createProjectState({ initialized: false, loading: false });
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByTestId('autosave-failure-banner')).not.toBeInTheDocument();
+
+            projectState = createProjectState({ initialized: true, loading: false });
+            projectLoadFailureState = { message: 'Could not open project', projectName: 'Broken Song' };
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByTestId('autosave-failure-banner')).not.toBeInTheDocument();
+
+            projectLoadFailureState = null;
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.getByTestId('autosave-failure-banner')).toBeInTheDocument();
+
+            autoSaveHealthState = { status: 'healthy' };
             rerender(<AppShell>Content</AppShell>);
             expect(screen.queryByTestId('autosave-failure-banner')).not.toBeInTheDocument();
         });

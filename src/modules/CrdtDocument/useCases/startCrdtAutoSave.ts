@@ -121,6 +121,20 @@ export function startCrdtAutoSave(): () => void {
         }, delay);
     }
 
+    async function attemptDurabilityCompact(onFailure: (error: unknown) => void): Promise<boolean> {
+        try {
+            await compactProject();
+            if (!isStopped()) {
+                recordSuccess();
+                durabilityRetryMs = INITIAL_DURABILITY_RETRY_MS;
+            }
+            return true;
+        } catch (error) {
+            onFailure(error);
+            return isStopped();
+        }
+    }
+
     async function establishProjectDurability(): Promise<void> {
         if (isStopped() || durabilityAttemptRunning) {
             return;
@@ -128,44 +142,25 @@ export function startCrdtAutoSave(): () => void {
         durabilityAttemptRunning = true;
         let retryRequired = false;
         try {
-            try {
-                await compactProject();
-                if (isStopped()) {
-                    return;
-                }
-                recordSuccess();
-                durabilityRetryMs = INITIAL_DURABILITY_RETRY_MS;
-                return;
-            } catch (error) {
+            const firstCompleted = await attemptDurabilityCompact((error) => {
                 logger.warn('[CrdtAutoSave] Full project persist failed; retrying immediately:', error);
-                if (isStopped()) {
-                    return;
-                }
+            });
+            if (firstCompleted) {
+                return;
             }
 
-            try {
-                await compactProject();
-                if (isStopped()) {
-                    return;
-                }
-                recordSuccess();
-                durabilityRetryMs = INITIAL_DURABILITY_RETRY_MS;
-                return;
-            } catch (error) {
+            const recoveryCompleted = await attemptDurabilityCompact((error) => {
                 retryRequired = true;
                 logger.error(
                     new Error('[CrdtAutoSave] Immediate full project persist recovery failed', { cause: error })
                 );
-                if (isStopped()) {
-                    return;
-                }
+            });
+            if (recoveryCompleted) {
+                return;
             }
 
             try {
                 await persistCrdtProject();
-                if (isStopped()) {
-                    return;
-                }
                 recordSuccess();
             } catch (error) {
                 if (isStopped()) {
