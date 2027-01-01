@@ -247,10 +247,33 @@ describe('GeneralSection', () => {
         );
 
         const slider = screen.getByRole('slider', { name: 'Metronome volume' });
+        expect(slider).toHaveAttribute('aria-label', 'Metronome volume');
+        expect(slider).toHaveAttribute('aria-valuemin', '0');
+        expect(slider).toHaveAttribute('aria-valuemax', '100');
+        expect(slider).toHaveAttribute('aria-valuenow', '50');
+        expect(slider).toHaveAttribute('aria-valuetext', '50%');
         expect(screen.getByText('50%')).toBeInTheDocument();
         fireEvent.keyDown(slider, { key: 'ArrowRight' });
 
-        expect(update).toHaveBeenCalledWith({ metronomeVolume: expect.any(Number) });
+        expect(update).toHaveBeenCalledWith({ metronomeVolume: 0.51 });
+    });
+
+    it('rounds fractional gain values to an integer percentage and accessible value', () => {
+        const update = vi.fn();
+        render(
+            <GeneralSection
+                prefs={{ ...defaultPreferences, metronomeEnabled: true, metronomeVolume: 0.29 }}
+                update={update}
+            />
+        );
+
+        const slider = screen.getByRole('slider', { name: 'Metronome volume' });
+        expect(slider).toHaveAttribute('aria-valuenow', '29');
+        expect(slider).toHaveAttribute('aria-valuetext', '29%');
+        expect(screen.getByText('29%')).toBeInTheDocument();
+        fireEvent.keyDown(slider, { key: 'ArrowRight' });
+
+        expect(update).toHaveBeenCalledWith({ metronomeVolume: 0.3 });
     });
 
     it('marks the active count-in and calls update with the clicked bar count', () => {
