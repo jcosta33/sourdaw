@@ -19,6 +19,7 @@ import { proofPatchProjection } from '../../useCases/proofParamBridge/reconcileP
 import { reorderChain } from '../../useCases/proofParamBridge/reorderChain';
 import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetIntegratedMeters';
 import { setProofParamWithPatch } from '../../useCases/proofParamBridge/setProofParamWithPatch';
+import { IMAGER_DEFAULT_LOW_XOVER_HZ } from '../helpers/proofImagerMath';
 import { useProofCeilingSettlement } from '../hooks/useProofCeilingSettlement';
 
 import { ProofChainLoudness } from './ProofChainLoudness';
@@ -277,6 +278,24 @@ function shouldPreserveActivePreview(input: {
     return hasReconciledUpdate && identityStable && ceilingOk && lookaheadOk;
 }
 
+function useTrackedMonoBassFreq(deviceId: string, patch: ProofPatch): number {
+    const initialFreq = patch.imgAutoMonoBass ? patch.imgMonoBassFreq : IMAGER_DEFAULT_LOW_XOVER_HZ;
+    const [lastActive, setLastActive] = useState<{ deviceId: string; freq: number }>({
+        deviceId,
+        freq: initialFreq,
+    });
+
+    if (lastActive.deviceId !== deviceId) {
+        setLastActive({ deviceId, freq: initialFreq });
+        return initialFreq;
+    }
+    if (patch.imgAutoMonoBass && lastActive.freq !== patch.imgMonoBassFreq) {
+        setLastActive({ deviceId, freq: patch.imgMonoBassFreq });
+        return patch.imgMonoBassFreq;
+    }
+    return lastActive.freq;
+}
+
 // ── Component ────────────────────────────────────────────────────────────────
 
 export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
@@ -449,6 +468,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
 
     const tabsId = useId();
     const panelId = useId();
+    const lastActiveMonoBassFreq = useTrackedMonoBassFreq(deviceId, patch);
     const [selection, setSelection] = useState<{ deviceId: string; section: ProofSection }>({
         deviceId,
         section: 'Chain',
@@ -491,6 +511,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     section={section}
                     patch={patch}
                     deviceId={deviceId}
+                    lastActiveMonoBassFreq={lastActiveMonoBassFreq}
                     gestureOwner={gestureOwner}
                     gestureAuthority={gestureAuthority}
                     onPatchChange={handlePatchChange}

@@ -20,6 +20,7 @@ type ProofSectionContentProps = {
     section: ProofSection;
     patch: ProofPatch;
     deviceId: string;
+    lastActiveMonoBassFreq: number;
     gestureOwner: number;
     gestureAuthority: GestureAuthority;
     onPatchChange: ProofPatchChange;
@@ -32,6 +33,7 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
         section,
         patch,
         deviceId,
+        lastActiveMonoBassFreq,
         gestureOwner,
         gestureAuthority,
         onPatchChange,
@@ -50,7 +52,7 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
         return <ProofDynSectionWithMeters {...sharedProps} />;
     }
     if (section === 'Imager') {
-        return <ProofImagerTabWithMeters {...sharedProps} />;
+        return <ProofImagerTabWithMeters {...sharedProps} lastActiveMonoBassFreq={lastActiveMonoBassFreq} />;
     }
     if (section === 'Exciter') {
         return <ProofExciterTabWithAlert {...sharedProps} />;
@@ -156,12 +158,13 @@ const ProofDynSectionWithMeters = ({
 };
 
 const ProofImagerTabWithMeters = ({
+    lastActiveMonoBassFreq,
     patch,
     deviceId,
     gestureOwner,
     gestureAuthority,
     onPatchChange,
-}: SectionWithMetersProps): ReactElement => {
+}: SectionWithMetersProps & { lastActiveMonoBassFreq: number }): ReactElement => {
     const correlation = useProofMeter(deviceId, (state) => state.correlation);
     const hasAlert = useProofHasAlert(deviceId, patch);
 
@@ -171,6 +174,7 @@ const ProofImagerTabWithMeters = ({
             patch={patch}
             correlation={correlation}
             hasAlert={hasAlert}
+            lastActiveMonoBassFreq={lastActiveMonoBassFreq}
             gestureOwner={gestureOwner}
             gestureAuthority={gestureAuthority}
             onPatchChange={onPatchChange}

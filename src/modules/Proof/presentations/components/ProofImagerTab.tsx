@@ -26,6 +26,7 @@ export type ProofImagerTabProps = {
     patch: ProofPatch;
     correlation: number;
     hasAlert: boolean;
+    lastActiveMonoBassFreq?: number;
     gestureOwner: number;
     gestureAuthority?: GestureAuthority;
     onPatchChange: (edit: ProofPatchEdit) => void;
@@ -203,6 +204,7 @@ export const ProofImagerTab = ({
     patch,
     correlation,
     hasAlert,
+    lastActiveMonoBassFreq,
     gestureOwner,
     gestureAuthority,
     onPatchChange,
@@ -214,7 +216,9 @@ export const ProofImagerTab = ({
     });
 
     let trackedMonoFreq = lastActiveMonoBass.freq;
-    if (lastActiveMonoBass.deviceId !== deviceId) {
+    if (lastActiveMonoBassFreq !== undefined) {
+        trackedMonoFreq = lastActiveMonoBassFreq;
+    } else if (lastActiveMonoBass.deviceId !== deviceId) {
         trackedMonoFreq = initialMonoFreq;
         setLastActiveMonoBass({ deviceId, freq: initialMonoFreq });
     } else if (patch.imgAutoMonoBass && lastActiveMonoBass.freq !== patch.imgMonoBassFreq) {

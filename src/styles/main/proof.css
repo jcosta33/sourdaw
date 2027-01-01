@@ -1213,6 +1213,10 @@
     width: 252px;
 }
 
+.proof-exc-set [role='radiogroup'] {
+    width: 100%;
+}
+
 .proof-exc-set [role='radiogroup'] > [role='radio'] {
     flex: 1 1 auto;
     padding-inline: 0;

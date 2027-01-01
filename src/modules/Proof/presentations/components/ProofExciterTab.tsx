@@ -127,7 +127,7 @@ const ExciterBandRow = ({
                 </button>
                 <DawSegmentGroup
                     label={`Exciter ${name} saturation type`}
-                    fit="share"
+                    fit="content"
                     options={SAT_OPTIONS}
                     value={String(band.type)}
                     onChange={(val) => onBandChange(bandIndex, 'type', Number(val))}
