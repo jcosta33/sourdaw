@@ -364,9 +364,12 @@ async function executeCommitPlan(input: {
     const { origin, actions, takenHeld, label, validateBeforeCommit, chainOrder, onCommitted } = input;
     const { deviceId, trackId } = origin;
     const receipt = { committed: false };
-    const allHeldValid = () =>
-        Array.from(takenHeld.values()).every((held) => proofParamOrigin.isSupersededLocally(held) || held.runtime.canCommit());
-    const shouldExecute = () => {
+    function allHeldValid(): boolean {
+        return Array.from(takenHeld.values()).every(
+            (held) => proofParamOrigin.isSupersededLocally(held) || held.runtime.canCommit()
+        );
+    }
+    function shouldExecute(): boolean {
         const liveDevice = proofParamOrigin.matchesCurrent(origin);
         if (!liveDevice || !allHeldValid()) {
             return false;
@@ -379,8 +382,8 @@ async function executeCommitPlan(input: {
             merged[action.payload.paramId] = action.payload.value;
         }
         return validateBeforeCommit(merged);
-    };
-    const runtimeAuthorityFor = (paramId: string) => {
+    }
+    function runtimeAuthorityFor(paramId: string) {
         const held = takenHeld.get(paramId);
         if (!held) {
             return undefined;
@@ -392,7 +395,7 @@ async function executeCommitPlan(input: {
             owner: held.runtime.owner,
             isCurrent: () => proofParamOrigin.matchesCurrent(origin) !== undefined && held.runtime.canCommit(),
         };
-    };
+    }
     try {
         await dispatchCommitActions({
             actions,

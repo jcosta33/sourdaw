@@ -157,7 +157,10 @@ function retireLatestTokens(deviceId: string, entries: Iterable<HeldPreview>): v
         return;
     }
     for (const held of entries) {
-        if (deviceTokens.get(held.paramId) === held.token || !proofPatchProjection.isPreviewHeld(deviceId, held.paramId)) {
+        if (
+            deviceTokens.get(held.paramId) === held.token ||
+            !proofPatchProjection.isPreviewHeld(deviceId, held.paramId)
+        ) {
             deviceTokens.delete(held.paramId);
         }
     }

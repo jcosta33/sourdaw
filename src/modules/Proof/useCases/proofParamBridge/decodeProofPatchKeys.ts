@@ -1,9 +1,4 @@
-import {
-    DEFAULT_PATCH,
-    PROOF_PATCH_RANGES,
-    type DitherMode,
-    type ProofPatch,
-} from '../../models/ProofPatch';
+import { DEFAULT_PATCH, PROOF_PATCH_RANGES, type DitherMode, type ProofPatch } from '../../models/ProofPatch';
 import { isValidDynCrossoverFreqs } from '../../services/isValidDynCrossoverFreqs';
 
 type NumberRange = readonly [min: number, max: number];

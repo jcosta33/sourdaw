@@ -10,6 +10,10 @@ import { getProofState } from '../../stores/proofStore';
 import { prepareProofPatchSelection } from '../../useCases/prepareProofPatchSelection';
 import { proofLimiterCeiling, proofLimiterLookahead } from '../../useCases/proofParamBridge/proofLimiterCeiling';
 import { proofParamCommit } from '../../useCases/proofParamBridge/proofParamCommit';
+import {
+    proofLimiterCeilingProjection,
+    proofLimiterLookaheadProjection,
+} from '../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
 import { proofPatchProjection } from '../../useCases/proofParamBridge/reconcileProofPatch';
 import { reorderChain } from '../../useCases/proofParamBridge/reorderChain';
 import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetIntegratedMeters';
@@ -31,16 +35,32 @@ const TARGET_OPTIONS: { value: ProofTarget; label: string }[] = (
     ['streaming', 'cd', 'club', 'broadcast', 'podcast'] as const
 ).map((value) => ({ value, label: TARGET_LABELS[value] }));
 
+function matchesOrReconciled(next: number, prev: number, reconciledAndUnheld: boolean): boolean {
+    return Object.is(next, prev) || reconciledAndUnheld;
+}
+
 function shouldPreserveActivePreview(input: {
     hasPreview: boolean;
     reconciledPatch: boolean;
+    reconciledCeiling: boolean;
+    reconciledLookahead: boolean;
+    ceilingHeld: boolean;
+    lookaheadHeld: boolean;
     patch: ProofPatch;
     previousPatch: { patch: ProofPatch; snapshot: string };
 }): boolean {
     if (!input.hasPreview) {
         return false;
     }
-    const { patch, previousPatch, reconciledPatch } = input;
+    const {
+        patch,
+        previousPatch,
+        reconciledPatch,
+        reconciledCeiling,
+        reconciledLookahead,
+        ceilingHeld,
+        lookaheadHeld,
+    } = input;
     const onlyTargetChanged =
         getProofPatchSnapshot({
             ...patch,
@@ -52,13 +72,21 @@ function shouldPreserveActivePreview(input: {
     if (onlyTargetChanged) {
         return true;
     }
-    return (
-        reconciledPatch &&
-        patch.name === previousPatch.patch.name &&
-        (patch.presetId === undefined || patch.presetId === previousPatch.patch.presetId) &&
-        Object.is(patch.limCeiling, previousPatch.patch.limCeiling) &&
-        Object.is(patch.limLookahead, previousPatch.patch.limLookahead)
+    const ceilingOk = matchesOrReconciled(
+        patch.limCeiling,
+        previousPatch.patch.limCeiling,
+        reconciledCeiling && !ceilingHeld
     );
+    const lookaheadOk = matchesOrReconciled(
+        patch.limLookahead,
+        previousPatch.patch.limLookahead,
+        reconciledLookahead && !lookaheadHeld
+    );
+    const hasReconciledUpdate = [reconciledPatch, reconciledCeiling, reconciledLookahead].some(Boolean);
+    const identityStable =
+        patch.name === previousPatch.patch.name &&
+        (patch.presetId === undefined || patch.presetId === previousPatch.patch.presetId);
+    return hasReconciledUpdate && identityStable && ceilingOk && lookaheadOk;
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -137,6 +165,8 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         acceptedPatchSnapshotRef.current = null;
         if (previousPatch.snapshot !== patchSnapshot) {
             const reconciledPatch = proofPatchProjection.consumeReconciledFlag(deviceId);
+            const reconciledCeiling = proofLimiterCeilingProjection.consumeReconciledFlag(deviceId);
+            const reconciledLookahead = proofLimiterLookaheadProjection.consumeReconciledFlag(deviceId);
             if (acceptedPatch) {
                 return;
             }
@@ -144,7 +174,18 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                 limiterPreviewTokenRef.current === activeGestureTokenRef.current ||
                 proofPatchProjection.hasHeldPreview(deviceId);
             // Target-only replays and unrelated parameter reconciliations leave active previews intact.
-            if (shouldPreserveActivePreview({ hasPreview, reconciledPatch, patch, previousPatch })) {
+            if (
+                shouldPreserveActivePreview({
+                    hasPreview,
+                    reconciledPatch,
+                    reconciledCeiling,
+                    reconciledLookahead,
+                    ceilingHeld: proofLimiterCeiling.isHeld(deviceId),
+                    lookaheadHeld: proofLimiterLookahead.isHeld(deviceId),
+                    patch,
+                    previousPatch,
+                })
+            ) {
                 return;
             }
             if (!proofLimiterCeiling.settlement(deviceId)) {

@@ -70,15 +70,17 @@ type CaptureAuthorityOverride = (
     release: () => void;
 };
 
-const audioEngine = vi.hoisted((): {
-    updateDeviceParam: ReturnType<typeof vi.fn>;
-    updateDevicePatch: ReturnType<typeof vi.fn>;
-    captureAuthority: CaptureAuthorityOverride | null;
-} => ({
-    updateDeviceParam: vi.fn(),
-    updateDevicePatch: vi.fn(),
-    captureAuthority: null,
-}));
+const audioEngine = vi.hoisted(
+    (): {
+        updateDeviceParam: ReturnType<typeof vi.fn>;
+        updateDevicePatch: ReturnType<typeof vi.fn>;
+        captureAuthority: CaptureAuthorityOverride | null;
+    } => ({
+        updateDeviceParam: vi.fn(),
+        updateDevicePatch: vi.fn(),
+        captureAuthority: null,
+    })
+);
 
 const PROJECT_ID = 'proof-param-undo-integration';
 const TRACK_ID = 'track';
@@ -677,7 +679,10 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 1));
         for (let band = 0; band < 4; band++) {
             expect(rawParameter('a', `exc_band${band}_enabled`)).toBe(1);
-            expect(rawParameter('a', `exc_band${band}_drive`)).toBeCloseTo(DEFAULT_PATCH.excBands[band]!.drive + 0.1, 10);
+            expect(rawParameter('a', `exc_band${band}_drive`)).toBeCloseTo(
+                DEFAULT_PATCH.excBands[band]!.drive + 0.1,
+                10
+            );
         }
 
         await act(() => undo());
@@ -1210,7 +1215,15 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
                         id: TRACK_ID,
                         name: 'Mastering B',
                         kind: 'audio',
-                        devices: [{ id: 'a', type: 'proof', name: 'Proof', bypassed: false, parameterValues: { input_gain: -4 } }],
+                        devices: [
+                            {
+                                id: 'a',
+                                type: 'proof',
+                                name: 'Proof',
+                                bypassed: false,
+                                parameterValues: { input_gain: -4 },
+                            },
+                        ],
                     },
                 ],
             });
@@ -1235,5 +1248,48 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             releaseProjectA.resolve();
             waitSpy.mockRestore();
         }
+    });
+
+    it('preserves a held inputGain preview when external lim_ceiling and lim_lookahead updates reconcile', async () => {
+        await addProofDevice('a');
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Signal Chain');
+        const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
+        const baseHistory = historyLength();
+
+        beginPointerDrag(inputGainKnob, 100, 5);
+        fireEvent.pointerMove(inputGainKnob, { pointerId: 5, clientY: 75 });
+        const heldGain = getProofState('a').patch.inputGain;
+        expect(heldGain).toBeGreaterThan(0);
+
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'a', paramId: 'lim_ceiling', value: -2.5 },
+            });
+            await executeUserAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'a', paramId: 'lim_lookahead', value: 8 },
+            });
+        });
+
+        expect(getProofState('a').patch.limCeiling).toBe(-2.5);
+        expect(getProofState('a').patch.limLookahead).toBe(8);
+        expect(getProofState('a').patch.inputGain).toBe(heldGain);
+        expect(inputGainKnob).toHaveAttribute('aria-valuenow', String(heldGain));
+        expect(proofPatchProjection.hasHeldPreview('a')).toBe(true);
+
+        fireEvent.pointerUp(inputGainKnob, { pointerId: 5 });
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
+
+        expect(rawParameter('a', 'lim_ceiling')).toBe(-2.5);
+        expect(rawParameter('a', 'lim_lookahead')).toBe(8);
+        expect(rawParameter('a', 'input_gain')).toBe(heldGain);
+
+        await act(() => undo());
+        expect(rawParameter('a', 'input_gain')).toBe(0);
+        expect(getProofState('a').patch.inputGain).toBe(0);
+        expect(getProofState('a').patch.limCeiling).toBe(-2.5);
+        expect(getProofState('a').patch.limLookahead).toBe(8);
     });
 });

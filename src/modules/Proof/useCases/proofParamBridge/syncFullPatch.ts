@@ -45,14 +45,49 @@ export function syncFullPatch(deviceId: string): void {
     // (e.g. preset load) or the chip and the audio fall out of agreement.
     sendProofParam(deviceId, 'ab_bypass', state.abBypass ? 1 : 0);
     sendProofParam(deviceId, 'input_gain', patch.inputGain, proofParamCommit.heldRuntimeOwner(deviceId, 'input_gain'));
-    sendProofParam(deviceId, 'output_gain', patch.outputGain, proofParamCommit.heldRuntimeOwner(deviceId, 'output_gain'));
-    sendProofParam(deviceId, 'eq_bypass', patch.eqBypassed ? 1 : 0, proofParamCommit.heldRuntimeOwner(deviceId, 'eq_bypass'));
-    sendProofParam(deviceId, 'dyn_bypass', patch.dynBypassed ? 1 : 0, proofParamCommit.heldRuntimeOwner(deviceId, 'dyn_bypass'));
-    sendProofParam(deviceId, 'img_bypass', patch.imgBypassed ? 1 : 0, proofParamCommit.heldRuntimeOwner(deviceId, 'img_bypass'));
-    sendProofParam(deviceId, 'exc_bypass', patch.excBypassed ? 1 : 0, proofParamCommit.heldRuntimeOwner(deviceId, 'exc_bypass'));
-    sendProofParam(deviceId, 'lim_bypass', patch.limBypassed ? 1 : 0, proofParamCommit.heldRuntimeOwner(deviceId, 'lim_bypass'));
+    sendProofParam(
+        deviceId,
+        'output_gain',
+        patch.outputGain,
+        proofParamCommit.heldRuntimeOwner(deviceId, 'output_gain')
+    );
+    sendProofParam(
+        deviceId,
+        'eq_bypass',
+        patch.eqBypassed ? 1 : 0,
+        proofParamCommit.heldRuntimeOwner(deviceId, 'eq_bypass')
+    );
+    sendProofParam(
+        deviceId,
+        'dyn_bypass',
+        patch.dynBypassed ? 1 : 0,
+        proofParamCommit.heldRuntimeOwner(deviceId, 'dyn_bypass')
+    );
+    sendProofParam(
+        deviceId,
+        'img_bypass',
+        patch.imgBypassed ? 1 : 0,
+        proofParamCommit.heldRuntimeOwner(deviceId, 'img_bypass')
+    );
+    sendProofParam(
+        deviceId,
+        'exc_bypass',
+        patch.excBypassed ? 1 : 0,
+        proofParamCommit.heldRuntimeOwner(deviceId, 'exc_bypass')
+    );
+    sendProofParam(
+        deviceId,
+        'lim_bypass',
+        patch.limBypassed ? 1 : 0,
+        proofParamCommit.heldRuntimeOwner(deviceId, 'lim_bypass')
+    );
     syncLimiterParameter(deviceId, CEILING_PARAMETER, proofLimiterCeilingProjection, patch.limCeiling);
-    sendProofParam(deviceId, 'lim_release', patch.limRelease, proofParamCommit.heldRuntimeOwner(deviceId, 'lim_release'));
+    sendProofParam(
+        deviceId,
+        'lim_release',
+        patch.limRelease,
+        proofParamCommit.heldRuntimeOwner(deviceId, 'lim_release')
+    );
     syncLimiterParameter(deviceId, LOOKAHEAD_PARAMETER, proofLimiterLookaheadProjection, patch.limLookahead);
     sendProofParam(
         deviceId,
@@ -60,7 +95,12 @@ export function syncFullPatch(deviceId: string): void {
         ditherModeToInt(patch.ditherMode),
         proofParamCommit.heldRuntimeOwner(deviceId, 'dither_mode')
     );
-    sendProofParam(deviceId, 'dither_bits', patch.ditherBits, proofParamCommit.heldRuntimeOwner(deviceId, 'dither_bits'));
+    sendProofParam(
+        deviceId,
+        'dither_bits',
+        patch.ditherBits,
+        proofParamCommit.heldRuntimeOwner(deviceId, 'dither_bits')
+    );
 
     syncEqBands(deviceId);
     syncDynBands(deviceId);

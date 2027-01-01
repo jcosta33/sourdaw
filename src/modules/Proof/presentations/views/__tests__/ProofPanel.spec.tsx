@@ -385,7 +385,9 @@ function knobsForSelectedSection(container: HTMLElement): HTMLElement[] {
     return Array.from(section?.querySelectorAll<HTMLElement>('.cursor-ns-resize') ?? []);
 }
 
-function seedProofTrack(devices: Array<{ id: string; parameterValues?: Record<string, number>; uiLevel?: number }>): void {
+function seedProofTrack(
+    devices: Array<{ id: string; parameterValues?: Record<string, number>; uiLevel?: number }>
+): void {
     trackStore.set({
         ...defaultTrackState,
         tracks: [

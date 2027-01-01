@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest';
 
 import { resolveEligibleDeviceWriteTarget, type TrackStoreState } from '#/modules/Arrangement/stores';
-import { getTrackStoreState, persistDevicePatch } from '#/modules/Arrangement/useCases';
+import { type getTrackStoreState, persistDevicePatch } from '#/modules/Arrangement/useCases';
 import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 
@@ -694,8 +694,12 @@ describe('setProofParamWithPatch', () => {
         });
         expect(executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
             [
-                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'exc_band1_drive', value: 0.9 }) }),
-                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'exc_band1_enabled', value: 1 }) }),
+                expect.objectContaining({
+                    payload: expect.objectContaining({ paramId: 'exc_band1_drive', value: 0.9 }),
+                }),
+                expect.objectContaining({
+                    payload: expect.objectContaining({ paramId: 'exc_band1_enabled', value: 1 }),
+                }),
             ],
             expect.objectContaining({ groupLabel: 'Edit Proof exciter' })
         );

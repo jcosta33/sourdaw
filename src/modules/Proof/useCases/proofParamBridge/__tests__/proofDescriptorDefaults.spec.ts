@@ -26,9 +26,7 @@ describe('Proof descriptor undeclaredParameterDefaults', () => {
             )
         );
 
-        expect(Object.keys(descriptor?.undeclaredParameterDefaults ?? {}).sort()).toEqual(
-            Object.keys(expected).sort()
-        );
+        expect(Object.keys(descriptor?.undeclaredParameterDefaults ?? {}).sort()).toEqual(Object.keys(expected).sort());
         expect(descriptor?.undeclaredParameterDefaults).toEqual(expected);
         expect(Object.keys(expected)).toHaveLength(118);
     });

@@ -223,6 +223,12 @@ class ProofLimiterControl {
         return scope ? this.gestures.get(scope)?.settlement : undefined;
     }
 
+    private hasHeldGesture(deviceId: string): boolean {
+        const scope = this.projection.get(deviceId);
+        const gesture = scope ? this.gestures.get(scope) : undefined;
+        return gesture !== undefined && !gesture.settlement;
+    }
+
     private previewParameter(gesture: LimiterGesture, value: number): void {
         const { deviceId, runtime } = gesture;
         if (!gesture.isAdmissible() || Object.is(getProofState(deviceId).patch[this.key], value)) {
@@ -283,6 +289,7 @@ class ProofLimiterControl {
 
     readonly discard = (deviceId: string) => this.discardGesture(deviceId);
     readonly cancelHeld = (deviceId: string) => this.cancelHeldGesture(deviceId);
+    readonly isHeld = (deviceId: string) => this.hasHeldGesture(deviceId);
     readonly settlement = (deviceId: string) => this.getSettlement(deviceId);
 }
 

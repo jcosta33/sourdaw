@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest';
 
 import { resolveEligibleDeviceWriteTarget, type TrackStoreState } from '#/modules/Arrangement/stores';
-import { getTrackStoreState, persistDevicePatch } from '#/modules/Arrangement/useCases';
+import { type getTrackStoreState, persistDevicePatch } from '#/modules/Arrangement/useCases';
 import { updateDevicePatch } from '#/modules/AudioEngine/useCases';
 import { executeUserAppActionBatch } from '#/modules/Command/useCases';
 

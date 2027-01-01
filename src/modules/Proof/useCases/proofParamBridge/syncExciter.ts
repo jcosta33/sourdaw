@@ -8,7 +8,12 @@ export function syncExciter(deviceId: string): void {
     const patch = getProofState(deviceId).patch;
     for (let i = 0; i < patch.excBands.length; i++) {
         const band = patch.excBands[i]!;
-        sendProofParam(deviceId, `exc_band${i}_type`, band.type, proofParamCommit.heldRuntimeOwner(deviceId, `exc_band${i}_type`));
+        sendProofParam(
+            deviceId,
+            `exc_band${i}_type`,
+            band.type,
+            proofParamCommit.heldRuntimeOwner(deviceId, `exc_band${i}_type`)
+        );
         sendProofParam(
             deviceId,
             `exc_band${i}_drive`,

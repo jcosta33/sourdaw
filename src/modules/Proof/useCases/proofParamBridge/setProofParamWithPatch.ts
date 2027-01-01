@@ -13,6 +13,10 @@ import { proofParamCommit, type ProofParamWrite } from './proofParamCommit';
 import { rehydrateRestoredPatch } from './rehydrateRestoredPatch';
 
 type OtherProofPatchEdit = Exclude<ProofPatchEdit, { key: 'limCeiling' }>;
+type SectionProofPatchEdit = Extract<
+    OtherProofPatchEdit,
+    { key: 'eqBands' | 'dynCrossoverFreqs' | 'dynBands' | 'imgBandWidth' | 'excBands' | 'chainOrder' }
+>;
 type SetProofParamWithPatchInput = OtherProofPatchEdit & {
     deviceId: string;
     onCommitted?: () => void;
@@ -105,7 +109,18 @@ function mergeChangedQuad(
     return { value, changedIndices };
 }
 
-function getSectionParams(input: OtherProofPatchEdit): ProofParamWrite[] {
+function isSectionProofPatchEdit(input: OtherProofPatchEdit): input is SectionProofPatchEdit {
+    return (
+        input.key === 'eqBands' ||
+        input.key === 'dynCrossoverFreqs' ||
+        input.key === 'dynBands' ||
+        input.key === 'imgBandWidth' ||
+        input.key === 'excBands' ||
+        input.key === 'chainOrder'
+    );
+}
+
+function getSectionParams(input: SectionProofPatchEdit): ProofParamWrite[] {
     switch (input.key) {
         case 'eqBands':
             return input.value.flatMap((band, index) => [
@@ -140,13 +155,14 @@ function getSectionParams(input: OtherProofPatchEdit): ProofParamWrite[] {
             ]);
         case 'chainOrder':
             return input.value.map((value, index) => ({ paramId: `chain_order_${index}`, value }));
-        default:
-            return [];
     }
 }
 
 function toEngineValue(value: number | boolean): number {
-    return typeof value === 'boolean' ? (value ? 1 : 0) : value;
+    if (typeof value === 'boolean') {
+        return value ? 1 : 0;
+    }
+    return value;
 }
 
 function getDynBandFieldName(
@@ -396,7 +412,14 @@ function dispatchFullSectionOrScalarEdit(
         return;
     }
     const mappedParam = getMappedScalarParam(input);
-    const fullWrites = mappedParam ? [{ paramId: mappedParam.name, value: mappedParam.value }] : getSectionParams(input);
+    let fullWrites: ProofParamWrite[];
+    if (mappedParam) {
+        fullWrites = [{ paramId: mappedParam.name, value: mappedParam.value }];
+    } else if (isSectionProofPatchEdit(input)) {
+        fullWrites = getSectionParams(input);
+    } else {
+        fullWrites = [];
+    }
 
     if (input.isTransient) {
         let previewWrites = fullWrites;
