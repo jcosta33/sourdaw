@@ -61,10 +61,10 @@ type PreparedOverdubTake = {
     mixed: AudioBuffer;
 };
 
-function buildOverdubRecoveryMetadata(trackName: string, playbackDelay: number) {
+function buildOverdubRecoveryMetadata(trackName: string | null | undefined, playbackDelay: number) {
     return {
         projectId: getSettledProjectId() ?? null,
-        trackName,
+        trackName: trackName ?? null,
         startBeat: transportStore.value?.playheadPosition ?? 0,
         latencySeconds: playbackDelay,
     };

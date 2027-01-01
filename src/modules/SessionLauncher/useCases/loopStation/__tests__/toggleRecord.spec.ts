@@ -345,7 +345,7 @@ describe('Loop Station first-pass Record', () => {
                 startFrame: 24000,
                 recoveryMetadata: expect.objectContaining({
                     projectId: null,
-                    trackName: expect.any(String),
+                    trackName: null,
                     startBeat: expect.any(Number),
                     latencySeconds: expect.any(Number),
                 }),
@@ -539,7 +539,7 @@ describe('Loop Station first-pass Record', () => {
                 inputId: 'chosen-input',
                 recoveryMetadata: expect.objectContaining({
                     projectId: null,
-                    trackName: expect.any(String),
+                    trackName: null,
                     startBeat: expect.any(Number),
                     latencySeconds: expect.any(Number),
                 }),
@@ -586,7 +586,7 @@ describe('Loop Station first-pass Record', () => {
             inputId: 'chosen-input',
             recoveryMetadata: expect.objectContaining({
                 projectId: null,
-                trackName: expect.any(String),
+                trackName: null,
                 startBeat: expect.any(Number),
                 latencySeconds: expect.any(Number),
             }),
@@ -751,7 +751,7 @@ describe('Loop Station first-pass Record', () => {
                 prepareLivePreview: expect.any(Function),
                 recoveryMetadata: expect.objectContaining({
                     projectId: null,
-                    trackName: expect.any(String),
+                    trackName: null,
                     startBeat: expect.any(Number),
                     latencySeconds: expect.any(Number),
                 }),

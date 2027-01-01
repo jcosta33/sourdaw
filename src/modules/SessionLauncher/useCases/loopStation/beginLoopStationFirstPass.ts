@@ -71,7 +71,7 @@ export const beginLoopStationFirstPass = inject({ startCapture: startLoopStation
                     inputId: track.inputId,
                     recoveryMetadata: {
                         projectId: getSettledProjectId() ?? null,
-                        trackName: track.name,
+                        trackName: track.name ?? null,
                         startBeat: timing.anchorBeat,
                         latencySeconds: timing.playbackDelay,
                     },

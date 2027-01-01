@@ -185,7 +185,7 @@ describe('fixed Loop Station first-pass capture', () => {
             inputId: 'mic',
             recoveryMetadata: expect.objectContaining({
                 projectId: null,
-                trackName: expect.any(String),
+                trackName: null,
                 startBeat: expect.any(Number),
                 latencySeconds: expect.any(Number),
             }),
@@ -242,7 +242,7 @@ describe('fixed Loop Station first-pass capture', () => {
             startFrame: 22_000,
             recoveryMetadata: expect.objectContaining({
                 projectId: null,
-                trackName: expect.any(String),
+                trackName: null,
                 startBeat: expect.any(Number),
                 latencySeconds: expect.any(Number),
             }),
@@ -279,7 +279,7 @@ describe('fixed Loop Station first-pass capture', () => {
             startFrame: 21_500,
             recoveryMetadata: expect.objectContaining({
                 projectId: null,
-                trackName: expect.any(String),
+                trackName: null,
                 startBeat: expect.any(Number),
                 latencySeconds: expect.any(Number),
             }),
@@ -314,7 +314,7 @@ describe('fixed Loop Station first-pass capture', () => {
             startFrame: 23_000,
             recoveryMetadata: expect.objectContaining({
                 projectId: null,
-                trackName: expect.any(String),
+                trackName: null,
                 startBeat: 4,
                 latencySeconds: expect.any(Number),
             }),

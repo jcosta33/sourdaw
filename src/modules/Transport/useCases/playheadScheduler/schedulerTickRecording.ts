@@ -455,7 +455,7 @@ function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession,
         {
             recoveryMetadata: {
                 projectId: getSettledProjectId() ?? null,
-                trackName: track.name,
+                trackName: track.name ?? null,
                 startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
                 latencySeconds: admission.latencySeconds,
             },

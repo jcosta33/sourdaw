@@ -11,7 +11,7 @@ type RecoveryMetadata = NonNullable<NonNullable<Parameters<typeof startAudioReco
 
 export function buildManualRecoveryMetadata(
     anchorBeat: number | undefined,
-    trackName: string,
+    trackName: string | null | undefined,
     latencySeconds: number
 ): RecoveryMetadata {
     const transport = getTransportState();
@@ -23,7 +23,7 @@ export function buildManualRecoveryMetadata(
 
     return {
         projectId: getSettledProjectId() ?? null,
-        trackName,
+        trackName: trackName ?? null,
         startBeat,
         latencySeconds,
     };
