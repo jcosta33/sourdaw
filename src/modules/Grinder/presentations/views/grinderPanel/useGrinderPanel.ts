@@ -6,10 +6,9 @@ import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
-import { type GrinderPatch, type GrinderUiSection } from '../../../models/GrinderPatch';
+import { type GrinderUiSection } from '../../../models/GrinderPatch';
 import { grinderNeuralLibraryStore } from '../../../stores/grinderNeuralLibraryStore';
 import { getGrinderState, grinderStore, type GrinderState } from '../../../stores/grinderStore';
-import { loadGrinderPatchWithAudio } from '../../../useCases/grinderParamBridge/loadGrinderPatchWithAudio';
 import { hydrateGrinderPatchFromProject } from '../../../useCases/hydrateGrinderPatchFromProject';
 
 import { useGrinderNeuralLibrary } from './useGrinderNeuralLibrary';
@@ -52,14 +51,10 @@ export function useGrinderPanel(deviceId: string) {
         setSelection({ deviceId, section: next });
     }
 
-    function replacePatch(next: GrinderPatch): void {
-        loadGrinderPatchWithAudio(deviceId, next);
-    }
-
     // The restore effect ran in a child deck in the original panel, so it
     // commits before the parent's hydration effect. Keep that order now that
     // both effects live here.
-    const neuralLibrary = useGrinderNeuralLibrary(patch, replacePatch);
+    const neuralLibrary = useGrinderNeuralLibrary(deviceId, patch);
 
     useEffect(() => {
         hydrateGrinderPatchFromProject(deviceId);
@@ -81,7 +76,6 @@ export function useGrinderPanel(deviceId: string) {
         section,
         selectSection,
         changeSearch,
-        replacePatch,
         neuralLibrary,
     };
 }

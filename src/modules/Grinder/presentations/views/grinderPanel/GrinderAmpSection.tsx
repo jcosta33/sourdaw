@@ -9,13 +9,16 @@ import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
 import { type GrinderPatch, type GrinderPowerTubeType, type GrinderRectifierType } from '../../../models/GrinderPatch';
-import { setGrinderParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderParamWithAudio';
+import { commitGrinderChoice } from '../../../useCases/grinderParamBridge/commitGrinderChoice';
+import {
+    AMP_MODELS as AMP_MODEL_IDS,
+    POWER_TUBE_TYPES,
+    RECTIFIER_TYPES,
+} from '../../../useCases/grinderParamBridge/helpers';
 
 import { AMP_MODELS, toDbPercent } from './grinderPanelModel';
 import { GrinderKnob, GrinderTelemetryMeter } from './GrinderPanelPrimitives';
 
-const POWER_TUBES: readonly GrinderPowerTubeType[] = ['6l6', 'el34', 'el84'];
-const RECTIFIERS: readonly GrinderRectifierType[] = ['tube', 'solid-state', 'variac'];
 const POWER_TUBE_LABELS: Record<GrinderPowerTubeType, string> = { '6l6': '6L6', el34: 'EL34', el84: 'EL84' };
 const RECTIFIER_LABELS: Record<GrinderRectifierType, string> = {
     tube: 'Tube',
@@ -153,15 +156,7 @@ function AmpToneKnobs({ deviceId, patch }: { deviceId: string; patch: GrinderPat
     );
 }
 
-function AmpVoiceSwitches({
-    deviceId,
-    patch,
-    replacePatch,
-}: {
-    deviceId: string;
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function AmpVoiceSwitches({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Stack gap={3} className="grinder-window min-w-0 max-w-full grow basis-[260px] px-3 py-3">
             <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">
@@ -175,7 +170,7 @@ function AmpVoiceSwitches({
                         active={patch.channel === channel}
                         tone="amber"
                         size="sm"
-                        onClick={() => setGrinderParamWithAudio(deviceId, 'channel', channel)}
+                        onClick={() => void commitGrinderChoice(deviceId, 'channel', channel)}
                     >
                         {['Clean', 'Crunch', 'Lead'][channel]}
                     </DawPluginChip>
@@ -191,27 +186,21 @@ function AmpVoiceSwitches({
                         pressed={item.active}
                         tone="cyan"
                         size="sm"
-                        onClick={() => replacePatch({ ...patch, [item.key]: !item.active })}
+                        onClick={() => void commitGrinderChoice(deviceId, item.key, item.active ? 0 : 1)}
                     >
                         {item.label}
                     </DawPluginToggle>
                 ))}
             </Row>
-            <AmpTubeVoicing patch={patch} replacePatch={replacePatch} />
+            <AmpTubeVoicing deviceId={deviceId} patch={patch} />
         </Stack>
     );
 }
 
-function AmpTubeVoicing({
-    patch,
-    replacePatch,
-}: {
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function AmpTubeVoicing({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Grid cols={2} gap={2}>
-            {POWER_TUBES.map((tube) => (
+            {POWER_TUBE_TYPES.map((tube, index) => (
                 <DawPluginChip
                     key={tube}
                     choice
@@ -220,12 +209,12 @@ function AmpTubeVoicing({
                     size="sm"
                     shape="soft"
                     className="justify-start py-2 text-left text-compact"
-                    onClick={() => replacePatch({ ...patch, powerTubeType: tube })}
+                    onClick={() => void commitGrinderChoice(deviceId, 'powerTubeType', index)}
                 >
                     {POWER_TUBE_LABELS[tube]}
                 </DawPluginChip>
             ))}
-            {RECTIFIERS.map((rectifier) => (
+            {RECTIFIER_TYPES.map((rectifier, index) => (
                 <DawPluginChip
                     key={rectifier}
                     choice
@@ -234,7 +223,7 @@ function AmpTubeVoicing({
                     size="sm"
                     shape="soft"
                     className="justify-start py-2 text-left text-compact"
-                    onClick={() => replacePatch({ ...patch, rectifierType: rectifier })}
+                    onClick={() => void commitGrinderChoice(deviceId, 'rectifierType', index)}
                 >
                     {RECTIFIER_LABELS[rectifier]}
                 </DawPluginChip>
@@ -243,13 +232,7 @@ function AmpTubeVoicing({
     );
 }
 
-function AmpLineup({
-    patch,
-    replacePatch,
-}: {
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function AmpLineup({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Grid gap={2} className="grinder-window min-w-0 p-3">
             <div className="text-dense uppercase tracking-[0.22em] text-[var(--color-accent-cyan)]">Amp lineup</div>
@@ -264,7 +247,7 @@ function AmpLineup({
                         className={`flex flex-col items-stretch gap-1 rounded-[18px] border px-3 py-2 text-left whitespace-normal transition-colors ${
                             patch.ampModel === amp.id ? 'border-white/18 bg-white/6' : 'border-white/8 bg-black/16'
                         }`}
-                        onClick={() => replacePatch({ ...patch, ampModel: amp.id })}
+                        onClick={() => void commitGrinderChoice(deviceId, 'ampModel', AMP_MODEL_IDS.indexOf(amp.id))}
                     >
                         <Row justify="between" gap={2}>
                             <span className="min-w-0 text-compact font-medium wrap-anywhere text-text-primary">
@@ -286,23 +269,15 @@ function AmpLineup({
     );
 }
 
-export function GrinderAmpSection({
-    deviceId,
-    patch,
-    replacePatch,
-}: {
-    deviceId: string;
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+export function GrinderAmpSection({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <>
             <div className="grid min-w-0 gap-3 @6xl/grinder:grid-cols-2 @6xl/grinder:items-start">
                 <Row align="start" wrap gap={3}>
                     <AmpToneKnobs deviceId={deviceId} patch={patch} />
-                    <AmpVoiceSwitches deviceId={deviceId} patch={patch} replacePatch={replacePatch} />
+                    <AmpVoiceSwitches deviceId={deviceId} patch={patch} />
                 </Row>
-                <AmpLineup patch={patch} replacePatch={replacePatch} />
+                <AmpLineup deviceId={deviceId} patch={patch} />
             </div>
             <ToneResponseStage deviceId={deviceId} patch={patch} />
         </>

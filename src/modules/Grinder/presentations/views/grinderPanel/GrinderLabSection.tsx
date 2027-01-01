@@ -6,7 +6,7 @@ import { useStore } from '#/infra/store/useStore';
 
 import { type GrinderPatch } from '../../../models/GrinderPatch';
 import { getGrinderTelemetry, grinderTelemetryStore } from '../../../stores/grinderTelemetryStore';
-import { setGrinderParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderParamWithAudio';
+import { commitGrinderChoice } from '../../../useCases/grinderParamBridge/commitGrinderChoice';
 
 import { STAGE_GRID_CLASSES, toDbPercent } from './grinderPanelModel';
 import { GrinderKnob, GrinderTelemetryMeter, StatusMeter } from './GrinderPanelPrimitives';
@@ -87,7 +87,7 @@ function LabGateToggle({ deviceId, patch }: { deviceId: string; patch: GrinderPa
                 pressed={patch.gateEnabled}
                 tone="cyan"
                 size="sm"
-                onClick={() => setGrinderParamWithAudio(deviceId, 'gateEnabled', patch.gateEnabled ? 0 : 1)}
+                onClick={() => void commitGrinderChoice(deviceId, 'gateEnabled', patch.gateEnabled ? 0 : 1)}
             >
                 {patch.gateEnabled ? 'Gate On' : 'Gate Off'}
             </DawPluginToggle>

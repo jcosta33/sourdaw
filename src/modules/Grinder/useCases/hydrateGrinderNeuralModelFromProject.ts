@@ -2,7 +2,11 @@ import { type Logger } from '#/infra/logger/types';
 import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { getEligibleDeviceParameterValues, getTrackStoreState } from '#/modules/Arrangement/useCases';
 import { updateDevicePatch } from '#/modules/AudioEngine/useCases';
-import { GRINDER_NEURAL_DIGEST_PARAM_KEYS, GRINDER_NEURAL_MODEL_MODE_KEY } from '#/utils/grinderNeuralParameterLaw';
+import {
+    GRINDER_NEURAL_DIGEST_PARAM_KEYS,
+    GRINDER_NEURAL_MODEL_MODE_KEY,
+    GRINDER_NEURAL_MODEL_SLOT_KEY,
+} from '#/utils/grinderNeuralParameterLaw';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import {
@@ -108,6 +112,11 @@ function reportHydrationIssue(
     logger.warn(`Could not hydrate imported Grinder NAM model for ${live.deviceId}: ${detail}`);
 }
 
+function readBuiltinSlot(parameterValues: Readonly<Record<string, unknown>>): number | null {
+    const raw = parameterValues[GRINDER_NEURAL_MODEL_SLOT_KEY];
+    return typeof raw === 'number' && Number.isFinite(raw) ? Math.round(raw) : null;
+}
+
 function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: boolean; webOnly: boolean }): void {
     if (options.force) {
         if (options.webOnly) {
@@ -117,6 +126,26 @@ function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: bo
         return;
     }
     if (!grinderNeuralHydration.needsBuiltinRevert(live.deviceId)) {
+        if (options.webOnly) {
+            return;
+        }
+        const slot = readBuiltinSlot(live.parameterValues);
+        if (slot === null) {
+            if (grinderNeuralHydration.lastBuiltinSlot(live.deviceId) !== null) {
+                grinderNeuralHydration.recordBuiltinSlot(live.deviceId, null);
+            }
+            return;
+        }
+        if (!grinderNeuralHydration.hasObservedBuiltinSlot(live.deviceId)) {
+            grinderNeuralHydration.observeBuiltinSlot(live.deviceId, slot);
+            return;
+        }
+        if (grinderNeuralHydration.lastBuiltinSlot(live.deviceId) === slot) {
+            return;
+        }
+        grinderNeuralHydration.recordBuiltinSlot(live.deviceId, slot);
+        replaceGrinderProjectParameters(live.deviceId, { ...live.parameterValues, [GRINDER_NEURAL_MODEL_MODE_KEY]: 0 });
+        pushNeuralPatch(live, { neuralModelMode: 'builtin', neuralModelSlot: slot }, false);
         return;
     }
     const builtinParameters = { ...live.parameterValues, [GRINDER_NEURAL_MODEL_MODE_KEY]: 0 };
@@ -127,6 +156,9 @@ function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: bo
     }
     replaceGrinderProjectParameters(live.deviceId, builtinParameters);
     const slot = getNeuralModelSlot(getGrinderState(live.deviceId).patch.neuralModelId);
+    if (!options.webOnly) {
+        grinderNeuralHydration.recordBuiltinSlot(live.deviceId, slot);
+    }
     const builtinPatch =
         slot === null ? { neuralModelMode: 'builtin' } : { neuralModelMode: 'builtin', neuralModelSlot: slot };
     pushNeuralPatch(live, builtinPatch, options.webOnly);

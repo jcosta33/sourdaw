@@ -7,13 +7,17 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
 
 import {
+    DEFAULT_PATCH,
     type GrinderCabType,
     GRINDER_CAB_LIBRARY,
     type GrinderMic,
     type GrinderPatch,
 } from '../../../models/GrinderPatch';
-import { setGrinderMicParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderMicParamWithAudio';
+import { commitGrinderChoice } from '../../../useCases/grinderParamBridge/commitGrinderChoice';
+import { getCabIrSlot } from '../../../useCases/grinderParamBridge/getCabIrSlot';
+import { CAB_TYPES, ROUTING_MODES } from '../../../useCases/grinderParamBridge/helpers';
 import { SpeakerField } from '../SpeakerField';
+import { useGrinderParameterControl } from '../useGrinderParameterControl';
 
 import { STAGE_GRID_CLASSES } from './grinderPanelModel';
 import { GrinderKnob, StatusMeter } from './GrinderPanelPrimitives';
@@ -36,8 +40,16 @@ const ROUTING_PRESETS: ReadonlyArray<{
 ];
 
 const MIC_DEFAULTS = {
-    1: { positionX: 0.3, positionY: 0.1, distance: 0.2 },
-    2: { positionX: 0.6, positionY: 0.3, distance: 0.5 },
+    1: {
+        positionX: DEFAULT_PATCH.mic1.positionX,
+        positionY: DEFAULT_PATCH.mic1.positionY,
+        distance: DEFAULT_PATCH.mic1.distance,
+    },
+    2: {
+        positionX: DEFAULT_PATCH.mic2.positionX,
+        positionY: DEFAULT_PATCH.mic2.positionY,
+        distance: DEFAULT_PATCH.mic2.distance,
+    },
 } as const;
 
 function get_cab_voice_label(cab_ir_id: string): string {
@@ -50,6 +62,49 @@ function get_cab_mode_label(cab_type: GrinderCabType): string {
 
 function get_routing_preset_label(routing_mode: GrinderPatch['routingMode']): string {
     return ROUTING_PRESETS.find((mode) => mode.id === routing_mode)?.label ?? 'Serial';
+}
+
+function GrinderMicKnob({
+    deviceId,
+    mic,
+    paramKey,
+    label,
+    value,
+    defaultValue,
+}: {
+    deviceId: string;
+    mic: 1 | 2;
+    paramKey: 'positionX' | 'positionY' | 'distance';
+    label: string;
+    value: number;
+    defaultValue: number;
+}): ReactElement {
+    const capitalizedKey = `${paramKey.charAt(0).toUpperCase()}${paramKey.slice(1)}`;
+    const { preview, control } = useGrinderParameterControl(deviceId, {
+        id: `mic${mic}${capitalizedKey}`,
+        defaultValue,
+        name: label,
+    });
+    return (
+        <div
+            className="contents"
+            onPointerCancelCapture={control.cancel}
+            onLostPointerCaptureCapture={control.cancel}
+        >
+            <RotaryKnob
+                aria-label={label}
+                value={preview ?? value}
+                onChange={control.change}
+                gestureAuthority={control.gestureAuthority}
+                onGestureCancel={control.cancel}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={defaultValue}
+                size="sm"
+            />
+        </div>
+    );
 }
 
 function MicPositionControls({
@@ -66,35 +121,32 @@ function MicPositionControls({
         <Stack gap={1}>
             <span className="text-caption uppercase text-text-secondary tracking-wider font-semibold">Mic {mic}</span>
             <Row align="stretch" wrap gap={2}>
-                <RotaryKnob
-                    aria-label={`Mic ${mic} horizontal position`}
+                <GrinderMicKnob
+                    key={`${deviceId}:${mic}:positionX`}
+                    deviceId={deviceId}
+                    mic={mic}
+                    paramKey="positionX"
+                    label={`Mic ${mic} horizontal position`}
                     value={micState.positionX}
-                    onChange={(value) => setGrinderMicParamWithAudio(deviceId, mic, 'positionX', value)}
-                    min={0}
-                    max={1}
-                    step={0.01}
                     defaultValue={defaults.positionX}
-                    size="sm"
                 />
-                <RotaryKnob
-                    aria-label={`Mic ${mic} vertical position`}
+                <GrinderMicKnob
+                    key={`${deviceId}:${mic}:positionY`}
+                    deviceId={deviceId}
+                    mic={mic}
+                    paramKey="positionY"
+                    label={`Mic ${mic} vertical position`}
                     value={micState.positionY}
-                    onChange={(value) => setGrinderMicParamWithAudio(deviceId, mic, 'positionY', value)}
-                    min={0}
-                    max={1}
-                    step={0.01}
                     defaultValue={defaults.positionY}
-                    size="sm"
                 />
-                <RotaryKnob
-                    aria-label={`Mic ${mic} distance`}
+                <GrinderMicKnob
+                    key={`${deviceId}:${mic}:distance`}
+                    deviceId={deviceId}
+                    mic={mic}
+                    paramKey="distance"
+                    label={`Mic ${mic} distance`}
                     value={micState.distance}
-                    onChange={(value) => setGrinderMicParamWithAudio(deviceId, mic, 'distance', value)}
-                    min={0}
-                    max={1}
-                    step={0.01}
                     defaultValue={defaults.distance}
-                    size="sm"
                 />
             </Row>
         </Stack>
@@ -214,13 +266,7 @@ function CabKnobs({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }
     );
 }
 
-function CabToggles({
-    patch,
-    replacePatch,
-}: {
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function CabToggles({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[210px] px-3 py-3">
             <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">Cab toggles</div>
@@ -229,7 +275,7 @@ function CabToggles({
                     pressed={patch.cabEnabled}
                     tone="cyan"
                     size="sm"
-                    onClick={() => replacePatch({ ...patch, cabEnabled: !patch.cabEnabled })}
+                    onClick={() => void commitGrinderChoice(deviceId, 'cabEnabled', patch.cabEnabled ? 0 : 1)}
                 >
                     {patch.cabEnabled ? 'Cab Enabled' : 'Cab Bypassed'}
                 </DawPluginToggle>
@@ -237,7 +283,7 @@ function CabToggles({
                     pressed={patch.cabOpenBack}
                     tone="peach"
                     size="sm"
-                    onClick={() => replacePatch({ ...patch, cabOpenBack: !patch.cabOpenBack })}
+                    onClick={() => void commitGrinderChoice(deviceId, 'cabOpenBack', patch.cabOpenBack ? 0 : 1)}
                 >
                     {patch.cabOpenBack ? 'Open Back' : 'Closed Back'}
                 </DawPluginToggle>
@@ -246,13 +292,7 @@ function CabToggles({
     );
 }
 
-function CabVoiceControls({
-    patch,
-    replacePatch,
-}: {
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function CabVoiceControls({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[280px] px-3 py-3">
             <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">Cab voice</div>
@@ -266,7 +306,12 @@ function CabVoiceControls({
                         size="sm"
                         shape="soft"
                         className="justify-start py-2 text-left text-compact"
-                        onClick={() => replacePatch({ ...patch, cabIrId: cabinet.id })}
+                        onClick={() => {
+                            const slot = getCabIrSlot(cabinet.id);
+                            if (slot !== null) {
+                                void commitGrinderChoice(deviceId, 'cabIrSlot', slot);
+                            }
+                        }}
                     >
                         {cabinet.label}
                     </DawPluginChip>
@@ -276,13 +321,7 @@ function CabVoiceControls({
     );
 }
 
-function CabModeControls({
-    patch,
-    replacePatch,
-}: {
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function CabModeControls({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[260px] px-3 py-3">
             <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">Cab mode</div>
@@ -296,7 +335,7 @@ function CabModeControls({
                         size="sm"
                         shape="soft"
                         className="justify-start py-2 text-left text-compact"
-                        onClick={() => replacePatch({ ...patch, cabType: mode.id })}
+                        onClick={() => void commitGrinderChoice(deviceId, 'cabType', CAB_TYPES.indexOf(mode.id))}
                     >
                         {mode.label}
                     </DawPluginChip>
@@ -306,13 +345,7 @@ function CabModeControls({
     );
 }
 
-function RoutingControls({
-    patch,
-    replacePatch,
-}: {
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function RoutingControls({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[280px] px-3 py-3">
             <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-peach)]">
@@ -328,7 +361,9 @@ function RoutingControls({
                         size="sm"
                         shape="soft"
                         className="justify-start py-2 text-left text-compact"
-                        onClick={() => replacePatch({ ...patch, routingMode: preset.id })}
+                        onClick={() =>
+                            void commitGrinderChoice(deviceId, 'routingMode', ROUTING_MODES.indexOf(preset.id))
+                        }
                     >
                         {preset.label}
                     </DawPluginChip>
@@ -338,41 +373,25 @@ function RoutingControls({
     );
 }
 
-function CabControls({
-    deviceId,
-    patch,
-    replacePatch,
-}: {
-    deviceId: string;
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function CabControls({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Stack gap={3}>
             <CabKnobs deviceId={deviceId} patch={patch} />
             <Grid gap={3} className="grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] items-start">
-                <CabToggles patch={patch} replacePatch={replacePatch} />
-                <CabVoiceControls patch={patch} replacePatch={replacePatch} />
-                <CabModeControls patch={patch} replacePatch={replacePatch} />
-                <RoutingControls patch={patch} replacePatch={replacePatch} />
+                <CabToggles deviceId={deviceId} patch={patch} />
+                <CabVoiceControls deviceId={deviceId} patch={patch} />
+                <CabModeControls deviceId={deviceId} patch={patch} />
+                <RoutingControls deviceId={deviceId} patch={patch} />
             </Grid>
         </Stack>
     );
 }
 
-export function GrinderCabSection({
-    deviceId,
-    patch,
-    replacePatch,
-}: {
-    deviceId: string;
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+export function GrinderCabSection({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <>
             <div className="contents">
-                <CabControls deviceId={deviceId} patch={patch} replacePatch={replacePatch} />
+                <CabControls deviceId={deviceId} patch={patch} />
             </div>
             <CabStage deviceId={deviceId} patch={patch} />
         </>

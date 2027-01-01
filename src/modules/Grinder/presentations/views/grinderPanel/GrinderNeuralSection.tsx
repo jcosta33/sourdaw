@@ -8,6 +8,12 @@ import { useStore } from '#/infra/store/useStore';
 import { type GrinderEngineMode, GRINDER_NEURAL_LIBRARY, type GrinderPatch } from '../../../models/GrinderPatch';
 import { getGrinderTelemetry, grinderTelemetryStore } from '../../../stores/grinderTelemetryStore';
 import { exportGrinderNeuralModel } from '../../../useCases/exportGrinderNeuralModel';
+import { commitGrinderChoice } from '../../../useCases/grinderParamBridge/commitGrinderChoice';
+import { commitGrinderNeuralVoice } from '../../../useCases/grinderParamBridge/commitGrinderNeuralVoice';
+import {
+    ENGINE_MODES as ENGINE_MODE_IDS,
+    NEURAL_PLACEMENTS,
+} from '../../../useCases/grinderParamBridge/helpers';
 import { ImportedNeuralLibraryCard } from '../../components/ImportedNeuralLibraryCard';
 import { getGrinderNeuralCostFeedback } from '../neuralCostFeedback';
 
@@ -143,13 +149,7 @@ function NeuralSignalPath({ patch }: { patch: GrinderPatch }): ReactElement {
     );
 }
 
-function NeuralEngineMode({
-    patch,
-    replacePatch,
-}: {
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function NeuralEngineMode({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[420px] px-3 py-3">
             <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-lavender)]">
@@ -167,13 +167,7 @@ function NeuralEngineMode({
                                 ? 'border-[var(--color-accent-lavender)]/60 bg-[var(--color-accent-lavender)]/12'
                                 : 'border-white/8 bg-black/20'
                         }`}
-                        onClick={() =>
-                            replacePatch({
-                                ...patch,
-                                engineMode: mode.id,
-                                neuralEnabled: mode.id !== 'circuit',
-                            })
-                        }
+                        onClick={() => void commitGrinderChoice(deviceId, 'engineMode', ENGINE_MODE_IDS.indexOf(mode.id))}
                     >
                         <div className="text-sm font-medium text-text-primary">{mode.label}</div>
                         <div className="text-xs text-text-primary">{mode.description}</div>
@@ -211,23 +205,17 @@ function NeuralMixKnobs({ deviceId, patch }: { deviceId: string; patch: GrinderP
     );
 }
 
-function NeuralCaptureRole({
-    deviceId,
-    patch,
-    replacePatch,
-}: {
-    deviceId: string;
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function NeuralCaptureRole({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[220px] px-3 py-3">
             <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">Capture Role</div>
             <div className="grid gap-2">
-                {[
-                    { id: 'amp-capture', label: 'Amp capture' },
-                    { id: 'rig-capture', label: 'Rig capture' },
-                ].map((placement) => (
+                {(
+                    [
+                        { id: 'amp-capture', label: 'Amp capture' },
+                        { id: 'rig-capture', label: 'Rig capture' },
+                    ] as const
+                ).map((placement) => (
                     <Button
                         variant="bare"
                         size="bare"
@@ -239,10 +227,11 @@ function NeuralCaptureRole({
                                 : 'border-white/8 bg-black/20 text-text-primary'
                         }`}
                         onClick={() =>
-                            replacePatch({
-                                ...patch,
-                                neuralPlacement: placement.id as GrinderPatch['neuralPlacement'],
-                            })
+                            void commitGrinderChoice(
+                                deviceId,
+                                'neuralPlacement',
+                                NEURAL_PLACEMENTS.indexOf(placement.id)
+                            )
                         }
                     >
                         {placement.label}
@@ -256,13 +245,7 @@ function NeuralCaptureRole({
     );
 }
 
-function NeuralFactoryVoices({
-    patch,
-    replacePatch,
-}: {
-    patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
-}): ReactElement {
+function NeuralFactoryVoices({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     return (
         <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[320px] px-3 py-3">
             <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">
@@ -282,18 +265,7 @@ function NeuralFactoryVoices({
                                     ? 'border-[var(--color-accent-amber)]/60 bg-[var(--color-accent-amber)]/12'
                                     : 'border-white/8 bg-black/20'
                             }`}
-                            onClick={() =>
-                                replacePatch({
-                                    ...patch,
-                                    neuralModelId: model.id,
-                                    neuralModelName: model.name,
-                                    neuralModelFamily: model.family,
-                                    neuralModelSource: 'builtin',
-                                    neuralModelProfile: null,
-                                    neuralPlacement: model.placement,
-                                    neuralTier: 'standard',
-                                })
-                            }
+                            onClick={() => void commitGrinderNeuralVoice(deviceId, model)}
                         >
                             <Row justify="between" wrap gap={2}>
                                 <span className="min-w-0 text-sm font-medium wrap-anywhere text-text-primary">
@@ -376,23 +348,21 @@ function NeuralImportedCaptures({
 function NeuralControls({
     deviceId,
     patch,
-    replacePatch,
     neuralLibrary,
 }: {
     deviceId: string;
     patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
     neuralLibrary: GrinderNeuralLibrary;
 }): ReactElement {
     return (
         <Stack gap={3} shrink={false}>
             <Row align="start" wrap gap={3}>
-                <NeuralEngineMode patch={patch} replacePatch={replacePatch} />
+                <NeuralEngineMode deviceId={deviceId} patch={patch} />
                 <NeuralMixKnobs deviceId={deviceId} patch={patch} />
-                <NeuralCaptureRole deviceId={deviceId} patch={patch} replacePatch={replacePatch} />
+                <NeuralCaptureRole deviceId={deviceId} patch={patch} />
             </Row>
             <Grid gap={3} className="grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] items-start">
-                <NeuralFactoryVoices patch={patch} replacePatch={replacePatch} />
+                <NeuralFactoryVoices deviceId={deviceId} patch={patch} />
                 <NeuralImportedCaptures patch={patch} neuralLibrary={neuralLibrary} />
             </Grid>
         </Stack>
@@ -402,23 +372,16 @@ function NeuralControls({
 export function GrinderNeuralSection({
     deviceId,
     patch,
-    replacePatch,
     neuralLibrary,
 }: {
     deviceId: string;
     patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
     neuralLibrary: GrinderNeuralLibrary;
 }): ReactElement {
     return (
         <>
             <div className="contents">
-                <NeuralControls
-                    deviceId={deviceId}
-                    patch={patch}
-                    replacePatch={replacePatch}
-                    neuralLibrary={neuralLibrary}
-                />
+                <NeuralControls deviceId={deviceId} patch={patch} neuralLibrary={neuralLibrary} />
             </div>
             <NeuralStage deviceId={deviceId} patch={patch} />
         </>

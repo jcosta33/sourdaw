@@ -19,6 +19,7 @@ const dualGenerationByDevice = new Map<string, number>();
 const syncGenerationByDevice = new Map<string, number>();
 const lastHydratedDigestByDevice = new Map<string, string>();
 const lastIssueKeyByDevice = new Map<string, string>();
+const lastBuiltinSlotByDevice = new Map<string, number | null>();
 const importedActiveDevices = new Set<string>();
 const webLoadedModelDevices = new Set<string>();
 const dualLoadedModelDevices = new Set<string>();
@@ -50,6 +51,7 @@ function invalidateDeviceState(deviceId: string): void {
     bumpIfPresent(syncGenerationByDevice, deviceId);
     lastHydratedDigestByDevice.delete(deviceId);
     lastIssueKeyByDevice.delete(deviceId);
+    lastBuiltinSlotByDevice.delete(deviceId);
     importedActiveDevices.delete(deviceId);
     webLoadedModelDevices.delete(deviceId);
     dualLoadedModelDevices.delete(deviceId);
@@ -64,6 +66,7 @@ function collectTrackedDeviceIds(): Set<string> {
         syncGenerationByDevice,
         lastHydratedDigestByDevice,
         lastIssueKeyByDevice,
+        lastBuiltinSlotByDevice,
     ];
     for (const map of maps) {
         for (const id of map.keys()) {
@@ -111,6 +114,20 @@ export const grinderNeuralHydration = {
     lastHydratedDigest(deviceId: string): string | undefined {
         return lastHydratedDigestByDevice.get(deviceId);
     },
+    hasObservedBuiltinSlot(deviceId: string): boolean {
+        return lastBuiltinSlotByDevice.has(deviceId);
+    },
+    lastBuiltinSlot(deviceId: string): number | null | undefined {
+        return lastBuiltinSlotByDevice.get(deviceId);
+    },
+    observeBuiltinSlot(deviceId: string, slot: number | null): void {
+        if (!lastBuiltinSlotByDevice.has(deviceId)) {
+            lastBuiltinSlotByDevice.set(deviceId, slot);
+        }
+    },
+    recordBuiltinSlot(deviceId: string, slot: number | null): void {
+        lastBuiltinSlotByDevice.set(deviceId, slot);
+    },
     lastIssueKey(deviceId: string): string | undefined {
         return lastIssueKeyByDevice.get(deviceId);
     },
@@ -129,12 +146,14 @@ export const grinderNeuralHydration = {
         };
     },
     markImportedPending(deviceId: string): void {
+        lastBuiltinSlotByDevice.delete(deviceId);
         importedActiveDevices.add(deviceId);
     },
     markHydrated(deviceId: string, modelDigest: string): void {
         bumpChannelGeneration(syncGenerationByDevice, deviceId);
         lastHydratedDigestByDevice.set(deviceId, modelDigest);
         lastIssueKeyByDevice.delete(deviceId);
+        lastBuiltinSlotByDevice.delete(deviceId);
         importedActiveDevices.add(deviceId);
         webLoadedModelDevices.add(deviceId);
         dualLoadedModelDevices.add(deviceId);
@@ -150,6 +169,7 @@ export const grinderNeuralHydration = {
     markIssue(deviceId: string, issueKey: string): void {
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.set(deviceId, issueKey);
+        lastBuiltinSlotByDevice.delete(deviceId);
         importedActiveDevices.add(deviceId);
         dualLoadedModelDevices.add(deviceId);
     },
@@ -206,12 +226,14 @@ export const grinderNeuralHydration = {
                 dualLoadedModelDevices.delete(deviceId);
             }
             if (options?.importedActive) {
+                lastBuiltinSlotByDevice.delete(deviceId);
                 importedActiveDevices.add(deviceId);
             } else {
                 importedActiveDevices.delete(deviceId);
             }
         } else {
             lastHydratedDigestByDevice.set(deviceId, modelDigest);
+            lastBuiltinSlotByDevice.delete(deviceId);
             importedActiveDevices.add(deviceId);
             webLoadedModelDevices.add(deviceId);
             dualLoadedModelDevices.add(deviceId);
@@ -225,6 +247,7 @@ export const grinderNeuralHydration = {
         syncGenerationByDevice.clear();
         lastHydratedDigestByDevice.clear();
         lastIssueKeyByDevice.clear();
+        lastBuiltinSlotByDevice.clear();
         importedActiveDevices.clear();
         webLoadedModelDevices.clear();
         dualLoadedModelDevices.clear();
