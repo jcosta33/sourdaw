@@ -11,6 +11,7 @@ import { trackCommands } from '../../useCases/commands/TrackCommands';
 import { transportCommands } from '../../useCases/commands/TransportCommands';
 import { viewCommands } from '../../useCases/commands/ViewCommands';
 import { discoverCommands } from '../../useCases/discoverCommands';
+import { groupSearchResults } from '../../useCases/groupSearchResults';
 import { type CallableCommandEntry, searchCommandRegistry } from '../../useCases/searchCommandRegistry';
 import { updateRecentCommandIds } from '../../useCases/updateRecentCommandIds';
 
@@ -27,7 +28,7 @@ import { updateRecentCommandIds } from '../../useCases/updateRecentCommandIds';
  */
 
 export type CommandEntry = CallableCommandEntry;
-export { discoverCommands, updateRecentCommandIds };
+export { discoverCommands, groupSearchResults, updateRecentCommandIds };
 
 export const commandRegistry: CallableCommandEntry[] = [
     ...transportCommands,
