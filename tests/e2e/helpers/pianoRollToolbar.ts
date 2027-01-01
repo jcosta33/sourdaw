@@ -2,7 +2,9 @@
  * How a spec reaches the piano roll's tool row. What the row is too narrow for is listed in Options, so the
  * helpers look for a control in the row first and open Options when it is not there.
  */
-import { expect, type Frame, type Locator, type Page } from '@playwright/test';
+import { type Frame, type Locator, type Page } from '@playwright/test';
+
+import { expect } from '../e2eTest';
 
 type Surface = Page | Frame;
 
