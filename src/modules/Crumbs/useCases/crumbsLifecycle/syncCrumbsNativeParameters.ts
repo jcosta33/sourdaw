@@ -15,6 +15,7 @@ export type CrumbsParamSyncState = {
     syncedParams: Map<string, SyncedCrumbsParams>;
     pendingParamSync: Set<string>;
     needsResyncOnAttach: Set<string>;
+    resyncEpoch: Map<string, number>;
 };
 
 export function createCrumbsParamSyncState(): CrumbsParamSyncState {
@@ -22,6 +23,7 @@ export function createCrumbsParamSyncState(): CrumbsParamSyncState {
         syncedParams: new Map<string, SyncedCrumbsParams>(),
         pendingParamSync: new Set<string>(),
         needsResyncOnAttach: new Set<string>(),
+        resyncEpoch: new Map<string, number>(),
     };
 }
 
@@ -29,12 +31,14 @@ export function clearCrumbsParamSyncState(state: CrumbsParamSyncState): void {
     state.syncedParams.clear();
     state.pendingParamSync.clear();
     state.needsResyncOnAttach.clear();
+    state.resyncEpoch.clear();
 }
 
 export function deleteCrumbsParamSyncDevice(state: CrumbsParamSyncState, deviceId: string): void {
     state.syncedParams.delete(deviceId);
     state.pendingParamSync.delete(deviceId);
     state.needsResyncOnAttach.delete(deviceId);
+    state.resyncEpoch.delete(deviceId);
 }
 
 export function readCrumbsDevices(
@@ -98,20 +102,21 @@ export function hasUnsyncedCrumbsParameters(
 
 export async function pushCrumbsNativeParameters(
     deviceId: string,
-    syncedByDevice: Map<string, SyncedCrumbsParams>,
+    paramSync: CrumbsParamSyncState,
     isCurrent: () => boolean
 ): Promise<void> {
     if (!isCurrent()) {
         return;
     }
 
+    const epoch = paramSync.resyncEpoch.get(deviceId) ?? 0;
     const parameterValues = readCrumbsDeviceParameterValues(trackStore.value, deviceId);
     const resolved = resolveCrumbsProjectParameters(parameterValues);
-    const previous = syncedByDevice.get(deviceId);
+    const previous = paramSync.syncedParams.get(deviceId);
     const writes = collectCrumbsParameterWrites(deviceId, resolved, previous);
     if (writes.length === 0) {
         if (!previous) {
-            syncedByDevice.set(deviceId, {});
+            paramSync.syncedParams.set(deviceId, {});
         }
         return;
     }
@@ -119,11 +124,11 @@ export async function pushCrumbsNativeParameters(
     const results = await Promise.allSettled(
         writes.map(([paramId, value]) => setCrumbsParam(deviceId, paramId, value))
     );
-    if (!isCurrent()) {
+    if (!isCurrent() || (paramSync.resyncEpoch.get(deviceId) ?? 0) !== epoch) {
         return;
     }
 
-    const next: SyncedCrumbsParams = { ...syncedByDevice.get(deviceId) };
+    const next: SyncedCrumbsParams = { ...paramSync.syncedParams.get(deviceId) };
     for (const [index, [paramId, value]] of writes.entries()) {
         const result = results[index];
         if (result?.status === 'fulfilled') {
@@ -134,7 +139,7 @@ export async function pushCrumbsNativeParameters(
         logger.warn(`[Crumbs] could not set native parameter "${paramId}" for ${deviceId}: ${String(reason)}`);
     }
 
-    syncedByDevice.set(deviceId, next);
+    paramSync.syncedParams.set(deviceId, next);
 }
 
 export function queueCrumbsParameterSync(
@@ -156,7 +161,7 @@ export function queueCrumbsParameterSync(
         if (!isCurrent() || readCrumbsNativeLifecycle(deviceId) !== 'bound') {
             return;
         }
-        await pushCrumbsNativeParameters(deviceId, paramSync.syncedParams, isCurrent);
+        await pushCrumbsNativeParameters(deviceId, paramSync, isCurrent);
     });
 }
 
@@ -171,6 +176,7 @@ export function subscribeCrumbsAttachmentParamResync(
         const currentAttached = attachedIds ?? new Set<string>();
         for (const deviceId of previouslyAttached) {
             if (!currentAttached.has(deviceId) && isLive(deviceId)) {
+                paramSync.resyncEpoch.set(deviceId, (paramSync.resyncEpoch.get(deviceId) ?? 0) + 1);
                 paramSync.syncedParams.delete(deviceId);
                 paramSync.needsResyncOnAttach.add(deviceId);
             }

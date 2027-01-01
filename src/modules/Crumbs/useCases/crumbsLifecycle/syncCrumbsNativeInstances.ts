@@ -83,13 +83,9 @@ import {
     readCrumbsDevices,
     subscribeCrumbsAttachmentParamResync,
     type CrumbsParamSyncState,
-    type SyncedCrumbsParams,
 } from './syncCrumbsNativeParameters';
 
 import type { CrumbsMode } from '../../models/CrumbsTypes';
-
-/** The project's device type for the Crumbs sampler (`CrumbsDescriptor`). */
-const CRUMBS_DEVICE_TYPE = 'builtin-crumbs';
 
 /**
  * The refusal `create_crumbs` answers for an id it already holds. Not an error
@@ -128,7 +124,7 @@ async function restoreInstancePlayback(
     deviceId: string,
     restoreSample: boolean,
     isCurrent: () => boolean,
-    syncedParams: Map<string, SyncedCrumbsParams>
+    paramSync: CrumbsParamSyncState
 ): Promise<void> {
     const modeWatch = watchPlaybackMode(deviceId);
     let appliedRevision = -1;
@@ -151,7 +147,7 @@ async function restoreInstancePlayback(
             }
         }
         if (isCurrent()) {
-            await pushCrumbsNativeParameters(deviceId, syncedParams, isCurrent);
+            await pushCrumbsNativeParameters(deviceId, paramSync, isCurrent);
         }
         if (isCurrent()) {
             markCrumbsInstanceBound(deviceId);
@@ -234,11 +230,11 @@ type CrumbsInstanceOpening = {
     mayAdoptDuplicate: () => boolean;
     onCreated: () => void;
     onDispatch: () => void;
-    syncedParams: Map<string, SyncedCrumbsParams>;
+    paramSync: CrumbsParamSyncState;
 };
 
 async function openInstance(deviceId: string, opening: CrumbsInstanceOpening): Promise<void> {
-    const { isCurrent, mayAdoptDuplicate, onCreated, onDispatch, syncedParams } = opening;
+    const { isCurrent, mayAdoptDuplicate, onCreated, onDispatch, paramSync } = opening;
     if (!isCurrent()) {
         return;
     }
@@ -274,7 +270,7 @@ async function openInstance(deviceId: string, opening: CrumbsInstanceOpening): P
             // it does not change what a write reaches.
             logger.debug(`[Crumbs] instance ${deviceId} is already bound to the engine`);
             // A surviving instance already owns its sample pool.
-            await restoreInstancePlayback(deviceId, false, isCurrent, syncedParams);
+            await restoreInstancePlayback(deviceId, false, isCurrent, paramSync);
             if (!isCurrent()) {
                 return;
             }
@@ -304,13 +300,13 @@ async function openInstance(deviceId: string, opening: CrumbsInstanceOpening): P
         return;
     }
     if (nativeDefault.isUntouched()) {
-        await pushCrumbsNativeParameters(deviceId, syncedParams, isCurrent);
+        await pushCrumbsNativeParameters(deviceId, paramSync, isCurrent);
         if (isCurrent()) {
             markCrumbsInstanceBound(deviceId);
         }
         return;
     }
-    await restoreInstancePlayback(deviceId, true, isCurrent, syncedParams);
+    await restoreInstancePlayback(deviceId, true, isCurrent, paramSync);
 }
 
 async function closeInstance(
@@ -587,7 +583,7 @@ function hydrateNativeCrumbs(sync: NativeCrumbsSyncState, state: TrackStoreState
                     onDispatch: () => {
                         token.dispatched = true;
                     },
-                    syncedParams: sync.paramSync.syncedParams,
+                    paramSync: sync.paramSync,
                 });
             } finally {
                 finishNativeOpening(
