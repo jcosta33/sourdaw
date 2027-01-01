@@ -45,6 +45,27 @@ function canPrepareNativeTempoLoop(): boolean {
     return !punchRecordingStore.value?.enabled && !readLoopStationNativeLoopBusy();
 }
 
+function reportInitLoadFailure(message: string): void {
+    if (projectLoadFailureStore.value !== null) {
+        return;
+    }
+    const project = projectStore.value;
+    let failedProjectId: string | undefined;
+    if (project?.initialized) {
+        failedProjectId = project.projectId;
+    } else {
+        failedProjectId = getRecentProjects()[0]?.projectId;
+    }
+    const failure: ProjectLoadFailureState = {
+        message,
+        projectName: project?.name ?? 'Untitled Project',
+    };
+    if (failedProjectId) {
+        failure.projectId = failedProjectId;
+    }
+    reportProjectLoadFailure(failure);
+}
+
 export const useAppInitialization = (): void => {
     useEffect(() => syncSoloModePreference(), []);
     useEffect(() => initProjectWorkingViewPersistence(), []);
@@ -117,19 +138,7 @@ export const useAppInitialization = (): void => {
                 logger.error(new Error('App initialization failed', { cause: error }));
                 const message = 'App failed to load — please reload the page.';
                 notifyUser(message, 'error');
-                if (projectLoadFailureStore.value === null) {
-                    const failedProjectId = projectStore.value?.initialized
-                        ? projectStore.value.projectId
-                        : getRecentProjects()[0]?.projectId;
-                    const failure: ProjectLoadFailureState = {
-                        message,
-                        projectName: projectStore.value?.name ?? 'Untitled Project',
-                    };
-                    if (failedProjectId) {
-                        failure.projectId = failedProjectId;
-                    }
-                    reportProjectLoadFailure(failure);
-                }
+                reportInitLoadFailure(message);
             }
         })();
 

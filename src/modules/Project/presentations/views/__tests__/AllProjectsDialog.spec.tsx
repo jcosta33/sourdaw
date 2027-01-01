@@ -382,6 +382,7 @@ describe('AllProjectsDialog', () => {
             expect(offerBackupRecoveryForFailedOpen).toHaveBeenCalledWith({
                 projectId: '33333333-3333-4333-8333-333333333333',
                 projectName: 'Damaged Song',
+                shouldContinue: expect.any(Function),
             })
         );
         expect(onClose).toHaveBeenCalledTimes(1);

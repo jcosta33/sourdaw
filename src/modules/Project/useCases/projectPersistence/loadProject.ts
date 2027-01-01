@@ -99,20 +99,40 @@ async function restoreIncomingAudioGraph(
     }
 }
 
-function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
-    if (!directory && !loadingSet && !projectStore.value?.loading) {
-        return;
+function resolveFailedProjectId(directory: PreparedProjectDirectoryRead | undefined): string | undefined {
+    if (directory?.projectId) {
+        return directory.projectId;
     }
-    const projectId =
-        directory?.projectId ?? (projectStore.value?.initialized ? projectStore.value.projectId : undefined);
+    const project = projectStore.value;
+    if (project?.initialized) {
+        return project.projectId;
+    }
+    return undefined;
+}
+
+function buildPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined): ProjectLoadFailureState {
+    const projectId = resolveFailedProjectId(directory);
+    let projectName = 'Untitled Project';
+    if (directory?.projectName) {
+        projectName = directory.projectName;
+    } else if (projectStore.value?.name) {
+        projectName = projectStore.value.name;
+    }
     const failure: ProjectLoadFailureState = {
         message: 'Your previous session was closed to open this project, and the project failed to open.',
-        projectName: directory?.projectName ?? projectStore.value?.name ?? 'Untitled Project',
+        projectName,
     };
     if (projectId) {
         failure.projectId = projectId;
     }
-    reportProjectLoadFailure(failure);
+    return failure;
+}
+
+function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
+    if (!directory && !loadingSet && !projectStore.value?.loading) {
+        return;
+    }
+    reportProjectLoadFailure(buildPostSwitchFailure(directory));
 }
 
 async function resolveBootDirectory(

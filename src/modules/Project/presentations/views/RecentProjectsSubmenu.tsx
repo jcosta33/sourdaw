@@ -63,6 +63,7 @@ async function openRecentProjectEntry(
     isMounted: () => boolean,
     onEntriesChanged: (entries: RecentProjectEntry[]) => void
 ): Promise<void> {
+    const isStillChosen = pendingProjectReplacements.capture();
     const outcome = await openStoredProject(entry);
     if (outcome === 'not-found') {
         notifyUser(`Could not find "${entry.name}" — removing it from recent projects.`, 'error');
@@ -76,7 +77,6 @@ async function openRecentProjectEntry(
         return;
     }
     if (entry.projectId) {
-        const isStillChosen = pendingProjectReplacements.capture();
         const recovery = await offerBackupRecoveryForFailedOpen({
             projectId: entry.projectId,
             projectName: entry.name,
@@ -90,7 +90,7 @@ async function openRecentProjectEntry(
             return;
         }
     }
-    if (projectLoadFailureStore.value === null) {
+    if (isStillChosen() && projectLoadFailureStore.value === null) {
         notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
     }
 }

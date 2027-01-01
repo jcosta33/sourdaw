@@ -81,17 +81,10 @@ type RunOpenBackupInput = {
     entry: ProjectBackupEntry;
     isCurrent: () => boolean;
     onClose: () => void;
-    onRefresh: () => void;
     onSettled: () => void;
 };
 
-async function runOpenBackupAsCopy({
-    entry,
-    isCurrent,
-    onClose,
-    onRefresh,
-    onSettled,
-}: RunOpenBackupInput): Promise<void> {
+async function runOpenBackupAsCopy({ entry, isCurrent, onClose, onSettled }: RunOpenBackupInput): Promise<void> {
     try {
         const result = await openProjectBackupAsCopy(entry.backupId);
         if (!isCurrent()) {
@@ -316,7 +309,6 @@ export const ProjectBackupsDialog = ({ open, onClose }: ProjectBackupsDialogProp
             entry,
             isCurrent,
             onClose,
-            onRefresh: list.refresh,
             onSettled: () => {
                 if (session === sessionRef.current) {
                     openingRef.current = false;

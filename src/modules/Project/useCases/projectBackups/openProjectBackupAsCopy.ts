@@ -170,6 +170,59 @@ async function executeBackupCopyLoad(input: BackupCopyLoadInput): Promise<OpenPr
     };
 }
 
+type PreparedBackupCopyTarget =
+    | {
+          status: 'ready';
+          copyProjectId: string;
+          copyName: string;
+          copyCreatedAt: number;
+          commitDocument: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['commit'];
+      }
+    | { status: 'aborted' }
+    | { status: 'unverified' };
+
+async function prepareBackupCopyTarget(
+    backupId: string,
+    now: () => number,
+    isStillCurrent: () => boolean
+): Promise<PreparedBackupCopyTarget> {
+    const record = await readProjectBackup(backupId);
+    if (!isStillCurrent()) {
+        return { status: 'aborted' };
+    }
+    if (record === null) {
+        return { status: 'unverified' };
+    }
+
+    const copyProjectId = createProjectId();
+    const copyCreatedAt = await allocateUniqueCopyCreatedAt(now(), record.createdAt, projectStore.value?.createdAt);
+    if (!isStillCurrent()) {
+        return { status: 'aborted' };
+    }
+
+    const copyName = buildCopyName(record.projectName, record.createdAt);
+    const prepared = await prepareBackupCopyDocument(backupId, record.rootBytes, {
+        projectId: copyProjectId,
+        name: copyName,
+        createdAt: copyCreatedAt,
+        updatedAt: copyCreatedAt,
+    });
+    if (!isStillCurrent()) {
+        return { status: 'aborted' };
+    }
+    if (prepared === null) {
+        return { status: 'unverified' };
+    }
+
+    return {
+        status: 'ready',
+        copyProjectId,
+        copyName,
+        copyCreatedAt,
+        commitDocument: prepared.commit,
+    };
+}
+
 /**
  * Open a verified automatic backup as an independent new project copy with a
  * fresh `projectId` and non-colliding `createdAt`, loading audio from browser storage.
@@ -192,48 +245,17 @@ export async function openProjectBackupAsCopy(
     const transaction = runProjectLoadTransaction();
     const isStillCurrent = (): boolean => !transaction.signal.aborted && transaction.canActivate() && isStillChosen();
 
-    const record = await readProjectBackup(backupId);
-    if (!isStillCurrent()) {
+    const target = await prepareBackupCopyTarget(backupId, options?.now ?? Date.now, isStillCurrent);
+    if (target.status !== 'ready') {
         transaction.abandon();
-        return { status: 'aborted' };
-    }
-    if (record === null) {
-        transaction.abandon();
-        return { status: 'unverified' };
-    }
-
-    const copyProjectId = createProjectId();
-    const copyCreatedAt = await allocateUniqueCopyCreatedAt(
-        (options?.now ?? Date.now)(),
-        record.createdAt,
-        projectStore.value?.createdAt
-    );
-    if (!isStillCurrent()) {
-        transaction.abandon();
-        return { status: 'aborted' };
-    }
-
-    const copyName = buildCopyName(record.projectName, record.createdAt);
-    const prepared = await prepareBackupCopyDocument(backupId, record.rootBytes, {
-        projectId: copyProjectId,
-        name: copyName,
-        createdAt: copyCreatedAt,
-        updatedAt: copyCreatedAt,
-    });
-    if (!isStillCurrent()) {
-        transaction.abandon();
-        return { status: 'aborted' };
-    }
-    if (prepared === null) {
-        transaction.abandon();
-        return { status: 'unverified' };
+        return target;
     }
 
     return executeBackupCopyLoad({
-        copyProjectId,
-        copyName,
-        copyCreatedAt,
-        commitDocument: prepared.commit,
+        copyProjectId: target.copyProjectId,
+        copyName: target.copyName,
+        copyCreatedAt: target.copyCreatedAt,
+        commitDocument: target.commitDocument,
         transaction,
         outgoingProject,
         isStillChosen,

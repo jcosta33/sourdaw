@@ -37,6 +37,13 @@ function formatRecoveryNote(backup: RecoveryBackupSummary): string {
     return `Your saved projects were not modified. A verified backup from ${timestamp} (${size}, ${location}) is available.`;
 }
 
+function resolveFailureNote(canRecover: boolean, recoveryBackup: RecoveryBackupSummary | null): string {
+    if (canRecover && recoveryBackup !== null) {
+        return formatRecoveryNote(recoveryBackup);
+    }
+    return 'Your saved projects were not modified. Reload to get back to them.';
+}
+
 // Tab goes round the keys on this surface, which are Reload, any recovery action, and window buttons.
 // Escape is deliberately not wired: the surface has nothing to return to.
 function keepFocusInside(event: ReactKeyboardEvent<HTMLDivElement>): void {
@@ -137,9 +144,7 @@ export const ProjectLoadFailureOverlay = ({
     }, []);
 
     const canRecover = recoveryBackup !== null && onRecoverFromBackup !== undefined;
-    const note = canRecover
-        ? formatRecoveryNote(recoveryBackup)
-        : 'Your saved projects were not modified. Reload to get back to them.';
+    const note = resolveFailureNote(canRecover, recoveryBackup);
 
     return (
         <Stack
