@@ -158,7 +158,7 @@ function buildLiveStripTopologyNode(
         id: trackId,
         kind,
         devices: strip.deviceNodes.map((device) => {
-            const parameterIds = Array.isArray(device.parameterIds) ? [...device.parameterIds] : [];
+            const parameterIds = device.parameterIds ? [...device.parameterIds] : [];
             if (device.externalInstanceId !== undefined) {
                 return {
                     id: device.deviceId,
