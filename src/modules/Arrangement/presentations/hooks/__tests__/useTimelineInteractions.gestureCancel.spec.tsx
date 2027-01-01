@@ -13,10 +13,8 @@ import { useTimelineInteractions } from '../useTimelineInteractions';
  * Gesture-cancellation specs (Escape / window blur / visibility change /
  * pointer leaving the canvas). Real Arrangement stores and real
  * cancelActiveTimelineGesture; geometry (hit testing, snapping, render
- * model), useTimelineFileDrop, removeClipSatelliteData, and other
- * side-effect sinks are mocked. The Escape key path itself (cancel before
- * marquee / clip selection / transport stop) is covered in
- * `handleKeydown.spec.ts`.
+ * model), useTimelineFileDrop, removeClipSatelliteData, and other side-effect
+ * sinks are mocked.
  */
 
 const mocks = vi.hoisted(() => {
@@ -92,7 +90,7 @@ vi.mock('#/modules/WorkspaceShell/stores', async (importOriginal) => ({
         },
     },
 }));
-// One fixture carries both the active tool (workspace) and the
+// One mock value carries both the active tool (workspace) and the
 // automation-visibility field (timeline editing), so each case seeds both.
 vi.mock('../../../stores/timelineEditingStore', () => ({
     timelineEditingStore: {
@@ -128,9 +126,9 @@ vi.mock('#/modules/Automation/useCases', () => ({
     duplicateClipAutomation: mocks.duplicateClipAutomation,
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
-    // Full factory, not importOriginal: the spec never exercises the inline
-    // note paths, and loading the real barrel would drag in MIDI's whole
-    // Project/CrdtDocument graph for two side-effect sinks.
+    // Full factory, not importOriginal: this test never exercises the inline
+    // note paths, and loading the real barrel would drag in its whole project
+    // graph for two side-effect sinks.
     duplicateClipNotes: mocks.duplicateClipNotes,
     getNotesForClip: vi.fn(() => []),
     removeMidiClipData: mocks.removeMidiClipData,
@@ -299,7 +297,6 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         const { result } = renderInteractions();
         beginMoveDrag(result);
 
-        // The preview is live during the drag.
         expect(clipDragPreviewRef.current?.positions.get('c1')?.trackId).toBe('t2');
 
         let cancelled = false;
@@ -311,7 +308,6 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         expect(clipDragPreviewRef.current).toBeNull();
         expect(canvas.style.cursor).toBe('');
 
-        // A later mouse-up (real or synthetic) commits nothing.
         act(() => {
             result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
@@ -459,7 +455,6 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         act(() => {
             result.current.handleMouseMove({ clientX: 200, clientY: 20 } as any);
         });
-        // The trim preview is live during the drag.
         expect(clipDragPreviewRef.current?.positions.get('c1')?.startBeat).toBe(2);
 
         let cancelled = false;
@@ -484,9 +479,9 @@ describe('useTimelineInteractions — gesture cancellation', () => {
             result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
 
-        // The single-clip move commits through the registered moveClip action
-        // (#3641); at this layer the dispatch is mocked, so the commit is
-        // exactly one dispatch and the store stays as the gesture left it.
+        // The single-clip move commits through the registered moveClip action;
+        // at this layer the dispatch is mocked, so the commit is exactly one
+        // dispatch and the store stays as the gesture left it.
         expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(1);
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'moveClip',

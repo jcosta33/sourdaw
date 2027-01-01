@@ -1,6 +1,5 @@
 /**
- * MixerConsole-local view shape of Arrangement's Track/Clip/Device models
- * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * MixerConsole-local view shape of Arrangement's Track/Clip/Device models.
  * These are NOT re-exports.
  *
  * If Arrangement changes its model, structural compatibility will catch

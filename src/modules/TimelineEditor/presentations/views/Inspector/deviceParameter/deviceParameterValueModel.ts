@@ -70,6 +70,15 @@ export function formatDisplayValue(value: number, param: DeviceParameter): strin
     return value.toFixed(Math.min(3, Math.max(0, Math.ceil(-Math.log10(step)))));
 }
 
+export function formatDeviceParameterDisplay(value: number, param: DeviceParameter): { value: string; unit: string } {
+    const isShortAttack =
+        param.id === 'attack' && (param.deviceId === 'faust-1176-compressor' || param.deviceId === 'faust-noise-gate');
+    if (isShortAttack) {
+        return { value: (value * 1000).toFixed(5), unit: 'ms' };
+    }
+    return { value: formatDisplayValue(value, param), unit: param.unit };
+}
+
 export function isDiscreteParameter(param: DeviceParameter): boolean {
     if (param.type === 'bool') {
         return true;

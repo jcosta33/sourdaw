@@ -245,6 +245,57 @@ describe('the render count of a vibe run', () => {
         },
         WHOLE_RUN_TIMEOUT_MS
     );
+
+    it(
+        'identifies the longest whole section that fits the audition share on the batch card',
+        async () => {
+            const kick = DRUM_KIT[0]!;
+            const arrangementEndBeat = 16;
+            const verse = { id: 'verse', name: 'Verse', startBeat: 0, endBeat: 4, color: '#ffffff' };
+            const chorus = {
+                id: 'chorus',
+                name: 'Chorus',
+                startBeat: 4,
+                endBeat: arrangementEndBeat,
+                color: '#ffffff',
+            };
+            openVibeProject([kick], [verse, chorus], arrangementEndBeat);
+
+            const retainRealPair = audioRenderingUseCases.retainAgentAuditionPair;
+            // Split the retention budget so both test sections fit whole but the arrangement does not.
+            const pairsSharing = 800;
+            const retain = vi
+                .spyOn(audioRenderingUseCases, 'retainAgentAuditionPair')
+                .mockImplementation((input) => retainRealPair({ ...input, pairsSharing }));
+            await readExecutedRenders(['warm']);
+
+            expect(retain).toHaveBeenCalledTimes(1);
+            const candidates = retain.mock.calls.flatMap(([input]) => input.candidates);
+            const baselineFrames = candidates.map(({ baseline }) => baseline.buffer.length).sort((a, b) => a - b);
+            expect(baselineFrames).toEqual([6_400, 19_200, 25_600]);
+            expect(candidates.filter((pair) => pair.baseline.contentAddress === pair.preview.contentAddress)).toEqual(
+                []
+            );
+
+            const card = requireOnlyProposedVibeCard();
+            const view = getMeasuredPreviewAuditionView({ confirmationId: card.id });
+            expect(view.targets).toHaveLength(1);
+            expect(view.targets[0]).toMatchObject({
+                targetId: kick.id,
+                targetName: kick.name,
+                available: true,
+                reason: null,
+                excerptSeconds: null,
+                measuredRange: {
+                    sectionId: chorus.id,
+                    sectionName: chorus.name,
+                    startBeat: chorus.startBeat,
+                    endBeat: chorus.endBeat,
+                },
+            });
+        },
+        WHOLE_RUN_TIMEOUT_MS
+    );
 });
 
 describe('a section figure', () => {

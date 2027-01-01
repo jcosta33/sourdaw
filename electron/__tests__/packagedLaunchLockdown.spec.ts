@@ -1,10 +1,10 @@
 /**
  * Real main-process startup lockdown for packaged builds and dev-server URLs.
  *
- * Drives `electron/main.ts` directly with only the Electron runtime and
- * `loadNativeAddon` stubbed at the boundary, so reverting the packaged gate in
- * `main.ts` or `native.ts` fails these assertions rather than passing against a
- * detached helper.
+ * Drives the main process directly with only the Electron runtime and the
+ * native addon loader stubbed at the boundary, so reverting the packaged gate
+ * in the main process or the native addon loader fails these assertions rather
+ * than passing against a detached helper.
  */
 import { join } from 'node:path';
 

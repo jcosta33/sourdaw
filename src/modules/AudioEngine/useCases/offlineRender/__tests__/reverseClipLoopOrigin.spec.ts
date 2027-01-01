@@ -6,15 +6,14 @@ import {
 } from '../projectOfflineAudioClipPlaybacks';
 
 /**
- * #4988, reverse×trim×loop: a reversed buffer is a fresh media basis whose
- * window head is the mirrored visible window (`S − offset − consumed`), and
- * `reverseClip` restamps the loop anchor at the clip's own start — advance
- * zero — so the loop window opens at that head. The fixtures below are the
- * published figures the writer spec pins (`reverseClip.spec.ts`: offset
- * `S − offset − consumed`, anchor restamped to the start); this spec pins the
- * reader half, the projector's region law `audioOffsetBeats − (startBeat −
- * loopOriginBeat)` entering at the advance's phase. Figures are at 60 BPM, so
- * one beat is one second of an 8-beat source.
+ * Reverse × trim × loop: a reversed buffer is a fresh media basis whose window
+ * head is the mirrored visible window (`S − offset − consumed`), and
+ * `reverseClip` restamps the loop anchor at the clip's own start — advance zero
+ * — so the loop window opens at that head. The fixtures below are the published
+ * writer figures (offset `S − offset − consumed`, anchor restamped to the
+ * start); this test pins the reader half, the projector's region law
+ * `audioOffsetBeats − (startBeat − loopOriginBeat)` entering at the advance's
+ * phase. Figures are at 60 BPM, so one beat is one second of an 8-beat source.
  */
 
 function reversedClip(startBeat: number, endBeat: number, audioOffsetBeats: number, loopOriginBeat?: number) {
@@ -50,11 +49,11 @@ function project(clip: OfflineProjectableAudioClip) {
 
 describe('a reversed looped clip read through the offline projector', () => {
     it('reads the mirrored window from its head, without a wrap seam, after a trimmed reverse', () => {
-        // The reviewer probe's shape (#5198): an 8-beat buffer, looped clip L=4
-        // trimmed by one beat — start 1, offset 1, anchor 0 pre-reverse; the
-        // writer published offset 3 (the mirrored window [3,7)) with the anchor
-        // restamped to 1. Carrying the anchor instead derives region [2,6)
-        // entering at 1 and wraps mid-pass, as the defect fixture below shows.
+        // An 8-beat buffer, looped clip L=4 trimmed by one beat — start 1,
+        // offset 1, anchor 0 pre-reverse. The writer published offset 3 (the
+        // mirrored window [3,7)) with the anchor restamped to 1. Carrying the
+        // anchor instead derives region [2,6) entering at 1 and wraps mid-pass,
+        // as the defect fixture below shows.
         const playbacks = project(reversedClip(1, 5, 3, 1));
 
         // Advance zero: the whole 4-beat pass reads one contiguous span — the
@@ -84,9 +83,8 @@ describe('a reversed looped clip read through the offline projector', () => {
     });
 
     it('the carried anchor the writer no longer writes is what wraps the pass mid-window', () => {
-        // The defect, kept as the baseline the fixed figures must not revert
-        // to: the pre-reverse anchor 0 carried across the basis change derives
-        // advance 1 and splits the pass at the wrap.
+        // The defect baseline: the pre-reverse anchor 0 carried across the basis
+        // change derives advance 1 and splits the pass at the wrap.
         const playbacks = project(reversedClip(1, 5, 3, 0));
 
         expect(playbacks.length).toBeGreaterThan(1);

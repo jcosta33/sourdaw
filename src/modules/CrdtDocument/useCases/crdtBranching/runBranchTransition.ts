@@ -33,6 +33,8 @@ export type RunBranchTransitionInput<TResult> = {
     affectedDocIds: DocId[];
     apply: () => { nextState?: BranchStoreState; result: TResult };
     persistenceOperation: () => Promise<void>;
+    /** The transition replaces the root with continuity copy content, as a fork does. */
+    preservesLivePlayback?: boolean;
     previousState: BranchStoreState;
     /**
      * Supplied by a transition whose rollback moves the root across lineages.
@@ -50,7 +52,11 @@ function createDocumentSnapshot(id: DocId): DocumentSnapshot {
     return { id, doc: doc ? cloneDoc(doc) : null };
 }
 
-function restoreDocumentSnapshot({ id, doc }: DocumentSnapshot, capturedRootIdentity: number): void {
+function restoreDocumentSnapshot(
+    { id, doc }: DocumentSnapshot,
+    capturedRootIdentity: number,
+    preservesLivePlayback: boolean
+): void {
     if (!doc) {
         automergeRepository.removeDoc(id);
         return;
@@ -63,7 +69,11 @@ function restoreDocumentSnapshot({ id, doc }: DocumentSnapshot, capturedRootIden
             automergeRepository.replaceRootContentPreservingIdentity(cloneDoc(doc));
             return;
         }
-        automergeRepository.replaceDoc(id, cloneDoc(doc));
+        if (preservesLivePlayback && id === automergeRepository.getRootId()) {
+            automergeRepository.replaceRootPreservingLivePlayback(cloneDoc(doc));
+        } else {
+            automergeRepository.replaceDoc(id, cloneDoc(doc));
+        }
         return;
     }
     automergeRepository.insertDoc(id, cloneDoc(doc));
@@ -98,12 +108,14 @@ async function reloadRecoveredBranch({
     capturedReplacement,
     capturedPersistenceContext,
     capturedPreTransitionRoot,
+    preservesLivePlayback,
 }: {
     previousState: BranchStoreState;
     committedRevision: number | null;
     capturedReplacement: number;
     capturedPersistenceContext: RollbackPersistenceContext;
     capturedPreTransitionRoot: Doc<unknown> | null;
+    preservesLivePlayback: boolean;
 }): Promise<BranchStoreState> {
     const capturedRootOwnerId = capturedPersistenceContext.rootOwnerId;
     const capturedRootBranchName = previousState.branches.find(
@@ -117,6 +129,7 @@ async function reloadRecoveredBranch({
             doc: capturedPreTransitionRoot,
             pendingRelabelFrom: capturedPersistenceContext.pendingRelabelFrom,
             existingDetachedTarget: capturedPersistenceContext.detachedTarget,
+            preservesLivePlayback,
         };
     }
 
@@ -128,6 +141,7 @@ async function reloadRecoveredBranch({
         const loading = loadCrdtProject({
             rollbackRootOwnerId: committedRevision !== null ? capturedRootOwnerId : undefined,
             rollbackLocalRoot,
+            preservesLivePlayback,
         });
         rollbackGeneration = currentPersistenceGeneration();
         const loaded = await loading;
@@ -193,6 +207,7 @@ async function recoverFailedTransition({
     capturedReplacement,
     capturedPersistenceContext,
     stopTransportBeforeRollback,
+    preservesLivePlayback,
 }: {
     previousState: BranchStoreState;
     displacedDurableState: BranchStoreState;
@@ -203,6 +218,7 @@ async function recoverFailedTransition({
     committedRevision: number | null;
     capturedReplacement: number;
     stopTransportBeforeRollback?: () => Promise<void>;
+    preservesLivePlayback: boolean;
 }): Promise<void> {
     if (wasProjectReplaced(capturedReplacement)) {
         return;
@@ -218,7 +234,7 @@ async function recoverFailedTransition({
     }
 
     for (const snapshot of snapshots) {
-        restoreDocumentSnapshot(snapshot, capturedRootIdentity);
+        restoreDocumentSnapshot(snapshot, capturedRootIdentity, preservesLivePlayback);
     }
 
     // The reload attributes the stored root against this list, so a commit that
@@ -232,6 +248,7 @@ async function recoverFailedTransition({
         capturedReplacement,
         capturedPersistenceContext,
         capturedPreTransitionRoot,
+        preservesLivePlayback,
     });
 
     if (committedRevision !== null) {
@@ -254,6 +271,7 @@ export async function runBranchTransition<TResult>({
     affectedDocIds,
     apply,
     persistenceOperation,
+    preservesLivePlayback = false,
     previousState,
     stopTransportBeforeRollback,
     transitionOwnerId,
@@ -320,6 +338,7 @@ export async function runBranchTransition<TResult>({
             capturedReplacement,
             capturedPersistenceContext,
             stopTransportBeforeRollback,
+            preservesLivePlayback,
         });
         throw error;
     } finally {

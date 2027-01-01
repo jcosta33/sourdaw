@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef } from 'react';
 
 import {
     collectAudioDeadlineEvidence,
+    describeOutputLatency,
     getEngineDiagnostics,
     getEngineHealth,
     getEngineState,
@@ -77,25 +78,19 @@ type DescribeDropoutsInput = {
 /**
  * The engine's two dropout signals, rendered into the engine-status tooltip.
  *
- * Both were computed and thrown away before this: `getEngineDiagnostics()` has
- * sampled `AudioContext.playbackStats` on every tick since it was written and
- * the tooltip only ever read `.graph`, and `getHealth()` had no production
- * reader at all. A dropout counter nobody can see is worth about as much as no
- * counter, so the pair is surfaced here.
- *
  * They count different things and must not be added together:
  *
  * - **Missed render deadlines** come from `AudioContext.playbackStats`. The
  *   output sink asked for frames the render thread had not produced, whatever
  *   the cause — DSP overrun, GC pause, a stalled worker. This is the broad
- *   signal, and `scripts/measureRenderDeadline.ts` is the harness that proves
- *   it actually fires. It reads `unavailable` in fallback mode, where there is
- *   no live `AudioContext` to sample.
- * - **Engine-detected dropouts** come from the worklet-side counters in
- *   `engine/dropoutCounter.ts`. Narrow by construction: today the only detector
- *   is Grand Boule's ring-buffer starvation, and it needs `SharedArrayBuffer`
- *   (so cross-origin isolation) to report anything at all. Non-zero is always a
- *   real problem; zero is not a clean bill of health.
+ *   signal, and a measurement harness proves it actually fires. It reads
+ *   `unavailable` in fallback mode, where there is no live `AudioContext` to
+ *   sample.
+ * - **Engine-detected dropouts** come from the worklet-side counters. Narrow by
+ *   construction: today the only detector is Grand Boule's ring-buffer
+ *   starvation, and it needs `SharedArrayBuffer` (so cross-origin isolation) to
+ *   report anything at all. Non-zero is always a real problem; zero is not a
+ *   clean bill of health.
  */
 function describeDropouts({ playback, health }: DescribeDropoutsInput): string {
     if (!playback) {
@@ -146,83 +141,14 @@ function describeDeadlineCoverage(evidence: DeadlineEvidence): string {
     return `${summary}, uncovered: ${uncovered.map(({ label }) => label).join(', ')}`;
 }
 
-type DescribeOutputLatencyInput = {
-    native: ReturnType<typeof readNativeOutputLatency>;
-    nativeStatus: ReturnType<typeof readNativeEngineStatus>;
-    engineInfo: ReturnType<typeof getEngineState>;
-};
-
-type OutputLatencyDescription = {
-    /** Milliseconds, or `null` when the audible engine has published no figure. */
-    outputLatencyMs: number | null;
-    title: string;
-};
-
-/**
- * The output-latency tooltip's fixed shape: a total, split into the buffer
- * term (labeled per carrier — the native engine's own buffer, or Web Audio's
- * context) and the device term, with the standing caveat that this path
- * excludes plug-in delay compensation.
- */
-function outputLatencyTitle(bufferLabel: string, bufferMs: number, deviceMs: number): string {
-    const totalMs = bufferMs + deviceMs;
-    return (
-        `Output latency ${totalMs.toFixed(1)} ms` +
-        ` = ${bufferLabel} ${bufferMs.toFixed(1)} ms` +
-        ` + device ${deviceMs.toFixed(1)} ms.` +
-        ' Hardware output path only — excludes plug-in delay compensation.'
-    );
-}
-
-/**
- * The output-latency readout and its tooltip breakdown.
- *
- * The readout follows the audible carrier. When Web Audio carries the
- * monitor, its `baseLatency + outputLatency` sum is the delay the listener
- * hears, so it is the readout. When the native session carries the monitor,
- * Web Audio's context figures describe a path nobody is on: they are real
- * numbers about the wrong engine, and showing them while the native figure
- * has not landed would substitute a healthy context's latency for the
- * native engine's absent one — so the readout says n/a instead (#3706).
- */
-function describeOutputLatency({
-    native,
-    nativeStatus,
-    engineInfo,
-}: DescribeOutputLatencyInput): OutputLatencyDescription {
-    if (nativeStatus.audibleCarrier) {
-        if (native) {
-            const contextMs = native.contextSeconds * 1000;
-            const deviceMs = native.deviceSeconds * 1000;
-            return {
-                outputLatencyMs: contextMs + deviceMs,
-                title: outputLatencyTitle('native engine buffer', contextMs, deviceMs),
-            };
-        }
-        return {
-            outputLatencyMs: null,
-            title:
-                'Native engine is the audible output; its output latency has not been published.' +
-                ' Web Audio figures would describe a path nobody hears.',
-        };
-    }
-    const baseLatencyMs = engineInfo.baseLatency * 1000;
-    const deviceLatencyMs = engineInfo.outputLatency * 1000;
-    return {
-        outputLatencyMs: baseLatencyMs + deviceLatencyMs,
-        title: outputLatencyTitle('context', baseLatencyMs, deviceLatencyMs),
-    };
-}
-
 /**
  * Drives StatusBar CPU / memory / latency / level meters at animation-frame rate
  * via direct DOM mutations (bypassing React renders for performance).
  */
 export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
     const lastFrameRef = useRef(0);
-    // §162.x — ring buffer for CPU samples. 30-entry Array.shift() on
-    // every status-bar tick was O(n); fixed-size Float32Array + head
-    // index gives O(1) push.
+    // Ring buffer for CPU samples. A 30-entry Array.shift() on every status-bar
+    // tick was O(n); fixed-size Float32Array + head index gives O(1) push.
     const CPU_SAMPLE_WINDOW = 30;
     const cpuSamplesRef = useRef<Float32Array>(new Float32Array(CPU_SAMPLE_WINDOW));
     const cpuHeadRef = useRef(0);
@@ -269,13 +195,12 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
                 // The native engine publishes stream errors into a bounded ring
                 // that only this command drains. Two callers share that drain
                 // while a native session stands — this tick and the live
-                // session's liveness watch (`watchNativeEngineLiveness.ts`) —
-                // both through this same use case and into the one store it
-                // publishes to, so neither loses events to the other. Without
-                // at least one of them running, the ring fills once and every
-                // later report is dropped at the push. Fire-and-forget:
-                // the tick is synchronous and the payload is read from the
-                // store.
+                // session's liveness watch — both through this same use case
+                // and into the one store it publishes to, so neither loses
+                // events to the other. Without at least one of them running,
+                // the ring fills once and every later report is dropped at the
+                // push. Fire-and-forget: the tick is synchronous and the
+                // payload is read from the store.
                 void refreshEngineRtDiagnostics();
                 const diagnostics = getEngineDiagnostics();
                 const health = getEngineHealth();
@@ -301,7 +226,6 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
                 lastDiagnosticsAtRef.current = now;
             }
 
-            // ── Main-thread load estimate ───────────────────────────────
             // A busyness estimate for the main thread, from two observables.
             // It is not CPU utilization and says nothing about the audio
             // thread; the engine dot owns audio health.
@@ -321,9 +245,9 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
             //   60 Hz budget: the smallest recent inter-tick interval
             //   approximates the refresh interval, so time above it is jank
             //   whether the display runs at 30, 60, or 120 Hz. A fixed budget
-            //   here classified a normally paced 30 Hz display as fully
-            //   loaded, and the old fixed 50 ms idle budget read an
-            //   almost-idle 60 Hz UI as ~70% loaded purely from cadence.
+            //   here would classify a normally paced 30 Hz display as fully
+            //   loaded, and a fixed 50 ms idle budget would read an almost-idle
+            //   60 Hz UI as ~70% loaded purely from cadence.
             const deltas = frameDeltasRef.current;
             deltas[frameDeltasHeadRef.current] = frameDelta;
             frameDeltasHeadRef.current = (frameDeltasHeadRef.current + 1) % FRAME_CADENCE_WINDOW;
@@ -342,7 +266,7 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
             const overrunLoad = cadenceMs > 0 ? Math.min(100, (frameOverrunMs / cadenceMs) * 100) : 0;
 
             const deadline = idleDeadlineRef.current;
-            idleDeadlineRef.current = -1; // consumed
+            idleDeadlineRef.current = -1;
             let idleLoad = 0;
             if (deadline >= 0) {
                 hasSeenIdleSampleRef.current = true;
@@ -369,15 +293,13 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
             writeCpuMeter(refs.cpuBar.current, refs.cpuText.current, cpuPct);
             cpuAlertRef.current(refs.cpuAlert.current, cpuPct, now);
 
-            // ── Memory ──────────────────────────────────────────────────
             writeMemory(refs.memContainer.current, refs.memText.current);
 
-            // ── Sample rate ─────────────────────────────────────────────
             // The rate readout names its source. While the native session is
             // the audible carrier, the Web Audio context's rate describes the
             // engine nobody hears — the native output stream's own opened rate
             // is the honest figure, and until the diagnostics publish one the
-            // readout says n/a rather than borrowing the context's (#3706).
+            // readout says n/a rather than borrowing the context's.
             const nativeStatus = readNativeEngineStatus();
             const rateTitle = nativeStatus.audibleCarrier
                 ? 'Native engine output stream rate'
@@ -389,9 +311,8 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
             }
             writeReadout([refs.sampleRate.current, refs.cardSampleRate.current], rateText, rateTitle);
 
-            // ── Output latency ──────────────────────────────────────────
             // Web Audio splits the output path into two *disjoint, successive*
-            // segments, and this readout used to show only the first:
+            // segments, and this readout must show both:
             //
             //   baseLatency   — "the number of seconds of processing latency
             //                   incurred by the AudioContext passing the audio
@@ -415,8 +336,7 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
             // it is a different quantity, is not shown here, and adding it would
             // double-count delay this figure already covers downstream.
             //
-            // The native session can become the audible carrier (see the
-            // carrier law docs on `nativeLiveGraphSessionState.ts`), and once it
+            // The native session can become the audible carrier, and once it
             // does, Web Audio's own context and device figures describe a path
             // nobody is hearing — `describeOutputLatency` reads whichever side
             // is actually carrying the monitor.

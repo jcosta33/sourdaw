@@ -175,6 +175,18 @@ export type NativeOfflineRenderInput = Readonly<{
     /** Every strip this render builds, in project order. */
     renderableTracks: readonly Track[];
     /**
+     * Tracks MIDI route resolution reads. Subgraph renders with MIDI-only sources
+     * pass the full set here so their notes still reach the audio strips this
+     * render builds. Absent, the renderable tracks answer.
+     */
+    midiProgrammeTracks?: readonly Track[];
+    /**
+     * Whether a muted routed source withholds its MIDI. Freeze and bounce
+     * subgraphs pass false to match their force-unmuted audio; Mixdown keeps
+     * the default, honoring mute.
+     */
+    honorMuted?: boolean;
+    /**
      * Full project track list (including disabled tracks), used to resolve
      * disabled output sinks without falling back to `master`.
      */
@@ -362,8 +374,10 @@ export async function renderOfflineWithNativeEngine(
         }
         const commands = projectNativeOfflineMidiCommands({
             track,
+            stripTracks: input.midiProgrammeTracks ?? renderableTracks,
             hostedRuntime,
             source,
+            honorMuted: input.honorMuted,
             regionEndSeconds,
             durationSeconds,
             compensationDelaySeconds: compensationDelay,
@@ -461,8 +475,8 @@ export async function renderOfflineWithNativeEngine(
             if (clip.muted || clip.endBeat <= regionStartBeat) {
                 continue;
             }
-            if (clip.type === 'midi' && voicedByInstrument) {
-                // Voiced through `schedule-midi` above.
+            if (clip.type === 'midi' && (voicedByInstrument || Boolean(track.midiOutputTrackId))) {
+                // Voiced through `schedule-midi` above, or on the routed destination track.
                 continue;
             }
             if (clip.type !== 'audio') {

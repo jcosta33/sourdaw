@@ -265,6 +265,8 @@ describe('renderOfflineWithNativeEngine — routing', () => {
 
         expect(busStrip?.state.soloGated).toBe(true);
         expect(sourceStrip?.state.soloGated).toBe(false);
+        expect(busStrip?.state.soloGateAuthoritative).toBe(true);
+        expect(sourceStrip?.state.soloGateAuthoritative).toBe(true);
     });
 
     it('creates a silent sink strip for a disabled bus target instead of falling back to master', async () => {

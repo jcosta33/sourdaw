@@ -140,7 +140,6 @@ const KNOWN_RULE_PARAMETERS: Readonly<Record<string, Readonly<Record<string, (va
 };
 
 // GitHub's repository-rule parameter schemas distinguish these required fields from optional controls.
-// https://github.com/github/rest-api-description/blob/main/descriptions/api.github.com/api.github.com.json
 const REQUIRED_RULE_PARAMETERS: Readonly<Record<string, readonly string[]>> = {
     update: ['update_allows_fetch_and_merge'],
     pull_request: [

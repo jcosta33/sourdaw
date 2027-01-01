@@ -13,8 +13,7 @@ let registeredProjection: CvGateProjection | null = null;
 
 /**
  * Project may not import CvGate, which owns the CV/gate outputs, so the
- * composition root (`#/app/registerSupportingServicePorts`) fills this once at
- * boot, before anything can save a project.
+ * composition root fills this once at boot, before anything can save a project.
  */
 export const cvGateProjection = {
     /**

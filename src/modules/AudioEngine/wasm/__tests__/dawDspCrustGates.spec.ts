@@ -2,10 +2,10 @@
  * Crust's three engine gates, measured against the engine that answers them.
  *
  * `CrustEngine` carries three boolean parameters that no descriptor declared:
- * `attack_auto` and `release_auto` (`crust/engine.rs`, `apply_envelope`) pick
- * between the algorithm profile's time constants and the panel's own Attack and
- * Release values, and `sat_enabled` (`crust/saturator.rs`, `is_idle`) is the
- * first branch of the saturation stage. All three default to a state that
+ * `attack_auto` and `release_auto` (`apply_envelope`) pick between the
+ * algorithm profile's time constants and the panel's own Attack and Release
+ * values, and `sat_enabled` (`is_idle`) is the first branch of the saturation
+ * stage. All three default to a state that
  * *ignores* a declared control: attack and release auto default on, so
  * `crust/attack` and `crust/release` — both declared, both automatable — reach
  * the engine and are then discarded; saturation defaults off, so `crust/satDrive`
@@ -43,16 +43,16 @@ const wasm = initSync({ module: new WebAssembly.Module(wasmBytes) });
 /**
  * Render the probe programme with a patch expressed in **descriptor** ids, each
  * value passed through the delivery law the app applies before the write leaves
- * for the DSP. So a value this file renders is a value the product can actually
- * deliver, not one only this file can construct.
+ * for the DSP. So a rendered value is a value the product can actually deliver,
+ * not one only the test can construct.
  */
 function render(patch: Record<string, number>): Float32Array {
     const crust = new CrustInstance(SAMPLE_RATE);
     try {
         for (const [paramId, value] of Object.entries(patch)) {
             // `CRUST_DSP_PARAM_NAMES` is the table both hosts address the
-            // limiter through, so a patch this file renders is spelled the way
-            // the worklet and the native body spell it.
+            // limiter through, so a rendered patch is spelled the way the
+            // worklet and the native body spell it.
             const engineName = CRUST_DSP_PARAM_NAMES[paramId];
             if (!engineName) {
                 throw new Error(`no engine name for crust/${paramId}`);
@@ -173,8 +173,7 @@ describe('checked-in Crust WASM gates', () => {
     it('defaults each gate to the value the engine already holds', () => {
         // `addDevice` seeds `parameterValues` from these defaults and pushes
         // every one to the engine, so a default that disagreed with
-        // `CrustEngine::new` would change how an existing project sounds the
-        // moment the declaration landed.
+        // `CrustEngine::new` would change how an existing project sounds.
         const engineDefaults: Record<string, number> = { attackAuto: 1, releaseAuto: 1, satEnabled: 0 };
 
         for (const { gateId } of GATES) {

@@ -15,10 +15,10 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
     AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
-    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
-    HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
-    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
-    Vst3LiveAudioPortId,
+    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterOrigin,
+    HostParameterUpdate, HostTransport, HostedDetectorBinding, HostedPluginRuntime,
+    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessingGate, ServiceChange,
+    SharedEditorWindow, Vst3LiveAudioPortId,
 };
 use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
 use std::ffi::c_void;
@@ -52,6 +52,24 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// Claim the pending callback while the owner admits the visit. Invoke the
+    /// returned call on the host UI thread under exclusive wrapper access.
+    #[must_use]
+    pub fn claim_main_thread_callback(&mut self) -> Option<impl FnOnce() + '_> {
+        match self {
+            Self::Clap(plugin) => plugin.claim_main_thread_callback(),
+            Self::Vst3(_) => None,
+        }
+    }
+
+    /// Class ID declared by the loaded CLAP instance, when verifiable.
+    pub fn clap_descriptor_id(&self) -> Option<&str> {
+        match self {
+            Self::Clap(plugin) => plugin.descriptor_id(),
+            Self::Vst3(_) => None,
+        }
+    }
+
     /// Whether a successful state restore can establish a hosted reload receipt.
     pub fn supports_hosted_reload_state_restore(&self) -> bool {
         match self {
@@ -242,6 +260,10 @@ impl HostedPluginRuntime for HostedRuntime {
         delegate!(self, backend => backend.is_activated())
     }
 
+    fn accepts_live_parameter_touch(&self) -> bool {
+        delegate!(self, backend => backend.accepts_live_parameter_touch())
+    }
+
     fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
         delegate!(self, backend => backend.audio_ports())
     }
@@ -256,6 +278,14 @@ impl HostedPluginRuntime for HostedRuntime {
 
     fn set_transport(&mut self, transport: HostTransport) {
         delegate!(self, backend => backend.set_transport(transport))
+    }
+
+    fn set_parameter_update_origins(&mut self, origins: &[HostParameterOrigin]) {
+        delegate!(self, backend => backend.set_parameter_update_origins(origins))
+    }
+
+    fn acquire_parameter_on_audio_thread(&mut self, param_id: u32) -> bool {
+        delegate!(self, backend => backend.acquire_parameter_on_audio_thread(param_id))
     }
 
     fn process_with_parameter_updates(
@@ -360,6 +390,10 @@ impl HostedPluginRuntime for HostedRuntime {
 
     /// CLAP-only today: VST3 has no `request_callback`, so its backend keeps
     /// the trait's empty default and this arm never finds anything pending.
+    fn has_pending_main_thread_callback(&self) -> bool {
+        delegate!(self, backend => backend.has_pending_main_thread_callback())
+    }
+
     fn service_main_thread_callback(&mut self) {
         delegate!(self, backend => backend.service_main_thread_callback())
     }

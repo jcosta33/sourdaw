@@ -1,13 +1,7 @@
 #!/usr/bin/env node
 /**
- * download-levain-samples.mjs
- *
  * Downloads VSCO-2-CE orchestral samples from GitHub (CC0 — public domain)
- * and generates manifest.json files for the Levain plugin.
- *
- * Usage:
- *   node scripts/download-levain-samples.ts --print-asset-policy
- *   SOURDAW_ALLOW_PUBLIC_SAMPLE_DOWNLOAD=1 node scripts/download-levain-samples.ts
+ * and generates manifests for the Levain plugin.
  *
  * Source: https://github.com/sgossner/VSCO-2-CE
  * License: CC0 (public domain — no attribution required)
@@ -48,12 +42,9 @@ function shouldContinueWithPublicSampleDownload(): boolean {
     return false;
 }
 
-// ─── Note name → MIDI number ───────────────────────────────────────────────
-
 const NOTE_NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 function noteNameToMidi(name: string) {
-    // e.g. "A3", "C4", "Eb4", "F#5"
     const m = name.match(/^([A-G])(b|#?)(\d+)$/);
     if (!m) {
         return null;
@@ -77,27 +68,23 @@ function noteNameToMidi(name: string) {
     return (octave + 1) * 12 + semitone;
 }
 
-// ─── Parse VSCO-2-CE filename into note + velocity layer + round robin ────
-
 function parseVscoFilename(filename: string) {
     const base = filename.replace('.wav', '');
     const parts = base.split('_');
 
-    // Extract round-robin position (last part if _rr{n})
     let rrPos = 0;
     const rrLen = 1;
     const lastPart = parts[parts.length - 1];
     if (lastPart && lastPart.match(/^rr(\d+)$/i)) {
-        rrPos = parseInt(lastPart.replace(/^rr/i, ''), 10) - 1; // 0-indexed
+        rrPos = parseInt(lastPart.replace(/^rr/i, ''), 10) - 1;
         parts.pop();
     }
 
-    // Extract velocity layer (last remaining part if _v{n} or _p/_f/_mf etc.)
     const velPart = parts[parts.length - 1];
     let velIndex = 0;
     let dynamic;
     if (velPart && velPart.match(/^v(\d+)$/i)) {
-        velIndex = parseInt(velPart.replace(/^v/i, ''), 10) - 1; // 0-indexed
+        velIndex = parseInt(velPart.replace(/^v/i, ''), 10) - 1;
         dynamic = `v${velIndex + 1}`;
         parts.pop();
     } else if (velPart && ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'].includes(velPart)) {
@@ -107,7 +94,6 @@ function parseVscoFilename(filename: string) {
         dynamic = 'v1';
     }
 
-    // Note is now the last remaining part
     const notePart = parts[parts.length - 1];
     if (!notePart) {
         return null;
@@ -121,12 +107,9 @@ function parseVscoFilename(filename: string) {
     return { noteName: notePart, midi, dynamic, rrPos, rrLen, velIndex };
 }
 
-// ─── Dynamic → velocity range ─────────────────────────────────────────────
-
 const DYNAMIC_ORDER = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8'];
 
 function dynamicsToVelLayers(dynamics: string[]) {
-    // Sort by dynamic order
     const sorted = [...dynamics].sort((a, b) => DYNAMIC_ORDER.indexOf(a) - DYNAMIC_ORDER.indexOf(b));
     const count = sorted.length;
     return sorted.map((d, i) => ({
@@ -135,8 +118,6 @@ function dynamicsToVelLayers(dynamics: string[]) {
         hiVel: Math.round(((i + 1) / count) * 127) - (i < count - 1 ? 1 : 0),
     }));
 }
-
-// ─── Build key ranges from a sorted list of MIDI root notes ──────────────
 
 function buildKeyRanges(sortedMidis: number[], instrumentRange: [number, number]) {
     const [rangeMin, rangeMax] = instrumentRange;
@@ -148,8 +129,6 @@ function buildKeyRanges(sortedMidis: number[], instrumentRange: [number, number]
         return { midi, loKey, hiKey };
     });
 }
-
-// ─── Fetch file list from GitHub API ──────────────────────────────────────
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -186,12 +165,10 @@ async function listGitHubDir(path: string) {
     return entries;
 }
 
-// ─── Download a single WAV file ───────────────────────────────────────────
-
 async function downloadFile(remotePath: string, localPath: string) {
     if (existsSync(localPath)) {
         return false;
-    } // skip if already downloaded
+    }
     // Properly encode each path segment (handles spaces, # etc.)
     const encodedPath = remotePath.split('/').map(encodeURIComponent).join('/');
     const url = `${BASE_URL}/${encodedPath}`;
@@ -203,8 +180,6 @@ async function downloadFile(remotePath: string, localPath: string) {
     await writeFile(localPath, buf);
     return true;
 }
-
-// ─── Build a manifest for one articulation set ────────────────────────────
 
 function buildManifest(
     instrumentId: string,
@@ -220,14 +195,6 @@ function buildManifest(
     };
 }
 
-// ─── Instrument definitions ───────────────────────────────────────────────
-
-/**
- * Each instrument entry:
- *   id           - our instrumentId
- *   keyRange     - [loMidi, hiMidi]
- *   articulations - array of { type, id, vscoPath, loopMode }
- */
 const INSTRUMENTS: {
     id: string;
     keyRange: [number, number];
@@ -361,8 +328,6 @@ const INSTRUMENTS: {
     },
 ];
 
-// ─── Process one instrument articulation directory ────────────────────────
-
 async function processArticulation(
     vscoPath: string,
     artType: string,
@@ -386,7 +351,6 @@ async function processArticulation(
         return null;
     }
 
-    // Parse all filenames to note + dynamic
     const parsed = [];
     for (const f of wavFiles) {
         const info = parseVscoFilename(f.name);
@@ -400,7 +364,6 @@ async function processArticulation(
         return null;
     }
 
-    // Group by note midi, then by dynamic, keeping all RR positions
     const byNote = new Map<number, typeof parsed>();
     for (const p of parsed) {
         const samples = byNote.get(p.midi) ?? [];
@@ -408,15 +371,12 @@ async function processArticulation(
         byNote.set(p.midi, samples);
     }
 
-    // Get unique dynamics in this articulation
     const allDynamics = [...new Set(parsed.map((p) => p.dynamic))];
     const velLayers = dynamicsToVelLayers(allDynamics);
 
-    // Build sorted note list and key ranges
     const sortedMidis = [...byNote.keys()].sort((a, b) => a - b);
     const keyRanges = buildKeyRanges(sortedMidis, instrumentRange);
 
-    // Download files and build zone list
     const zones = [];
     let downloadCount = 0;
     let skipCount = 0;
@@ -425,7 +385,6 @@ async function processArticulation(
         const noteSamples = byNote.get(midi) || [];
 
         for (const velLayer of velLayers) {
-            // Get all RR positions for this note+dynamic
             const rrSamples = noteSamples
                 .filter((s) => s.dynamic === velLayer.dynamic)
                 .sort((a, b) => a.rrPos - b.rrPos);
@@ -475,8 +434,6 @@ async function processArticulation(
 
     return { type: artType, id: artId, zones };
 }
-
-// ─── Main ─────────────────────────────────────────────────────────────────
 
 async function main() {
     if (!shouldContinueWithPublicSampleDownload()) {

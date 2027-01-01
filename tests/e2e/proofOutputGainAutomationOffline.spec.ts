@@ -1,5 +1,12 @@
+import { readFile } from 'node:fs/promises';
+
+import { type Page } from '@playwright/test';
+
+import { readWav } from '../../scripts/listening/readWav';
+
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { installFilePickerCapture } from './exportFilePickerCapture';
 
 test('public Web Audio mixdown binds a Master Proof Output Gain lane to the exported PCM', async ({
     page,
@@ -277,4 +284,167 @@ test('public Web Audio mixdown binds a Master Proof Output Gain lane to the expo
     expect(measured.staticLateLevelDifferenceDb).toBeLessThan(0.25);
     expect(measured.overridesStaticEarlyPeakDifference).toBeLessThanOrEqual(1e-6);
     expect(measured.overridesStaticLateRms).toBeCloseTo(measured.staticLateRms, 2);
+});
+
+async function exportContinuousGainWav(page: Page, path: string) {
+    const capture = await installFilePickerCapture(page, path);
+    try {
+        await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
+        const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
+        await dialog.getByRole('radio', { name: 'Stereo', exact: true }).check();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
+        await dialog.getByLabel('Auto-detect').setChecked(false);
+        await dialog.getByLabel('Tail seconds').fill('0');
+        await dialog.getByRole('button', { name: 'Export mixdown' }).click();
+        const complete = dialog.getByText(/Export complete/);
+        const failed = dialog.getByText(/Export failed/);
+        await expect
+            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), { timeout: 300_000 })
+            .toBe(true);
+        await expect(failed).toBeHidden();
+        await expect(complete).toBeVisible();
+        await capture.waitForClose();
+        capture.assertHealthy();
+        expect(capture.pickerCount()).toBe(1);
+        expect(capture.writableCount()).toBe(1);
+        expect(capture.closeCount()).toBe(1);
+        expect(capture.abortCount()).toBe(0);
+        expect(capture.bytesWritten()).toBeGreaterThan(0);
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
+    } finally {
+        await capture.dispose();
+    }
+    return readWav(await readFile(path));
+}
+
+test('whole-project WAV follows continuous track gain automation on both stereo channels', async ({
+    page,
+}, testInfo) => {
+    test.setTimeout(720_000);
+    await setupWorkspace(page);
+    await launch_new_project(page);
+
+    const trackId = await page.evaluate(async () => {
+        const commandUrl = '/src/modules/Command/useCases/index.ts';
+        const audioUrl = '/src/modules/AudioEngine/useCases/index.ts';
+        const trackUrl = '/src/modules/Arrangement/stores/index.ts';
+        const command: typeof import('../../src/modules/Command/useCases') = await import(commandUrl);
+        const audio: typeof import('../../src/modules/AudioEngine/useCases') = await import(audioUrl);
+        const { trackStore }: typeof import('../../src/modules/Arrangement/stores') = await import(trackUrl);
+        const trackId = crypto.randomUUID();
+        await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
+        await command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: trackId, name: 'Gain probe', kind: 'audio' },
+        });
+        const source = new AudioBuffer({ numberOfChannels: 2, length: 96_000, sampleRate: 48_000 });
+        source.getChannelData(0).fill(0.25);
+        source.getChannelData(1).fill(-0.125);
+        const audioBufferId = audio.cacheAudioBuffer({ buffer: source });
+        await command.executeAppAction({
+            type: 'addClip',
+            payload: { trackId, name: 'Stereo plateau', startBeat: 0, endBeat: 4, type: 'audio', audioBufferId },
+        });
+        const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+        if (!track) {
+            throw new Error('Gain probe track was not committed');
+        }
+        await command.executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId, gain: 1, expectedGain: track.gain },
+        });
+        const master = trackStore.value?.tracks.find((candidate) => candidate.kind === 'master');
+        if (!master) {
+            throw new Error('The new project has no Master track');
+        }
+        await command.executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: master.id, gain: 1, expectedGain: master.gain },
+        });
+        const committedMaster = trackStore.value?.tracks.find((candidate) => candidate.id === master.id);
+        if (committedMaster?.gain !== 1) {
+            throw new Error('Master track unity gain was not committed');
+        }
+        await command.executeAppAction({ type: 'setMasterGain', payload: { gain: 1 } });
+        return trackId;
+    });
+
+    const reference = await exportContinuousGainWav(page, testInfo.outputPath('gain-reference.wav'));
+    await page.evaluate(async (trackId) => {
+        const commandUrl = '/src/modules/Command/useCases/index.ts';
+        const automationUrl = '/src/modules/Automation/useCases/index.ts';
+        const storeUrl = '/src/modules/Automation/stores/index.ts';
+        const command: typeof import('../../src/modules/Command/useCases') = await import(commandUrl);
+        const automation: typeof import('../../src/modules/Automation/useCases') = await import(automationUrl);
+        const { automationStore }: typeof import('../../src/modules/Automation/stores') = await import(storeUrl);
+        const laneId = crypto.randomUUID();
+        await command.executeAppAction({ type: 'setAutomationMode', payload: { trackId, mode: 'read' } });
+        await command.executeAppAction({
+            type: 'addAutomationLane',
+            payload: { trackId, parameterId: 'gain', parameterName: 'Volume', laneId },
+        });
+        const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+        if (!lane) {
+            throw new Error('Gain automation lane was not created');
+        }
+        await automation.insertAutomationLanePoints(lane, {
+            kind: 'point',
+            point: { beat: 1, value: 0.75, curve: 'linear', tension: 0 },
+        });
+        await automation.insertAutomationLanePoints(lane, {
+            kind: 'point',
+            point: { beat: 3, value: 0.25, curve: 'linear', tension: 0 },
+        });
+        await command.executeAppAction({ type: 'setAutomationLaneEnabled', payload: { laneId, enabled: true } });
+        const stored = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+        if (
+            !stored ||
+            stored.points.length !== 2 ||
+            stored.points[0].beat !== 1 ||
+            stored.points[0].value !== 0.75 ||
+            stored.points[0].curve !== 'linear' ||
+            stored.points[1].beat !== 3 ||
+            stored.points[1].value !== 0.25
+        ) {
+            throw new Error('Gain automation points were not committed');
+        }
+    }, trackId);
+
+    const automated = await exportContinuousGainWav(page, testInfo.outputPath('gain-automated.wav'));
+    for (const wav of [reference, automated]) {
+        expect(wav.sampleRate).toBe(48_000);
+        expect(wav.length).toBe(96_000);
+        expect(wav.channels).toHaveLength(2);
+        expect(wav.channels.every((channel) => channel.every(Number.isFinite))).toBe(true);
+    }
+
+    const probes = [
+        { frame: 12_000, gain: 0.75 },
+        { frame: 24_000, gain: 0.75 },
+        { frame: 36_000, gain: 0.625 },
+        { frame: 48_000, gain: 0.5 },
+        { frame: 60_000, gain: 0.375 },
+        { frame: 72_000, gain: 0.25 },
+        { frame: 84_000, gain: 0.25 },
+    ];
+    for (const [channel, amplitude] of [0.25, -0.125].entries()) {
+        for (const { frame, gain } of probes) {
+            // Float PCM and a short window tolerate sample rounding at ramp boundaries.
+            for (let offset = -8; offset <= 8; offset++) {
+                const sampleFrame = frame + offset;
+                const dry = reference.channels[channel][sampleFrame];
+                const wet = automated.channels[channel][sampleFrame];
+                const referenceError = Math.abs(dry - amplitude);
+                const gainError = Math.abs(wet / dry - gain);
+                expect(referenceError, `reference channel ${channel}, frame ${sampleFrame}`).toBeLessThan(1e-4);
+                expect(gainError, `gain channel ${channel}, frame ${sampleFrame}`).toBeLessThan(0.001);
+            }
+        }
+    }
 });

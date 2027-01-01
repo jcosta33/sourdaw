@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { type DeviceStateChunkSnapshot } from '#/modules/Arrangement/events';
 import { type AppAction, type HandlerSessionActionEntry, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { type DevicePatchStateSnapshot } from '../../events/fermenterAppActions';
 import { DEFAULT_PATCH } from '../../models/FermenterPatch';
 import { toFermenterDeviceState } from '../../models/FermenterPatchState';
 import { handleSetFermenterPatch } from '../handleSetFermenterPatch';
@@ -17,7 +16,7 @@ type GenuineParts = {
     redo: PatchAction;
 };
 
-function makeProjectState(chunk: DeviceStateChunkSnapshot, cutoff: number): DevicePatchStateSnapshot {
+function makeProjectState(chunk: DeviceStateChunkSnapshot, cutoff: number): PatchPayload['beforeProject'] {
     return { deviceState: chunk, parameterValues: { cutoff } };
 }
 

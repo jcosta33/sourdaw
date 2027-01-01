@@ -3,7 +3,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { hasRepeatedEntityId, projectUsesEntityId } from '../models/ProjectEntityIds';
 import { getHeldClips } from '../models/TrackAlternativeClips';
 import { trackEntityIds, trackUsesEntityId } from '../models/TrackUsesEntityId';
-import { decodeTrackSnapshot } from '../stores/trackStore';
+import { decodeTrackSnapshot } from '../stores/trackSnapshotDecode';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
 
 import { getPlannedTrackState } from './getPlannedTrackState';

@@ -1,12 +1,11 @@
 /**
  * End-to-end loop-seam alignment across the real producer (`projectLiveAutomationWrites`),
  * store seam (`readLiveAutomationWrites`), and writer (`armNativeLiveAutomationWriter`)
- * at 44,100 Hz with fractional loop bounds and fractional compensation delay (#7610).
+ * at 44,100 Hz with fractional loop bounds and fractional compensation delay.
  *
- * Unlike `nativeLiveAutomationWriter.spec.ts` (which mocks `readLiveAutomationWrites`),
- * this spec exercises the real unmocked pipeline for both strip (`track-fader`) and
- * segment-bound (`device-parameter`) lanes so a horizon clamp in `compiledEventsToSegments`
- * or a fractional rounding mismatch between producer and writer cannot hide behind a double.
+ * The real unmocked pipeline runs for both strip (`track-fader`) and segment-bound
+ * (`device-parameter`) lanes so a horizon clamp in `compiledEventsToSegments` or a
+ * fractional rounding mismatch between producer and writer cannot hide behind a double.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -160,7 +159,7 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
     const compensationDelay = 0.25 + 0.4 * frame;
     const expectedStartFrame = 44_100;
     const expectedDelayFrames = 11_025;
-    const expectedCutFrame = expectedStartFrame + expectedDelayFrames; // 55,125
+    const expectedCutFrame = expectedStartFrame + expectedDelayFrames;
 
     beforeEach(() => {
         disarmNativeLiveAutomationWriter();
@@ -218,9 +217,6 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
     });
 
     it('drops the loop-end fader stamp and folds the pre-end value onto cutFrame - 1', async () => {
-        // Beat 2 = 1.0s (frame 44,100 = loopStart)
-        // Beat 6 - 2/44,100 = frame 132,299 (1 frame before loopEnd)
-        // Beat 6 = 3.0s (frame 132,300 = loopEnd)
         const faderLane = makeLane({
             id: 'lane-gain',
             parameterId: 'gain',
@@ -260,8 +256,6 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
         expect(writeTimes[1]).toBeCloseTo(expectedCutFrame / SAMPLE_RATE, 9);
         expect(rows.some((row) => row.value === 0.05)).toBe(false);
 
-        // Anchor the entry pass wrap count (0), then pump across the wrap into cutFrame (55,125 = 1.25 s)
-        // and verify no batch ever sends the loop-end 0.05 stamp.
         await pumpNativeLiveAutomationWriter({
             positionSeconds: 2.95,
             loopWraps: 0,

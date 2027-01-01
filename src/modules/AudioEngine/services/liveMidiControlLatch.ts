@@ -1,7 +1,6 @@
 /**
  * Where every live pedal the renderer has sent is remembered, so a body the
- * engine builds later can be told the position the player's foot is actually in
- * (#3998).
+ * engine builds later can be told the position the player's foot is actually in.
  *
  * A pedal is held state with no second message coming to clear it. The engine
  * builds a native body at every session start and again at every chain rebuild,
@@ -9,9 +8,9 @@
  * player's hands off the keys and leaves their foot where it was
  * (`AudioScheduler::release_sounding_notes`). So a damper pressed before play,
  * or held across a chain reorder, reaches a fresh body only if something on this
- * side remembers it. This is that memory; `latchedPedalCommands.ts` spends it,
- * inside whichever batch builds the bodies — a session start's whole-topology
- * batch, or the one `mirrorDeviceChainDelta` sends for one strip mid-roll.
+ * side remembers it. This is that memory; the batch that builds the bodies
+ * spends it — a session start's whole-topology batch, or the one
+ * `mirrorDeviceChainDelta` sends for one strip mid-roll.
  *
  * Module state rather than a parameter for the reason
  * `nativeLiveGraphSessionState` is: the foot is one physical thing, and the

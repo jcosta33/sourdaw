@@ -51,10 +51,25 @@ impl CrumbsEngine {
     }
 
     pub(super) fn note_on(&mut self, note: u8, velocity: u8) {
-        self.trigger_note(note, velocity, None);
+        self.trigger_note(note, velocity, None, 0, None);
     }
 
-    pub(super) fn trigger_note(&mut self, note: u8, velocity: u8, pad_audition_id: Option<u32>) {
+    pub(super) fn note_on_channel(&mut self, note: u8, velocity: u8, channel: u8) {
+        self.trigger_note(note, velocity, None, channel, None);
+    }
+
+    pub(super) fn note_on_voice(&mut self, note: u8, velocity: u8, channel: u8, voice_id: u32) {
+        self.trigger_note(note, velocity, None, channel, Some(voice_id));
+    }
+
+    pub(super) fn trigger_note(
+        &mut self,
+        note: u8,
+        velocity: u8,
+        pad_audition_id: Option<u32>,
+        channel: u8,
+        voice_id: Option<u32>,
+    ) {
         let mut params = match self.mode_trigger_params(note, velocity) {
             Some(params) => params,
             None => return,
@@ -147,7 +162,7 @@ impl CrumbsEngine {
                 self.move_voice_to_steal_tail(voice_index);
             }
 
-            self.voices[voice_index].trigger_owned(&params, pad_audition_id);
+            self.voices[voice_index].trigger_owned(&params, pad_audition_id, channel, voice_id);
 
             // Pitch lives on the voice, not on the engine: `trigger` derives
             // `speed` from the voice's *own* `tune_cents`, and this loop is the
@@ -187,8 +202,25 @@ impl CrumbsEngine {
     }
 
     pub(super) fn note_off(&mut self, note: u8) {
+        self.release_note_voices(note, None, None);
+    }
+
+    pub(super) fn note_off_channel(&mut self, note: u8, channel: u8) {
+        self.release_note_voices(note, Some(channel), None);
+    }
+
+    pub(super) fn note_off_voice(&mut self, note: u8, voice_id: u32) {
+        self.release_note_voices(note, None, Some(voice_id));
+    }
+
+    fn release_note_voices(&mut self, note: u8, channel: Option<u8>, voice_id: Option<u32>) {
         for (idx, voice) in self.voices.iter_mut().enumerate() {
-            if voice.active && voice.note == note && voice.pad_audition_id.is_none() {
+            if voice.active
+                && voice.note == note
+                && voice.pad_audition_id.is_none()
+                && channel.is_none_or(|target| voice.channel == target)
+                && voice_id.is_none_or(|target| voice.voice_id == Some(target))
+            {
                 voice.release();
                 // If the voice becomes inactive after release (e.g., zero release time),
                 // free the slot.

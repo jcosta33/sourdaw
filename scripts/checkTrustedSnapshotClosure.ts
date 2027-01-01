@@ -8,10 +8,10 @@ import ts from 'typescript';
 import {
     BOOTSTRAP_PATH,
     commandEntries,
-    snapshotImportSpecifiers,
     trustedDependencyPaths,
     type TrustedGithubWriteCommand,
-} from './trustedGithubWriteBootstrap.ts';
+} from './trusted-github/command-closures.ts';
+import { snapshotImportSpecifiers } from './trusted-github/import-scan.ts';
 import { trustedLocalImportClosure } from './trustedLocalImportClosure.ts';
 
 type BindingKind = 'require' | 'createRequire' | 'moduleNamespace' | 'other';

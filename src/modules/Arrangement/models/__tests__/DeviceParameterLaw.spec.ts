@@ -75,14 +75,18 @@ describe('clampDeviceParameterValue', () => {
     });
 
     it('keeps Grinder latency-moving controls writable by hand but out of automation', () => {
-        const reason =
-            'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
-        for (const paramId of ['channel', 'engineMode']) {
+        const reasons = {
+            channel:
+                'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.',
+            engineMode:
+                'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.',
+        };
+        for (const paramId of ['channel', 'engineMode'] as const) {
             expect(isDeviceParameterAutomatable({ deviceType: 'grinder', paramId })).toBe(false);
             expect(clampDeviceParameterValue({ deviceType: 'grinder', paramId, value: 2 })).toBe(2);
             expect(
                 BUILTIN_PLUGINS.find((plugin) => plugin.id === 'grinder')?.parameters.find((p) => p.id === paramId)
-            ).toMatchObject({ automatable: false, automationUnavailableReason: reason });
+            ).toMatchObject({ automatable: false, automationUnavailableReason: reasons[paramId] });
         }
         expect(isDeviceParameterAutomatable({ deviceType: 'grinder', paramId: 'gain' })).toBe(true);
     });
@@ -167,6 +171,23 @@ describe('clampDeviceParameterValue', () => {
 });
 
 describe('quantiseDeviceParameterValue', () => {
+    it('delivers Faust switches using the selector floor while preserving other boolean rounding', () => {
+        for (const [deviceType, paramId] of [
+            ['faust-gain-utility', 'invert_phase'],
+            ['faust-de-esser', 'listen'],
+        ]) {
+            if (deviceType === undefined || paramId === undefined) {
+                throw new Error('Missing Faust switch identity');
+            }
+            for (const value of [0, 0.49, 0.5, 0.99, 1]) {
+                expect(clampDeviceParameterValue({ deviceType, paramId, value })).toBe(value);
+                expect(quantiseDeviceParameterValue({ deviceType, paramId, value })).toBe(value === 1 ? 1 : 0);
+            }
+            expect(isDeviceParameterAutomatable({ deviceType, paramId })).toBe(true);
+        }
+        expect(quantiseDeviceParameterValue({ deviceType: 'dutch-oven', paramId: 'freeze', value: 0.5 })).toBe(1);
+    });
+
     it('rounds a fractional value on an `int` parameter to the nearest legal index', () => {
         // Fermenter's oscillator engine. 0 is its DEFAULT, so a case parked
         // there would agree under both the rounded and the raw path and prove
@@ -372,12 +393,18 @@ describe('quantiseDeviceParameterValue', () => {
         // the built-in compressor declared its Auto Makeup switch (ADR 0064); 30
         // since the built-in limiter declared its own (ADR 0066); 31 since the
         // built-in stereo widener declared its Steep Mono Bass switch (ADR 0067);
-        // 32 since the Faust stereo widener declared its own (#7693).
-        expect(steppedDevices.length).toBe(32);
+        // 32 since the Faust stereo widener declared its own (#7693); 35 since
+        // the Faust FM synth declared its routing choice (#10166), and the Faust
+        // gain utility and de-esser declared their Invert Phase and Listen
+        // switches (#10213).
+        expect(steppedDevices.length).toBe(35);
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-stereo-widener');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('crust');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('builtin-crumbs');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('grand-boule');
+        expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-fm-synth');
+        expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-gain-utility');
+        expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-de-esser');
     });
 
     it('declares no logarithmic parameter stepped', () => {

@@ -1,8 +1,8 @@
 import { type WarpState } from '../../models/WarpMarker';
 
 /**
- * Canonical, ordered list of the warp stretch modes the surface knows about
- * (ADR 0024 — the three executors, named by material).
+ * Canonical, ordered list of the warp stretch modes the surface knows about —
+ * the three executors, named by material.
  */
 export const STRETCH_MODES: readonly WarpState['stretchMode'][] = ['repitch', 'phase-vocoder', 'wsola'];
 
@@ -17,10 +17,8 @@ export const STRETCH_MODES: readonly WarpState['stretchMode'][] = ['repitch', 'p
  * mode that does not run.
  *
  * These ids persist with the clip's warp state on the `warpStates` CRDT slot
- * and in the project file. Projects written before ADR 0024 still carry the
- * pre-decision ids (`beats`, `complex`, `texture`); those map onto this set
- * where the state is read — see `decodeStretchMode` in
- * `Arrangement/models/WarpMarker`.
+ * and in the project file. Older projects still carry the legacy ids (`beats`,
+ * `complex`, `texture`); those map onto this set where the state is read.
  */
 export function getStretchModeInfo(mode: WarpState['stretchMode']): {
     name: string;

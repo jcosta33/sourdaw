@@ -231,7 +231,7 @@ It contains:
 src/
   lib.rs
   audio_thread/        # RT callback and stream, control-side handle, liveness, capture
-  scheduler.rs         # lock-free command ring, graph commands, schedule execution
+  scheduler/           # lock-free command ring, graph commands, schedule execution
   timeline/            # tracks, clips, buses, automation, routing and PDC
   transport_map.rs     # tempo/time-signature maps and loop region for the audio thread
   plugin_slot.rs       # NativePlugin seam for hosted plugins on the RT thread
@@ -403,7 +403,7 @@ Example:
 ```text
 daw-engine/
   src/
-    scheduler.rs
+    scheduler/
     timeline/
     transport_map.rs
 ```

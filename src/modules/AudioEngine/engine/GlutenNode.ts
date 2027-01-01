@@ -20,7 +20,13 @@ import glutenProcessorUrl from '../worklets/glutenProcessor.ts?worker&url';
 
 import { requireSharedArrayBuffer } from './pluginHostingErrors';
 import { requestLatencyReport } from './requestLatencyReport';
-import { telemetryAllocator, createTelemetryReader, GLUTEN_IDX, type TelemetrySlot } from './telemetryAllocator';
+import {
+    telemetryAllocator,
+    createTelemetryReader,
+    GLUTEN_IDX,
+    TELEMETRY_SEQ_IDX,
+    type TelemetrySlot,
+} from './telemetryAllocator';
 
 // Canonical combined DSP build — the legacy /wasm/gluten/ snapshot goes stale
 // on every daw-dsp rebuild and its wasm-bindgen symbols stop matching the
@@ -219,8 +225,27 @@ export async function createGlutenNode(
             // GR value with a crest from a different meter block. Built once,
             // outside the poll, since it retains the last consistent snapshot.
             const readMeter = createTelemetryReader({ slot, project: projectGlutenMeter });
+            const { seqView } = slot;
+            // The allocator zeroes a slot and its counter, so zero means nothing has been published.
+            let handedOnSequence = 0;
+
+            // A frame that finds nothing new hands nothing on: an unwritten slot reads as full level, and a
+            // reading repeated is drawn as a flat step. A frame that lands on a publish waits for the next.
+            const handOnNewReading = (): void => {
+                const sequence = Atomics.load(seqView, TELEMETRY_SEQ_IDX);
+                const isFinished = (sequence & 1) === 0;
+                if (!isFinished || sequence === handedOnSequence) {
+                    return;
+                }
+                const reading = readMeter();
+                if (Atomics.load(seqView, TELEMETRY_SEQ_IDX) !== sequence) {
+                    return;
+                }
+                handedOnSequence = sequence;
+                cb(reading);
+            };
             const poll = () => {
-                cb(readMeter());
+                handOnNewReading();
                 meterRafId = requestAnimationFrame(poll);
             };
             meterRafId = requestAnimationFrame(poll);

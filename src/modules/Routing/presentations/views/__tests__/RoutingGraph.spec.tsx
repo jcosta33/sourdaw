@@ -20,8 +20,7 @@ const mocks = vi.hoisted((): Mocks => ({
 }));
 
 // Both stores are read via `useStore(store, default)` directly (no shared
-// hook), so the mock below tags each store with an `__id` and branches on it —
-// the pattern already used for multi-store views (see ModulationMatrix.spec.tsx).
+// hook), so the mock below tags each store with an `__id` and branches on it.
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: { __id: 'track' },
 }));
@@ -58,6 +57,7 @@ function track(overrides: Partial<Track> & { id: string }): Track {
         outputId: 'master',
         parentId: null,
         hidden: false,
+        collapsed: false,
         ...overrides,
     };
 }
@@ -379,8 +379,8 @@ describe('RoutingGraph', () => {
                     outputId: 'bus',
                     sends: [
                         send({ busId: 'bus', level: 0.3, preFader: true }),
-                        send({ busId: 'bus', level: 0 }), // filtered: level is 0
-                        send({ busId: 'ghost', level: 0.9 }), // filtered: no such bus
+                        send({ busId: 'bus', level: 0 }),
+                        send({ busId: 'ghost', level: 0.9 }),
                     ],
                 }),
                 track({ id: 'bus', name: 'Bus', kind: 'bus', outputId: 'master' }),

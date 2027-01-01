@@ -3,10 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { scheduleDrumVoice } from '../drumSynthVoices';
 
 /**
- * Voice-specific behavior specs. The existing drumSynthVoices.spec.ts only tests
- * teardown disconnection. These specs upgrade the fake context to record
- * setValueAtTime / exponentialRampToValueAtTime calls and assert per-voice
- * scheduling correctness: hi-hat open vs closed decay, tom/conga pitch→freq
+ * Covers per-voice scheduling: hi-hat open vs closed decay, tom/conga pitch
  * maps, velocity scaling, and oscillator types.
  */
 
@@ -185,7 +182,6 @@ describe('scheduleDrumVoice — hi-hat open vs closed decay', () => {
     it('closed hi-hat has a short 0.06s decay', () => {
         const rec = makeFakeContext();
         scheduleDrumVoice(rec.ctx, DEST, 'closed-hh', 0, 100);
-        // The gain envelope's exponentialRamp target time reveals decayTime.
         const gainCalls = findGainCalls(rec, 0);
         const ramp = gainCalls.find((c) => c.method === 'exponentialRampToValueAtTime' && c.value === 0.001);
         expect(ramp).toBeDefined();
@@ -382,7 +378,6 @@ describe('scheduleDrumVoice — kick WaveShaper curve', () => {
 describe('scheduleDrumVoice — unknown voice type is a no-op', () => {
     it('does not create any nodes for an unrecognized voice type', () => {
         const rec = makeFakeContext();
-        // The switch has no default case; an unknown type falls through silently.
         scheduleDrumVoice(rec.ctx, DEST, 'nonexistent' as never, 0, 100);
         expect(rec.oscillators.length).toBe(0);
         expect(rec.bufferSources.length).toBe(0);

@@ -11,7 +11,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - **Punch Store & State Machine:** `punchRecordingStore` manages punch region boundaries (in/out beats), pre-roll/post-roll values, and active recording mode.
 - **Background Capture Engine:** Retrospective audio capture buffers allowing recovery and committing of audio before/after explicit punch marks.
 - **Transport Synchronization:** Coordinates with Transport timeline playhead to automate record arming at exact musical boundaries.
-- **Punch Controls Presentation:** `PunchRecordingControls` widget for setting locator bounds and toggling punch mode.
+- **Punch Controls Presentation:** `PunchRecordingControls` sets the punch region (In/Out as bars and beats, with ticks off the beat, Pre/Post in beats), toggles background capture and marks a region; the transport's playback options host it.
 
 ## Invariants & Traps
 

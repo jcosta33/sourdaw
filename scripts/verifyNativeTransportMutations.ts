@@ -7,8 +7,9 @@ import { NativeCommandOwnershipError, runCommand, type NativeTestResult } from '
 
 export { NativeCommandOwnershipError, runCommand, type NativeTestResult } from './nativeCommand.ts';
 
-const SOURCE = 'crates/sourdaw-native/src/commands/engine_transport.rs';
-const PREFIX = 'commands::engine_transport::tests::';
+const SOURCE = 'crates/sourdaw-native/src/commands/engine_transport/maps.rs';
+const TEST_SOURCE = 'crates/sourdaw-native/src/commands/engine_transport/tests/projection.rs';
+const PREFIX = 'commands::engine_transport::tests::projection::';
 const BUILD_TIMEOUT_MS = 600_000;
 type TransportMutation = {
     name: string;
@@ -98,6 +99,22 @@ export function assertNativeSourceBinding(input: {
     return { head: input.head, base: input.base };
 }
 
+export function assertNightlyNativeSourceBinding(input: {
+    commit: string | undefined;
+    checkout: string;
+    status: string;
+}): { commit: string } {
+    if (
+        input.commit === undefined ||
+        !/^[a-f0-9]{40}$/u.test(input.commit) ||
+        input.checkout !== input.commit ||
+        input.status !== ''
+    ) {
+        throw new Error('Expected clean native-macos nightly checkout and immutable commit SHA');
+    }
+    return { commit: input.commit };
+}
+
 export function assertNativeWarmGraph(candidate: string, warm: string): void {
     if (candidate !== warm) {
         throw new Error('Candidate graph differs from the already-warm native integration graph');
@@ -106,18 +123,18 @@ export function assertNativeWarmGraph(candidate: string, warm: string): void {
 
 export function mutateTransportSource(source: string, mutation: string): string {
     const selected = MUTATIONS.find((entry) => entry.name === mutation);
-    const boundary = source.indexOf('#[cfg(test)]');
-    if (selected === undefined || boundary < 0) {
-        throw new Error('Unknown mutation or missing owning test boundary');
+    if (selected === undefined) {
+        throw new Error('Unknown mutation');
     }
-    let production = source.slice(0, boundary);
+    const boundary = source.indexOf('#[cfg(test)]');
+    let production = boundary >= 0 ? source.slice(0, boundary) : source;
     for (const [from, to] of selected.replacements) {
         if (production.split(from).length !== 2) {
             throw new Error(`Mutation ${mutation}: source anchor must occur exactly once`);
         }
         production = production.replace(from, to);
     }
-    return production + source.slice(boundary);
+    return boundary >= 0 ? production + source.slice(boundary) : production;
 }
 
 export function assertNativeTestResult(result: NativeTestResult, spec: string, panic?: string): void {
@@ -211,11 +228,14 @@ async function prepareNativeBuild(input: {
 /** This runner owns only the fixed transport contract; the host supplies isolated exact-head source. */
 export async function verifyTransportMutations(options: {
     sourcePath: string;
+    testSourcePath: string;
     evidencePath: string;
     build: (timeoutMs: number) => Promise<NativeTestResult>;
     runCase: (spec: string) => Promise<NativeTestResult>;
 }): Promise<{ sourceDigest: string; restoredDigest: string; builds: BuildRecord[]; cases: CaseRecord[] }> {
-    const original = readFileSync(options.sourcePath, 'utf8');
+    const { sourcePath } = options;
+    const original = readFileSync(sourcePath, 'utf8');
+    const testSource = readFileSync(options.testSourcePath, 'utf8');
     const cases: CaseRecord[] = [];
     const builds: BuildRecord[] = [];
     let ownershipFailure: NativeCommandOwnershipError | undefined;
@@ -223,15 +243,15 @@ export async function verifyTransportMutations(options: {
         if (ownershipFailure !== undefined) {
             throw ownershipFailure;
         }
-        writeFileSync(options.sourcePath, original);
-        if (readFileSync(options.sourcePath, 'utf8') !== original) {
+        writeFileSync(sourcePath, original);
+        if (readFileSync(sourcePath, 'utf8') !== original) {
             throw new Error('Owning source restoration failed');
         }
     };
     const allCases = MUTATIONS.flatMap((entry) => entry.cases);
     mkdirSync(options.evidencePath, { recursive: true });
     for (const [spec] of allCases) {
-        if (!original.includes(`fn ${spec}()`)) {
+        if (!testSource.includes(`fn ${spec}()`)) {
             throw new Error(`Missing owning case: ${spec}`);
         }
     }
@@ -251,7 +271,7 @@ export async function verifyTransportMutations(options: {
     const prepare = (phase: string) =>
         prepareNativeBuild({
             phase,
-            sourcePath: options.sourcePath,
+            sourcePath,
             evidencePath: options.evidencePath,
             builds,
             build: (timeoutMs) => runOwned(() => options.build(timeoutMs)),
@@ -281,7 +301,7 @@ export async function verifyTransportMutations(options: {
         for (const mutation of MUTATIONS) {
             const mutated = mutateTransportSource(original, mutation.name);
             writeFileSync(join(options.evidencePath, `${mutation.name}.source.sha256`), `${digest(mutated)}\n`);
-            writeFileSync(options.sourcePath, mutated);
+            writeFileSync(sourcePath, mutated);
             try {
                 await prepare(mutation.name);
                 for (const [spec, panic] of mutation.cases) {
@@ -296,15 +316,11 @@ export async function verifyTransportMutations(options: {
         for (const [spec] of allCases) {
             await run('restored', spec);
         }
-        if (readFileSync(options.sourcePath, 'utf8') !== original) {
+        if (readFileSync(sourcePath, 'utf8') !== original) {
             throw new Error('Final owning source differs from the reviewed source');
         }
-        return {
-            sourceDigest: digest(original),
-            restoredDigest: digest(readFileSync(options.sourcePath, 'utf8')),
-            builds,
-            cases,
-        };
+        const restoredDigest = digest(readFileSync(sourcePath, 'utf8'));
+        return { sourceDigest: digest(original), restoredDigest, builds, cases };
     } finally {
         restoreSource();
     }
@@ -337,7 +353,7 @@ async function hasFeatureTransportChanges(git: GitCommand, base: string, head: s
     if (!/^[a-f0-9]{40}$/u.test(featureBase)) {
         throw new Error('Expected one immutable merge base for native source scope');
     }
-    return (await git('diff', '--name-only', featureBase, head, '--', SOURCE)) !== '';
+    return (await git('diff', '--name-only', featureBase, head, '--', SOURCE.replace('/maps.rs', '*'))) !== '';
 }
 
 async function nativeGraphDigest(git: GitCommand, sha: string): Promise<string> {
@@ -378,7 +394,7 @@ async function proveIsolatedTransport(context: {
     record.sourceBlob = await git('rev-parse', `${head}:${SOURCE}`);
     const original = readFileSync(sourcePath, 'utf8');
     record.sourceDigest = digest(original);
-    record.testDigest = digest(original.slice(original.indexOf('#[cfg(test)]')));
+    record.testDigest = digest(readFileSync(join(candidate, TEST_SOURCE), 'utf8'));
     const toolchain = await runCommand('rustc', ['-vV'], candidate, env);
     if (toolchain.code !== 0 || toolchain.failure !== undefined || toolchain.signal !== null) {
         throw new Error('Pinned native toolchain unavailable');
@@ -403,6 +419,7 @@ async function proveIsolatedTransport(context: {
     }
     const proof = await verifyTransportMutations({
         sourcePath,
+        testSourcePath: join(candidate, TEST_SOURCE),
         evidencePath,
         build: (timeoutMs) =>
             runCommand(
@@ -444,6 +461,40 @@ type HostedProbeContext = {
     platform: NodeJS.Platform;
 };
 
+async function admitHostedSource(context: {
+    environment: NodeJS.ProcessEnv;
+    checkout: string;
+    status: string;
+    nightly: boolean;
+    git: GitCommand;
+}): Promise<string | undefined> {
+    const { environment, checkout, status, nightly, git } = context;
+    if (nightly) {
+        return assertNightlyNativeSourceBinding({
+            commit: environment.GITHUB_SHA,
+            checkout,
+            status,
+        }).commit;
+    }
+    const binding = assertNativeSourceBinding({
+        head: environment.HEAD_SHA,
+        base: environment.BASE_SHA,
+        integration: environment.GITHUB_SHA,
+        checkout,
+        status,
+    });
+    if (
+        (await git('rev-parse', `${binding.head}^{commit}`)) !== binding.head ||
+        (await git('rev-parse', `${binding.base}^{commit}`)) !== binding.base
+    ) {
+        throw new Error('Event commits were not fetched by the isolated checkout');
+    }
+    if (!(await hasFeatureTransportChanges(git, binding.base, binding.head))) {
+        return undefined;
+    }
+    return binding.head;
+}
+
 export async function hostedProbe(
     context: HostedProbeContext = {
         root: resolvePath(import.meta.dirname, '..'),
@@ -454,9 +505,11 @@ export async function hostedProbe(
     const { root, environment, platform } = context;
     const evidencePath = join(root, '.agents/artifacts/native-transport-mutations');
     mkdirSync(evidencePath, { recursive: true });
+    const nightly = environment.SOURDAW_NATIVE_TRANSPORT_NIGHTLY === '1';
     const record: Record<string, unknown> = {
         format: 'native-transport-mutations-v1',
-        headSha: environment.HEAD_SHA,
+        mode: nightly ? 'nightly' : 'pull-request',
+        headSha: nightly ? environment.GITHUB_SHA : environment.HEAD_SHA,
         integrationSha: environment.GITHUB_SHA,
         runId: environment.GITHUB_RUN_ID,
         runAttempt: environment.GITHUB_RUN_ATTEMPT,
@@ -496,22 +549,16 @@ export async function hostedProbe(
             environment.GITHUB_WORKSPACE === undefined ||
             realpathSync(environment.GITHUB_WORKSPACE) !== realpathSync(root)
         ) {
-            throw new Error('Expected clean native-macos integration checkout and immutable event SHAs');
+            throw new Error(
+                nightly
+                    ? 'Expected clean native-macos nightly checkout and immutable commit SHA'
+                    : 'Expected clean native-macos integration checkout and immutable event SHAs'
+            );
         }
-        const { head, base } = assertNativeSourceBinding({
-            head: environment.HEAD_SHA,
-            base: environment.BASE_SHA,
-            integration: environment.GITHUB_SHA,
-            checkout: await git('rev-parse', 'HEAD'),
-            status: await git('status', '--porcelain'),
-        });
-        if (
-            (await git('rev-parse', `${head}^{commit}`)) !== head ||
-            (await git('rev-parse', `${base}^{commit}`)) !== base
-        ) {
-            throw new Error('Event commits were not fetched by the isolated checkout');
-        }
-        if (!(await hasFeatureTransportChanges(git, base, head))) {
+        const checkout = await git('rev-parse', 'HEAD');
+        const status = await git('status', '--porcelain');
+        const head = await admitHostedSource({ environment, checkout, status, nightly, git });
+        if (head === undefined) {
             record.result = 'not-scheduled';
             record.reason = 'owning source unchanged';
             record.restored = true;

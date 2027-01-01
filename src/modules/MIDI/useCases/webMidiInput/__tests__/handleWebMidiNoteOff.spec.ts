@@ -73,6 +73,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         scheduleDeviceKeyOff: vi.fn(),
     };
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         applyNoteExpression: () => {},
@@ -87,6 +88,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: () => false,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         sendNativeLiveMidiChannel: async () => true,
@@ -105,6 +107,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         registerFaustDSP: vi.fn(),
         isFaustInstrumentModule: (moduleId: string) => faust_instrument_types.value.has(moduleId),
         compileFaustDSP: actual.compileFaustDSP,
@@ -128,6 +131,14 @@ const { handleWebMidiPitchBend } = await import('../handleWebMidiPitchBend');
 const { handleWebMidiCC } = await import('../handleWebMidiCC');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { resetChannelControllerState } = await import('../../../repositories/webMidi/resetChannelControllerState');
+const { resetLiveInputDispatchFrameFloor } = await import('../../../services/liveInputDispatchFrameFloor');
+
+const { midiLearnRouting } = await import('../midiLearnRouting');
+midiLearnRouting.configure({
+    getMidiLearnState: () => null,
+    completeMidiLearn: () => undefined,
+    applyMidiMappings: () => undefined,
+});
 
 type HandleWebMidiNoteOffDependencies = Parameters<typeof handleWebMidiNoteOff._factory>[0];
 
@@ -190,6 +201,7 @@ describe('handleWebMidiNoteOff', () => {
         activeNotes.clear();
         channelToNote.clear();
         get_track_strip.mockReset();
+        resetLiveInputDispatchFrameFloor();
         mpe_enabled.value = false;
         audio_clock.currentTime = 2;
         audio_clock.baseLatency = 0;
@@ -1501,6 +1513,7 @@ describe('handleWebMidiNoteOff', () => {
                 instrumentTrackId,
                 startTime: 0,
                 startBeat: 0,
+                voiceId: 77,
                 yeastDeviceId: 'y',
             });
         }
@@ -1605,7 +1618,11 @@ describe('handleWebMidiNoteOff', () => {
 
             await fn(0, 60);
 
-            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, 96_480);
+            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, {
+                sampleFrame: 96_480,
+                channel: 0,
+                voiceId: 77,
+            });
             expect(nodes.levain.levainControls.noteOn).not.toHaveBeenCalled();
         });
     });
@@ -1727,6 +1744,8 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         activeRecordingRef.current = ['clip-1', 'clip-punch'];
         activeNotes.clear();
         channelToNote.clear();
+        get_track_strip.mockReset();
+        resetLiveInputDispatchFrameFloor();
         resetChannelControllerState();
         mpe_enabled.value = true;
         audio_clock.currentTime = 0;
@@ -2232,5 +2251,130 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
                 readNativeCursorBeats: () => null,
             });
         }
+    });
+
+    it('releases the routed Crumbs destination with the held source voice identity', async () => {
+        audio_clock.currentTime = 2;
+        const crumbsNoteOff = vi.fn();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [{ deviceId: 'crumbs-1', crumbsControls: { noteOff: crumbsNoteOff } }],
+        });
+        activeNotes.set(createWebMidiNoteKey(2, 60), {
+            startTime: 0,
+            startBeat: 0,
+            channel: 2,
+            note: 60,
+            trackId: 'track-1',
+            instrumentTrackId: 'dest-track',
+            voiceId: 77,
+            crumbsDeviceId: 'crumbs-1',
+        });
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        { id: 'track-1', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [], clips: [] },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            devices: [{ id: 'crumbs-1', type: 'builtin-crumbs' }],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'track-1',
+                }),
+                getTransportStoreValue: () => ({ isRecording: false }),
+            })
+        );
+
+        await fn(2, 60);
+
+        expect(get_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
+        expect(crumbsNoteOff).toHaveBeenCalledExactlyOnceWith(60, LIVE_DISPATCH_FRAME, 2, 77);
+        expect(activeNotes.size).toBe(0);
+    });
+
+    it('releases the routed Toaster pad with the held source voice identity', async () => {
+        const toasterNoteOff = vi.fn();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [{ deviceId: 'toaster-1', toasterControls: { noteOff: toasterNoteOff } }],
+        });
+        activeNotes.set(createWebMidiNoteKey(2, 60), {
+            startTime: 0,
+            startBeat: 0,
+            channel: 2,
+            note: 60,
+            trackId: 'track-1',
+            instrumentTrackId: 'dest-track',
+            voiceId: 77,
+            toasterRoute: { deviceId: 'toaster-1', pad: 2 },
+        });
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        { id: 'track-1', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [], clips: [] },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            devices: [{ id: 'toaster-1', type: 'toaster' }],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'track-1',
+                }),
+                getTransportStoreValue: () => ({ isRecording: false }),
+            })
+        );
+
+        await fn(2, 60);
+
+        expect(get_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
+        expect(toasterNoteOff).toHaveBeenCalledExactlyOnceWith(2, undefined, 2, 77);
+    });
+
+    it('releases a native carried Crumbs voice with its destination and source identity', async () => {
+        const sendNativeLiveMidiNote = vi.fn(async (_input: { voiceId?: number }) => true);
+        activeNotes.set(createWebMidiNoteKey(2, 60), {
+            startTime: 0,
+            startBeat: 0,
+            channel: 2,
+            note: 60,
+            trackId: 'track-1',
+            instrumentTrackId: 'dest-track',
+            voiceId: 77,
+            nativeDeviceId: 'crumbs-1',
+            nativeVoiceId: 77,
+        });
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        { id: 'track-1', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [], clips: [] },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            devices: [{ id: 'crumbs-1', type: 'builtin-crumbs' }],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'track-1',
+                }),
+                getTransportStoreValue: () => ({ isRecording: false }),
+                sendNativeLiveMidiNote,
+            })
+        );
+
+        await fn(2, 60);
+
+        expect(sendNativeLiveMidiNote).toHaveBeenCalledExactlyOnceWith({
+            trackId: 'dest-track',
+            deviceId: 'crumbs-1',
+            note: 60,
+            velocity: 0,
+            channel: 2,
+            voiceId: 77,
+            isNoteOn: false,
+        });
     });
 });

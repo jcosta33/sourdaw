@@ -4,12 +4,10 @@ import { NO_SOURCE_SPECIFIC_MODULATION, analysisGuidance, effectGuidance } from 
 /**
  * Per-parameter guidance declarations for the Faust effect descriptors.
  *
- * Split out of FaustEffectDescriptors.ts to keep both files under the
- * repository's max-lines ceiling; this file owns only the guidance data,
- * never descriptor parameter shape. Every device below authors
- * `parameterOverrides` for 100% of its parameters, so none needs a
- * `parameterFallback` — that generic-text fallback stays reserved for
- * instrument descriptors.
+ * This file owns only the guidance data, never descriptor parameter shape.
+ * Every device here authors `parameterOverrides` for 100% of its parameters,
+ * so none needs a `parameterFallback` — that generic-text fallback stays
+ * reserved for instrument descriptors.
  */
 
 const faustEffectGuidance = effectGuidance(

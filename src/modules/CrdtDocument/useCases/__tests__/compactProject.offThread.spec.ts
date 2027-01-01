@@ -93,10 +93,7 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 /**
- * CC-8 — compaction's full re-encode belongs in the CRDT worker.
- *
- * The sibling `compactProject.spec.ts` deliberately runs with an unavailable
- * Worker and therefore pins the synchronous fallback. These tests pin the
+ * Compaction's full re-encode belongs in the CRDT worker. These tests pin the
  * off-thread path and, critically, that routing through the worker did not
  * swallow a persistence failure.
  */
@@ -137,8 +134,7 @@ describe('compactProject off-thread full save', () => {
         expect(worker.compactRequests).toHaveLength(1);
         expect(worker.compactRequests[0]?.deltas.map(([id]) => id)).toEqual(['root']);
         // The durable record is the worker's encode. (`saveAllToIdb` copies the
-        // buffer on the way out, so this is byte equality rather than identity;
-        // `automergeRepository.offThreadSave.spec.ts` pins the identity hand-off.)
+        // buffer on the way out, so this is byte equality rather than identity.)
         const persistedRoot = fullSave.writes.find((write) => write.kind === 'put' && write.key === 'root');
         expect(persistedRoot?.value).toStrictEqual(worker.lastCompactedRootBytes());
     });

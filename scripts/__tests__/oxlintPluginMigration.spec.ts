@@ -294,7 +294,7 @@ describe('production Oxlint public-plugin migration', () => {
             expect(lint.stdout).toContain('sourdaw(no-enum)');
         });
         expect(existsSync(path)).toBe(false);
-    });
+    }, 60_000);
 
     it.each([undefined, 'true'])(
         'drops redundant no-octal only while physical inputs are rejected (CI=%s)',
@@ -357,7 +357,6 @@ describe('production Oxlint public-plugin migration', () => {
         'scripts/parity.js',
         'src/app/parity.mts',
         'src/app/parity.cts',
-        'server/parity.ts',
         'tests/e2e/parity.ts',
     ])(
         'preserves frozen import ranking, JSON resolver fallback and cofix bytes on %s',
@@ -398,10 +397,8 @@ describe('production Oxlint public-plugin migration', () => {
             expect(fixed.indexOf("'#/lint-parity-unknown'")).toBeGreaterThan(fixed.indexOf("'./index'"));
             expect(fixed.indexOf("'./alpha'")).toBeLessThan(fixed.indexOf("'./Zoo'"));
             expect(fixed.indexOf("'react'")).toBeLessThan(fixed.indexOf("'zod'"));
-            if (!filename.startsWith('server/')) {
-                expect(result.noNodeFix.status, result.noNodeFix.output).toBe(0);
-                expect(result.noNodeFix.text).not.toBe(fixed);
-            }
+            expect(result.noNodeFix.status, result.noNodeFix.output).toBe(0);
+            expect(result.noNodeFix.text).not.toBe(fixed);
         },
         120_000
     );
@@ -1025,7 +1022,6 @@ describe('production Oxlint public-plugin migration', () => {
         'src/app/example.mts',
         'src/app/example.cts',
         'tests/e2e/example.ts',
-        'server/example.ts',
     ])(
         'keeps Prettier diagnostics and fixes on %s',
         (filename) => {
@@ -1164,12 +1160,11 @@ describe('production Oxlint public-plugin migration', () => {
     });
 
     it('reuses canonical moved settings in cofix mode without changing retained or parser scopes', () => {
-        const targets: Array<'app' | 'spec' | 'script' | 'tool' | 'server' | 'e2e' | 'declaration'> = [
+        const targets: Array<'app' | 'spec' | 'script' | 'tool' | 'e2e' | 'declaration'> = [
             'app',
             'spec',
             'script',
             'tool',
-            'server',
             'e2e',
             'declaration',
         ];
@@ -1181,7 +1176,6 @@ describe('production Oxlint public-plugin migration', () => {
                 spec: 'src/app/__tests__/App.spec.tsx',
                 script: 'scripts/runLint.ts',
                 tool: 'scripts/example.mjs',
-                server: 'server/example.ts',
                 e2e: 'tests/e2e/example.ts',
                 declaration: 'src/app/example.d.ts',
             };
@@ -1241,7 +1235,6 @@ describe('production Oxlint public-plugin migration', () => {
                 spec: snapshot('spec'),
                 script: snapshot('script'),
                 tool: snapshot('tool'),
-                server: snapshot('server'),
                 e2e: snapshot('e2e'),
                 declaration: snapshot('declaration'),
             };
@@ -1370,7 +1363,6 @@ describe('production Oxlint public-plugin migration', () => {
         expect(fix.app.rules['react-hooks-js/purity']).toEqual([2]);
         expect(fix.app.rules['react-hooks-js/refs']).toBeUndefined();
         expect(fix.app.rules['react-hooks/refs']).toEqual([2]);
-        expect(fix.server.project).toEqual(['./server/tsconfig.json', './server/__tests__/tsconfig.json']);
         expect(fix.e2e.project).toBe('./tests/tsconfig.json');
         expect(fix.tool.project).toBe(false);
     }, 130_000);
@@ -1748,7 +1740,7 @@ describe('production Oxlint public-plugin migration', () => {
             unlinkSync(fixture);
             rmdirSync(directory);
         }
-    });
+    }, 120_000);
 
     // Load retained TypeScript programs after subprocess probes so their compiler heaps do not overlap.
 

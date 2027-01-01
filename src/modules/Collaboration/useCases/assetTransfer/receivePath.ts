@@ -389,7 +389,6 @@ export class AssetReceivePath {
 
             const blob = new Blob([assembled], { type: transfer.manifest.mime });
 
-            // Verify integrity before accepting the asset.
             const actualHash = await assetTransferWire.hashBlob(blob);
             if (!isCurrent()) {
                 return;

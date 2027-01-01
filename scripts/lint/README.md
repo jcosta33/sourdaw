@@ -7,9 +7,9 @@ and final ESLint passes retain the previous ESLint targets and ignore set, with
 `scripts/lint/sourdaw.mjs` explicitly added to their full targets. The final ESLint pass also
 names `releasingTypeScriptParser.mjs` and `reportPeakHeap.mjs` from that directory. The native pass
 excludes some JavaScript tooling and existing TypeScript debt that still needs these checks.
-The native phase permits an unmatched selection so an intentionally ignored focused
-target can reach those enforcing passes. The plugin phase still rejects an empty
-selection, and ESLint still rejects missing target paths.
+All three Oxlint passes tolerate an unmatched or all-ignored focused selection, so
+an intentionally ignored focused target still reaches the passes that enforce it.
+ESLint still rejects missing target paths.
 
 The plugin config spells out the effective preset settings, promotions, and scoped
 exceptions. Preserve those settings when upgrading plugins; loading a package does not
@@ -152,7 +152,7 @@ The stock Vitest assertion-presence pilot applies to TS and TSX specs and tests 
 excluding `*.e2e.spec.*`. It uses Vitest's default `expect`, `expectTypeOf`, `assert`, and
 `assertType` names. Review still checks whether the assertion observes the case's claim.
 The stock Vitest conditional-expect, focused-test, and disabled-test rules run on
-Vitest specs and tests, excluding `*.e2e.spec.*`, `tests/e2e/`, `server/`, and `electron/out/`.
+Vitest specs and tests, excluding `*.e2e.spec.*`, `tests/e2e/`, and `electron/out/`.
 The admission rules reject `.only` and unconditional `.skip` on suites or cases.
 `.todo`, `.skipIf`, and `.runIf` remain available. The local assertion
 rule checks imported Vitest `expect`, including aliases, `soft`, and `poll`, and leaves

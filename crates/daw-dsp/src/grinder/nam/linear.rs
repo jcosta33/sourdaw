@@ -1,8 +1,8 @@
-//! Linear (FIR) runtime mirroring NAMCore's `NAM/linear.cpp` for the mono
-//! captures Grinder hosts: a `receptive_field`-tap impulse response plus an
-//! optional bias. NAMCore additionally resamples the impulse response when the
-//! file's sample rate differs from the host rate; this runtime rejects that
-//! case instead of silently skipping the resample.
+//! Linear (FIR) runtime mirroring NAMCore for the mono captures Grinder hosts:
+//! a `receptive_field`-tap impulse response plus an optional bias. NAMCore
+//! additionally resamples the impulse response when the file's sample rate
+//! differs from the host rate; this runtime rejects that case instead of
+//! silently skipping the resample.
 
 use serde_json::Value;
 

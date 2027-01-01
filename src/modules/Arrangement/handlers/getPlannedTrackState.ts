@@ -1,7 +1,7 @@
 import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Track } from '../models/Track';
-import { decodeTrackSnapshot } from '../stores/trackStore';
+import { decodeTrackSnapshot } from '../stores/trackSnapshotDecode';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
 
 import { planDefaultTrackName } from './planDefaultTrackName';
@@ -285,6 +285,7 @@ export const plannedTrackByActionType: {
     removeShortMidiOverlaps: noPlannedTrack,
     createDrumPreviewBranches: noPlannedTrack,
     deleteDrumPreviewBranches: noPlannedTrack,
+    pruneUnreachableYeastRacks: noPlannedTrack,
     copyMidiArticulations: noPlannedTrack,
     restoreMidiClipNotes: noPlannedTrack,
     quantizeNoteLengths: noPlannedTrack,
@@ -361,6 +362,7 @@ export const plannedTrackByActionType: {
     thinAutomation: noPlannedTrack,
     quantizeAutomation: noPlannedTrack,
     restoreAutomationLanePoints: noPlannedTrack,
+    recordHostedParameterTouch: noPlannedTrack,
     restoreAutomationPointPresence: noPlannedTrack,
     loadPreset: noPlannedTrack,
     restorePresetDeviceChain: noPlannedTrack,
@@ -488,6 +490,7 @@ export const plannedTrackByActionType: {
     searchSamples: noPlannedTrack,
     createCompGroup: noPlannedTrack,
     togglePunchRecording: noPlannedTrack,
+    editLoopStationSlot: noPlannedTrack,
     toggleLoopRecord: noPlannedTrack,
     triggerScene: noPlannedTrack,
     nextSetlistItem: noPlannedTrack,
@@ -538,6 +541,10 @@ export const plannedTrackByActionType: {
     discardRecording: noPlannedTrack,
     restoreRecording: noPlannedTrack,
     appendOverdubControllers: noPlannedTrack,
+    addMidiFx: noPlannedTrack,
+    removeMidiFx: noPlannedTrack,
+    bypassMidiFx: noPlannedTrack,
+    updateMidiFxParam: noPlannedTrack,
     removeOverdubControllers: noPlannedTrack,
 };
 

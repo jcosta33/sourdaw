@@ -52,7 +52,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function stringArrayContains(value: unknown, needle: string): boolean {
-    return Array.isArray(value) && value.some((item) => item === needle);
+    return Array.isArray(value) && value.includes(needle);
 }
 
 function fileNameAnySeparator(path: string): string | undefined {

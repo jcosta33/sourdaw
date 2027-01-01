@@ -19,7 +19,7 @@ function freshRecord(): RunRecord {
     });
 }
 
-/** The steps array of the run.json on disk, checked to be an array and left untyped for the assertions. */
+/** The steps array of the run record on disk, checked to be an array and left untyped for the assertions. */
 function readRunSteps(runDir: string): unknown[] {
     const parsed: unknown = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8'));
     if (typeof parsed !== 'object' || parsed === null || !('steps' in parsed) || !Array.isArray(parsed.steps)) {

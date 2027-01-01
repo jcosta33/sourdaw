@@ -1,5 +1,6 @@
 import { type IncomingModulationMappingSnapshot, type ModulatorSnapshot } from '#/modules/Automation/events';
 import { type MidiCcSnapshot, type MidiNotesSnapshot, type MidiPitchBendSnapshot } from '#/modules/MIDI/events';
+import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
 import { type DeviceSnapshot } from '../models/DeviceSnapshot';
 
@@ -33,6 +34,8 @@ export type TrackSendSnapshot = {
 export type TrackRoutingStateSnapshot = {
     readonly outputId: string;
     readonly sends: readonly TrackSendSnapshot[];
+    /** Absent in patches captured before MIDI output routing joined undo; that leaves the current route untouched. */
+    readonly midiOutputTrackId?: string | null;
 };
 export type TrackRoutingPatchSnapshot = {
     readonly trackId: string;
@@ -174,6 +177,7 @@ export type RemovedTrackListOrderSnapshot = {
 };
 /** Everything `removeTrack` deletes, so one track can be put back exactly as it was. */
 export type RestoreTrackPayloadSnapshot = {
+    committedLoopSlots?: CommittedLoopSlot[];
     trackId: string;
     trackSnapshot: TrackSnapshot;
     trackName: string;

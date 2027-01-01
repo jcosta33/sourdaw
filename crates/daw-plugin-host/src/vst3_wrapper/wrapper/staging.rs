@@ -163,7 +163,12 @@ impl super::Vst3Wrapper {
                 .any(|update| update.param_id == param_id)
                 || mapped.iter().any(|&(mapped_id, ..)| mapped_id == param_id);
             if (written_by_the_block || !resent.contains(&param_id))
-                && !self.failed_writes.hold(param_id, value, true)
+                && !self.failed_writes.hold_with_origin(
+                    param_id,
+                    value,
+                    true,
+                    self.parameter_changes.origin(param_id),
+                )
             {
                 lost += 1;
             }
@@ -185,11 +190,15 @@ impl super::Vst3Wrapper {
         &mut self,
         parameter_updates: &[HostParameterUpdate],
     ) {
-        for update in parameter_updates {
+        for (index, update) in parameter_updates.iter().enumerate() {
             self.instance
                 .host
                 .state
-                .queue_host_parameter_write(update.param_id, update.value);
+                .queue_host_parameter_write_with_origin(
+                    update.param_id,
+                    update.value,
+                    self.update_origin(index),
+                );
             self.failed_writes.discard(update.param_id);
         }
         for index in 0..self.midi_parameter_count {
@@ -242,14 +251,17 @@ impl super::Vst3Wrapper {
         // The gesture queue goes first, into an empty table no smaller than
         // it, so everything waiting there is handed to the plugin in this
         // block. A failed call's write takes a queue that is left, or waits.
-        let drained = self
-            .instance
-            .host
-            .state
-            .drain_parameter_edits(self.gesture_scratch.as_mut_slice());
-        for update in &self.gesture_scratch[..drained] {
-            self.parameter_changes
-                .stage(update.param_id, 0, update.value);
+        let drained = self.instance.host.state.drain_parameter_edits_with_origins(
+            self.gesture_scratch.as_mut_slice(),
+            &mut self.gesture_origins,
+        );
+        for (index, update) in self.gesture_scratch[..drained].iter().enumerate() {
+            self.parameter_changes.stage_with_origin(
+                update.param_id,
+                0,
+                update.value,
+                self.gesture_origins[index],
+            );
             self.failed_writes.discard(update.param_id);
         }
 
@@ -261,8 +273,10 @@ impl super::Vst3Wrapper {
             }
         }
         self.resent_count = 0;
-        self.failed_writes.release(|write, _| {
-            let staged = self.parameter_changes.stage(write.param_id, 0, write.value);
+        self.failed_writes.release_with_origins(|write, _, origin| {
+            let staged =
+                self.parameter_changes
+                    .stage_with_origin(write.param_id, 0, write.value, origin);
             if staged {
                 self.resent[self.resent_count] = write.param_id;
                 self.resent_count += 1;
@@ -276,15 +290,21 @@ impl super::Vst3Wrapper {
             self.failed_writes.discard(param_id);
         }
 
-        for update in parameter_updates {
-            if !self
-                .parameter_changes
-                .stage(update.param_id, update.sample_offset, update.value)
-            {
+        for (index, update) in parameter_updates.iter().enumerate() {
+            if !self.parameter_changes.stage_with_origin(
+                update.param_id,
+                update.sample_offset,
+                update.value,
+                self.update_origin(index),
+            ) {
                 self.instance
                     .host
                     .state
-                    .queue_host_parameter_write(update.param_id, update.value);
+                    .queue_host_parameter_write_with_origin(
+                        update.param_id,
+                        update.value,
+                        self.update_origin(index),
+                    );
             }
         }
         // After the host's own writes, each at its sample: a controller the
@@ -295,6 +315,14 @@ impl super::Vst3Wrapper {
             if !self.parameter_changes.stage(param_id, offset, value) {
                 self.hold_mapped_value(parameter_updates, param_id, offset, value);
             }
+        }
+    }
+
+    fn update_origin(&self, index: usize) -> HostParameterOrigin {
+        if index < self.parameter_update_origin_count {
+            self.parameter_update_origins[index]
+        } else {
+            HostParameterOrigin::Live
         }
     }
 

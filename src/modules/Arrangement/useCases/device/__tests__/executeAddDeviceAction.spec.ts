@@ -28,6 +28,7 @@ vi.mock('../applyDeviceChainRuntimeDelta', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        ...actual,
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         hostsPadOutputs: actual.hostsPadOutputs,
         updateDeviceParam: mocks.updateDeviceParam,

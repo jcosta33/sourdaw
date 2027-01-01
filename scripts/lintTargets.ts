@@ -1,10 +1,8 @@
-import { matchesGlob } from 'node:path';
-
 /**
  * The source targets of every full lint pass. Oxlint, its public plugins and the quality pass cover
  * these roots; ESLint owns the narrower set of files its project configuration typechecks.
  */
-export const FULL_OXLINT_TARGETS = ['src', 'scripts', 'electron', 'tests/e2e', 'server'] as const;
+export const FULL_OXLINT_TARGETS = ['src', 'scripts', 'electron', 'tests/e2e'] as const;
 
 export const FULL_ESLINT_PASS_TARGETS = {
     general: [
@@ -15,22 +13,10 @@ export const FULL_ESLINT_PASS_TARGETS = {
         'scripts/lint/reportPeakHeap.mjs',
         'scripts/lint/sourdaw.mjs',
     ],
-    e2eServer: ['tests/e2e/**/*.ts', 'server/**/*.ts'],
+    e2e: ['tests/e2e/**/*.ts'],
 } as const;
 
 export const FULL_ESLINT_TARGETS: readonly string[] = [
     ...FULL_ESLINT_PASS_TARGETS.general,
-    ...FULL_ESLINT_PASS_TARGETS.e2eServer,
+    ...FULL_ESLINT_PASS_TARGETS.e2e,
 ];
-
-const LINTED_SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
-
-/** Whether a repository-relative path matches a full ESLint pass target. */
-export function isEslintSourcePath(repoPath: string): boolean {
-    return FULL_ESLINT_TARGETS.some((pattern) => matchesGlob(repoPath, pattern));
-}
-
-/** Whether a repository-relative path lies under an Oxlint root with a linted source extension. */
-export function isLintSourcePath(repoPath: string): boolean {
-    return LINTED_SOURCE_FILE.test(repoPath) && FULL_OXLINT_TARGETS.some((target) => repoPath.startsWith(`${target}/`));
-}

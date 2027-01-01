@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
@@ -32,6 +33,7 @@ import { generateToolPlanningOutcome as generateToolCalls } from '../llmOrchestr
 import { parsePromptToActions } from '../parsePromptToActions';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 const {
     mockLogger,

@@ -41,8 +41,11 @@ import {
     withTargetLufs,
 } from './exportDialogDraft';
 import { createExportDialogViewData } from './exportDialogViewData';
+import { useDetectedTail } from './useDetectedTail';
 
 const deliveryPresets = getDeliveryPresets();
+// One object, so that an empty store does not look like changed automation on every render.
+const emptyAutomation = { lanes: [] };
 
 const useExportDialogDraftState = (defaults: ExportSettings) => {
     const [mode, setMode] = useState<ExportMode>('mixdown');
@@ -217,12 +220,29 @@ const createDraftDeliveryActions = (model: DraftModel, updateDraft: UpdateDraft)
     return { selectDeliveryPreset, toggleDeliveryTarget, resetDeliveryTarget };
 };
 
-export const useExportDialogDraft = (defaults: ExportSettings) => {
+/**
+ * The dialog keeps its choice while closed, so a loop or selection chosen earlier can be gone by now. The whole
+ * project is chosen then, and the earlier choice returns with its range.
+ */
+const resolveOfferedRange = (
+    chosen: ExportRange,
+    offered: { loopAvailable: boolean; marqueeAvailable: boolean }
+): ExportRange => {
+    if (chosen === 'loop' && !offered.loopAvailable) {
+        return 'project';
+    }
+    if (chosen === 'marquee' && !offered.marqueeAvailable) {
+        return 'project';
+    }
+    return chosen;
+};
+
+export const useExportDialogDraft = (defaults: ExportSettings, open: boolean) => {
     const transport = useStore(transportStore, defaultTransportState);
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const tracksState = useStore(trackStore, defaultTrackState);
     const soloModeState = useStore(soloModeStore, defaultSoloModeState);
-    const automation = useStore(automationStore, { lanes: [] });
+    const automation = useStore(automationStore, emptyAutomation);
     const midi = useStore(midiStore, defaultMidiStoreState);
     const state = useExportDialogDraftState(defaults);
     const settings = deriveExportDialogDraftSettings(state);
@@ -239,7 +259,16 @@ export const useExportDialogDraft = (defaults: ExportSettings) => {
         midi,
         mode: state.mode,
     });
-    return { ...model, updateDraft, ...settingsActions, ...deliveryActions, view };
+    const range = resolveOfferedRange(state.range, view);
+    const detectedTail = useDetectedTail({
+        enabled: state.autoTail,
+        live: open,
+        honorMuted: state.mode !== 'stems',
+        tracks: view.tracks,
+        soloMode: view.soloMode,
+        automationLanes: view.automationLanes,
+    });
+    return { ...model, range, updateDraft, ...settingsActions, ...deliveryActions, view, detectedTail };
 };
 
 export type ExportDialogDraftModel = ReturnType<typeof useExportDialogDraft>;

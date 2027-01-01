@@ -1,10 +1,10 @@
 /**
- * Which engine sounds each track strip, and why (#3564).
+ * Which engine sounds each track strip, and why.
  *
  * Sourdaw runs two audio carriers at once while the native engine is still
  * growing: the native live graph, which hosts external plugins and plays a real
  * timeline, and Web Audio, which hosts every WASM built-in, every synth and
- * every live input. The law below is the whole of the split, and it is per
+ * every live input. This law is the whole of the split, and it is per
  * strip rather than a global switch because a single project mixes both kinds:
  * a master switch onto the native engine would silence the synth track beside
  * the plugin track, and a master switch back would silence the plugin.
@@ -22,9 +22,9 @@
  * attached, or a built-in whose body sounds notes — is the one kind of device
  * on a chain that has a native body and only a native body: Web Audio builds
  * nothing for either, and the engine splices an instrument into the chain as a
- * generator (#3826) — so a strip holding one can sound with no clip under the
- * playhead at all. That is why rule 1 asks about the chain as well as the
- * programme; {@link firstFailure} states the order the two are weighed in.
+ * generator — so a strip holding one can sound with no clip under the
+ * playhead at all. That is why the source rule asks about the chain as well as the
+ * programme.
  *
  * Buses get no entry. They are shared: a native-carried track feeds the native
  * bus while a web-carried one feeds the Web Audio bus of the same name, and the
@@ -63,12 +63,10 @@ export type StripCarriersInput = Readonly<{
      *
      * The pad-ordinal law is read over this list rather than over
      * `stripTracks`, because every routing consumer resolves the same ordinal
-     * over it too (`setTrackOutput.ts`, `refreshToasterPadBindings.ts`,
-     * `compileTrackStripInitializationSnapshot.ts`): a plain folder or a
-     * disabled child drops out of `stripTracks` but still occupies a pad slot
-     * in the list routing counts, and reading the shorter list here would
-     * shift every later child's ordinal out of step with the binding routing
-     * actually made.
+     * over it too: a plain folder or a disabled child drops out of
+     * `stripTracks` but still occupies a pad slot in the list routing counts,
+     * and reading the shorter list here would shift every later child's
+     * ordinal out of step with the binding routing actually made.
      */
     projectTracks: readonly Track[];
     /** The instances the native engine currently owns, from {@link readAttachedEngineInstanceIds}. */
@@ -95,7 +93,7 @@ export type StripCarriersInput = Readonly<{
  * engine reports the instance attached — which is why the attach state is an
  * input rather than a rule.
  *
- * Crumbs is answered the same way and for the same reason (#4204). It is a
+ * Crumbs is answered the same way and for the same reason. It is a
  * built-in the engine does not *build*: `commands::crumbs` owns one instance per
  * device and `map_device` splices it in exactly as it splices a hosted plugin,
  * refusing the device by name when it holds none. So its body is the attach
@@ -190,8 +188,9 @@ function hostsNativeInstrument(track: Track, context: CarrierContext): boolean {
 }
 
 /**
- * The rule-1 reason a strip with no native playback stays on Web Audio, or
- * `null` when rule 1 passes it. Read in the order the code checks it:
+ * The reason the source rule gives a strip with no native playback for staying
+ * on Web Audio, or `null` when the source rule passes it. Read in the order the
+ * code checks it:
  *
  * - No native instrument on the chain: `'nothing scheduled'` — nothing native
  *   is scheduled and no native instrument gives the strip a native body, so
@@ -200,7 +199,7 @@ function hostsNativeInstrument(track: Track, context: CarrierContext): boolean {
  *   Audio'` — Web Audio is already voicing this strip's clips, so carrying it
  *   natively would silence them with no notice given. A MIDI strip whose
  *   instrument the engine holds is absent from that set, because the engine
- *   voices its notes through `schedule-midi` (#3892).
+ *   voices its notes through `schedule-midi`.
  * - Otherwise `null`: the native instrument is uncontested, so it carries the
  *   strip natively with no clip under the playhead at all.
  */
@@ -281,7 +280,7 @@ function outputPathObstruction(
 /**
  * This strip's own chain, then whatever its output and its sends reach,
  * recursively. A bus's sends are paths out of it exactly as its output is: the
- * native engine plays a bus's send into the bus it lands on (#5067), so a
+ * native engine plays a bus's send into the bus it lands on, so a
  * track feeding a bus whose send reaches a chain the engine cannot build would
  * be heard natively through that chain minus the device.
  */
@@ -331,14 +330,14 @@ function obstructionReason(obstruction: PathObstruction, lead: string): string {
  * reads has to be the first thing that is actually wrong, and a track with no
  * clips on it is not "missing a plugin".
  *
- * The Toaster pad-binding check runs before every other rule, including rule
- * 1: a Toaster with pads bound to child tracks is unrepresentable however
+ * The Toaster pad-binding check runs before every other rule, including the
+ * source rule: a Toaster with pads bound to child tracks is unrepresentable however
  * much or little either strip plays, so a musician who has scheduled nothing
  * yet is still told the specific reason rather than "nothing scheduled".
  *
- * Rule 1 reads the programme first, exactly as the code does: a strip the
- * programme scheduled native playback for passes rule 1 outright. Only a
- * strip with no native playback falls to
+ * The source rule reads the programme first, exactly as the code does: a strip
+ * the programme scheduled native playback for passes the source rule outright.
+ * Only a strip with no native playback falls to
  * {@link webReasonWithoutNativePlayback}, whose guards state the one
  * exception — a native instrument gives a strip something to sound only when
  * nothing on the Web Audio path still voices that strip, which the programme's

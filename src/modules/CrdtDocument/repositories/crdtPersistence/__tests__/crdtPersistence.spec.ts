@@ -1,11 +1,8 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
-import { clearCrdtIdb } from '../clearCrdtIdb';
 import { encodePersistenceAuthority } from '../encodePersistenceAuthority';
 import { openDatabase } from '../helpers';
-import { loadAllFromIdb } from '../loadAllFromIdb';
 import { saveAllToIdb } from '../saveAllToIdb';
-import { saveIncrementalToIdb } from '../saveIncrementalToIdb';
 
 vi.mock('../helpers', () => ({
     STORE_NAME: 'documents',
@@ -133,66 +130,6 @@ describe('crdtPersistence repository', () => {
             transaction: vi.fn().mockReturnValue(mockTx),
             close: vi.fn(),
         };
-    });
-
-    describe('loadAllFromIdb', () => {
-        it('should return null when IndexedDB is unsupported', async () => {
-            vi.mocked(openDatabase).mockResolvedValue(null);
-            const result = await loadAllFromIdb();
-            expect(result).toBeNull();
-        });
-
-        it('should propagate an operational database open failure', async () => {
-            const failure = new Error('IndexedDB permission denied');
-            vi.mocked(openDatabase).mockRejectedValue(failure);
-
-            await expect(loadAllFromIdb()).rejects.toBe(failure);
-        });
-
-        it('should return null if no keys found', async () => {
-            vi.mocked(openDatabase).mockResolvedValue(mockDb);
-            const keysReq = { result: [] };
-            const valsReq = { result: [] };
-            mockStore.getAllKeys.mockReturnValue(keysReq);
-            mockStore.getAll.mockReturnValue(valsReq);
-
-            const promise = loadAllFromIdb();
-            await Promise.resolve(); // wait for openDatabase to resolve
-            mockTx.oncomplete(); // Trigger completion
-            const result = await promise;
-
-            expect(result).toBeNull();
-        });
-
-        it('should load and map documents to a bundle', async () => {
-            vi.mocked(openDatabase).mockResolvedValue(mockDb);
-            const keysReq = { result: ['doc1', 'doc2'] };
-            const valsReq = { result: [new Uint8Array([1]), new Uint8Array([2])] };
-            mockStore.getAllKeys.mockReturnValue(keysReq);
-            mockStore.getAll.mockReturnValue(valsReq);
-
-            const promise = loadAllFromIdb();
-            await Promise.resolve();
-            mockTx.oncomplete(); // Trigger completion
-            const result = await promise;
-
-            expect(result).toBeInstanceOf(Map);
-            expect(result?.get('doc1')).toEqual(new Uint8Array([1]));
-            expect(result?.get('doc2')).toEqual(new Uint8Array([2]));
-        });
-
-        it('should reject when the read transaction aborts', async () => {
-            vi.mocked(openDatabase).mockResolvedValue(mockDb);
-            mockStore.getAllKeys.mockReturnValue({ result: ['root'] });
-            mockStore.getAll.mockReturnValue({ result: [new Uint8Array([1])] });
-
-            const promise = loadAllFromIdb();
-            await Promise.resolve();
-            mockTx.error = null;
-            mockTx.onabort();
-
-            await expect(promise).rejects.toThrow('IDB transaction aborted');
-        });
     });
 
     describe('saveAllToIdb', () => {
@@ -431,55 +368,6 @@ describe('crdtPersistence repository', () => {
             expect(result.unreadableDocuments).toEqual([
                 { docId: 'branch_bad', keys: ['branch_bad'], reason: 'invalid-record-value' },
             ]);
-        });
-    });
-
-    describe('saveIncrementalToIdb', () => {
-        it('rejects an abort-only transaction with a fallback error and preserves later sequence/count semantics', async () => {
-            vi.mocked(openDatabase).mockResolvedValue(mockDb);
-            const firstStore = createMockStore();
-            const retryStore = createMockStore();
-            const firstTx = createMockTransaction(firstStore, null);
-            const retryTx = createMockTransaction(retryStore);
-            mockDb.transaction.mockReturnValueOnce(firstTx).mockReturnValueOnce(retryTx);
-
-            const firstAttempt = saveIncrementalToIdb('doc1', new Uint8Array([1]));
-            await Promise.resolve();
-            await Promise.resolve();
-            firstTx.abort();
-
-            const abortError = await waitForRejection(firstAttempt);
-            expect(abortError).toMatchObject({ message: 'IDB transaction aborted' });
-
-            const retry = saveIncrementalToIdb('doc1', new Uint8Array([2]));
-            await Promise.resolve();
-            await Promise.resolve();
-            retryTx.complete();
-            await retry;
-
-            expect(firstStore.add).toHaveBeenCalledOnce();
-            expect(retryStore.add).toHaveBeenCalledOnce();
-            const firstKey = firstStore.add.mock.calls[0]?.[1];
-            const retryKey = retryStore.add.mock.calls[0]?.[1];
-            expect(firstKey).toMatch(/^doc1:incremental:\d+-[0-9a-z]+$/);
-            expect(retryKey).toMatch(/^doc1:incremental:\d+-[0-9a-z]+$/);
-            const firstSequence = Number.parseInt(String(firstKey).split('-').at(-1) ?? '', 36);
-            const retrySequence = Number.parseInt(String(retryKey).split('-').at(-1) ?? '', 36);
-            expect(retrySequence).toBe(firstSequence);
-            expect(retryStore.add).toHaveBeenCalledWith(new Uint8Array([2]), retryKey);
-        });
-    });
-
-    describe('clearCrdtIdb', () => {
-        it('should clear the store', async () => {
-            vi.mocked(openDatabase).mockResolvedValue(mockDb);
-
-            const promise = clearCrdtIdb();
-            await Promise.resolve();
-            mockRequest.onsuccess(); // Trigger clear success
-            await promise;
-
-            expect(mockStore.clear).toHaveBeenCalled();
         });
     });
 });

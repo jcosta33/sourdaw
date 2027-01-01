@@ -1,13 +1,11 @@
 import { useSyncExternalStore } from 'react';
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { StatusBar } from '../StatusBar';
-
-type UndoView = { canUndo: boolean; canRedo: boolean; lastAction: { label: string } | null; undoCount: number };
 
 type CollabView = {
     connectionStatus: 'disconnected' | 'connected';
@@ -18,9 +16,8 @@ type CollabView = {
 
 const live = vi.hoisted(() => {
     const listeners = new Set<() => void>();
-    const undo: UndoView = { canUndo: false, canRedo: false, lastAction: null, undoCount: 0 };
     const collab: CollabView = { connectionStatus: 'disconnected', isEnabled: false, isHost: false, peers: [] };
-    return { listeners, undo, collab, selection: '', footerRenders: 0 };
+    return { listeners, collab, selection: '', footerRenders: 0 };
 });
 
 const subscribe = (listener: () => void): (() => void) => {
@@ -33,9 +30,6 @@ const publish = (): void => {
     }
 };
 
-vi.mock('#/modules/WorkspaceShell/presentations/hooks/useUndoState', () => ({
-    useUndoState: (): UndoView => useSyncExternalStore(subscribe, () => live.undo),
-}));
 vi.mock('#/modules/WorkspaceShell/presentations/hooks/useSelectionLabel', () => ({
     useSelectionLabel: (): string => useSyncExternalStore(subscribe, () => live.selection),
 }));
@@ -50,25 +44,20 @@ vi.mock('#/modules/WorkspaceShell/presentations/hooks/useStatusBarMetrics', () =
 }));
 
 describe('StatusBar render scope', () => {
-    it('a new undo step and selection update their readouts without rendering the footer body again', () => {
+    it('a new selection updates its readout without rendering the footer body again', () => {
         render(
             <TooltipProvider delayDuration={0}>
                 <StatusBar />
             </TooltipProvider>
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Audio starting' }));
         const rendersAfterMount = live.footerRenders;
         expect(rendersAfterMount).toBeGreaterThan(0);
-        expect(screen.getByText('0 undos')).toBeTruthy();
 
         act(() => {
-            live.undo = { canUndo: true, canRedo: false, lastAction: { label: 'Detect transients' }, undoCount: 1 };
             live.selection = '1 clip';
             publish();
         });
 
-        expect(screen.getByText('1 undo')).toBeTruthy();
-        expect(screen.getByText('Last: Detect transients')).toBeTruthy();
         expect(screen.getByRole('status', { name: '1 clip' }).textContent).toBe('1 clip');
         expect(live.footerRenders).toBe(rendersAfterMount);
     });

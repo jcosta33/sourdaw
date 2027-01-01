@@ -812,7 +812,7 @@ describe('useTimelineInteractions', () => {
             ]);
         });
 
-        it('clears the previewed loopOriginBeat when dragging an unanchored looped MIDI clip right then back left of its start', () => {
+        it('previews the loopOriginBeat a right drag and a leftward reveal mint for an unanchored looped MIDI clip', () => {
             const clip = {
                 id: 'clip-back-left',
                 trackId: 'track-1',
@@ -827,8 +827,7 @@ describe('useTimelineInteractions', () => {
             const [rightPos, leftPos] = dragLeftEdge(clip, [], [9, 2]);
 
             expect(rightPos?.loopOriginBeat).toBe(4);
-            expect(leftPos).toBeDefined();
-            expect(Object.hasOwn(leftPos!, 'loopOriginBeat')).toBe(false);
+            expect(leftPos).toMatchObject({ startBeat: 2, loopOriginBeat: 4 });
         });
 
         it('preserves an already-anchored looped MIDI clip loopOriginBeat during trim-start drag', () => {
@@ -1984,6 +1983,94 @@ describe('useTimelineInteractions', () => {
             expect.objectContaining({ id: 'c1' }),
             expect.any(Number)
         );
+    });
+
+    it('previews the loop length the first end drag of a looped clip without one will store', () => {
+        // clearAllMocks keeps a return value an earlier case pinned on the grid snap.
+        mocks.snapToGrid.mockReset().mockImplementation((beat: number) => beat);
+        mocks.trackStoreValue.value = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [{ id: 'c1', type: 'midi', startBeat: 0, endBeat: 4, loopEnabled: true }],
+                },
+            ],
+        };
+        mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+        mocks.hitTestClipEdge.mockReturnValue({ edge: 'right' });
+        mocks.beginClipDrag.mockReturnValue({
+            clipId: 'c1',
+            sourceTrackId: 't1',
+            startBeat: 0,
+            endBeat: 4,
+            offsetBeat: 0,
+            mode: 'stretch',
+        });
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+
+        act(() => {
+            result.current.handleMouseDown({ button: 0, clientX: 400, clientY: 20 } as any);
+        });
+        act(() => {
+            result.current.handleMouseMove({ clientX: 1000, clientY: 20 } as any);
+        });
+
+        expect(clipDragPreviewRef.current?.positions.get('c1')).toMatchObject({ endBeat: 10, loopLength: 4 });
+    });
+
+    it('previews the loop anchor moving with a dragged clip', () => {
+        mocks.snapToGridOrClips.mockReset().mockImplementation((beat: number) => beat);
+        mocks.trackStoreValue.value = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        {
+                            id: 'c1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 16,
+                            loopEnabled: true,
+                            loopLength: 4,
+                            loopOriginBeat: 8,
+                        },
+                    ],
+                },
+                { id: 't2', clips: [] },
+            ],
+        };
+        mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+        mocks.beginClipDrag.mockReturnValue({
+            clipId: 'c1',
+            sourceTrackId: 't1',
+            startBeat: 8,
+            endBeat: 16,
+            offsetBeat: 0,
+            mode: 'move',
+        });
+        mocks.getTrackAtY.mockReturnValue({ index: 0 });
+        mocks.buildTimelineRenderModel.mockReturnValue({
+            tracks: [
+                { id: 't1', kind: 'midi', height: 100, clips: [{ id: 'c1', startBeat: 8, endBeat: 16 }] },
+                { id: 't2', kind: 'midi', height: 100, clips: [] },
+            ],
+            tempo: 120,
+        });
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+
+        act(() => {
+            result.current.handleMouseDown({ button: 0, clientX: 800, clientY: 20 } as any);
+        });
+        act(() => {
+            result.current.handleMouseMove({ clientX: 1000, clientY: 20 } as any);
+        });
+
+        expect(clipDragPreviewRef.current?.positions.get('c1')).toMatchObject({
+            trackId: 't1',
+            startBeat: 10,
+            endBeat: 18,
+            loopOriginBeat: 10,
+        });
     });
 
     it('stops a trim-end drag at the end of the clip source and commits that previewed end', () => {

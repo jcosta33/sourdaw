@@ -7,8 +7,8 @@
  * the same elements — an element the stylesheet opts out but the handler does
  * not is one the user can click and still have the window respond.
  *
- * `main.css` cannot import a constant, so it repeats this selector;
- * `__tests__/titlebarDragRegion.spec.ts` fails when the two drift apart.
+ * The stylesheet cannot import a constant, so it repeats this selector; the
+ * two must stay in sync.
  */
 
 /** The titlebar row itself, on whichever desktop chrome the shell runs. */

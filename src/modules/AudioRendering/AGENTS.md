@@ -13,7 +13,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 ## Key Subsystems
 
 - **`repositories/audioEncoders/`**: Pure JS/WASM encoder pipelines (`wavEncoder.ts`, `mp3Encoder.ts`, `flacEncoder.ts`), dithering and PCM conversion (`convertFloatChannelsToPcm.ts`, `resolveNormalizationGain.ts`). BS.1770 loudness and true-peak metering is imported from `src/utils/audioMetering/`.
-- **`repositories/audioExport/`**: Native filesystem bridge export writers (`writeNativeAudioMixdownFile.ts`, `writeNativeAudioStemFile.ts`, `selectNativeAudioExportFile.ts`, `selectNativeAudioExportDirectory.ts`).
+- **`repositories/audioExport/`**: Native filesystem bridge export writers (`writeNativeAudioMixdownFile.ts`, `selectNativeAudioExportFile.ts`, `selectNativeAudioExportDirectory.ts`).
 - **`presentations/views/`**: `ExportDialog.tsx` UI for configuring format, sample rate, bit depth, normalization, and stem selection.
 - **`models/`**: `AgentSectionRenderArtifact.ts`, `AgentSectionRenderRetentionPolicy.ts`.
 
@@ -34,7 +34,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - **A preview measurement holds no preview across a render**: `renderAgentPreviewMeasurementScope` takes every store read both renders need — targets, range seconds and the preview's whole render source — synchronously, the preview's through its workspace `scope`, and releases the workspace before the first render starts. The preview renders a detached copy, so it cannot write the live document or stores and no preview is active across an await. Both renders are bound to the workspace's base revision: once the live project leaves it, the comparison refuses as a whole and retains nothing.
 - **A preview measurement never measures a document it did not render**: its delta becomes evidence a person approves against, so a preview device the render cannot carry from the preview's own data refuses the comparison with a typed reason naming the device — `unprojectable-device-state` for a Yeast rack the preview stores differently from the live rack the render reads, or for the devices whose ownership of a legacy single-rack slot the preview moves by putting another Yeast device first, `unrenderable-preview-device` for a hosted plugin the proposal created that no loaded instance backs. Neither degrades to a warning.
 - **Render artifact stores are read-only outside the module**: `agentSectionRenderArtifactStore` and `agentMeasurementArtifactStore` are exported for reading. Other modules write and clear section render artifacts only through this module's use cases (`getAgentSectionRenderArtifacts`, `clearAgentSectionRenderArtifacts`), never through a store mutator.
-
-## Verification
-
-- PR CI checks module boundaries; inspect that result after cross-module changes.

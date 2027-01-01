@@ -119,8 +119,8 @@ function buildRedoPayload(
 }
 
 export const handleArmTrack = createHandler<'armTrack'>({
-    // Conflicts when `expectedArmed` no longer matches the live track. Proven by
-    // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
+    // Conflicts when `expectedArmed` no longer matches the live track; undo/redo
+    // step-over relies on it.
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedArmed !== undefined,
     validate: (action, context) => findArmTrackRefusal(action, context) === null,
@@ -208,10 +208,8 @@ export const handleArmTrack = createHandler<'armTrack'>({
     },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
-    // `docs/manual/02-concepts.md` names arming as *the* mixer control that
-    // records, so that a user seeing "Arm track" in the history panel does not
-    // read it as evidence the rest of the strip is covered. That sentence is
-    // load-bearing in the other direction too: if arming ever stops recording,
-    // the page becomes wrong about the one exception it bothers to print.
+    // Arming is recorded, but seeing "Arm track" in the history panel does not
+    // prove the rest of the strip is covered. If arming stops recording, that
+    // history example disappears.
     undoable: true,
 });

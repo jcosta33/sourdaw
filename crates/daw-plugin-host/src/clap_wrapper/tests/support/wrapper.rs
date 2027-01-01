@@ -56,6 +56,7 @@ pub(crate) fn stub_wrapper_over(audio: AudioBusLayout, plugin: *const clap_plugi
         _host: Box::new(create_host_descriptor()),
         activated: true,
         name: "stub".to_string(),
+        descriptor_id: None,
         sample_rate: 48_000.0,
         params_ext: ptr::null(),
         state_ext: ptr::null(),

@@ -129,7 +129,7 @@ export const TrackListOptionsMenu = ({
                         // Narrow, the key takes no width and lies over the title.
                         '@max-[188px]/track-band:absolute @max-[188px]/track-band:left-1',
                         isOverBars && '@max-[188px]/track-band:top-0',
-                        showHiddenTracks && 'daw-lamp-line'
+                        showHiddenTracks && 'daw-lamp-icon'
                     )}
                     data-hidden-tracks={showHiddenTracks ? 'shown' : undefined}
                     aria-label={name}
@@ -151,23 +151,20 @@ export const TrackListOptionsMenu = ({
                     onCheckedChange={() => setShowHiddenTracks(!showHiddenTracks)}
                     data-testid="show-hidden-tracks-toggle"
                 >
-                    Show hidden tracks ({hiddenTrackCount})
+                    Show Hidden Tracks ({hiddenTrackCount})
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuItem
-                    inset
                     onClick={() => setTrackHeight(NEXT_HEIGHT[currentHeight])}
                     data-testid="track-height-cycle"
                 >
-                    Track height: {HEIGHT_LABELS[currentHeight]}
+                    Track Height: {HEIGHT_LABELS[currentHeight]}
                 </DropdownMenuItem>
-                <DropdownMenuItem inset onClick={chooseOrganize}>
-                    Auto-organize with AI
+                <DropdownMenuItem onClick={chooseOrganize}>Auto-Organize with AI…</DropdownMenuItem>
+                <DropdownMenuItem onClick={addFolder} data-testid="add-folder-button">
+                    Add Folder
                 </DropdownMenuItem>
-                <DropdownMenuItem inset onClick={addFolder} data-testid="add-folder-button">
-                    Add folder
-                </DropdownMenuItem>
-                <DropdownMenuItem inset disabled={!masterTrack} onClick={selectMaster}>
-                    Select master track
+                <DropdownMenuItem disabled={!masterTrack} onClick={selectMaster}>
+                    Select Master Track
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>

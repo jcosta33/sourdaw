@@ -1,5 +1,5 @@
 /**
- * One device as the native engine is addressed about it (#3893, #3124).
+ * One device as the native engine is addressed about it.
  *
  * A device reaches the engine with its `parameterValues` passed through
  * verbatim (`serializeAudioGraphCommand`), and the engine resolves every key of
@@ -16,8 +16,8 @@
  * build — is returned as it stands, identity included: nothing here is entitled
  * to rewrite a record it holds no vocabulary for.
  *
- * `Device.deviceState` never crosses the wire (`serializeAudioGraphCommand.ts`
- * drops it), yet a body like Toaster's is *more* than its `parameterValues` —
+ * `Device.deviceState` never crosses the wire (the serializer drops it), yet a
+ * body like Toaster's is *more* than its `parameterValues` —
  * its kit lives entirely in `deviceState`. This is the seam that folds it back
  * in before the record leaves: `projectNativeDeviceState` turns a device's
  * opaque state into the numeric record its native body needs, and that record
@@ -35,10 +35,8 @@
  * The kit wins on an overlapping name
  * (`master_gain` is both a Toaster descriptor id and a kit field) because the
  * web offline path already resolves that overlap the same way — it replays
- * `parameterValues` while building the offline strategy
- * (`deviceRegistry.createDevice`, `buildDeviceChain.ts`) and only afterwards
- * hydrates the kit (`runOfflineInstrumentSetup` → `prepareOfflineInstrument` →
- * `prepareOfflineToaster`), so the kit's own `master_gain` is the last write
+ * `parameterValues` while building the offline strategy and only afterwards
+ * hydrates the kit, so the kit's own `master_gain` is the last write
  * the worklet sees. Ordering the merge the same way here keeps the native path
  * agreeing with the offline one on which source wins.
  */
@@ -56,9 +54,9 @@ import { BUILTIN_PARAM_NAME_SHAPE, nativeBuiltinBody } from './nativeBuiltinBodi
  * The projected device state, narrowed to what the wire can actually carry:
  * a key shaped unlike any built-in's vocabulary or a non-finite value would
  * cost the whole `write-device-parameter` batch, exactly as an unmapped
- * `parameterValues` entry would (see `tablePatch` in `nativeBuiltinBodies.ts`).
- * Defence in depth — the projector is expected to already produce shaped,
- * finite entries — rather than trust for a value that crosses a module seam.
+ * `parameterValues` entry would. Defence in depth — the projector is expected
+ * to already produce shaped, finite entries — rather than trust for a value
+ * that crosses a module seam.
  */
 function shapedFiniteProjectedState(projected: Readonly<Record<string, number>>): Readonly<Record<string, number>> {
     return Object.fromEntries(
@@ -95,7 +93,7 @@ function projectDeviceState(
  * record: `serializeAudioGraphCommand` omits the field then, and the payload
  * stays byte-identical to what the engine took before banks existed.
  *
- * Both this and `projectDeviceState` below are asked unconditionally, for a
+ * Both this and `projectDeviceState` are asked unconditionally, for a
  * device with a chunk and one without, but for different reasons: the bank
  * question, because a chunkless device has no state to project yet still
  * *sounds* something — the owning module's default instrument — and only
@@ -119,7 +117,7 @@ function sampleBankKeyField(
  * spread — the same "absent rather than `undefined`" shape [`sampleBankKeyField`]
  * keeps, so `serializeAudioGraphCommand` omits the field and every other
  * device's payload stays byte-identical to what the engine took before this
- * table existed (#4685 slice 2).
+ * table existed.
  *
  * Asked unconditionally, for the same reason the bank key is: only the owning
  * module can decode `deviceState`, and this is the one seam that reaches it

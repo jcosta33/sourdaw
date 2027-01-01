@@ -1,7 +1,7 @@
 /**
- * The registered-parameter fold the live chase reads is a registered port
- * (ADR 0065): an unfilled read is a wiring fault and must say so, because a
- * silent "chase nothing" would send an instrument no RPN or NRPN state.
+ * The registered-parameter fold the live chase reads is a registered port: an
+ * unfilled read is a wiring fault and must say so, because a silent
+ * "chase nothing" would send an instrument no RPN or NRPN state.
  *
  * Each case imports the port into a fresh module graph, so none depends on
  * another case's fill and nothing ever unfills the slot.

@@ -34,7 +34,7 @@ export function readRecoveryBundleDocument(
     ) as unknown;
     let document = isAcceptance ? parseAcceptanceDocument(parsed) : parseReviewDocument(parsed);
     if (attestation.journaledOwner?.afterApprovalId !== undefined) {
-        document = afterApprovalDocument(document, attestation.journaledOwner.afterApprovalId);
+        document = afterApprovalDocument(document, attestation.journaledOwner.afterApprovalId, document.event);
     }
     assertReviewCommentLinesInBundleDiff(document.comments, readFileSync(join(bundle, 'diff.patch'), 'utf8'));
     if (

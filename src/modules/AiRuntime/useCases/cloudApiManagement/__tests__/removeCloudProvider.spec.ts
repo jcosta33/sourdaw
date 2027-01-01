@@ -56,6 +56,21 @@ describe('removeCloudProvider', () => {
         expect(mocks.llmStatusValue.value).toEqual({ state: 'idle' });
     });
 
+    it('does not let a turn that started from an idle engine report the removed provider ready', async () => {
+        const turn = answeringStatus.openTurn();
+        answeringStatus.publish(turn, {
+            state: 'generating',
+            backend: 'cloud',
+            provider: 'anthropic',
+            modelId: 'hosted-model',
+        });
+
+        await removeCloudProvider();
+        answeringStatus.settle(turn, { state: 'ready', backend: 'cloud', modelId: 'hosted-model' });
+
+        expect(mocks.llmStatusValue.value).toEqual({ state: 'idle' });
+    });
+
     it('clears the provider runtime', async () => {
         await removeCloudProvider();
         expect(mocks.clearCloudProviderConfig).toHaveBeenCalledTimes(1);

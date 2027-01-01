@@ -84,6 +84,7 @@ function cloneTrimClipStartForReplay(action: ActionOf<'trimClipStart'>): AppActi
 function cloneTrimClipEndForReplay(action: ActionOf<'trimClipEnd'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedEndBeat;
+    delete replay.payload.loopChange;
     return replay;
 }
 
@@ -263,6 +264,7 @@ const lowerByActionType: {
     removeShortMidiOverlaps: cloneForReplay,
     createDrumPreviewBranches: cloneForReplay,
     deleteDrumPreviewBranches: cloneForReplay,
+    pruneUnreachableYeastRacks: cloneForReplay,
     copyMidiArticulations: cloneForReplay,
     restoreMidiClipNotes: cloneForReplay,
     quantizeNoteLengths: cloneForReplay,
@@ -339,6 +341,7 @@ const lowerByActionType: {
     thinAutomation: cloneForReplay,
     quantizeAutomation: cloneForReplay,
     restoreAutomationLanePoints: cloneForReplay,
+    recordHostedParameterTouch: cloneForReplay,
     restoreAutomationPointPresence: cloneForReplay,
     loadPreset: cloneForReplay,
     restorePresetDeviceChain: cloneForReplay,
@@ -466,6 +469,7 @@ const lowerByActionType: {
     searchSamples: cloneForReplay,
     createCompGroup: cloneForReplay,
     togglePunchRecording: cloneForReplay,
+    editLoopStationSlot: cloneForReplay,
     toggleLoopRecord: cloneForReplay,
     triggerScene: cloneForReplay,
     nextSetlistItem: cloneForReplay,
@@ -516,6 +520,10 @@ const lowerByActionType: {
     discardRecording: cloneForReplay,
     restoreRecording: cloneForReplay,
     appendOverdubControllers: cloneForReplay,
+    addMidiFx: cloneForReplay,
+    removeMidiFx: cloneForReplay,
+    bypassMidiFx: cloneForReplay,
+    updateMidiFxParam: cloneForReplay,
     removeOverdubControllers: cloneForReplay,
 };
 

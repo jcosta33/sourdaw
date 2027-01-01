@@ -6,6 +6,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type ClipGlueActionSnapshot } from '../../events/arrangementClipAppActions';
 import { type ResolvedClip } from '../../models/ResolvedClip';
+import { type TakeLane } from '../../models/TakeLane';
 import { type Clip, type Track } from '../../models/Track';
 import { getNextClipId } from '../../repositories/clipIdCounter';
 import { getTrackState } from '../../repositories/track/getTrackState';
@@ -18,6 +19,7 @@ import { resolveClipsWithComping } from '../resolveComping';
 
 import { insertTakeLane } from './insertTakeLane';
 import { removeTakeLane } from './removeTakeLane';
+import { resolveEffectiveCompRegions } from './resolveEffectiveCompRegions';
 import { resolveTakeLaneIndex } from './resolveTakeLaneIndex';
 import { retireLaneInsertion } from './retireLaneInsertion';
 import { pushTargetedTakeLaneUndoEntry } from './takeLaneUndo';
@@ -204,6 +206,13 @@ function planFlatten(track: Track): FlattenPlan | null {
  * is sequenced around it because a take referencing an affected clip makes that
  * transaction refuse.
  */
+function hasCompSelection(lane: TakeLane, clips: readonly Clip[]): boolean {
+    if (lane.activeCompRegions.length > 0 || (lane.baseGapAudioSources?.length ?? 0) > 0) {
+        return true;
+    }
+    return resolveEffectiveCompRegions(lane, clips).length > 0;
+}
+
 export function flattenComp(trackId: string): boolean {
     const laneState = takeLaneStore.value;
     const lane = laneState?.lanes.find((candidate) => candidate.trackId === trackId);
@@ -216,7 +225,7 @@ export function flattenComp(trackId: string): boolean {
     }
     const laneIndex = laneState.lanes.indexOf(lane);
 
-    if ((lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length) || track.clips.length === 0) {
+    if (!hasCompSelection(lane, track.clips) || track.clips.length === 0) {
         removeTakeLane(lane.id);
         // The entry captures only the removed lane (#4081): replaying a
         // whole-store snapshot on undo erased every later edit to any other lane.

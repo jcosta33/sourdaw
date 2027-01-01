@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Links the Vercel CLI to the production project before `vercel pull`.
+ * Links the Vercel CLI to the production project before it pulls settings.
  *
  * When both `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` are set, the CLI treats
  * them as the link and looks up the org — a lookup the deployments API never
  * performs. A present-but-wrong org id can let resolve succeed and then make
- * `vercel pull` fail with "Project not found". This script reads the project
- * settings from the API and writes `.vercel/project.json` from the answer.
+ * a pull fail with "Project not found". This script reads the project settings
+ * from the API and writes the CLI link from the answer.
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';

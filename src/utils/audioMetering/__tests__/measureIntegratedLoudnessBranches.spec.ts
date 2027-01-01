@@ -3,10 +3,8 @@ import { describe, it, expect } from 'vitest';
 import { measureIntegratedLoudness } from '../measureIntegratedLoudness';
 
 /**
- * Deep branch specs for measureIntegratedLoudness. The existing spec
- * (loudnessMeasurement.spec.ts) tests happy paths with 1-2 channels and finite
- * samples. These cover: surround channel weighting (×1.41), NaN sample
- * sanitization (treated as 0), and the empty-channels guard.
+ * Branch coverage for `measureIntegratedLoudness`: surround channel weighting
+ * (×1.41), NaN sample sanitization (treated as 0), and the empty-channels guard.
  */
 
 const SR = 48_000;
@@ -53,8 +51,7 @@ describe('measureIntegratedLoudness — surround channel weighting (×1.41)', ()
 
         // Identical content in every channel, so the difference is exactly the
         // weight ratio: 10*log10(4.41/3.0) = 1.673 dB. Dropping the 1.41 to 1.0
-        // gives 10*log10(4/3) = 1.249 dB, which passed the previous
-        // "greater than 1 dB" assertion.
+        // gives 10*log10(4/3) = 1.249 dB, which this tolerance excludes.
         expect(Math.abs(four! - three! - 10 * Math.log10(4.41 / 3))).toBeLessThan(0.02);
     });
 });
@@ -72,7 +69,6 @@ describe('measureIntegratedLoudness — NaN sample sanitization', () => {
 
         expect(cleanLufs).not.toBeNull();
         // NaN treated as 0 — 2 zero samples out of 48000 is negligible difference.
-        // The result must be a finite number, not NaN.
         expect(Number.isFinite(nanLufs)).toBe(true);
         expect(Math.abs(cleanLufs! - nanLufs!)).toBeLessThan(0.5);
     });

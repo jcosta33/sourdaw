@@ -1,4 +1,4 @@
-export type SixteenLevelsTarget = 'velocity' | 'tune' | 'decay' | 'filter';
+import { type SixteenLevelsTarget } from '../models/SixteenLevelsTarget';
 
 export type SixteenLevelsSession = {
     deviceId: string;

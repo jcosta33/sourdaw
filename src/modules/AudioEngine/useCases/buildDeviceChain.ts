@@ -243,6 +243,7 @@ async function assembleChain({
                     ctx,
                     device,
                     context,
+                    trackLabel,
                     refuseFaustFailure,
                     logger,
                 });
@@ -373,7 +374,7 @@ async function assembleChain({
             // Attaching it unconditionally made every first device in a
             // chain look like an instrument to the offline scheduler, so
             // a MIDI track carrying only effects routed its notes into a
-            // no-op instead of the fallback synth (MD-4).
+            // no-op instead of the fallback synth.
             //
             // The gate is the strategy's own `acceptsNotes` declaration,
             // not `strategy.noteOn`. Reading the method back only looked
@@ -481,35 +482,35 @@ async function createAndHydrateOfflineDevice({
     ctx,
     device,
     context,
+    trackLabel,
     refuseFaustFailure,
     logger,
 }: {
     ctx: BaseAudioContext;
     device: Device;
     context: BuildDeviceChainContext;
+    trackLabel: string;
     refuseFaustFailure: boolean;
     logger: { warn: (message: string) => void };
 }): Promise<AudioDeviceStrategy> {
     const hydrationState = { completed: false };
     const prepare = resolveCapturedOfflineSetup(context.instruments, device.id);
     const refuseFailure = refuseFaustFailure || device.type === DEVICE_TYPE_IDS.grinder;
-    function runSetup(port: MessagePort, applyPatch?: (patch: Record<string, unknown>) => void): Promise<void> {
-        return runOfflineInstrumentSetup({
-            device,
-            port,
-            applyPatch,
-            logger,
-            prepare,
-            signal: context.cancellationSignal,
-            refuseFailure,
-        });
-    }
+    const setupInput = {
+        device,
+        logger,
+        prepare,
+        signal: context.cancellationSignal,
+        refuseFailure,
+        trackLabel,
+        onWarning: context.onWarning,
+    };
 
     let strategy: AudioDeviceStrategy;
     if (device.type === DEVICE_TYPE_IDS.grinder) {
         strategy = await deviceRegistry.createDevice(ctx, device, async ({ port, applyPatch }) => {
             hydrationState.completed = true;
-            await runSetup(port, applyPatch);
+            await runOfflineInstrumentSetup({ ...setupInput, port, applyPatch });
         });
     } else {
         strategy = await deviceRegistry.createDevice(ctx, device);
@@ -523,7 +524,7 @@ async function createAndHydrateOfflineDevice({
         if (!workletPort) {
             return strategy;
         }
-        await runSetup(workletPort);
+        await runOfflineInstrumentSetup({ ...setupInput, port: workletPort });
     } catch (error) {
         destroyStrategyQuietly(strategy, device, logger);
         if (device.type === DEVICE_TYPE_IDS.grinder && !isOfflineGrinderSetupError(error)) {

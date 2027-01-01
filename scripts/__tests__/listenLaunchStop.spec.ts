@@ -32,7 +32,7 @@ afterEach(() => {
     }
 });
 
-/** A child whose command line carries `marker`, as Electron's carries the lane's main.js. Plays nothing. */
+/** A child whose command line carries `marker`, as Electron's carries the lane's Electron entry. Plays nothing. */
 function spawnMarked(marker: string): number {
     // The trailing `true` keeps sh from exec-ing sleep, which would drop the marker from the command line.
     const child = spawn('/bin/sh', ['-c', 'sleep 30; true', marker], { detached: true, stdio: 'ignore' });

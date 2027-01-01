@@ -25,6 +25,7 @@ import { type CommittedMixerAutomation } from './commitMixerAutomation';
 import { type CopiedMixerAutomation } from './copyTrackMixerAutomation';
 import { detectSilentBake } from './detectSilentBake';
 import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
+import { refuseRoutedMidiBake } from './refuseRoutedMidiBake';
 import { renderTrackOffline, type RenderOfflineOptions, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipEndBeat } from './resolveBouncedClipEndBeat';
 import { type BouncedClipMicroFadeFlags, resolveBouncedClipMicroFadeFlags } from './resolveBouncedClipMicroFadeFlags';
@@ -433,6 +434,9 @@ function isEligibleBounceTarget(trackId: string): boolean {
         return false;
     }
     const initialTrack = tracks.find((candidate) => candidate.id === trackId);
+    if (initialTrack && refuseRoutedMidiBake(initialTrack, tracks)) {
+        return false;
+    }
     return (
         initialTrack !== undefined &&
         initialTrack.clips.length > 0 &&
@@ -450,10 +454,7 @@ function resolveBounceEdgeMicroFadeFlags(
         preEdgeMatchesMicroFadeOut: boolean;
     }
 ): BouncedClipMicroFadeFlags {
-    const hasActiveCompRegions =
-        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
-        true;
-    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
+    const edgeCheckClips = resolveClipsWithComping(track.id, track.clips);
     return resolveBouncedClipMicroFadeFlags({
         clips: edgeCheckClips,
         startBeat,

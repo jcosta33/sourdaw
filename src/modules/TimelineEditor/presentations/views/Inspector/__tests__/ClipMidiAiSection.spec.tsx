@@ -245,9 +245,9 @@ describe('ClipMidiAiSection — in-flight render staleness (audit M-250)', () =>
     };
 
     // A job is held open until the test decides how it ends, so a clip switch or a second
-    // launch can be interleaved between the launch and the resolution — the window M-250
-    // describes. Gates are keyed by call ordinal rather than by clip, because two launches for
-    // the same clip produce identical phrase ids and cannot be told apart any other way.
+    // launch can be interleaved between the launch and the resolution. Gates are keyed by
+    // call ordinal rather than by clip, because two launches for the same clip produce
+    // identical phrase ids and cannot be told apart any other way.
     type Gate = { promise: Promise<void>; open: () => void; fail: (error: Error) => void };
     const createGate = (): Gate => {
         let open: () => void = () => undefined;
@@ -343,8 +343,8 @@ describe('ClipMidiAiSection — in-flight render staleness (audit M-250)', () =>
 
     afterEach(() => {
         // vi.clearAllMocks() clears recorded calls but KEEPS implementations, and there is no
-        // clearMocks/mockReset in vite.config.ts nor any global reset in setupTests.ts. Without
-        // this, an implementation installed by one test leaks into every later test in the file.
+        // global mock reset. Without this, an implementation installed by one test leaks into
+        // every later test in the file.
         vi.mocked(renderKokoroTts).mockReset();
         vi.mocked(generateMidiVariations).mockReset();
         modelRegistryStore.set({
@@ -356,8 +356,8 @@ describe('ClipMidiAiSection — in-flight render staleness (audit M-250)', () =>
         });
     });
 
-    // ADR 0015 — a launch stops owning the panel two independent ways, and both are driven in
-    // both directions here:
+    // A launch stops owning the panel two independent ways, and both are driven in both
+    // directions here:
     //
     //   identity     — the panel moved to another clip   (`renderedClipIdRef` vs `launchClipId`)
     //   supersession — a newer launch replaced this one  (`signal.aborted`)
@@ -453,9 +453,9 @@ describe('ClipMidiAiSection — in-flight render staleness (audit M-250)', () =>
         expect(vi.mocked(notifyUser)).toHaveBeenCalledWith('ONNX session crashed', 'error');
     });
 
-    // Truncation refusal (#3761): renderKokoroTts refuses text the Kokoro tokenizer truncated.
-    // The panel must show that refusal as an error and must NOT announce "Vocal preview ready"
-    // for audio that only contains the text's prefix.
+    // renderKokoroTts refuses text the Kokoro tokenizer truncated. The panel must show that
+    // refusal as an error and must NOT announce "Vocal preview ready" for audio that only
+    // contains the text's prefix.
     it('reports a Kokoro truncation refusal instead of announcing a vocal preview', async () => {
         setKokoroReadyRegistry();
         vi.mocked(renderKokoroTts).mockRejectedValue(
@@ -497,6 +497,7 @@ describe('ClipMidiAiSection — in-flight render staleness (audit M-250)', () =>
         // in the finally — clip A's launch then returns clip B's button to "Render 3
         // Alternatives" while clip B is still rendering.
         expect(renderButton().textContent).toContain('Rendering…');
+        expect(screen.getByText('Rendering…')).toHaveClass('text-text-secondary!');
     });
 
     // Same-clip supersession. The clip-change reset clears isRenderingTts, so an
@@ -622,6 +623,7 @@ describe('ClipMidiAiSection — in-flight render staleness (audit M-250)', () =>
         // setIsGeneratingVariations(false) in the finally — clip A's launch then returns clip
         // B's button to "Generate" while clip B is still generating.
         expect(variationsButton().textContent).toContain('Generating…');
+        expect(screen.getByText('Generating…')).toHaveClass('text-text-secondary!');
     });
 
     it('discards a variation launch superseded by a newer launch on the same clip (audit M-250)', async () => {
@@ -1082,6 +1084,7 @@ describe('ClipMidiAiSection — DDSP instrument preview', () => {
         expect(firstSignal?.aborted).toBe(true);
         expect(vi.mocked(notifyUser)).not.toHaveBeenCalled();
         expect(instrumentButton()).toHaveTextContent('Rendering…');
+        expect(screen.getByText('Rendering…')).toHaveClass('text-text-secondary!');
         await settle(current.open);
         expect(screen.getByTestId('ai-render-preview')).toHaveTextContent('DDSP: Violin');
 
@@ -1107,11 +1110,11 @@ describe('ClipMidiAiSection — DDSP instrument preview', () => {
     });
 });
 
-// Issue #3767 — a spoken preview must ask Kokoro to fit the clip's integrated tempo-map span
+// A spoken preview must ask Kokoro to fit the clip's integrated tempo-map span
 // (secondsBetweenBeats over clip.startBeat→clip.endBeat with the transport fallback), because
-// renderKokoroTts resamples its final PCM to the requested targetDurationSec. The old flat-rate
-// line (`changes[0]?.tempo ?? 120`) ignored both the transport tempo and every marker or ramp
-// the clip crosses. The render boundary is mocked, so these tests observe the requested
+// renderKokoroTts resamples its final PCM to the requested targetDurationSec. A flat-rate
+// fallback (`changes[0]?.tempo ?? 120`) would ignore both the transport tempo and every marker or
+// ramp the clip crosses. The render boundary is mocked, so these tests observe the requested
 // duration, not the resampled PCM length.
 describe('ClipMidiAiSection — spoken preview duration (issue #3767)', () => {
     const makeClip = (overrides: Partial<Clip> = {}): Clip => ({
@@ -1256,7 +1259,7 @@ describe('ClipMidiAiSection — spoken preview duration (issue #3767)', () => {
         await settleRenders();
 
         // One flat second at 120 BPM, then the log integral of the 120→60 ramp over beats
-        // 10–12 — the same value the DDSP sibling requests for this map (1 + 2·ln 2).
+        // 10–12 (1 + 2·ln 2).
         for (const targetDurationSec of requestedDurations()) {
             expect(targetDurationSec).toBeCloseTo(1 + 2 * Math.LN2, 9);
         }

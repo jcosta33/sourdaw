@@ -4,8 +4,6 @@ use crate::commands::{filesystem, verified_cached_model};
 use std::sync::Arc;
 use whisper_rs::{WhisperContext, WhisperContextParameters};
 
-// ── Commands ────────────────────────────────────────────────────────────
-
 /// Load a Whisper GGML model from a deliberate local file selection.
 pub async fn load_whisper_model(
     model_path: String,
@@ -47,9 +45,9 @@ pub(crate) const WHISPER_MODEL_FILE: &str = "ggml-base.en.bin";
 pub(crate) const WHISPER_MODEL_SHA256: &str =
     "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002";
 pub(crate) const WHISPER_MODEL_SIZE_BYTES: u64 = 147_964_211;
-/// The sample rate whisper.cpp expects its input at: every recording is
-/// resampled to this before decoding, and skipping the resample when the
-/// capture already runs at it is only correct against this one number.
+/// The sample rate the Whisper runtime expects its input at: every recording is
+/// resampled to this before decoding, and skipping the resample when the capture
+/// already runs at it is only correct against this one number.
 pub(crate) const SPEECH_MODEL_SAMPLE_RATE_HZ: f64 = 16_000.0;
 pub(crate) const WHISPER_MODEL: verified_cached_model::VerifiedCachedModel =
     verified_cached_model::VerifiedCachedModel {

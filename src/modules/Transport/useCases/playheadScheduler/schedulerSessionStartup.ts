@@ -29,7 +29,7 @@ import { type SchedulerLoopAudioSchedule, type SchedulerRuntime } from './schedu
 import { schedulerTimingDiagnostics } from './schedulerTimingDiagnostics';
 import { createSchedulerWorkerLifecycle } from './schedulerWorkerLifecycle';
 
-import type { LiveYeastIteration } from '../scheduling/processLiveYeastTrackBlock';
+import type { LiveYeastIteration } from '../scheduling/liveYeastNoteContract';
 import type { SchedulerCancellation } from '../scheduling/schedulerCancellation';
 
 function createSchedulerRuntime(input: {

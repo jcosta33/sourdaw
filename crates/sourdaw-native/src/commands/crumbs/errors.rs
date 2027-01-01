@@ -1,14 +1,14 @@
 //! The refusals a Crumbs operation returns below the napi edge; the shell
 //! converts them with `to_string()`, and the TypeScript boundary matches the
-//! `already exists` text to treat a duplicate create as success (ADR 0059).
+//! `already exists` text to treat a duplicate create as success.
 
 use daw_engine::scheduler::CRUMBS_CAPTURE_RESERVE;
 use daw_engine::CommandError;
 
 /// A refused Crumbs operation below the napi edge, which converts it with
-/// `to_string()`. `syncCrumbsNativeInstances.ts` matches the `already exists`
-/// text to treat a duplicate create as success (ADR 0059). None of these is
-/// built on the audio callback.
+/// `to_string()`. The TypeScript boundary matches the `already exists` text to
+/// treat a duplicate create as success. None of these is built on the audio
+/// callback.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CrumbsRefusal {
     AlreadyExists {

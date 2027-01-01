@@ -146,8 +146,8 @@ function projectedParameterValues(): Record<string, number> | undefined {
     return trackStore.value?.tracks[0]?.devices.find((device) => device.id === DEVICE_ID)?.parameterValues;
 }
 
-function inputKnob(): HTMLElement {
-    const knob = screen.getByRole('slider', { name: 'Input' });
+function inputKnob(name = 'Input'): HTMLElement {
+    const knob = screen.getByRole('slider', { name });
     Object.defineProperties(knob, {
         setPointerCapture: { configurable: true, value: vi.fn() },
         releasePointerCapture: { configurable: true, value: vi.fn() },
@@ -285,8 +285,8 @@ describe('Bacteria panel parameter writes', () => {
         });
 
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Mod', pressed: false }));
-        expect(screen.getByRole('button', { name: 'Mod', pressed: true })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('tab', { name: 'Motion', selected: false }));
+        expect(screen.getByRole('tab', { name: 'Motion', selected: true })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'LFO1 Sq', pressed: true })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'LFO2 Saw', pressed: true })).toBeInTheDocument();
 
@@ -408,7 +408,7 @@ describe('Bacteria panel parameter writes', () => {
         });
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
         const knob = screen.getByRole('slider', { name: 'Mix' });
-        const control = knob.parentElement;
+        const control = knob.closest('[data-slot="device-knob"]');
         if (!control) {
             throw new Error('Expected the Mix knob to sit in its readout group');
         }
@@ -473,6 +473,118 @@ describe('Bacteria panel parameter writes', () => {
         expect(inputWrites().at(-1)).toBe(16);
         expect(rawParameterValues(OTHER_DEVICE_ID)).toHaveProperty(INPUT, -6);
         expect(engineWrites).not.toHaveBeenCalledWith(TRACK_ID, OTHER_DEVICE_ID, INPUT, expect.anything());
+    });
+
+    it.each([
+        ['Output', 'outputGain'],
+        ['Band 1 gain', 'band0_gain'],
+    ])('saves a first drag of %s as its own step, undone and redone alone', async (name, parameter) => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const knob = inputKnob(name);
+        const baseline = undoDepth();
+        fireEvent.click(screen.getByRole('button', { name: 'Bypass' }));
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+
+        startDrag(knob);
+        fireEvent.pointerMove(knob, { pointerId: 1, clientY: 50 });
+        fireEvent.pointerUp(knob, { pointerId: 1 });
+
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 2));
+        expect(rawParameterValues()).toHaveProperty(parameter, 16);
+
+        await act(undo);
+
+        expect(rawParameterValues()).not.toHaveProperty(parameter);
+        expect(rawParameterValues()).toHaveProperty('bypass', 1);
+        expect(knob).toHaveAttribute('aria-valuenow', '0');
+        expect(undoDepth()).toBe(baseline + 1);
+
+        await act(redo);
+
+        expect(rawParameterValues()).toHaveProperty(parameter, 16);
+        expect(rawParameterValues()).toHaveProperty('bypass', 1);
+        expect(knob).toHaveAttribute('aria-valuenow', '16');
+    });
+
+    it.each([
+        ['Solo band 1', 'band0_solo'],
+        ['Mute band 1', 'band0_mute'],
+    ])('saves a first press of %s as its own step, undone and redone alone', async (name, parameter) => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const key = screen.getByRole('button', { name });
+        const baseline = undoDepth();
+        fireEvent.click(screen.getByRole('button', { name: 'Bypass' }));
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+
+        fireEvent.click(key);
+
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 2));
+        expect(rawParameterValues()).toHaveProperty(parameter, 1);
+
+        await act(undo);
+
+        expect(rawParameterValues()).not.toHaveProperty(parameter);
+        expect(rawParameterValues()).toHaveProperty('bypass', 1);
+        expect(key).toHaveAttribute('aria-pressed', 'false');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, parameter, 0);
+        expect(undoDepth()).toBe(baseline + 1);
+
+        await act(redo);
+
+        expect(rawParameterValues()).toHaveProperty(parameter, 1);
+        expect(rawParameterValues()).toHaveProperty('bypass', 1);
+        expect(key).toHaveAttribute('aria-pressed', 'true');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, parameter, 1);
+    });
+
+    it.each([
+        { name: 'Solo band 1', parameter: 'band0_solo' },
+        { name: 'Mute band 1', parameter: 'band0_mute' },
+    ])('takes a press of $name back to the value a reopened project held', async ({ name, parameter }) => {
+        trackStore.set({ tracks: [bacteriaTrack({ [parameter]: 1 })], selectedTrackId: TRACK_ID, ghostClips: [] });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const key = screen.getByRole('button', { name });
+        const baseline = undoDepth();
+        expect(key).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(key);
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+        expect(rawParameterValues()).toHaveProperty(parameter, 0);
+
+        await act(undo);
+
+        expect(rawParameterValues()).toHaveProperty(parameter, 1);
+        expect(key).toHaveAttribute('aria-pressed', 'true');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, parameter, 1);
+    });
+
+    it.each([
+        { name: 'Band 1 gain', parameter: 'band0_gain' },
+        { name: 'Output', parameter: 'outputGain' },
+    ])('takes a step of $name back to the value a reopened project held', async ({ name, parameter }) => {
+        trackStore.set({ tracks: [bacteriaTrack({ [parameter]: -6 })], selectedTrackId: TRACK_ID, ghostClips: [] });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const knob = screen.getByRole('slider', { name });
+        const baseline = undoDepth();
+        expect(knob).toHaveAttribute('aria-valuenow', '-6');
+
+        fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+        expect(rawParameterValues()).toHaveProperty(parameter, -5.5);
+
+        await act(undo);
+
+        expect(rawParameterValues()).toHaveProperty(parameter, -6);
+        expect(knob).toHaveAttribute('aria-valuenow', '-6');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, parameter, -6);
+    });
+
+    it('shows the device-wide gain on a band that saves none', () => {
+        trackStore.set({ tracks: [bacteriaTrack({ gain: -6 })], selectedTrackId: TRACK_ID, ghostClips: [] });
+
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+
+        expect(screen.getByRole('slider', { name: 'Band 1 gain' })).toHaveAttribute('aria-valuenow', '-6');
     });
 
     it('keeps consecutive keyboard changes and resets to an explicit zero in one step', async () => {

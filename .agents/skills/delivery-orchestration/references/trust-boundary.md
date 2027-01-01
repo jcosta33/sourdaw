@@ -13,7 +13,7 @@ Lanes predating the launcher or trailing `main` can publish and deliver without 
   predates the publisher's metadata assertion.
 - Only the designated script role loads its gitignored `.env.sourdaw-author` or
   `.env.sourdaw-reviewer` from the primary root, the parent of `git rev-parse --git-common-dir`.
-  Authenticate App roles by immutable actor node IDs in `scripts/githubAppIdentity.ts`.
+  Authenticate App roles by immutable actor node IDs in the GitHub App identity module.
   Mutable slugs and logins are display only. Never load the other role's credentials or commit
   credentials. `deliver` never mints the reviewer.
 - The verified `jcosta33` credential serves the trusted ruleset change, `issue:claim` tracker
@@ -66,6 +66,27 @@ module resolved outside the snapshot is the `yaml` package, which `deliver` load
 primary checkout's `node_modules`. That package is not verified. Executables resolve only from
 absolute `PATH` entries; an empty or relative entry is skipped.
 
+## Recovering prerequisites
+
+If the launcher reports `protected primary launcher does not match its pinned origin/main snapshot`,
+have the designated protected-primary operator compare the launcher with live GitHub `main`.
+Only that operator coordinates a safe fast-forward after checking that tracked, staged and
+untracked paths do not conflict. Preserve adoption custody and unrelated primary data. If the
+launcher already matches the live pin, no synchronization is needed. An author lane can trail
+`main` without merging it just to run protected commands.
+
+`ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` occurs before Node starts. After resolving any launcher
+mismatch, inspect the pinned package-manager version and the tracked manifest and lockfile state.
+If dependency metadata is genuinely stale, the designated protected-primary operator uses the
+manifest-pinned pnpm for `pnpm install --frozen-lockfile` only under the existing supply-chain
+approval and host permissions.
+Preserve a refusal and its evidence. Do not bypass approval or use an offline workaround.
+Current metadata needs no install.
+
+Confirm the launcher pin, manifest and lockfile state, and package readiness through the
+ordinary native command's integrity checks when resuming. Stop if custody or prerequisites
+changed unexpectedly. CI owns verification of the change.
+
 ## Lane tools without a credential
 
 `lane:open` and `lane:identity` hold no GitHub credential and run outside the launcher. Each refuses
@@ -89,7 +110,7 @@ reads a token from (`GH_TOKEN`, `GITHUB_TOKEN` and their enterprise forms, in an
 config directory, and a caller that hands one to a Git child gets the same hook check as a
 credential-holding child; Git authenticates only through a credential helper, and the only children
 that install one are the network transports (fetch, push, `ls-remote`). Those run through
-`withIsolatedGitTransport` in `scripts/isolatedGitTransport.ts`, against a fresh Git directory
+the isolated Git transport helper, `withIsolatedGitTransport`, against a fresh Git directory
 whose config the script writes, named with `--git-dir`, whose `objects` links to the repository's
 own store so fetched objects land where later reads find them and pushes find what they send.
 Automatic gc and maintenance are off there, because they would treat the shared store's objects as
@@ -115,7 +136,7 @@ run in the lane or primary without it.
 
 Token-bearing Git children also override fixed-name config: the hook directory, fsmonitor,
 askpass, commit and push signing, and the alternate-refs command fetch negotiation runs for a
-planted `objects/info/alternates` store. Config-defined hooks (`hook.<name>.event` with
+planted alternate object store. Config-defined hooks (`hook.<name>.event` with
 `hook.<name>.command`) take a lane-chosen name, so a token-bearing Git child refuses to start while
 the config it reads defines any `hook.*` key. Transports are an allowlist of `https` and `file`;
 `ext::`, `ssh`, and `git` are each refused by their own override. These keep their value as

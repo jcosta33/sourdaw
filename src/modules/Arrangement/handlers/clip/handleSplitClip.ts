@@ -21,11 +21,11 @@ import { captureClipSplitSource } from '../../useCases/clipEditing/captureClipSp
 import { prepareClipSplit } from '../../useCases/clipEditing/prepareClipSplit';
 import { preparedClipSplits } from '../../useCases/clipEditing/preparedClipSplit';
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
+import { resolveSplitPosition } from '../../useCases/clipEditing/resolveSplitPosition';
 import { splitClip } from '../../useCases/clipEditing/splitClip';
 import { projectTakeLaneSnapshots } from '../../useCases/comping/projectTakeLaneSnapshots';
 import { reKeyedTakeLaneOwnersMatchStore } from '../../useCases/comping/reKeyedTakeLaneOwnersMatchStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { resolveZeroCrossingPosition } from '../../useCases/timelineInteractions/snapToZeroCrossing';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isSplitClipSessionEntry } from './validateClipEditSessionEntries';
@@ -50,6 +50,10 @@ const pendingDescriptions = new WeakMap<object, PendingSplitDescription>();
 const preparedSourceClocks = new WeakMap<object, TempoSourceClock>();
 const preparedSourceRoots = new WeakMap<object, string>();
 
+function recordedReplayContext(context?: HandlerMaterializationContext) {
+    return context?.replaysRecordedHistory === true ? { replaysRecordedHistory: true } : undefined;
+}
+
 function prepareAction(action: SplitClipAction, context?: HandlerMaterializationContext) {
     const captured = preparedClipSplits.get(action);
     if (captured) {
@@ -57,7 +61,12 @@ function prepareAction(action: SplitClipAction, context?: HandlerMaterialization
     }
     const rightClipId = action.payload.rightClipId ?? getNextAppActionClipId();
     action.payload.rightClipId = rightClipId;
-    const prefix = projectClipReplayPrefix(context?.preparedPrefix ?? context?.actions.slice(0, context.actionIndex));
+    const replayContext = recordedReplayContext(context);
+    const prefix = projectClipReplayPrefix(
+        context?.preparedPrefix ?? context?.actions.slice(0, context.actionIndex),
+        undefined,
+        replayContext
+    );
     if (!prefix?.tracks) {
         return null;
     }
@@ -68,7 +77,7 @@ function prepareAction(action: SplitClipAction, context?: HandlerMaterialization
         if (!admission || !clip) {
             return null;
         }
-        const position = resolveZeroCrossingPosition(clip, action.payload.beat, admission.timeline);
+        const position = resolveSplitPosition(clip, action.payload.beat, admission.timeline);
         // A preceding tempo write changes source placement, not the admitted split geometry.
         admittedSplitPosition = valuesEqual(admission.clock, prefix.clock) ? position : { beat: position.beat };
     }
@@ -115,20 +124,21 @@ function capturePreparedSplitSource(
         preparedSourceRoots.get(action) === captureProjectRootIdentity() &&
         pending?.splitSourceProof
     ) {
-        source = captureClipSplitSource(
+        source = captureClipSplitSource({
             plan,
             clock,
-            context?.undoEntryId,
-            pending.splitSourceProof,
-            context?.actions.slice(0, context.actionIndex) ?? []
-        );
+            undoEntryId: context?.undoEntryId,
+            reference: pending.splitSourceProof,
+            priorActions: context?.actions.slice(0, context.actionIndex) ?? [],
+            replayContext: context,
+        });
     }
     return source;
 }
 
 function isPreparedSplitValid(action: SplitClipAction, context: HandlerValidationContext): boolean {
     const plan = prepareAction(action, context);
-    const prefix = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
+    const prefix = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex), undefined, context);
     if (!plan || !prefix?.tracks) {
         return false;
     }

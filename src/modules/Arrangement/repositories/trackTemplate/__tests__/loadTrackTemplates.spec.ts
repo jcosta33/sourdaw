@@ -31,6 +31,21 @@ describe('loadTrackTemplates', () => {
         vi.clearAllMocks();
     });
 
+    it('normalizes a legacy template without MIDI effects', () => {
+        mocks.get.mockReturnValue([validTemplate()]);
+        expect(loadTrackTemplates()[0]?.midiFx).toEqual([]);
+    });
+
+    it.each([
+        null,
+        {},
+        [{ id: 'bad', name: 'Bad', type: 'echo', bypassed: false, parameterValues: {} }],
+        [{ id: 'bad', name: 'Bad', type: 'arp', bypassed: false, parameterValues: { rate: NaN } }],
+    ])('rejects malformed stored MIDI effects: %s', (midiFx) => {
+        mocks.get.mockReturnValue([validTemplate({ midiFx })]);
+        expect(loadTrackTemplates()).toEqual([]);
+    });
+
     it('returns parsed templates unchanged when storage is well-formed', () => {
         mocks.get.mockReturnValue([validTemplate()]);
 

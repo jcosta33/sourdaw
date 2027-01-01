@@ -2,7 +2,7 @@ import { type Frame, type FrameLocator, type Locator, type Page } from '@playwri
 import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
+import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -10,20 +10,19 @@ const CARD_LABELS = ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'O
 /** The footer widths under which a readout leaves the bar. The output level in dB never leaves the screen. */
 const READOUT_FLOORS = { latency: 900, rate: 830, meterDrawing: 770 } as const;
 /** From this window width the output meter is in the transport bar and the footer has no output. */
-const TRANSPORT_METER_MIN_WIDTH = 1328;
+const TRANSPORT_METER_MIN_WIDTH = 1296;
 /** From this footer width up, everything in the bar fits one line. */
 const ONE_LINE_WIDTH = 683;
-const LINE_HEIGHT = 16;
+/** One text line: a 16px item with 2px above and below. */
+const LINE_HEIGHT = 20;
 /** The output meter's drawn width. */
 const METER_WIDTH = 72;
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 type StatusGeometry = {
     footer: Rect | null;
-    /** The inner row that carries the text lines; the plate border sits outside it. */
+    /** The inner row that carries the text lines. */
     row: Rect;
-    /** The plate frame's drawn border, outside the 16px text line. */
-    plateBorder: { top: number; right: number; bottom: number; left: number };
     windowWidth: number;
     /** The transport meter's dB figure is on screen, inside the window. */
     transportLevel: boolean;
@@ -70,18 +69,8 @@ function audioKey(app: FrameLocator): Locator {
     return statusFooter(app).getByRole('button', { name: /^Audio / });
 }
 
-async function openPreferences(app: FrameLocator, frame: Frame): Promise<void> {
-    const compactTransport = await frame.evaluate(() => window.innerWidth <= 1199);
-    if (compactTransport) {
-        await app.getByRole('button', { name: 'View and panel controls' }).click();
-        await app.getByRole('button', { name: 'Preferences', exact: true }).click();
-        return;
-    }
-    await app.getByRole('button', { name: 'Open Preferences' }).click();
-}
-
 async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): Promise<void> {
-    await openPreferences(app, frame);
+    await choose_view_entry(app, 'toggle-preferences');
     const dialog = app.getByRole('dialog').filter({ hasText: /Preferences/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
@@ -93,7 +82,7 @@ async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): 
     }
     await expect(slider).toHaveAttribute('aria-valuenow', String(scale * 100));
     await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(Math.round(OUTER_VIEWPORT.width / scale));
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     // A key press does not wait, as a click does, for the closing dialog to get out of the way, and the dialog
     // still moves focus as it goes. Focus return runs after Radix unmounts the content and tries, in order, the
     // Preferences opener, the trigger of the popover that held it, then the workspace focus landmark. Slider
@@ -193,12 +182,6 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
                 spacerBeyondGap: spacer ? pixels(spacer, 'margin-left') + pixels(row, 'column-gap') : null,
             },
             row: copy(rowRect),
-            plateBorder: {
-                top: pixels(footer, 'border-top-width'),
-                right: pixels(footer, 'border-right-width'),
-                bottom: pixels(footer, 'border-bottom-width'),
-                left: pixels(footer, 'border-left-width'),
-            },
             footer: copy(footer.getBoundingClientRect()),
             windowWidth: window.innerWidth,
             transportLevel:
@@ -271,15 +254,9 @@ function expectPlacement(geometry: StatusGeometry): void {
     const footer = requireValue(geometry.footer, 'status footer');
     const { insetLeft, insetRight, lineStarts, collaborationEnd, spacerBeyondGap } = geometry.placement;
 
-    // The sheet's border frames the content rows; the text line keeps its own 16px height.
-    expect(footer.height, 'plate frame height').toBeCloseTo(
-        geometry.row.height + geometry.plateBorder.top + geometry.plateBorder.bottom,
-        0
-    );
-    expect(footer.width, 'plate frame width').toBeCloseTo(
-        geometry.row.width + geometry.plateBorder.left + geometry.plateBorder.right,
-        0
-    );
+    // The footer is flat on the backdrop, so its box is exactly the row's.
+    expect(footer.height, 'footer height').toBeCloseTo(geometry.row.height, 0);
+    expect(footer.width, 'footer width').toBeCloseTo(geometry.row.width, 0);
     const drawn = geometry.windowWidth < TRANSPORT_METER_MIN_WIDTH && footer.width >= READOUT_FLOORS.meterDrawing;
     expect(geometry.meterWidth, 'drawn meter').toBeCloseTo(drawn ? METER_WIDTH : 0, 0);
     // The spacer would otherwise start a line by itself and push that line's words off the left inset.
@@ -399,7 +376,6 @@ for (const scale of [0.5, 1, 1.25, 2]) {
                 await expect(card.getByText(label, { exact: true })).toBeVisible();
             }
             await expect(card.getByRole('button', { name: 'Third-party licenses' })).toBeVisible();
-            await expect(card.getByRole('button', { name: 'Toggle undo history panel' })).toBeVisible();
             for (const name of ['Source', 'Discussions', 'Report a bug']) {
                 await expect(card.getByRole('link', { name })).toBeVisible();
             }
@@ -487,10 +463,7 @@ test('keeps an idle footer on one line from the width that holds it', async ({ p
         const geometry = await statusGeometry(frame);
         const footer = requireValue(geometry.footer, 'status footer');
         expect(geometry.row.height, 'idle text line').toBeCloseTo(LINE_HEIGHT, 0);
-        expect(footer.height, 'idle plate frame').toBeCloseTo(
-            LINE_HEIGHT + geometry.plateBorder.top + geometry.plateBorder.bottom,
-            0
-        );
+        expect(footer.height, 'idle footer height').toBeCloseTo(LINE_HEIGHT, 0);
         expect(footer.width, 'idle footer width').toBeCloseTo(width - 12, 0);
         expect(geometry.cutOff, 'status cut off').toEqual([]);
         expectPlacement(geometry);

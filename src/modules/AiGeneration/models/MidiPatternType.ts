@@ -1,11 +1,5 @@
-/* SPDX-FileCopyrightText: Copyright Sourdaw Ltd. */
+/* SPDX-FileCopyrightText: Copyright the Sourdaw contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
-
-/**
- * Shared types and lookup tables for MIDI pattern templates and the Pattern Browser.
- */
-
-// ── Keys & scales ─────────────────────────────────────────────────────────
 
 export const ALL_KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 
@@ -38,10 +32,8 @@ export const SCALE_TYPES = [
 
 /**
  * Scale vocabulary for pattern templates (pattern library, Pattern Browser).
- * Distinct domain from the melody-algorithm `MelodyScaleType` in
- * `GenerationStyles.ts`: the two vocabularies describe different consumers
- * (pattern templates vs melody algorithm) and must not be merged or
- * cross-assigned.
+ * Distinct from the melody-algorithm `MelodyScaleType`: the two describe
+ * different consumers and must not be merged or cross-assigned.
  */
 export type ScaleType = (typeof SCALE_TYPES)[number];
 
@@ -65,8 +57,6 @@ export const SCALE_INTERVALS: Record<ScaleType, readonly number[]> = {
     'pentatonic-minor': [0, 3, 5, 7, 10],
     'pentatonic-major': [0, 2, 4, 7, 9],
 };
-
-// ── Pattern metadata ──────────────────────────────────────────────────────
 
 export type PatternCategory = 'chords' | 'bass' | 'drums' | 'melody';
 
@@ -116,7 +106,6 @@ export type PatternNote = {
     durationBeats: number;
 };
 
-/** Parameters passed when a template generates notes (browser / AI). */
 export type GenerationParams = {
     key: KeyName;
     scale: ScaleType;
@@ -137,12 +126,9 @@ export type PatternTemplate = {
     /**
      * When set, the template's musical identity depends on a specific scale
      * (e.g. "12-Bar Blues" must use `blues`, "Dorian Vamp" must use `dorian`).
-     * Callers resolve the effective scale as
-     *   `scaleOverride ?? params.scale`
-     * before invoking `generate`. Templates without an override honour the
-     * user-selected `params.scale` — previously some templates silently
-     * replaced it (`p.scale === 'major' ? 'minor' : p.scale`) which produced
-     * unexpected output.
+     * Callers resolve the effective scale as `scaleOverride ?? params.scale`
+     * before invoking `generate`; templates without an override honour the
+     * user-selected scale.
      */
     scaleOverride?: ScaleType;
     generate: (params: GenerationParams) => PatternNote[];

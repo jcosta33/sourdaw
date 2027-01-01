@@ -3,10 +3,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { midiStore } from '#/modules/MIDI/stores';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
-import { automationTransformByActionType } from '../../models/AutomationTransformByActionType';
 import { dynamicEffectProofKindByActionType } from '../../models/DynamicEffectProofKindByActionType';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { proveDynamicCommandEffects } from '../dynamicCommandEffectProvers';
+
+const automationTransformByActionType: Partial<Record<AppActionType, boolean>> = {
+    scaleAutomation: true,
+    stretchAutomation: true,
+    invertAutomation: true,
+    reverseAutomation: true,
+    thinAutomation: true,
+    quantizeAutomation: true,
+};
 
 const baseContext: ProjectContext = {
     tempo: 120,

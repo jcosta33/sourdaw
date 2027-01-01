@@ -842,6 +842,7 @@ describe('RotaryKnob', () => {
 
 describe('RotaryKnob drawing', () => {
     it.each([
+        ['strip', '3px', '5px'],
         ['sm', '2px', '4px'],
         ['md', '3px', '5px'],
         ['lg', '3px', '5px'],
@@ -895,18 +896,36 @@ describe('RotaryKnob drawing', () => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone={tone} />);
         const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
 
-        expect(ring?.style.background).toContain(`var(--color-device-${tone}) 135deg`);
+        expect(ring?.style.background).toContain(`var(--part-color, var(--color-device-${tone})) 135deg`);
+    });
+
+    it.each([false, true])('lights the arc in the part colour, else the tone (bipolar: %s)', (bipolar) => {
+        const { container } = render(<RotaryKnob value={75} onChange={vi.fn()} tone="amber" bipolar={bipolar} />);
+        const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('var(--part-color, var(--color-accent-amber)) 202.5deg');
     });
 
     it('lights the sweep in the tone over the knob track', () => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone="amber" />);
         const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
 
-        expect(ring?.style.background).toContain('var(--color-accent-amber) 135deg');
+        expect(ring?.style.background).toContain('var(--part-color, var(--color-accent-amber)) 135deg');
         expect(ring?.style.background).toContain('var(--color-knob-track) 270deg');
     });
 
-    it.each(['sm', 'md', 'lg', 'xl'] as const)('gives the %s pointer a whole-pixel width', (size) => {
+    it.each([false, true])('lights the arc in arcColor over the tone (bipolar: %s)', (bipolar) => {
+        const { container } = render(
+            <RotaryKnob value={75} onChange={vi.fn()} tone="amber" arcColor="rgb(1, 2, 3)" bipolar={bipolar} />
+        );
+        const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('rgb(1, 2, 3) 202.5deg');
+        expect(ring?.style.background).not.toContain('var(--color-accent-amber)');
+        expect(ring?.style.background).not.toContain('--part-color');
+    });
+
+    it.each(['strip', 'sm', 'md', 'lg', 'xl'] as const)('gives the %s pointer a whole-pixel width', (size) => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size={size} />);
         const pointer = container.querySelector<HTMLElement>('.bg-cap-pointer');
         const width = Number.parseFloat(pointer?.style.width ?? '');

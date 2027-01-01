@@ -47,7 +47,9 @@ FFmpeg tree after sync. [Electron dependencies and hooks](https://github.com/ele
 ## Build the shared library
 
 Use Electron's `release.gn` configuration. It enables the shared FFmpeg library
-and inherits Chrome branding and proprietary codec support from `all.gn`.
+and inherits Chrome branding and proprietary codec support from `all.gn`. This
+is the stock proprietary-codecs configuration; the FFmpeg bundled in Sourdaw's
+desktop packages is the non-proprietary `ffmpeg-v...` build described below.
 The sync hooks fetch the profile-guided optimization inputs. To fetch them
 explicitly, run
 `python3 src/electron/script/pgo/download-profiles.py --targets <platform>,v8-builtins`
@@ -86,10 +88,15 @@ local rebuild can produce different bytes from the upstream package. Verify
 that it works in the app using the replacement procedure below.
 [Distribution rules](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/BUILD.gn#L2129-L2156)
 
-Electron's standalone `ffmpeg-v<version>-<platform>-<arch>.zip` uses Chromium
-branding and disables proprietary codecs. Expect a different codec set when
-testing with that archive. Use the release configuration above to rebuild the
-configuration bundled with Electron. [Standalone build step](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/.github/actions/build-electron/action.yml#L342-L348) ·
+Electron's standalone `ffmpeg-v<version>-<platform>-<arch>.zip` is the FFmpeg
+build Sourdaw ships. Its pinned `build/args/ffmpeg.gn` imports `all.gn` and sets
+`is_component_ffmpeg = true`, `ffmpeg_branding = "Chromium"`, and
+`proprietary_codecs = false`, so it excludes the AAC and H.264 software decoders.
+The stock `release` configuration above inherits proprietary codecs and rebuilds
+Electron's stock proprietary-codecs library. To rebuild the configuration Sourdaw
+ships, build with the non-proprietary `build/args/ffmpeg.gn` arguments instead of
+the stock `release` arguments.
+[Standalone build step](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/.github/actions/build-electron/action.yml#L342-L348) ·
 [Standalone arguments](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/args/ffmpeg.gn)
 
 ## Test a local replacement
@@ -103,7 +110,7 @@ for the same platform and CPU that preserves the Electron FFmpeg interface.
   inside the copy. Apply ad-hoc signing to the changed library, its enclosing
   framework, and the app, in that order. Preserve the existing entitlements and
   hardened runtime flags where present. Run `codesign --verify --deep --strict`
-  on the modified bundle, then launch it. [Sourdaw package layout](../scripts/releaseProof.ts) ·
+  on the modified bundle, then launch it. [Sourdaw package layout](../scripts/release-proof/contracts.ts) ·
   [Apple's nested signing instructions](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
 - **Windows x64.** Install the NSIS package and copy its installed directory to
   a writable location. Replace `ffmpeg.dll` alongside `Sourdaw.exe` and launch

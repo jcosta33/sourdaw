@@ -1,8 +1,8 @@
 /**
  * Crust store — reactive state for the limiter plugin.
  *
- * Keyed by deviceId to support multiple simultaneous instances (#3672): Crust A
- * and Crust B are legal on separate tracks, and each panel must render its own
+ * Keyed by deviceId to support multiple simultaneous instances: Crust A and
+ * Crust B are legal on separate tracks, and each panel must render its own
  * device's patch and telemetry, never the last writer's.
  *
  * Telemetry (meters) is held in a *separate* store from the patch so a meter
@@ -11,7 +11,7 @@
  * other device's slice referentially identical, so a `useCrustMeters` subscriber
  * for an untouched device re-uses its previous snapshot and React skips its
  * re-render. The `useCrustMeters` React binding lives in the presentation layer
- * (`presentations/hooks/useCrustMeters`) so this store stays React-free.
+ * so this store stays React-free.
  */
 import { createStore } from '#/infra/store/createStore';
 
@@ -40,6 +40,13 @@ export const INITIAL_METERS: CrustMeterState = {
     truepeakMax: -100,
     truepeakExceeded: false,
 };
+
+const UNMETERED = new Map(Object.entries(INITIAL_METERS));
+
+/** False for a device with no meters, and for one whose meters still all stand where they start. */
+export function isCrustMeterReading(meters: CrustMeterState | undefined): meters is CrustMeterState {
+    return meters !== undefined && Object.entries(meters).some(([field, value]) => UNMETERED.get(field) !== value);
+}
 
 export type CrustInstanceState = {
     patch: CrustPatch;
@@ -115,7 +122,7 @@ export function resetCrustMeters(deviceId: string): void {
  * meter slice keyed by a destroyed deviceId would accrete in `crustMeterStore`
  * for the session lifetime. Called from the composition sink with the id the
  * engine registry reports, so removing one Crust leaves every other running
- * instance's meters untouched (#3672).
+ * instance's meters untouched.
  */
 export function deleteCrustMeters(deviceId: string): void {
     const instances = crustMeterStore.value;

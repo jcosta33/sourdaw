@@ -4,10 +4,9 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION, instrumentGuidance } from './GuidanceProfiles';
 
 /**
- * Guidance for the Faust instruments registered by Synth's
- * proSynthInstruments.ts: Morphing Synth, Additive Synth and Physical Model
- * String. They share the polyphonic voice contract where the allocator writes
- * `freq`, `gate` and `gain` (velocity / 127) on note-on.
+ * Guidance for the Faust Morphing Synth, Additive Synth and Physical Model
+ * String instruments. They share the polyphonic voice contract where the
+ * allocator writes `freq`, `gate` and `gain` (velocity / 127) on note-on.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;

@@ -44,7 +44,10 @@ const REVIEW_HELPER_STEMS = [
     'reviewDossierReassessed',
     'reviewDossierViews',
     'reviewPublicationBinding',
+    'reviewApprovalAuthorization',
     'reviewAfterApproval',
+    'healthGateProvenance',
+    'deliverGithubRest',
     'reviewPublicationShellPort',
     'reviewPublicationRecoveryDocument',
     'reviewPublicationEscalation',
@@ -91,6 +94,14 @@ const NEW_REVIEW_TOOLING_PATHS = [
     'scripts/reviewRiskPolicy.ts',
     'scripts/savedProjectStatePaths.ts',
     'scripts/trustedGithubWriteBootstrap.ts',
+    'scripts/trusted-github/command-closures.json',
+    'scripts/trusted-github/command-closures.ts',
+    'scripts/trusted-github/gate-workflow.ts',
+    'scripts/trusted-github/import-scan.ts',
+    'scripts/trusted-github/runtime.ts',
+    'scripts/trusted-github/snapshot-runner.ts',
+    'scripts/trusted-github/source-graph.ts',
+    'scripts/trusted-github/source-lexer.ts',
 ];
 const PR_5158_SCOPE_PATHS = [
     '.agents/skills/review-stances/security-and-platform.md',
@@ -537,7 +548,7 @@ describe('required validation plan classification', () => {
                 profile: 'tooling',
                 reasons: [...RELEASE_METADATA].sort().map((path) => ({ path, reason: TOOLING_REASON })),
             });
-            const nodePaths = ['scripts/prepareReview.ts', ...REVIEW_REPAIR_TOOLING];
+            const nodePaths = ['scripts/prepareReview.ts', 'scripts/reviewBundleRecovery.ts', ...REVIEW_REPAIR_TOOLING];
             for (const path of nodePaths) {
                 mkdirSync(join(root, dirname(path)), { recursive: true });
                 writeFileSync(join(root, path), 'export const fixture = true;\n');
@@ -655,6 +666,7 @@ describe('required validation plan classification', () => {
         '.dependency-cruiser-known-violations-reachability.json',
         '.dependency-cruiser-known-violations-types.json',
         '.dependency-cruiser-known-violations-tests.json',
+        '.dependency-cruiser-warning-census.json',
     ])('keeps deletion of %s on broad validation', (path) => {
         expect(selectValidationPlan(parseChangedPaths(`D\0${path}\0`)).profile).toBe('broad');
     });
@@ -673,6 +685,7 @@ describe('required validation plan classification', () => {
         '.dependency-cruiser-known-violations-contract-reexports.json',
         '.dependency-cruiser.module-tiers.cjs',
         '.dependency-cruiser-known-violations.json',
+        '.dependency-cruiser-warning-census.json',
         '.prettierignore',
         '.prettierrc',
         '.editorconfig',
@@ -887,7 +900,7 @@ describe('required validation plan command', () => {
     }
 
     it(
-        'emits exact integration lint targets and falls back for an unproven edit',
+        'emits focused lint targets, declared skips and explicit full lint only for rule, config or baseline edits',
         () => {
             const root = temporaryRoot();
             const native = 'crates/daw-engine/src/probe.rs';
@@ -923,32 +936,67 @@ describe('required validation plan command', () => {
                 expect(readLintOutput(output)).toEqual(manifest.lint);
                 return manifest.lint;
             };
-            const cases: [name: string, path: string, source: string, expected: { mode: string; files?: string[] }][] =
+            const filesExpected = (path: string, status: string) => ({
+                mode: 'files' as const,
+                diff: `${status}\0${path}\0`,
+                changes: [{ path, status }],
+                files: [path],
+                skipped: [],
+            });
+            const cases: [
+                name: string,
+                path: string,
+                source: string,
+                expected:
+                    | { mode: 'full'; reason: string }
+                    | {
+                          mode: 'files';
+                          diff: string;
+                          changes: { path: string; status: string }[];
+                          files: string[];
+                          skipped: { path: string; reason: string }[];
+                      }
+                    | {
+                          mode: 'skipped';
+                          diff: string;
+                          changes: { path: string; status: string }[];
+                          skipped: { path: string; reason: string }[];
+                      },
+            ][] = [
                 [
-                    ['native', native, 'fn changed() {}\n', { mode: 'rust-only' }],
-                    ['body', spec, after, { mode: 'files', files: [spec] }],
-                    ['outside', spec, `${after}export const outside = 1;\n`, { mode: 'full' }],
-                    [
-                        'dependency',
-                        spec,
-                        after.replace('expect(2)', "void import('./other'); expect(2)"),
-                        { mode: 'full' },
-                    ],
-                    ['config', '.oxlintrc.json', '{}\n', { mode: 'full' }],
-                    ['global', spec, after.replace("import { expect, it } from 'vitest';\n", ''), { mode: 'full' }],
-                    ['syntax', spec, after.replace('expect(2)', 'const = 2; expect(2)'), { mode: 'full' }],
-                ];
+                    'native',
+                    native,
+                    'fn changed() {}\n',
+                    {
+                        mode: 'skipped',
+                        diff: `M\0${native}\0`,
+                        changes: [{ path: native, status: 'M' }],
+                        skipped: [{ path: native, reason: 'not-a-lint-target' }],
+                    },
+                ],
+                ['body', spec, after, filesExpected(spec, 'M')],
+                ['outside', spec, `${after}export const outside = 1;\n`, filesExpected(spec, 'M')],
+                [
+                    'dependency',
+                    spec,
+                    after.replace('expect(2)', "void import('./other'); expect(2)"),
+                    filesExpected(spec, 'M'),
+                ],
+                ['config', '.oxlintrc.json', '{}\n', { mode: 'full', reason: 'lint-rule-config-or-baseline' }],
+                ['global', spec, after.replace("import { expect, it } from 'vitest';\n", ''), filesExpected(spec, 'M')],
+                ['syntax', spec, after.replace('expect(2)', 'const = 2; expect(2)'), filesExpected(spec, 'M')],
+            ];
             for (const [name, path, source, expected] of cases) {
                 git('checkout', '-qb', name, base);
                 write(path, source);
                 const head = commit(name);
-                expect(plan(head), `${name} without an integration checkout`).toEqual({
-                    mode: 'full',
-                });
+                const withoutCheckout = expected.mode === 'full' ? expected : { ...expected, checkout: head };
+                expect(plan(head), `${name} without an integration checkout`).toEqual(withoutCheckout);
                 git('checkout', '-qb', `integration-${name}`, 'main');
                 git('merge', '-q', '--no-ff', '-m', name, head);
                 const checkout = git('rev-parse', 'HEAD');
-                expect(plan(head), name).toEqual(expected.mode === 'full' ? expected : { ...expected, checkout });
+                const withCheckout = expected.mode === 'full' ? expected : { ...expected, checkout };
+                expect(plan(head), name).toEqual(withCheckout);
             }
         },
         GIT_PLANNER_CASE_TIMEOUT_MS

@@ -14,11 +14,10 @@ type FindReadyToasterControlsOnStripInput = {
  * correct for every caller. Readiness is *not* shared, because it is not:
  *
  * - **Pad writes need it.** A device still loading publishes a placeholder
- *   controller whose `setPadParam` is an empty function
- *   (`AudioEngine/engine/wasmDeviceRegistry.ts`), so the write is dropped on
- *   the floor. The predicate here used to be `ready !== undefined`, which is
- *   *true* when `ready` is `false`, so the placeholder was matched in
- *   preference to a real loaded device further down the chain.
+ *   controller whose `setPadParam` is an empty function, so the write is
+ *   dropped on the floor. A definedness check (`ready !== undefined`) would
+ *   match the placeholder in preference to a real loaded device further down
+ *   the chain.
  * - **Kit writes must not have it.** The same placeholder's `setParam` pushes
  *   into `pendingParams`, and the loader replays that buffer once the worklet
  *   is up. `setToasterKitParam` therefore writes through a not-ready node on

@@ -8,8 +8,8 @@ import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
  * `pan`, `sends`, `parentId`, `disabled`, `outputId`, VCA membership), what it plays (`clips`,
  * `devices`), its MIDI FX chain (`midiFx`, by the fields `applyTrackMidiFx` reads: id, kind, bypass and
  * parameter values), how it reads automation and the chord track (`automationMode`,
- * `followChordTrack`), and freeze state. Every other field (naming, layout, recording setup, solo, the
- * MIDI output route and the stored alternatives) has no reader in the offline render. Reading by an
+ * `followChordTrack`), its MIDI output route, and freeze state. Every other field (naming, layout,
+ * recording setup, solo and the stored alternatives) has no reader in the offline render. Reading by an
  * allowlist keeps a field a later change adds to `Track` out of the print until a reader needs it.
  */
 function pickRenderedFields(track: Track) {
@@ -33,6 +33,7 @@ function pickRenderedFields(track: Track) {
         automationMode: track.automationMode,
         followChordTrack: track.followChordTrack,
         outputId: track.outputId,
+        midiOutputTrackId: track.midiOutputTrackId,
         vcaGroupId: track.vcaGroupId,
         frozen: track.frozen,
         frozenBufferId: track.frozenBufferId,

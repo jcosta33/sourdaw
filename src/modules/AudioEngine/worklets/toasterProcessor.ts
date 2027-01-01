@@ -42,10 +42,9 @@ import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
- * Port message discriminant, restated from the app-side owner
- * `src/infra/audioWorklet/workletPortMessages.ts` because this processor runs
- * in the isolated worklet realm and must not import app-side code; pinned
- * equal by `__tests__/workletPortMessageParity.spec.ts`.
+ * Port message discriminant restated for the isolated worklet realm: the
+ * worklet cannot import app-side code, and parity tests pin it equal to the
+ * main-thread value.
  */
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 
@@ -111,13 +110,12 @@ function isParamAutomationSegment(value: unknown): value is ParamAutomationSegme
 }
 
 /**
- * The schedule law shared with the main-thread copy in
- * `engine/ToasterNode.ts` — keep the two identical. Segments chain from the
- * first one, whose opening frame may sit anywhere at or past 0 (#4744): a
- * clip-scoped lane on a clip that starts after the region start compiles to
- * a stream opening mid-render. Before that frame the parameter holds its
- * pre-stream value — `_applyParamAutomation` skips the schedule until the
- * opening frame arrives, which is what keeps the hold.
+ * The schedule law shared with the main-thread node — the two must stay
+ * identical. Segments chain from the first one, whose opening frame may sit
+ * anywhere at or past 0: a clip-scoped lane on a clip that starts after
+ * the region start compiles to a stream opening mid-render. Before that frame
+ * the parameter holds its pre-stream value — `_applyParamAutomation` skips the
+ * schedule until the opening frame arrives, which is what keeps the hold.
  */
 function isContiguousAutomationSchedule(value: unknown): value is ParamAutomationSegment[] {
     if (!Array.isArray(value) || value.length === 0) {
@@ -346,10 +344,8 @@ class ToasterProcessor extends AudioWorkletProcessor {
             case 'dispose':
                 break;
             case 'noteOn':
-                inst.note_on(msg.pad, msg.velocity, msg.note ?? 60);
-                break;
             case 'noteOff':
-                inst.note_off(msg.pad);
+                this._dispatchNote(inst, msg);
                 break;
             case 'scheduledHit':
                 if (msg.fillCondition === 'fill' && !this._fillActive) {
@@ -417,6 +413,26 @@ class ToasterProcessor extends AudioWorkletProcessor {
         this._publishLifecycle(inst.lifecycle_state());
     }
 
+    _dispatchNote(inst: ToasterInstance, msg: ToasterNoteMessage): void {
+        if (msg.type === 'noteOn') {
+            if (msg.voiceId !== undefined) {
+                inst.note_on_with_voice(msg.pad, msg.velocity, msg.note ?? 60, msg.channel ?? 0, msg.voiceId);
+            } else if (msg.channel !== undefined) {
+                inst.note_on_with_channel(msg.pad, msg.velocity, msg.note ?? 60, msg.channel);
+            } else {
+                inst.note_on(msg.pad, msg.velocity, msg.note ?? 60);
+            }
+            return;
+        }
+        if (msg.voiceId !== undefined) {
+            inst.note_off_with_voice(msg.pad, msg.voiceId);
+        } else if (msg.channel !== undefined) {
+            inst.note_off_with_channel(msg.pad, msg.channel);
+        } else {
+            inst.note_off(msg.pad);
+        }
+    }
+
     _drainQueue(blockEndFrame: number): void {
         while (this._queueHead < this._queue.length) {
             const queued = this._queue[this._queueHead];
@@ -477,6 +493,35 @@ class ToasterProcessor extends AudioWorkletProcessor {
         this._lastLifecycleState = lifecycleState;
     }
 
+    _silenceOutputs(outputs: Float32Array[][]): void {
+        for (const output of outputs) {
+            for (const channel of output) {
+                channel.fill(0);
+            }
+        }
+    }
+
+    _copyOutputViews(outputs: Float32Array[][], frames: number): void {
+        const outputCount = Math.min(outputs.length, this._outputViews.length);
+        for (let outputIndex = 0; outputIndex < outputCount; outputIndex++) {
+            const output = outputs[outputIndex];
+            const views = this._outputViews[outputIndex];
+            if (!output || !views) {
+                continue;
+            }
+            const outLeft = output[0];
+            const outRight = output[1];
+            for (let frame = 0; frame < frames; frame++) {
+                if (outLeft) {
+                    outLeft[frame] = views[0][frame]!;
+                }
+                if (outRight) {
+                    outRight[frame] = views[1][frame]!;
+                }
+            }
+        }
+    }
+
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._disposed) {
@@ -502,11 +547,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
         if (frames > TOASTER_MAX_BLOCK_SIZE) {
             // The WASM instance has fixed RT buffers. An unexpected oversized
             // quantum is silenced without advancing DSP state or reading past them.
-            for (const output of outputs) {
-                for (const channel of output) {
-                    channel.fill(0);
-                }
-            }
+            this._silenceOutputs(outputs);
             return true;
         }
 
@@ -523,15 +564,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
             const lifecycleState = inst.lifecycle_state();
             if (lifecycleState === PROCESS_LIFECYCLE_SLEEP) {
                 inst.advance_silence(frames);
-                for (let outputIndex = 0; outputIndex < outputs.length; outputIndex++) {
-                    const output = outputs[outputIndex];
-                    if (!output) {
-                        continue;
-                    }
-                    for (let channelIndex = 0; channelIndex < output.length; channelIndex++) {
-                        output[channelIndex]?.fill(0);
-                    }
-                }
+                this._silenceOutputs(outputs);
                 this._publishLifecycle(lifecycleState);
                 return true;
             }
@@ -548,36 +581,11 @@ class ToasterProcessor extends AudioWorkletProcessor {
                 this._cacheOutputViews(leftPtr, liveMem);
             }
 
-            const outputCount = Math.min(outputs.length, this._outputViews.length);
-            for (let outputIndex = 0; outputIndex < outputCount; outputIndex++) {
-                const output = outputs[outputIndex];
-                const views = this._outputViews[outputIndex];
-                if (!output || !views) {
-                    continue;
-                }
-                const outLeft = output[0];
-                const outRight = output[1];
-                for (let frame = 0; frame < frames; frame++) {
-                    if (outLeft) {
-                        outLeft[frame] = views[0][frame]!;
-                    }
-                    if (outRight) {
-                        outRight[frame] = views[1][frame]!;
-                    }
-                }
-            }
+            this._copyOutputViews(outputs, frames);
             this._publishLifecycle(inst.lifecycle_state());
         } catch {
             this._faulted = true;
-            for (let outputIndex = 0; outputIndex < outputs.length; outputIndex++) {
-                const output = outputs[outputIndex];
-                if (!output) {
-                    continue;
-                }
-                for (let channelIndex = 0; channelIndex < output.length; channelIndex++) {
-                    output[channelIndex]?.fill(0);
-                }
-            }
+            this._silenceOutputs(outputs);
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             return false;
         }

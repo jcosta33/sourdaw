@@ -4,6 +4,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { runActionHistoryStaging } from '../../stores/actionReplayCapabilities';
+import { recordUndoNavigationWrite } from '../../stores/undoNavigationStore';
 import { actionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { appendAbortFailures } from '../appendAbortFailures';
 import { commitRedoInverseCapture } from '../commitRedoInverseCapture';
@@ -180,6 +181,7 @@ export async function commitExecutedBatch(input: {
         input.options
     );
     let evictedEntryIds: string[] = [];
+    const replayWroteProject = input.options?.undoEntryIds !== undefined && input.storageTransaction.hasProjectWrites();
 
     try {
         input.storageTransaction.scope(() => {
@@ -203,7 +205,13 @@ export async function commitExecutedBatch(input: {
             });
         });
         input.storageTransaction.commit();
+        if (replayWroteProject) {
+            recordUndoNavigationWrite();
+        }
     } catch (error) {
+        if (error instanceof AutomergeStorageTransactionCommittedError && replayWroteProject) {
+            recordUndoNavigationWrite();
+        }
         return handleBatchCommitFailure({
             error,
             storageTransaction: input.storageTransaction,

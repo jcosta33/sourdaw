@@ -8,8 +8,8 @@ import { step, type DesktopWindow } from './packagedAppSession.ts';
 
 export const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
 const SCAN_TIMEOUT_MS = 60_000;
-/** The size `crates/sourdaw-harness-tone/src/gui.rs` states for its editor. */
-const HARNESS_EDITOR_SIZE = { width: 640, height: 360 };
+/** The size the harness plugin states for its editor. */
+export const HARNESS_EDITOR_SIZE = { width: 640, height: 360 };
 const HARNESS_INSTANCE_ID = 'package-smoke-editor';
 const EMBEDDING_TIMEOUT_MS = 5_000;
 
@@ -85,10 +85,7 @@ function invokeNative(page: Page, command: string, args: string[]): Promise<unkn
     );
 }
 
-/**
- * The `NAME=value` entries the harness printed from inside process `pid`, in the
- * lines `crates/sourdaw-harness-tone/src/report.rs` writes.
- */
+/** The `NAME=value` entries the harness printed from inside process `pid`. */
 export function harnessEnvironment(output: string, pid: number): string[] {
     const prefix = `[harness-tone] process ${String(pid)} has `;
     return output

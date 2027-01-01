@@ -8,8 +8,6 @@ use super::super::types::{
 use super::CrumbsEngine;
 
 impl CrumbsEngine {
-    // ── Command Processing ─────────────────────────────────────────────
-
     /// Process a single command. Called from the audio thread after
     /// draining the command queue.
     pub fn handle_command(&mut self, command: CrumbsCommand) {
@@ -17,15 +15,36 @@ impl CrumbsEngine {
             CrumbsCommand::NoteOn { note, velocity } => {
                 self.note_on(note, velocity);
             }
+            CrumbsCommand::NoteOnWithChannel {
+                note,
+                velocity,
+                channel,
+            } => {
+                self.note_on_channel(note, velocity, channel);
+            }
+            CrumbsCommand::NoteOnWithVoice {
+                note,
+                velocity,
+                channel,
+                voice_id,
+            } => {
+                self.note_on_voice(note, velocity, channel, voice_id);
+            }
             CrumbsCommand::NoteOff { note } => {
                 self.note_off(note);
+            }
+            CrumbsCommand::NoteOffWithChannel { note, channel } => {
+                self.note_off_channel(note, channel);
+            }
+            CrumbsCommand::NoteOffWithVoice { note, voice_id } => {
+                self.note_off_voice(note, voice_id);
             }
             CrumbsCommand::PadAuditionOn {
                 note,
                 velocity,
                 audition_id,
             } => {
-                self.trigger_note(note, velocity, Some(audition_id));
+                self.trigger_note(note, velocity, Some(audition_id), 0, None);
             }
             CrumbsCommand::PadAuditionOff { audition_id } => {
                 self.pad_audition_off(audition_id);
@@ -88,8 +107,6 @@ impl CrumbsEngine {
         }
     }
 
-    // ── Parameter Setting ──────────────────────────────────────────────
-
     /// Apply an engine-wide parameter.
     ///
     /// The envelope, filter and loop settings are the *shared* voice settings:
@@ -132,13 +149,10 @@ impl CrumbsEngine {
             }
             CrumbsParam::FilterResonance => {
                 // Arrives in Q, the unit every surface that writes it carries —
-                // the `Reso` knob (0.5–20, shipping at 1), `CrumbsDescriptor`'s
-                // automation lane, and Toaster's identical pad field. The mode
-                // structs hold the SVF's normalised 0–1 instead, so the two have
-                // to be converted between; this used to `clamp(0.0, 1.0)` a Q
-                // reading, which pinned every knob position from the default
-                // upward — 19 of its 19.5 units — onto identical coefficients and
-                // left the shipped default self-oscillating at Q 20.
+                // the `Reso` knob (0.5–20, shipping at 1), the automation lane,
+                // and Toaster's identical pad field. The mode structs hold the
+                // SVF's normalised 0–1 instead, so the two have to be converted
+                // between.
                 let resonance = normalized_resonance_from_q(value);
                 self.quick.filter_resonance = resonance;
                 self.slice.filter_resonance = resonance;
@@ -193,24 +207,9 @@ impl CrumbsEngine {
             CrumbsParam::RootNote => self.quick.root_note = (value as u8).min(127),
             // The wire value is **semitones**, which is what the Crumbs knob
             // shows ("st", ±24) and the unit Toaster's `tune` already carries
-            // through this same parameter pipeline. ±24 st is exactly the
-            // ±2400 cents this arm has always bounded; only the conversion is
-            // new. Stored in cents because that is what `CrumbsVoice::set_tune`
-            // takes and what the field is named for.
-            //
-            // **This changes what an existing automation lane sounds like.**
-            // `tune` has been `automatable: true` since the descriptor was
-            // written, so a Tune lane could always be drawn, saved and
-            // reloaded — and until this commit it was inaudible in every
-            // configuration, because nothing read the field it fed. Any such
-            // lane starts sounding now, which is the first time its author
-            // hears what they drew. A lane authored against the old ±100
-            // "cents" declaration is additionally re-bounded: points past ±24
-            // flatten onto the two-octave limit instead of the ±100 the
-            // descriptor used to permit. ADR 0016 ruling 3 governs — there are
-            // no users, correctness wins outright, and no version-gated branch
-            // preserves the silent reading — but the change is real and is
-            // stated here rather than discovered.
+            // through this same parameter pipeline. Stored in cents because
+            // that is what `CrumbsVoice::set_tune` takes and what the field is
+            // named for.
             CrumbsParam::Tune => {
                 if value.is_finite() {
                     self.tune_cents = value.clamp(-24.0, 24.0) * 100.0;

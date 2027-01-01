@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 
 import { type Device, type Track } from '#/modules/Arrangement/stores';
 
-import { createFindDeviceRef, encodeCrustValue, STYLE_TO_ALGORITHM } from '../helpers';
+import { algorithmOfStyle } from '../../../models/CrustStyle';
+import { createFindDeviceRef, encodeCrustValue } from '../helpers';
 
 function createDevice(id: string): Device {
     return {
@@ -52,9 +53,8 @@ function createTrack(input: { id: string; deviceIds: string[] }): Track {
 }
 
 describe('encodeCrustValue', () => {
-    // Each enum-backed key maps a known string to its index. These guard the
-    // happy path so the null-on-miss change below cannot silently break valid
-    // encoding.
+    // Each enum-backed key maps a known string to its index; valid spelling
+    // must never be broken by the null-on-miss behavior.
     it.each([
         ['style', 'transparent', 0],
         ['style', 'punchy', 1],
@@ -74,10 +74,9 @@ describe('encodeCrustValue', () => {
         expect(encodeCrustValue(key, value)).toBe(expected);
     });
 
-    // Regression: an unrecognised enum string used to coerce to the first
-    // valid index (`?? 0`, or `?? 1` for scrollSpeed), silently sending the
-    // engine a wrong value while the store kept the bad string. It must now
-    // return null so the write is skipped entirely.
+    // An unrecognised enum string must return null so the write is skipped
+    // entirely, rather than coerce to a valid index and send the engine a
+    // wrong value while the store keeps the bad string.
     it.each([
         ['style', 'brutal'],
         ['algorithm', 'nonsense'],
@@ -107,14 +106,14 @@ describe('encodeCrustValue', () => {
     });
 });
 
-describe('STYLE_TO_ALGORITHM', () => {
-    // Same three pairs as Algorithm::from_style_index in crates/daw-dsp/src/crust/params.rs.
+describe('algorithmOfStyle', () => {
+    // Same three pairs as the DSP's `Algorithm::from_style_index`.
     it.each([
         ['transparent', 'transparent'],
         ['punchy', 'punchy'],
         ['loud', 'wall'],
     ] as const)('should map style %s to algorithm %s', (style, algorithm) => {
-        expect(STYLE_TO_ALGORITHM[style]).toBe(algorithm);
+        expect(algorithmOfStyle(style)).toBe(algorithm);
     });
 });
 

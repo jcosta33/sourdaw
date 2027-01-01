@@ -69,7 +69,7 @@ pub const MIDI_FX_CHAIN_CAPACITY: usize = 4;
 /// effect entry itself is constructed on the audio callback: a vector field
 /// could reserve its backing store only by allocating inside the deadline,
 /// which is the traffic this table exists to remove. A full chain refuses the
-/// carried instance and hands it back over the retirement ring (ADR 0020).
+/// carried instance and hands it back over the retirement ring.
 pub struct MidiFxChain {
     slots: [Option<Box<dyn MidiFx>>; MIDI_FX_CHAIN_CAPACITY],
 }
@@ -83,8 +83,8 @@ impl MidiFxChain {
 
     /// Install into the first free slot, returning the slot it took. `Err`
     /// hands the instance back untouched: the chain is full, and it may
-    /// neither grow nor drop the instance on the audio thread (ADR 0020) —
-    /// the caller retires what it carries.
+    /// neither grow nor drop the instance on the audio thread — the caller
+    /// retires what it carries.
     pub fn try_install(&mut self, fx: Box<dyn MidiFx>) -> Result<usize, Box<dyn MidiFx>> {
         let Some(slot) = self.slots.iter().position(Option::is_none) else {
             return Err(fx);

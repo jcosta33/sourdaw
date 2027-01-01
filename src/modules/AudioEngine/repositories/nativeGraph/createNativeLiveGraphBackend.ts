@@ -57,12 +57,19 @@ import { readNativeEngineIncarnation } from '../nativeEngineIncarnation';
 
 import { type NativeGraphTransport } from './nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from './nativeTimelineMaterialLeases';
+import { readHostedParameterTouchReceipts } from './readHostedParameterTouchReceipts';
 import { readNativeStripReports } from './readNativeStripReports';
 import { registerNativeSampleBanks, type AcquireNativeSampleBank } from './registerNativeSampleBanks';
 import { releaseNativeSampleBankClaims } from './releaseNativeSampleBankClaims';
+import { type NativeGraphWireCommand } from './serializeAudioGraphCommand';
 import { serializeAudioGraphCommandBatch } from './serializeAudioGraphCommandBatch';
 
 export const NATIVE_LIVE_BACKEND_ID = 'native/live';
+
+type ClapDetectorAdmission = Readonly<{
+    command: Extract<NativeGraphWireCommand, { kind: 'connect-clap-detector' | 'disconnect-clap-detector' }>;
+    validate: () => void;
+}>;
 
 export type NativeLiveGraphBackendDeps = Readonly<{
     /**
@@ -366,6 +373,7 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
             ...readOptionalLoopEnabled(payload.loopEnabled),
             ...identity,
             reports,
+            ...readHostedParameterTouchReceipts(payload.hostedParameterTouches, batch),
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
             attachedCrumbs: readAttachedCrumbsInstances(payload.attachedCrumbs),
         };
@@ -440,6 +448,100 @@ function stageSampleBanks(
     });
 }
 
+type NativeMaterialConsumer = ReturnType<typeof nativeTimelineMaterialLeases.createConsumer>;
+type NativeMaterialClaim = Parameters<NativeMaterialConsumer['assertCurrent']>[0];
+type NativeMaterialCapture = ReturnType<NativeMaterialConsumer['capture']>;
+
+type NativeMaterialApplyInput = Readonly<{
+    transport: NativeLiveGraphBackendDeps['transport'];
+    acquireNativeSampleBank: NativeLiveGraphBackendDeps['acquireNativeSampleBank'];
+    material: NativeMaterialConsumer;
+    claimBackendId: string;
+    batch: AudioGraphCommandBatch;
+    captured: NativeMaterialCapture;
+    validateAdmission: (() => void) | undefined;
+    finalizeTransport?: () => NativeRollTransport;
+    detector?: ClapDetectorAdmission;
+    admission: { unknown: boolean };
+}>;
+
+async function applyNativeMaterialBatch(input: NativeMaterialApplyInput): Promise<AudioGraphApplyResult> {
+    const {
+        transport,
+        acquireNativeSampleBank,
+        material,
+        claimBackendId,
+        batch,
+        captured,
+        validateAdmission,
+        detector,
+        admission,
+    } = input;
+    let { finalizeTransport } = input;
+
+    let claim: NativeMaterialClaim;
+    try {
+        claim = await material.prepare(batch.commands, batch.replaceTopology, captured);
+    } catch (error) {
+        return rejected(reasonOf(error));
+    }
+    let retained = false;
+    try {
+        const bankStage = stageSampleBanks(transport, acquireNativeSampleBank, batch, claimBackendId);
+        if (bankStage) {
+            await bankStage;
+        }
+        material.assertOpen();
+        let admittedBatch = batch;
+        let raw: unknown;
+        let dispatchingDetector = false;
+        try {
+            validateAdmission?.();
+            if (finalizeTransport) {
+                // This callback belongs only to this apply. Consume it
+                // before calling it, including a refusal that throws.
+                const finalize = finalizeTransport;
+                finalizeTransport = undefined;
+                admittedBatch = createNativeRollBatch(finalize());
+            }
+            material.assertCurrent(claim);
+            const serialized = serializeAudioGraphCommandBatch(admittedBatch, claim);
+            if (detector) {
+                detector.validate();
+                dispatchingDetector = true;
+                admission.unknown = true;
+                raw = await transport.applyGraphCommands({
+                    batch: { ...serialized, commands: [detector.command] },
+                });
+            } else {
+                admission.unknown = true;
+                raw = await submitGraphCommands(transport, serialized);
+            }
+        } catch (error) {
+            if (dispatchingDetector) {
+                throw error;
+            }
+            if (error instanceof UnconfirmedLiveDisconnect) {
+                throw error;
+            }
+            return refusalForError(error, admission.unknown);
+        }
+        const result = readAppliedResult(raw, admittedBatch);
+        admission.unknown = result.application !== 'not-applied';
+        // A native fence is an admission fact even if this handle
+        // closed while IPC was pending. Never recast it as not-applied.
+        if (result.acceptance === 'accepted' && !material.isClosed()) {
+            await material.accept(claim);
+            retained = true;
+        }
+        return result;
+    } finally {
+        if (!retained) {
+            await material.decline(claim);
+        }
+    }
+}
+
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
     const { transport, acquireNativeSampleBank } = deps;
     let disposed = false;
@@ -457,7 +559,8 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
 
     async function apply(
         batch: AudioGraphCommandBatch,
-        finalizeTransport?: () => NativeRollTransport
+        finalizeTransport?: () => NativeRollTransport,
+        detector?: ClapDetectorAdmission
     ): Promise<AudioGraphApplyResult> {
         if (disposed) {
             return rejected('backend disposed');
@@ -466,69 +569,33 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
             return rejected(`unsupported command schema version ${String(batch.schemaVersion)}`);
         }
         const validateAdmission = deps.captureNativeAdmission?.(batch);
-        let captured: ReturnType<typeof material.capture>;
+        let captured: NativeMaterialCapture;
         try {
             captured = material.capture(batch.commands);
         } catch (error) {
             return rejected(reasonOf(error));
         }
-        let admissionUnknown = false;
+        const admission = { unknown: false };
         return material
-            .run(async () => {
-                let claim;
-                try {
-                    claim = await material.prepare(batch.commands, batch.replaceTopology, captured);
-                } catch (error) {
-                    return rejected(reasonOf(error));
-                }
-                let retained = false;
-                try {
-                    const bankStage = stageSampleBanks(transport, acquireNativeSampleBank, batch, claimBackendId);
-                    if (bankStage) {
-                        await bankStage;
-                    }
-                    material.assertOpen();
-                    let admittedBatch = batch;
-                    let raw: unknown;
-                    try {
-                        validateAdmission?.();
-                        if (finalizeTransport) {
-                            // This callback belongs only to this apply. Consume it
-                            // before calling it, including a refusal that throws.
-                            const finalize = finalizeTransport;
-                            finalizeTransport = undefined;
-                            admittedBatch = createNativeRollBatch(finalize());
-                        }
-                        material.assertCurrent(claim);
-                        const serialized = serializeAudioGraphCommandBatch(admittedBatch, claim);
-                        admissionUnknown = true;
-                        raw = await submitGraphCommands(transport, serialized);
-                    } catch (error) {
-                        if (error instanceof UnconfirmedLiveDisconnect) {
-                            throw error;
-                        }
-                        return refusalForError(error, admissionUnknown);
-                    }
-                    const result = readAppliedResult(raw, admittedBatch);
-                    admissionUnknown = result.application !== 'not-applied';
-                    // A native fence is an admission fact even if this handle
-                    // closed while IPC was pending. Never recast it as not-applied.
-                    if (result.acceptance === 'accepted' && !material.isClosed()) {
-                        await material.accept(claim);
-                        retained = true;
-                    }
-                    return result;
-                } finally {
-                    if (!retained) {
-                        await material.decline(claim);
-                    }
-                }
-            })
+            .run(() =>
+                applyNativeMaterialBatch({
+                    transport,
+                    acquireNativeSampleBank,
+                    material,
+                    claimBackendId,
+                    batch,
+                    captured,
+                    validateAdmission,
+                    finalizeTransport,
+                    detector,
+                    admission,
+                })
+            )
             .catch((error: unknown) =>
                 handleClosedConsumerError({
                     error,
                     closed: material.isClosed() && canRejectAfterMaterialClosed(batch),
-                    admissionUnknown,
+                    admissionUnknown: admission.unknown,
                 })
             );
     }
@@ -540,6 +607,9 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
         },
         async apply(batch: AudioGraphCommandBatch): Promise<AudioGraphApplyResult> {
             return announceApplied(deps.onBatchApplied, batch, await apply(batch));
+        },
+        applyClapDetector(admission: ClapDetectorAdmission): Promise<AudioGraphApplyResult> {
+            return apply({ schemaVersion: 1, commands: [] }, undefined, admission);
         },
         /** A single roll's final position and carrier handoff, after material preparation. */
         async rollAtFinalAdmission(

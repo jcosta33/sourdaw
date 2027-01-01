@@ -1,24 +1,17 @@
 /**
  * AudioWorklet-scope polyfills prepended to every generated wasm-bindgen glue file.
  *
- * The worklet global scope has no `TextDecoder`/`TextEncoder`, but wasm-bindgen's glue
- * uses both: every `set_param(name, value)` call runs the string through
- * `TextEncoder.encodeInto`, and anything returning a `String` from Rust comes back
- * through `TextDecoder.decode`. The glue's finalizer needs `FinalizationRegistry`, and
- * Chromium's AudioWorklet scope provides it (measured in both live and offline
- * contexts), so that finalizer is live — the premise ADR 0052's paced disposal drain
- * builds on. The record deliberately establishes nothing about the finalizer's thread;
- * the design does not depend on it. The registry block below stays only as a guarded
- * fallback for a target that lacks it.
+ * The worklet global scope has no `TextDecoder`/`TextEncoder`, but wasm-bindgen's glue uses both:
+ * every `set_param(name, value)` call runs the string through `TextEncoder.encodeInto`, and
+ * anything returning a `String` from Rust comes back through `TextDecoder.decode`. The glue's
+ * finalizer needs `FinalizationRegistry`, and Chromium's AudioWorklet scope provides it (measured
+ * in both live and offline contexts), so that finalizer is live. The registry block below stays
+ * only as a guarded fallback for a target that lacks it.
  *
- * The previous implementation was latin1, not UTF-8 — `decode` did
- * `String.fromCharCode(byte)` per byte and `encode` masked `charCodeAt(i) & 0xff`.
- * Any code point above U+007F was silently corrupted in both directions: a two-byte
- * sequence decoded as two garbage characters, and a non-ASCII character encoded to a
- * single truncated byte. Nothing raised. These are real UTF-8 codecs.
+ * These are real UTF-8 codecs, not latin1: wasm-bindgen routes every string across the boundary
+ * through them, so a byte-wise codec corrupts any non-ASCII payload silently.
  *
- * This module is the single source for all four gen scripts, which previously each
- * carried a byte-identical copy of the block.
+ * This module is the single source for every generator that prepends these polyfills.
  */
 
 /**

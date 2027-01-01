@@ -55,11 +55,12 @@ git fetch origin main --tags
 pnpm release:cut <X.Y.Z> --commit <merge-sha>
 ```
 
-Pull request CI and the nightly train run the release inventory (tracked sets, licenses, trademark,
-and asset digests). Before cutting, prove the release candidate with
+Nightly owns the release inventory (tracked sets, licenses, trademark, and asset digests).
+Before cutting, prove the release candidate with
 `pnpm release:proof:assemble` as described under Release proof below: it runs the aggregate release
-inventory (`checkReleaseInventory` in `scripts/releaseProof.ts`) for the unchanged revision before
-it publishes the candidate. `release:cut` itself does not run it.
+inventory (`checkReleaseInventory`, invoked from
+`scripts/release-proof/release-assembly.ts`) for the unchanged revision before it publishes the
+candidate. `release:cut` itself does not run it.
 
 It creates the annotated tag on that exact revision and one GitHub Release bound to it, through the
 same author App the delivery scripts mint.
@@ -125,11 +126,14 @@ archive, commit object, source tree, build input, notice, or legal file is
 missing or changed; material is not adjacent to the desktop ZIP; the package
 layout or architecture is wrong; or source, web, and desktop evidence does not
 bind to the same revision. It also verifies the packaged Electron fuses,
-`libffmpeg.dylib`, and `app.asar` renderer against the exact installed runtime
-and renderer output used by the in-process desktop build. Unreferenced files
-also fail the candidate's closed file census. The installed macOS arm64 FFmpeg
-bytes are checked against the independently pinned Electron archive member digest;
-the packaged digest is recorded separately. If signing changes those bytes,
+`libffmpeg.dylib`, and `app.asar` renderer against Electron's non-proprietary
+FFmpeg build and the renderer output used by the in-process desktop build.
+Unreferenced files also fail the candidate's closed file census. Packaged
+`libffmpeg` comes from Electron's standalone `ffmpeg-v<version>` archive, which
+contains no AAC or H.264 software decoders. The macOS arm64 FFmpeg reference
+staged by `afterExtract` is checked by SHA-256 against the pinned
+`ELECTRON-SOURCES.json` `ffmpegSha256` member digest; the packaged digest is
+recorded separately. If signing changes those bytes,
 the proof compares the remaining complete file content and requires strict macOS
 code-signature verification of both snapshots. The aggregate release inventory,
 Electron provenance, LGPL provenance, and project-license gate runs for the

@@ -306,10 +306,10 @@ function readReceiptTarget(proof: Proof, provenance: Provenance, context: ProofC
     ) {
         return null;
     }
-    return readReceiptPayloadTarget(receipt.data, context.targetId);
+    return readReceiptPayloadTarget(receipt.data, context.targetId, proof.preview.range);
 }
 
-function readReceiptPayloadTarget(data: unknown, targetId: string) {
+function readReceiptPayloadTarget(data: unknown, targetId: string, range: Preview['range']) {
     if (
         !isProofRecord(data) ||
         data.kind !== 'analysis-measurement' ||
@@ -320,7 +320,15 @@ function readReceiptPayloadTarget(data: unknown, targetId: string) {
     }
     const targets: unknown[] = data.targets;
     const target = targets.find((entry) => isProofRecord(entry) && entry.targetId === targetId);
-    return isProofRecord(target) ? target : null;
+    if (!isProofRecord(target)) {
+        return null;
+    }
+    const agrees =
+        isProofRecord(data.range) &&
+        data.range.startBeat === range.startBeat &&
+        data.range.endBeat === range.endBeat &&
+        data.range.sectionId === range.sectionId;
+    return { target, range: agrees ? range : null };
 }
 
 function matchedPair(input: {
@@ -376,7 +384,8 @@ function resolveProof(proof: Proof, context: ProofContext) {
     if (receiptTarget === null) {
         return null;
     }
-    return resolveVerifiedProof(proof, context, resolved, receiptTarget);
+    const pair = resolveVerifiedProof(proof, context, resolved, receiptTarget.target);
+    return pair?.status === 'available' ? { ...pair, range: receiptTarget.range } : pair;
 }
 
 function resolveVerifiedProof(

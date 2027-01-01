@@ -2,8 +2,7 @@ import { type ReactElement, type RefObject } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Row } from '#/components/layout';
+import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
 import { useStore } from '#/infra/store/useStore';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
@@ -30,24 +29,25 @@ type SectionColorSwatchesProps = {
     onClose: () => void;
 };
 
+const SECTION_SWATCHES = SECTION_COLORS.map((color) => ({
+    value: color,
+    label: `Set color ${SECTION_COLOR_NAMES[color]}`,
+}));
+
 const SectionColorSwatches = ({ shownColor, onPick, onClose }: SectionColorSwatchesProps): ReactElement => (
-    <Row align="stretch" gap={1} className="px-2 pb-1.5">
-        {SECTION_COLORS.map((color) => (
-            <DawSwatchButton
-                key={color}
-                color={color}
-                active={color === shownColor}
-                onClick={() => {
-                    // Picking what the section already shows writes nothing.
-                    if (color !== shownColor) {
-                        onPick(color);
-                    }
-                    onClose();
-                }}
-                aria-label={`Set color ${SECTION_COLOR_NAMES[color]}`}
-            />
-        ))}
-    </Row>
+    <div className="pl-[26px] pr-2 pb-1.5">
+        <DawSwatchRow
+            colors={SECTION_SWATCHES}
+            value={shownColor}
+            onChange={(color) => {
+                // Picking what the section already shows writes nothing.
+                if (color !== shownColor) {
+                    onPick(color);
+                }
+                onClose();
+            }}
+        />
+    </div>
 );
 
 export type SectionBarMenuState =
@@ -84,7 +84,7 @@ export const SectionBarMenu = ({
             ref={menuRef}
             x={menu.x}
             y={menu.y}
-            xClampOffset={140}
+            xClampOffset={180}
             yClampOffset={menu.kind === 'empty' ? 40 : 240}
             onClose={onClose}
             onContextMenu={(event) => {
@@ -104,17 +104,17 @@ export const SectionBarMenu = ({
                     <DawMenuButton onClick={() => choose(() => rehearseSection(menu.sectionId, true))}>
                         Loop Section
                     </DawMenuButton>
-                    <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
+                    <DawMenuSeparator />
                     <DawMenuButton onClick={() => choose(() => onRename(menu.sectionId, menu.fromKeyboard))}>
-                        Rename
+                        Rename…
                     </DawMenuButton>
-                    <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
+                    <DawMenuMutedRow>Color</DawMenuMutedRow>
                     <SectionColorSwatches
                         shownColor={shownColor}
                         onPick={(color) => setSectionColor(menu.sectionId, color)}
                         onClose={onClose}
                     />
-                    <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
+                    <DawMenuSeparator />
                     <DawMenuButton
                         disabled={resolveSectionReorderPair(sections, menu.sectionId, 'left') === null}
                         onClick={() => choose(() => reorderSection(menu.sectionId, 'left'))}
@@ -127,7 +127,7 @@ export const SectionBarMenu = ({
                     >
                         Move Right
                     </DawMenuButton>
-                    <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
+                    <DawMenuSeparator />
                     <DawMenuButton
                         tone="danger"
                         onClick={() => choose(() => onDelete(menu.sectionId, menu.fromKeyboard))}

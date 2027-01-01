@@ -1,12 +1,12 @@
 /**
- * Executes the affected-unit plan produced by `prAffectedUnitPlan.ts`.
+ * Executes the affected-unit plan produced by the planner.
  *
  * The sealed plan manifest is untrusted input: this module re-validates its version, digest,
- * checkout identity, outcome and selection before any runner call. Only an `affected` outcome
- * launches tests, with absolute selected spec paths as argv after Vitest's programmatic collection
- * confirms the collected specs exactly equal the sealed selection. `not-applicable` runs nothing
- * and exits 0; `full` runs nothing and exits 0 with an explicit Nightly-coverage notice; `error`
- * and rejected manifests fail closed without launching a full suite.
+ * checkout identity, outcome, selection and affected count before any runner call. Only
+ * `affected` and `partial` outcomes launch tests, with absolute selected spec paths as argv
+ * after Vitest's programmatic collection confirms the collected specs exactly equal the sealed
+ * selection. `not-applicable`, `full` and `error` run nothing and fail closed; none is a
+ * passing affected-unit result. `full` requires the complete unit suite, which Nightly owns.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -32,7 +32,7 @@ export const AFFECTED_UNIT_MAX_WORKERS = 2;
 export const AFFECTED_UNIT_RUNNER_TIMEOUT_MS = 14 * 60 * 1000;
 
 const REQUIRED_JOB_NOTE =
-    '**Required PR check:** this job is in `validation-gate`/Gate, so a failed selected run fails the Gate. A passing selected run makes no full-suite or coverage claim; the complete unit suite is covered by Nightly.';
+    '**Required PR check:** this job is in `validation-gate`/Gate. Only `affected` and `partial` plans run unit tests; a failed selected or partial run fails the Gate. `not-applicable`, `full` and `error` run no tests, fail closed, and are not a passing affected-unit result. A passing selected or partial run makes no full-suite or coverage claim; the complete unit suite is covered by Nightly.';
 
 export { AffectedUnitExecutionError };
 export type { AffectedUnitSpecCollector };
@@ -147,7 +147,7 @@ function analyzeRunnerResult(result: AffectedUnitRunnerResult): RunnerAnalysis {
         return {
             succeeded: true,
             exitCode: 0,
-            detail: 'selected unit specs passed with exit status 0',
+            detail: 'runner exited with status 0',
         };
     }
     return {
@@ -255,21 +255,25 @@ function rejectionResult(error: unknown): AffectedUnitExecutionResult {
 }
 
 function notApplicableResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecutionResult {
+    const detail = reasonsText(plan.reasons);
+    const annotationMessage =
+        detail === ''
+            ? 'not-applicable: no v1 unit coverage was selected for these changes and no unit tests were run. This is not a passing test result or affected success; Nightly owns the complete unit suite. The gate must record not-applicable.'
+            : `not-applicable (${detail}): no v1 unit coverage was selected for these changes and no unit tests were run. This is not a passing test result or affected success; Nightly owns the complete unit suite. The gate must record not-applicable.`;
     const summary = finishSummary([
-        ...summaryStart('not applicable'),
+        ...summaryStart('not applicable (no test result; fail closed)'),
         '- **Outcome:** `not-applicable`',
         '- **Tests run:** none',
-        '- **Result:** no v1 `src/**` unit input changed. The step exits 0 without running tests; this is not a passing test result and no full-suite or coverage claim is made.',
+        '- **Result:** no v1 unit test coverage was selected for these changes. The execution step exits non-zero and is not a passing test result or affected success; the gate must record not-applicable. The plan reasons distinguish documentation or other outside-v1 changes from changed inputs with no covering v1 unit spec. Nightly owns the complete unit suite.',
         ...planIdentityLines(plan),
+        ...reasonSection(plan.reasons),
         '',
     ]);
     return {
-        exitCode: 0,
+        exitCode: 1,
         status: 'not-applicable',
         summary,
-        annotations: [
-            renderAnnotation('notice', 'No v1 src unit input changed; not-applicable. No unit tests were run.'),
-        ],
+        annotations: [renderAnnotation('error', annotationMessage)],
     };
 }
 
@@ -277,22 +281,22 @@ function fullResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecutionResul
     const detail = reasonsText(plan.reasons);
     const annotationMessage =
         detail === ''
-            ? 'Full-unit selection required. No affected-only subset can be bounded, so this required job runs no unit tests here; the complete unit suite is covered by Nightly.'
-            : `Full-unit selection required (${detail}). No affected-only subset can be bounded, so this required job runs no unit tests here; the complete unit suite is covered by Nightly.`;
+            ? 'Full-unit selection required. This bounded job runs no unit tests and is not a passing affected-unit result; the gate must record it as full, not affected success. Nightly owns the complete unit suite.'
+            : `Full-unit selection required (${detail}). This bounded job runs no unit tests and is not a passing affected-unit result; the gate must record it as full, not affected success. Nightly owns the complete unit suite.`;
     const summary = finishSummary([
-        ...summaryStart('full-unit selection required (Nightly coverage)'),
+        ...summaryStart('full-suite validation required (fail closed; Nightly coverage)'),
         '- **Outcome:** `full`',
         '- **Tests run:** none',
-        '- **Result:** the plan requires a full-suite fallback, so no affected-only subset is claimed. This required job succeeds explicitly without running unit tests here; the complete unit suite is covered by Nightly.',
+        '- **Result:** full-suite validation is required. This bounded job runs no unit tests and is not a passing affected-unit result or affected success; the gate must record it as full, not affected success. The complete unit suite is covered by Nightly.',
         ...planIdentityLines(plan),
         ...reasonSection(plan.reasons),
         '',
     ]);
     return {
-        exitCode: 0,
+        exitCode: 1,
         status: 'full',
         summary,
-        annotations: [renderAnnotation('notice', annotationMessage)],
+        annotations: [renderAnnotation('error', annotationMessage)],
     };
 }
 
@@ -300,13 +304,13 @@ function errorOutcomeResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecut
     const detail = reasonsText(plan.reasons);
     const annotationMessage =
         detail === ''
-            ? 'Plan reported an error. Fail closed: no unit tests were run and no full suite was launched.'
-            : `Plan reported an error (${detail}). Fail closed: no unit tests were run and no full suite was launched.`;
+            ? 'Plan reported an error. Fail closed: no unit tests were run and no full suite was launched. This is not a passing affected-unit result.'
+            : `Plan reported an error (${detail}). Fail closed: no unit tests were run and no full suite was launched. This is not a passing affected-unit result.`;
     const summary = finishSummary([
         ...summaryStart('plan error (fail closed)'),
         '- **Outcome:** `error`',
         '- **Tests run:** none',
-        '- **Result:** the plan reported an error. The execution step fails closed: no unit tests were run and no full suite was launched.',
+        '- **Result:** the plan reported an error. The execution step fails closed: no unit tests were run and no full suite was launched. This is not a passing affected-unit result.',
         ...planIdentityLines(plan),
         ...reasonSection(plan.reasons),
         '',
@@ -319,28 +323,56 @@ function errorOutcomeResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecut
     };
 }
 
-function affectedResult(
+function selectedResult(
     plan: ValidatedAffectedUnitPlan,
+    affectedCount: number,
     absoluteSpecs: readonly string[],
     analysis: RunnerAnalysis
 ): AffectedUnitExecutionResult {
     const passed = analysis.succeeded;
-    const summary = finishSummary([
-        ...summaryStart(passed ? 'selected specs passed' : 'selected specs failed'),
-        '- **Outcome:** `affected`',
+    const partial = plan.outcome === 'partial';
+    const omittedCount = affectedCount - absoluteSpecs.length;
+
+    let heading = passed ? 'selected specs passed' : 'selected specs failed';
+    if (partial) {
+        heading = passed ? 'PARTIAL selected specs passed' : 'PARTIAL selected specs failed';
+    }
+
+    const summaryLines: string[] = [
+        ...summaryStart(heading),
+        `- **Outcome:** \`${plan.outcome}\``,
         `- **Tests run:** ${absoluteSpecs.length} selected v1 unit specs from the sealed plan`,
+    ];
+    if (partial) {
+        summaryLines.push(`- **Complete affected set:** ${affectedCount} v1 unit specs`);
+        summaryLines.push(`- **Omitted affected specs:** ${omittedCount} (not run in this job)`);
+    }
+    summaryLines.push(
         `- **Workers:** ${AFFECTED_UNIT_MAX_WORKERS} (runner argument and VITEST_MAX_WORKERS)`,
         `- **Runner result:** ${analysis.detail}`,
         `- **Exit code:** ${analysis.exitCode}`,
-        ...planIdentityLines(plan),
-        passed
-            ? '- **Result:** the selected unit specs passed (exit status 0). This is a selected run, not a full-suite result, and makes no coverage claim.'
-            : '- **Result:** the selected unit tests failed or could not run. This required job fails and fails the Gate; no full suite ran and no coverage claim is made.',
-        '',
-    ]);
-    const annotationMessage = passed
+        ...planIdentityLines(plan)
+    );
+
+    let resultLine = passed
+        ? '- **Result:** the selected unit specs passed (exit status 0). This is a selected run, not a full-suite result, and makes no coverage claim.'
+        : '- **Result:** the selected unit tests failed or could not run. This required job fails and fails the Gate; no full suite ran and no coverage claim is made.';
+    if (partial) {
+        resultLine = passed
+            ? `- **Result:** PARTIAL: ${absoluteSpecs.length} of ${affectedCount} affected unit specs passed (exit status 0); ${omittedCount} affected specs were not run here. Nightly retains completeness. This is not a full-suite result and makes no coverage claim.`
+            : `- **Result:** PARTIAL: the selected affected unit tests failed or could not run. This required job fails and fails the Gate; ${omittedCount} affected specs were not run here and Nightly retains completeness. No full suite ran and no coverage claim is made.`;
+    }
+    summaryLines.push(resultLine, '');
+    const summary = finishSummary(summaryLines);
+
+    let annotationMessage = passed
         ? `Selected ${absoluteSpecs.length} affected unit specs passed (exit status 0). This selected run makes no full-suite or coverage claim; the complete unit suite is covered by Nightly.`
         : `Selected affected unit tests failed: ${analysis.detail}. This required job fails the Gate; no full suite ran and no coverage claim is made.`;
+    if (partial) {
+        annotationMessage = passed
+            ? `PARTIAL: ${absoluteSpecs.length} of ${affectedCount} affected unit specs passed (exit status 0); ${omittedCount} omitted. Omitted affected specs are not run here; Nightly owns the complete unit suite. No full-suite or coverage claim is made.`
+            : `PARTIAL: ran ${absoluteSpecs.length} of ${affectedCount} affected unit specs; the selected tests failed: ${analysis.detail}. ${omittedCount} omitted; this required job fails the Gate. Nightly owns the complete unit suite.`;
+    }
     return {
         exitCode: analysis.exitCode,
         status: passed ? 'success' : 'failure',
@@ -349,7 +381,7 @@ function affectedResult(
     };
 }
 
-/** Validate the sealed plan and execute only an affected selection. */
+/** Validate the sealed plan and execute only an affected or partial selection. */
 export async function executeAffectedUnitPlan(
     root: string,
     env: Readonly<Record<string, string | undefined>>,
@@ -371,6 +403,16 @@ export async function executeAffectedUnitPlan(
     }
     if (plan.outcome === 'error') {
         return errorOutcomeResult(plan);
+    }
+
+    const affectedCount = plan.affectedCount;
+    if (affectedCount === null) {
+        return rejectionResult(
+            new AffectedUnitExecutionError(
+                'plan-affected-count-invalid',
+                `outcome ${plan.outcome} requires affectedCount`
+            )
+        );
     }
 
     let absoluteSpecs: string[];
@@ -398,7 +440,7 @@ export async function executeAffectedUnitPlan(
     }
 
     const runnerResult = runSelectedSpecs(root, absoluteSpecs, env, runner);
-    return affectedResult(plan, absoluteSpecs, analyzeRunnerResult(runnerResult));
+    return selectedResult(plan, affectedCount, absoluteSpecs, analyzeRunnerResult(runnerResult));
 }
 
 async function main(): Promise<void> {

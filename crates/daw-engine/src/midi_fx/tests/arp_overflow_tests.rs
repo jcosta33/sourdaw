@@ -151,6 +151,7 @@ enum Emitted {
 fn control_at(frame_offset: u32, controller: u8, value: u8) -> MidiNoteEvent {
     MidiNoteEvent {
         frame_offset,
+        voice_id: None,
         ..MidiNoteEvent::channel_message(0, MidiChannelMessage::ControlChange { controller, value })
     }
 }

@@ -13,16 +13,15 @@ import { scheduleTrackAutomationFixture } from './scheduleTrackAutomationFixture
  * The lane's declared range is the law live applies to every lane family:
  * `getAutomationValueAtBeat` bounds the interpolated value to it before any
  * branch sees the value. The offline pan branch applies the same bound through
- * the shared kernel (`#/utils/automationLaneBound`) at the same position (#2538)
- * — before the platform's own nominal-range clamp.
+ * the shared kernel at the same position — before the platform's own
+ * nominal-range clamp. `StereoPannerNode.pan` has a nominal range of [-1, 1],
+ * and the Web Audio specification clamps every AudioParam write to it.
  *
- * That platform clamp used to be the branch's entire story: `StereoPannerNode.pan`
- * has a nominal range of [-1, 1] and the Web Audio specification clamps every
- * AudioParam write to it, which made the missing lane bound unobservable for a
- * lane declaring exactly [-1, 1] (the `addAutomationLane` default). It was
+ * The platform clamp alone would make the missing lane bound unobservable for a
+ * lane declaring exactly [-1, 1] (the `addAutomationLane` default), but
  * observable for any other declared range — a lane persisted with a narrower or
- * shifted range was released to the param's nominal range offline while the
- * monitor held it at its own. The declared range is the contract; offline now
+ * shifted range would be released to the param's nominal range offline while the
+ * monitor held it at its own. The declared range is the contract; offline
  * matches live by construction rather than by the platform's coincidence, and
  * the nominal clamp remains a backstop neither side relies on.
  */
@@ -34,10 +33,9 @@ const DEFAULT_TEMPO = 120;
 const OVERSHOOT_TIME_SECONDS = 1.6;
 
 /**
- * Same overshoot shape as getAutomationValueAtBeat.spec.ts's "clamps a
- * smooth-curve overshoot to the lane declared maxValue": a Catmull-Rom segment
- * through beat 2 (0.95) toward beat 4 (1.0), with neighbors at beat 0 (0.2) and
- * beat 6 (0.2), overshoots past 1 around beat ~3.2.
+ * A Catmull-Rom segment through beat 2 (0.95) toward beat 4 (1.0), with
+ * neighbors at beat 0 (0.2) and beat 6 (0.2), overshoots past 1 around beat
+ * ~3.2.
  */
 function storePoints(): AutomationStoreLane['points'] {
     return [

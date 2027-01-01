@@ -6,6 +6,7 @@ import { type ArpStep, decodeArpPatternParams } from '../models/ArpPattern';
 import { setYeastArpPattern } from '../useCases/setYeastArpPattern';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
+import { projectBatchYeastProcessor } from './projectBatchYeastProcessor';
 import {
     bindFreshRackDevice,
     editsSameRack,
@@ -50,7 +51,8 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     // on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
+        const rack = resolveProcessorRack(action.payload, context);
+        const processor = projectBatchYeastProcessor(rack, action.payload.processorId, context);
         if (processor?.type !== 'arpeggiator') {
             return false;
         }
@@ -106,7 +108,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedSteps !== undefined,
     describe: (action, context) => {
         const rack = resolveDescribedProcessorRack(action.payload, context);
-        const processor = findRackProcessor(rack, action.payload.processorId);
+        const processor = projectBatchYeastProcessor(rack, action.payload.processorId, context);
         const liveSteps = processor ? decodeArpPatternParams(processor.params) : [];
         const previousSteps = context ? plannedSteps(liveSteps, context, action) : liveSteps;
         let inverseAction: Extract<AppAction, { type: 'setYeastArpPattern' }> | null = null;

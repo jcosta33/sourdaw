@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-levain-multi-instance
 title: Levain multi-instance architecture
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - .agents/specs/levain-multi-instance/

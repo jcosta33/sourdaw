@@ -9,11 +9,11 @@
             "specifier": "/src/modules/AiRuntime/useCases/llmOrchestration/backendResolution/setAiBackendPreference.ts"
         },
         {
-            "file": "tests/e2e/agentMixingRequest.spec.ts",
+            "file": "tests/e2e/agentMixingAuditionOutputProbe.ts",
             "specifier": "/src/modules/AiRuntime/useCases/metricGoalStateCodec.ts"
         },
         {
-            "file": "tests/e2e/agentMixingRequest.spec.ts",
+            "file": "tests/e2e/agentMixingAuditionOutputProbe.ts",
             "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
         },
         {
@@ -157,6 +157,14 @@
             "specifier": "/src/modules/Project/useCases/projectPersistence/getProjectSnapshotKey.ts"
         },
         {
+            "file": "tests/e2e/dutchOvenKeyboardProjectReopen.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectory.ts"
+        },
+        {
+            "file": "tests/e2e/dutchOvenKeyboardProjectReopen.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectoryBinding.ts"
+        },
+        {
             "file": "tests/e2e/elasticTransientWorkerPerformance.spec.ts",
             "specifier": "/src/modules/Project/stores/projectStore.ts"
         },
@@ -243,6 +251,22 @@
         {
             "file": "tests/e2e/loopStationFirstPassAcceptance.spec.ts",
             "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
+            "specifier": "/src/modules/AudioEngine/models/RecordingRingProtocol.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationFolderReplay.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationStoppedFolderReopen.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/models/CrdtRootLineage.ts"
         },
         {
             "file": "tests/e2e/metricGoalAdmission.spec.ts",
@@ -531,11 +555,11 @@
     ],
     "typeImportExpressions": [
         {
-            "file": "tests/e2e/agentMixingRequest.spec.ts",
+            "file": "tests/e2e/agentMixingAuditionOutputProbe.ts",
             "specifier": "../../src/modules/AiRuntime/useCases/metricGoalStateCodec"
         },
         {
-            "file": "tests/e2e/agentMixingRequest.spec.ts",
+            "file": "tests/e2e/agentMixingAuditionOutputProbe.ts",
             "specifier": "../../src/modules/AudioEngine/repositories/createWebAudioEngine"
         },
         {
@@ -552,6 +576,14 @@
         },
         {
             "file": "tests/e2e/loopStationFirstPassAcceptance.spec.ts",
+            "specifier": "../../src/modules/AudioEngine/repositories/createWebAudioEngine"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
+            "specifier": "../../src/modules/AudioEngine/models/RecordingRingProtocol"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
             "specifier": "../../src/modules/AudioEngine/repositories/createWebAudioEngine"
         },
         {

@@ -1,111 +1,47 @@
 /**
- * How precisely can this target place a scheduled event, and what does the
- * current transport clock actually lose?
+ * How precisely this target can place a scheduled event, and what the current
+ * transport clock actually loses.
  *
- * Phase 3 of the remediation programme ("one clock") has to choose between
- * re-deriving the playhead from `AudioContext.currentTime` every tick and
- * keeping the present integrator with a reconciliation step. The programme
- * forbids arguing that before the numbers exist, for a stated reason: a prior
- * campaign argued from Rust source line count that a DSP was cheap to relocate
- * and was wrong by roughly fifty times. `crates/daw-dsp/benches/quantum.rs`
- * records both the number and the lesson. This harness is the instrument that
- * lesson demands, for the clock instead of the DSP.
+ * The budget is scheduled-event placement error <= 1 sample against the
+ * tempo-map integral, with inter-track skew for the same beat = 0 samples. One
+ * sample at 48 kHz is 20.833 us.
  *
- * The budget it measures against is already stated by the programme and is not
- * this file's to invent: **scheduled-event placement error <= 1 sample against
- * the tempo-map integral, and inter-track skew for the same beat = 0 samples.**
- * One sample at 48 kHz is 20.833 us.
+ * Current-time quantisation and worker timer delivery are properties of the
+ * browser and its event loop, so this runs in installed stable Chrome through
+ * Playwright and refuses rather than guesses when it cannot.
  *
- * Why jsdom cannot answer any of this
- * -----------------------------------
- * Two of the three quantities are properties of the browser, not of our source.
- * `AudioContext.currentTime` is quantised by Chrome to the render quantum and
- * jsdom has no AudioContext at all; worker `setInterval` delivery latency is a
- * property of the real event loop under real contention, and a Vitest
- * `performance.now()` figure measures the harness. So this runs in installed
- * stable Chrome through Playwright, and refuses rather than guesses when it
- * cannot.
+ * The product's own scheduler worker is read off disk and type-stripped at run
+ * time, so changes to that worker are measured directly instead of through a
+ * paraphrase.
  *
- * The worker under test is the product's own
- * ------------------------------------------
- * `src/modules/Transport/workers/schedulerWorker.ts` is read off disk and type-
- * stripped with `node:module`'s `stripTypeScriptTypes` — no transpiler, no
- * rewrite, no second copy to drift. If the product's worker changes, this
- * measures the changed one. A harness that measures a paraphrase of the code is
- * measuring the paraphrase.
+ * GRANULARITY reports the smallest non-zero advance of `currentTime` across
+ * latency hints and sample rates. No scheme can place an event more precisely
+ * than the clock it reads resolves. TICK runs the real scheduler worker at the
+ * shipped grain and reports inter-arrival interval, delivery lateness, sequence
+ * jump and the `currentTime` delta under idle, UI-load and stall conditions;
+ * idle is only the control that makes the loaded figures legible. CLAMP stalls
+ * the main thread and measures per-tick `currentTime` advances beyond the
+ * look-ahead, reporting the raw delta and the shortfall behind the look-ahead.
  *
- * What each leg establishes
- * -------------------------
- * GRANULARITY — the floor. Polls `currentTime` in a tight loop and reports the
- *   smallest non-zero step it ever advances by, across latency hints and sample
- *   rates. No scheme can place an event more precisely than the clock it reads
- *   resolves, so this number bounds every design under discussion equally.
- *   Chrome is expected to quantise to 128 frames; the leg measures rather than
- *   assumes it, and prints the frame count it implies.
- *
- * TICK — the distribution. Runs the real scheduler worker at the product's
- *   default grain and records, on the main thread, per delivered message:
- *   inter-arrival interval, delivery lateness against the worker's own
- *   `scheduledAtMs`, the sequence jump (the worker coalesces missed intervals
- *   into one message), and the `ctx.currentTime` delta the scheduler's
- *   `runTick` would have computed from that message. p50/p95/p99/max, under
- *   three named load conditions. An idle-machine figure answers nothing, so
- *   IDLE is reported only as the control that makes the loaded figures legible.
- *
- * CLAMP — the loss. `startPlayheadScheduler.ts:195` is
- *   `Math.max(0, Math.min(rawDeltaSec, MAX_DELTA_SECONDS))` with
- *   `MAX_DELTA_SECONDS = SCHEDULE_AHEAD_SECONDS = 0.1`. Every second of real
- *   time beyond 100 ms in one tick is discarded and never recovered — the
- *   integrator has no reconciliation against `currentTime`, only this delta.
- *   The leg induces main-thread stalls of known length and reports the measured
- *   `rawDeltaSec` and the measured shortfall `rawDeltaSec - clamped`. The
- *   shortfall is observed, not predicted from reading the clamp.
- *
- * `workerWakeLatenessMs` SATURATES — do not read it as worker health
- * ---------------------------------------------------------------------
- * `sentAtMs - scheduledAtMs` **cannot exceed one grain**, by construction.
- * `schedulerWorker.ts:65-67` re-bases `scheduledAtMs` onto the *most recent*
- * missed boundary before stamping the message:
+ * `workerWakeLatenessMs` saturates: the worker re-bases `scheduledAtMs` onto the
+ * most recent missed boundary before stamping, so the difference cannot exceed
+ * one grain however long the worker was blocked:
  *
  *     elapsedIntervals = max(1, floor((sentAtMs - nextScheduledAtMs)/interval) + 1)
  *     scheduledAtMs    = nextScheduledAtMs + (elapsedIntervals - 1) * interval
  *
- * so however long the worker thread was blocked, the difference the metric
- * reports is the remainder, bounded by `intervalMs`. Blocking the worker thread
- * for 200 ms out of every 400 ms leaves the metric reading p50 3.8 / p99 5.5 /
- * max 6.1 ms — indistinguishable from idle.
+ * A worker-health claim must rest on `maxSequenceJump` and `coalesced`, never on
+ * wake lateness. The row is still printed as a saturation check, but it must not
+ * carry a conclusion.
  *
- * **The metric that actually detects a stalled worker is `sequenceJump`**, and
- * it is sensitive: the same 200/400 ms block drives `maxSequenceJump` to 20
- * while wake lateness does not move. Any claim about worker health must rest on
- * `maxSequenceJump` and `coalesced`, never on wake lateness. The row is still
- * printed — a saturating metric is useful as a saturation check — but it is
- * labelled, and it must not carry a conclusion.
+ * This does not establish Yeast generator phase drift, which has no wall clock
+ * in it, or inter-track skew, which needs the events themselves rather than the
+ * clock.
  *
- * What it does not establish. It says nothing about Yeast generator phase
- * drift, which has no wall clock in it at all and is measured deterministically
- * by `scripts/measureYeastGeneratorDrift.ts` instead. It also does not observe
- * inter-track skew; that needs the events themselves, not the clock.
- *
- * Exit codes follow `scripts/measureRenderDeadline.ts`, for the same reason:
- * "I could not measure this" and "I measured it and it is outside budget" are
- * different claims and must not share a code.
- *
- *   0  MEASURED   — conditions were fit; the report is the result.
- *   2  NOT MEASURED — installed stable Chrome was unavailable, or the control
- *                     leg found the box too contended to attribute anything to
- *                     the product.
- *
- * There is deliberately no exit 1. This harness reports a distribution and a
- * margin against a budget; it does not own the verdict on whether the transport
- * is acceptable, because that verdict belongs to the design decision it feeds.
- *
- * Usage: `pnpm transport:clock` (add `--headed` to watch it, `--json` for the
- * raw sample arrays, `--record <path>` to write the summarized, provenance-
- * carrying baseline `TransportClockRecord` — see `transportClockRecord.ts` —
- * to that path instead). A number without its machine is not a measurement,
- * so the report prints the host CPU, the load average, the browser build, and
- * the sample rate it actually got.
+ * Exit 0 means MEASURED and the report is the result; exit 2 means NOT MEASURED
+ * because stable Chrome was unavailable or the control leg found the box too
+ * contended. There is deliberately no exit 1: this harness reports a
+ * distribution and a margin, not the transport's verdict.
  */
 
 import { readFileSync } from 'node:fs';
@@ -131,16 +67,14 @@ const SCHEDULER_SOURCE = resolve(HERE, '../src/modules/Transport/useCases/playhe
 const TRANSPORT_STATE_SOURCE = resolve(HERE, '../src/modules/Transport/models/TransportState.ts');
 
 /**
- * The two constants below are product values, and neither is exported — the
- * grain is a field of a default object literal and the look-ahead is a
- * module-private `const`. So they are restated here and then **checked against
- * the source text at startup**. If the product changes one and this harness is
- * not updated, the run aborts instead of silently measuring the wrong grain and
- * publishing it as the shipped one.
+ * The two constants below are product values restated here and checked against
+ * the product's source text at startup. If the product changes one and this
+ * harness is not updated, the run aborts instead of silently measuring and
+ * publishing the wrong value.
  *
- * This is the weaker half of the file's "no second copy to drift" claim: the
- * worker itself is genuinely read off disk, these two numbers are merely
- * guarded. Prefer exporting them from the product and importing them here.
+ * This is the weaker half of the no-second-copy guarantee: the worker itself
+ * is genuinely read off disk, while these two numbers are only guarded. Prefer
+ * exporting the values from the product and importing them here.
  */
 function assertProductConstant(sourcePath: string, pattern: RegExp, expected: number, label: string): void {
     const source = readFileSync(sourcePath, 'utf8');
@@ -156,13 +90,13 @@ function assertProductConstant(sourcePath: string, pattern: RegExp, expected: nu
     }
 }
 
-/** `TransportState.ts:38` — the grain the product actually ships. */
+/** The grain the product actually ships. */
 const DEFAULT_SCHEDULE_GRAIN_MS = 10;
-/** `startPlayheadScheduler.ts:40-111` — look-ahead, and the delta clamp reusing it. */
+/** The look-ahead in seconds, used as the CLAMP leg's per-tick bound. */
 const MAX_DELTA_SECONDS = 0.1;
 /** The rate every sample-domain figure is expressed in when the device differs. */
 const REFERENCE_SAMPLE_RATE = 48_000;
-/** The programme's placement budget. One sample at 48 kHz, in milliseconds. */
+/** The placement budget. One sample at 48 kHz, in milliseconds. */
 const PLACEMENT_BUDGET_MS = (1 / REFERENCE_SAMPLE_RATE) * 1000;
 
 /** How long each tick-jitter condition runs. 6 s at a 10 ms grain is ~600 ticks. */
@@ -194,7 +128,7 @@ const STALL_PERIOD_MS = 1_200;
  */
 const CONTROL_MAX_IDLE_P99_EXCESS_MS = 8;
 
-/** Advisory only — printed and warned about, never a gate. See measureRenderDeadline.ts. */
+/** Advisory only — printed and warned about, never a gate. */
 const ADVISORY_LOAD_PER_CORE = 1.5;
 
 const EXIT_NOT_MEASURED = 2;
@@ -258,7 +192,7 @@ type RenderSizeProbe = {
 /**
  * Is 128 a property of the clock, or a property of this Chrome?
  *
- * The spec is normative that `currentTime` advances "in uniform increments,
+ * The Web Audio API specification is normative that `currentTime` advances "in uniform increments,
  * corresponding to one render quantum" — so a quantised clock is guaranteed.
  * But `AudioContextOptions.renderSizeHint` makes the quantum *size*
  * configurable in principle, which means "128 forever" is a claim about the
@@ -557,7 +491,7 @@ function reportTickRun(run: TickRun): Percentiles {
     );
     // The worker-health metrics. `maxSequenceJump` is the load-bearing one:
     // it is the only figure here that can distinguish a healthy worker thread
-    // from a stalled one. See WORKER_HEALTH_NOTE.
+    // from a stalled one.
     process.stdout.write(`    max sequence jump           ${maxJump} (1 = no grain was ever missed)\n`);
     process.stdout.write(
         `    coalesced messages          ${coalesced} of ${interArrival.samples} carried more than one grain\n`

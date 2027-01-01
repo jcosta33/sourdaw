@@ -82,6 +82,38 @@ impl CrumbsInstance {
         self.engine.handle_command(CrumbsCommand::NoteOff { note });
     }
 
+    /// Trigger a note owned by one MIDI channel.
+    pub fn note_on_with_channel(&mut self, note: u8, velocity: u8, channel: u8) {
+        self.engine
+            .handle_command(CrumbsCommand::NoteOnWithChannel {
+                note,
+                velocity,
+                channel,
+            });
+    }
+
+    /// Release only the held voices at `note` belonging to `channel`.
+    pub fn note_off_with_channel(&mut self, note: u8, channel: u8) {
+        self.engine
+            .handle_command(CrumbsCommand::NoteOffWithChannel { note, channel });
+    }
+
+    /// Trigger a note owned by one source voice identity.
+    pub fn note_on_with_voice(&mut self, note: u8, velocity: u8, channel: u8, voice_id: u32) {
+        self.engine.handle_command(CrumbsCommand::NoteOnWithVoice {
+            note,
+            velocity,
+            channel,
+            voice_id,
+        });
+    }
+
+    /// Release only the held voices at `note` belonging to `voice_id`.
+    pub fn note_off_with_voice(&mut self, note: u8, voice_id: u32) {
+        self.engine
+            .handle_command(CrumbsCommand::NoteOffWithVoice { note, voice_id });
+    }
+
     /// Trigger a pad audition whose voices can be released together by id.
     pub fn pad_audition_on(&mut self, note: u8, velocity: u8, audition_id: u32) {
         self.engine.handle_command(CrumbsCommand::PadAuditionOn {

@@ -22,7 +22,7 @@ import type { Track } from '#/modules/Arrangement/stores';
 import type { DownloadProjectFileOutcome } from '../../../../repositories/project/downloadProjectFile';
 
 const SETLIST_SENTENCE =
-    'Setlist and Loop Station setups are not included in the exported project file — they stay in this live session only.';
+    'Setlist is not included in the exported project file — it stays in this live session only. Committed Loop Station pads and their audio are included; live Loop Station setup and runtime settings are not.';
 const CHANGES_SENTENCE =
     'Changes made during the export are not in it — the file holds the project from when the export began.';
 const NOT_READY = 'Project not exported — it is still loading. Try again in a moment.';
@@ -88,6 +88,8 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRevision: vi.fn(() => 'export-revision'),
+    DOC_PREFIX_ROOT: 'root',
+    getCrdtDoc: () => undefined,
     exportRootCrdtDocument: vi.fn(() => new Uint8Array([0x85, 0x6f, 0x4a, 0x83, 1, 2])),
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(() => !audioRuntime.changedSinceSnapshot.value),
 }));

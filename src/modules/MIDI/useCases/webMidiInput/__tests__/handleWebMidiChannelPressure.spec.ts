@@ -223,4 +223,47 @@ describe('handleWebMidiChannelPressure passing pressure through to a hosted inst
 
         expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
+
+    it('records pressure but withholds voice expression while a routed source is muted', () => {
+        apply_note_expression.mockClear();
+        mpe_enabled.value = true;
+        target_track_id.value = 'source-track';
+        const key = createWebMidiNoteKey(3, 62);
+        activeNotes.set(key, {
+            channel: 3,
+            note: 62,
+            trackId: 'source-track',
+            instrumentTrackId: 'dest-track',
+            startTime: 0,
+            startBeat: 0,
+            pitchBend: -2048,
+        });
+        channelToNote.set(3, key);
+        const fn = handleWebMidiChannelPressure._factory({
+            getTrackStoreState: () => ({
+                tracks: [
+                    {
+                        id: 'source-track',
+                        kind: 'midi',
+                        midiOutputTrackId: 'dest-track',
+                        muted: true,
+                        devices: [],
+                        clips: [],
+                    },
+                    { id: 'dest-track', kind: 'midi', devices: [], clips: [] },
+                ],
+                selectedTrackId: 'source-track',
+            }),
+            isDeviceCarriedByNativeSession: () => false,
+            takesCarriedNativeNotes: () => false,
+            sendNativeLiveMidiChannel: send_native_live_midi_channel,
+            releaseNativeLiveHolds: async () => undefined,
+            discardNativeLiveHoldReleases: async () => undefined,
+        });
+
+        fn(3, 96);
+
+        expect(apply_note_expression).not.toHaveBeenCalled();
+        expect(activeNotes.get(key)?.pressure).toBe(96);
+    });
 });

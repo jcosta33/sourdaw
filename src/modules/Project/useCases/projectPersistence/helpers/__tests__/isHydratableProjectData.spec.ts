@@ -675,6 +675,67 @@ describe('isHydratableProjectData', () => {
         ).toBe(false);
     });
 
+    it('adopts saved loop PCM, preserves a missing owner, and rejects a present non-audio owner', () => {
+        const project = buildValidProjectData();
+        const bufferId = 'loop-pcm';
+        const track = { ...validTrack, id: 'saved-loop-track', clips: [] };
+        const loop = {
+            id: 'saved-loop',
+            trackId: track.id,
+            row: 0,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: bufferId,
+            layers: [{ id: bufferId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+            volume: 1,
+            quantize: false,
+            fadeBeats: 0,
+        };
+        const stereo = { sampleRate: 48_000, numberOfChannels: 2, channelData: ['left', 'right'] };
+        const arrangement = { id: 'saved-arrangement', name: 'Saved arrangement' };
+        const snapshot = {
+            ...project,
+            arrangement: { tracks: [] },
+            arrangements: [
+                arrangement,
+                {
+                    ...arrangement,
+                    id: 'with-loops',
+                    tracks: {
+                        tracks: [{ ...track, freezeState: { status: 'frozen', frozenBufferId: bufferId } }],
+                        selectedTrackId: null,
+                    },
+                },
+            ],
+            loopStation: { slots: [loop] },
+            audioBuffers: { [bufferId]: stereo },
+        };
+
+        expect(isHydratableProjectData(snapshot)).toBe(true);
+        expect(
+            isHydratableProjectData({
+                ...snapshot,
+                audioBuffers: { [bufferId]: { ...stereo, freezeProjectId: project.meta.createdAt } },
+            })
+        ).toBe(false);
+        // A concurrently removed owner is preserved so the merged project can open with its committed PCM.
+        expect(
+            isHydratableProjectData({
+                ...snapshot,
+                loopStation: { slots: [{ ...loop, trackId: 'missing-track' }] },
+            })
+        ).toBe(true);
+        // A present track with the loop's id but a non-audio kind is still not a valid loop owner.
+        expect(
+            isHydratableProjectData({
+                ...snapshot,
+                arrangements: [
+                    { ...arrangement, tracks: { tracks: [{ ...track, kind: 'midi' }], selectedTrackId: null } },
+                ],
+            })
+        ).toBe(false);
+    });
+
     it('rejects freeze ownership when saved arrangements also reference the buffer as ordinary PCM', () => {
         const project = buildValidProjectData();
         const bufferId = 'mixed-buffer';

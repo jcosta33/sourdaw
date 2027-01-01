@@ -98,8 +98,8 @@ export function decode_audio_bytes(bytes) {
 /**
  * Install `console_error_panic_hook` once at wasm module init so a Rust panic
  * surfaces a readable message on the JS console instead of an opaque
- * `unreachable` trap that silently poisons the decoder instance (WB-6).
- * Wasm-only by construction; the native build is unaffected.
+ * `unreachable` trap that silently poisons the decoder instance. Wasm-only
+ * by construction; the native build is unaffected.
  */
 export function init_panic_hook() {
     wasm.init_panic_hook();

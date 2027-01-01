@@ -5,10 +5,10 @@ export const LOCAL_PLANNING_REPLY_RESERVE_TOKENS = 2_048;
 export const LOCAL_PLANNING_TEMPLATE_OVERHEAD_TOKENS = 32;
 
 /**
- * Tokens the planning prompt measured by `directLevelContextWindow.spec.ts` must leave unspent in
- * the local window after its reserves: room for a longer user request than that fixture's and for
- * error in the token estimate. A lane adding planner-facing text spends only the headroom above
- * this floor; it never lowers the floor or the reply, thread and template reserves to fit.
+ * Tokens the production-shaped local planning prompt must leave unspent in the local window
+ * after its reserves: room for a longer user request and for error in the token estimate.
+ * A change that adds planner-facing text spends only the headroom above this floor; it
+ * never lowers the floor or the reply, thread and template reserves to fit.
  */
 export const LOCAL_PLANNING_PROMPT_HEADROOM_FLOOR_TOKENS = 2_000;
 

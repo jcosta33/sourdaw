@@ -28,7 +28,7 @@ export type AppSession = {
 
 /**
  * `<area>/.sourdaw-native-runtime-scopes-v1/<uuid>`, mode 0700, canonical:
- * `electron/runtimeScope.ts` refuses anything else.
+ * the app refuses anything else.
  */
 export function createRuntimeScope(area: string): string {
     mkdirSync(area, { recursive: true });
@@ -60,7 +60,7 @@ const KEEP_NAMES_HELPER = 'globalThis.__name = globalThis.__name ?? ((target) =>
 /**
  * `tsx` compiles with esbuild's keepNames, which wraps named functions in `__name(...)`.
  * Playwright serializes such functions into the renderer, where that helper does not exist.
- * The shipped drives run under plain `node`; this runner runs under `tsx` like `pnpm listen`.
+ * The shipped drives run under plain `node`; this runner runs under `tsx`.
  */
 async function provideKeepNamesHelper(page: Page): Promise<void> {
     await page.addInitScript(KEEP_NAMES_HELPER);

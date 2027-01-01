@@ -2,7 +2,7 @@ import { getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * A Web MIDI input the take's live route listens on. Stubbed before the MIDI
+ * A Web MIDI input the take's live route listens on. Stubbed before the owning
  * module loads, because its supported-platform check reads `navigator` once at
  * import.
  */
@@ -709,11 +709,9 @@ describe('recorded controller take commit', () => {
             expect(midiStore.value?.ccByClipId[discardedClipId]).toBeUndefined();
         });
 
-        // Playback and export read a MIDI clip's controllers without a note list
-        // (`controllerTakePlayback.integration.spec.ts` in Transport and
-        // `controllerTakeExport.integration.spec.ts` in AudioEngine drive them), so
-        // the commit never writes a placeholder list: a peer recording the clip's
-        // first note concurrently would race it for the same key.
+        // Playback and export read a MIDI clip's controllers without a note list,
+        // so the commit never writes a placeholder list: a peer recording the
+        // clip's first note concurrently would race it for the same key.
         describe('a take of controllers and no notes', () => {
             it('commits the controllers without creating a note list, and undo and redo carry exactly the rows', async () => {
                 const clipId = await startLiveTake();

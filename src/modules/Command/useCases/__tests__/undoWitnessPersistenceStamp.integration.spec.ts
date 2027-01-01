@@ -168,9 +168,9 @@ describe('Command undo witness persistence stamp integration (#3331)', () => {
             markReverted: markActionHistoryEntryReverted,
             clear: clearCrdtActionHistory,
         });
-        // Wires the real production stamp, exactly as `src/app/bootstrap.ts`
-        // does, so this spec drives the actual port a deleted or unwired
-        // bootstrap line would leave unstamped.
+        // Wires the real production stamp, exactly as app bootstrap does, so
+        // this spec drives the actual port a deleted or unwired bootstrap line
+        // would leave unstamped.
         sessionUndoWitnessStampPort.setProvider(stampSessionUndoWitness);
         unsubscribeActionHistory = actionHistoryStore.subscribe(() => undefined);
         clearHandlerRegistry();

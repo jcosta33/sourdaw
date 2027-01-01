@@ -1,8 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { logger } from '#/infra/logger/appLogger';
 
+import { createNativeMasterPcmRing } from '../../engineTransport/createNativeMasterPcmRing';
 import { createMasterDisplayAnalysers, type MasterDisplayAnalysers } from '../createMasterDisplayAnalysers';
+
+vi.mock('../../engineTransport/createNativeMasterPcmRing', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../engineTransport/createNativeMasterPcmRing')>();
+
+    return { ...actual, createNativeMasterPcmRing: vi.fn(actual.createNativeMasterPcmRing) };
+});
 
 type AudioWorkletInstance = ReturnType<typeof createMockAudioNode<'audio-worklet'>>;
 
@@ -71,10 +79,12 @@ function makeEngine(masterAvailable = true) {
 
 describe('createMasterDisplayAnalysers', () => {
     beforeEach(() => {
+        vi.mocked(createNativeMasterPcmRing).mockClear();
         stubAudioWorkletConstructor();
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         vi.unstubAllGlobals();
     });
 
@@ -112,6 +122,7 @@ describe('createMasterDisplayAnalysers', () => {
         expect(gains).toHaveLength(2);
         const analysisBus = at(gains, 0);
         const displaySink = at(gains, 1);
+        expect(composite.analysisBus).toBe(analysisBus);
         expect(analysisBus.gain.value).toBe(1);
         expect(analysisBus.channelCount).toBe(2);
         expect(analysisBus.channelCountMode).toBe('explicit');
@@ -173,5 +184,45 @@ describe('createMasterDisplayAnalysers', () => {
         expect(createMasterDisplayAnalysers(failed.engine)).toBeNull();
         expect(failed.masterMock.connectedTo).toHaveLength(0);
         expect(failed.context.createAnalyser).not.toHaveBeenCalled();
+    });
+
+    it('allocates no PCM ring when worklet construction fails', () => {
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const throwing = vi.fn(function () {
+            throw new Error('NotSupportedError: module not registered');
+        });
+        vi.stubGlobal('AudioWorkletNode', throwing);
+        const { masterMock, engine } = makeEngine();
+
+        const result = createMasterDisplayAnalysers(engine);
+
+        expect(result).toBeNull();
+        expect(vi.mocked(createNativeMasterPcmRing)).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(masterMock.connectedTo).toHaveLength(0);
+    });
+
+    it('closes the worklet port when ring init postMessage fails', () => {
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const nodes: AudioWorkletInstance[] = [];
+        const Stub = vi.fn(function () {
+            const node = createMockAudioNode('audio-worklet');
+            node.port.postMessage.mockImplementation(() => {
+                throw new Error('port gone');
+            });
+            nodes.push(node);
+            return node;
+        });
+        vi.stubGlobal('AudioWorkletNode', Stub);
+        const { context, masterMock, engine } = makeEngine();
+
+        const result = createMasterDisplayAnalysers(engine);
+
+        expect(result).toBeNull();
+        expect(nodes).toHaveLength(1);
+        expect(at(nodes, 0).port.close).toHaveBeenCalledTimes(1);
+        expect(masterMock.connectedTo).toHaveLength(0);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(context.createAnalyser).not.toHaveBeenCalled();
     });
 });

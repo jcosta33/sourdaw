@@ -4,8 +4,6 @@
 use super::support::*;
 use super::*;
 
-// ── (d) Refusals by name, with no output ────────────────────────────────
-
 #[test]
 fn a_clap_class_that_requires_real_time_refuses_the_render_by_name() {
     let fx = InstalledFx::create("hard-realtime");
@@ -35,8 +33,6 @@ fn a_clap_class_that_requires_real_time_refuses_the_render_by_name() {
         "{refusal}"
     );
 }
-
-// ── (f) A block the offline instance was not served ─────────────────────
 
 #[test]
 fn an_offline_instance_that_misses_a_block_refuses_the_render_by_name() {
@@ -71,8 +67,6 @@ fn an_offline_instance_that_misses_a_block_refuses_the_render_by_name() {
         "the refused render still releases its instance"
     );
 }
-
-// ── A block the offline instance failed to process ─────────────────────
 
 /// A class that answers one process call with a failure, mid-render: the
 /// wrapper latches it and passes that block through unprocessed, so the print
@@ -130,11 +124,9 @@ fn an_offline_vst3_instance_that_fails_a_block_refuses_the_render_by_name() {
     an_offline_instance_that_fails_a_block_refuses_the_render_by_name(Format::Vst3);
 }
 
-// ── An offline instance that never processes ───────────────────────────
-
 /// A class that refuses to start processing has every block of the render
-/// passed through untouched by its wrapper — the live path's behaviour, kept —
-/// so the print is refused by name, and the instance is still released.
+/// passed through untouched by its wrapper — the live path's behaviour — so the
+/// print is refused by name, and the instance is still released.
 fn an_offline_instance_that_refuses_to_start_processing_refuses_the_render(format: Format) {
     let fx = InstalledFx::create(&format!("start-refused-{format:?}"));
     let (state, _live) = state_with_live_class(&fx, format, &start_refusing_class(format));
@@ -173,8 +165,7 @@ fn an_offline_vst3_instance_that_refuses_to_start_processing_refuses_the_render(
 }
 
 /// The renderer recognises a cancel by its `offline-render-cancelled` prefix
-/// (`isNativeOfflineRenderCancelled.ts`), so the whole text is pinned, with
-/// and without the caller's render id.
+/// so the whole text is pinned, with and without the caller's render id.
 #[test]
 fn a_cancelled_render_answers_in_the_text_the_renderer_matches() {
     assert_eq!(

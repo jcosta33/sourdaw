@@ -254,6 +254,7 @@ describe('projectLiveGraphTopology', () => {
             pan: -30,
             muted: true,
             soloGated: true,
+            soloGateAuthoritative: true,
             vcaMultiplier: 1,
         });
         expect(creation?.kind === 'create-bus-strip' && creation.honorMuted).toBe(true);
@@ -368,7 +369,14 @@ describe('projectLiveGraphTopology', () => {
             busId: 'disabled-bus',
             name: 'Disabled Bus',
             devices: [],
-            state: { gain: 0, pan: 0, muted: true, soloGated: true, vcaMultiplier: 1 },
+            state: {
+                gain: 0,
+                pan: 0,
+                muted: true,
+                soloGated: true,
+                soloGateAuthoritative: true,
+                vcaMultiplier: 1,
+            },
             honorMuted: true,
             contributesAudio: false,
         });
@@ -475,6 +483,7 @@ describe('projectLiveGraphTopology', () => {
             pan: -20,
             muted: true,
             soloGated: true,
+            soloGateAuthoritative: true,
             vcaMultiplier: 0.5,
         });
         expect(creation?.kind === 'create-track-strip' && creation.honorMuted).toBe(true);
@@ -488,6 +497,27 @@ describe('projectLiveGraphTopology', () => {
 
         const creation = stripCreation(commands, 'audio-1');
         expect(creation?.kind === 'create-track-strip' && creation.state.soloGated).toBe(false);
+    });
+
+    it('marks a soloed source and its open downstream bus gate as planner resolved', () => {
+        const commands = project({
+            stripTracks: [
+                createTrack({ id: 'source', outputId: 'bus', soloed: true }),
+                createTrack({ id: 'bus', kind: 'bus' }),
+            ],
+        });
+
+        const source = stripCreation(commands, 'source');
+        const bus = stripCreation(commands, 'bus');
+        expect(source?.kind === 'create-track-strip' && source.state).toMatchObject({
+            soloed: true,
+            soloGated: false,
+            soloGateAuthoritative: true,
+        });
+        expect(bus?.kind === 'create-bus-strip' && bus.state).toMatchObject({
+            soloGated: false,
+            soloGateAuthoritative: true,
+        });
     });
 
     it('builds a strip with nothing to play as contributing no audio', () => {

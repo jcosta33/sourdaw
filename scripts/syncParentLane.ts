@@ -64,7 +64,6 @@ export type {
     HistoricalStackObservation,
 } from './stackedLanes.ts';
 
-// @see ../.agents/skills/delivery-orchestration/historical-stack-admission.md
 export const SYNC_PARENT_USAGE =
     'usage: pnpm lane:sync-parent --lane <absolute-child-lane> [--recover-failure <failure-id> | --admit-historical --child-pr <number> --parent-pr <number> --expected-head <sha> [--legacy-fork <sha> | --superseded-parent-replacement <number> [--parent-origin-main]]]';
 

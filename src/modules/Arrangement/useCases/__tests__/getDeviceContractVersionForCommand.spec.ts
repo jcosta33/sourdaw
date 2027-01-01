@@ -27,7 +27,8 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-lufs-meter': 'descriptor-v1:6b8d7980',
     // The widener's rename and its Steep Mono Bass switch (ADR 0068, issue 7693) both feed this one version.
     'faust-stereo-widener': 'descriptor-v1:a10cc8ca',
-    'faust-de-esser': 'descriptor-v1:d2abdc9c',
+    // The de-esser's rename and its Listen switch (#10213) both feed this one version.
+    'faust-de-esser': 'descriptor-v1:f41b85ce',
 };
 
 // Grinder command replay depends on Channel and Engine Mode automation admission,
@@ -35,7 +36,7 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
 // implicit pedal-chain order defaults (writing an absent order key can now undo
 // back to absence).
 const GRINDER_CONTRACT_VERSION_BUMP: Readonly<Record<string, string>> = {
-    grinder: 'descriptor-v1:c84e6ac2',
+    grinder: 'descriptor-v1:d80d2669',
 };
 
 // Spring guidance and retiring inert breakdown depth both change Bacteria’s
@@ -48,8 +49,10 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     proof: 'descriptor-v1:e1e0d77a',
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
-    // Bacteria records its immutable Linear crossover revision at creation.
-    bacteria: 'descriptor-v1:1e89c7af',
+    // Bacteria records its immutable Linear crossover revision at creation, and
+    // the value each panel control and drive curve holds before it is first saved.
+    // Its guidance says what the custom distortion mode plays.
+    bacteria: 'descriptor-v1:ae5340a3',
     // Crust True Peak and Lookahead are unavailable for latency-changing automation.
     crust: 'descriptor-v1:391f1e97',
     // The compressor declares its Auto Makeup switch (ADR 0064).
@@ -60,10 +63,15 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'native-scoring': 'descriptor-v1:52d4d0f1',
     // The stereo widener declares its Steep Mono Bass switch (ADR 0067).
     'builtin-stereo-widener': 'descriptor-v1:79aea814',
-    // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value.
-    fermenter: 'descriptor-v1:a35d1025',
+    // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value, and Grain
+    // Density reads in grains per second as "/s".
+    fermenter: 'descriptor-v1:c53c6646',
+    // FM routing declares its four choices and preserves fractional selection.
+    'faust-fm-synth': 'descriptor-v1:57b679d9',
     // #8748 documents the electric piano's 0.45 per-voice headroom scale in ELECTRIC_PIANO_GUIDANCE.
     'faust-rhodes': 'descriptor-v1:0a8866b4',
+    // The gain utility declares its Invert Phase switch (#10213).
+    'faust-gain-utility': 'descriptor-v1:b5810593',
 };
 
 const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {

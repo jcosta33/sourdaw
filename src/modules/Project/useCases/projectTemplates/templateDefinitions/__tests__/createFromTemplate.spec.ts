@@ -87,6 +87,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     settleProjectSwitchPluginTeardown: mocks.settleProjectSwitchPluginTeardown,
     unloadPlugin: mocks.unloadPlugin,
     unloadPluginsBeforeProjectSwitch: mocks.unloadPluginsBeforeProjectSwitch,
@@ -128,6 +129,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     endBranchSession: vi.fn(),
     runCrdtPersistenceBarrier: vi.fn(),
     sanitizeIncomingCrdtDocument: vi.fn(),
+    readDocumentOrigins: vi.fn(() => []),
     setupProjectionBridge: vi.fn(),
     startCrdtAutoSave: mocks.startCrdtAutoSave,
     subscribeToCrdtChanges: vi.fn(),

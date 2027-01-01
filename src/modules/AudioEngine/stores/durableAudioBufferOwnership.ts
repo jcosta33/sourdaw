@@ -1,7 +1,7 @@
 /**
- * Pull-model seam for durable audio ownership (issue #3777): the provider the
- * collectors call to fetch saved named owners and the open project's live
- * references. Checkpoint and prepared ownership are checked separately.
+ * Pull-model seam for durable audio ownership: the provider the collectors call
+ * to fetch saved named owners and the open project's live references. Checkpoint
+ * and prepared ownership are checked separately.
  *
  * Ownership is enumerated from the persisted project data at collection time
  * rather than recorded into a second registry, so it cannot drift from what
@@ -9,11 +9,10 @@
  * stops contributing its ids, and an id shared by several projects stays owned
  * while any one of them remains.
  *
- * AudioEngine must not import Project, so the composition root
- * (`#/app/initAudioBufferCacheAccess`) fills this port before the first render.
- * A rejecting provider means durable ownership is unknown, so destructive
- * storage operations refuse primary deletion because no buffer can be proven
- * unowned.
+ * AudioEngine must not import Project, so the composition root fills this port
+ * before the first render. A rejecting provider means durable ownership is
+ * unknown, so destructive storage operations refuse primary deletion because no
+ * buffer can be proven unowned.
  */
 export type DurableAudioBufferOwnershipSnapshot = {
     ids: readonly string[];

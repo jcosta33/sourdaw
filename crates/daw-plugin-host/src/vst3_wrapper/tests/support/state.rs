@@ -2,6 +2,13 @@
 
 use super::super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::vst3_wrapper::tests) enum StateCall {
+    Component,
+    ControllerComponent,
+    Controller,
+}
+
 /// Everything a test can observe about what the host did to the plugin.
 #[derive(Default)]
 pub(in crate::vst3_wrapper::tests) struct FakeState {
@@ -40,6 +47,7 @@ pub(in crate::vst3_wrapper::tests) struct FakeState {
     pub(in crate::vst3_wrapper::tests) saw_process_context: AtomicBool,
     pub(in crate::vst3_wrapper::tests) saw_tempo: AtomicU64,
 
+    pub(in crate::vst3_wrapper::tests) state_calls: Mutex<Vec<StateCall>>,
     pub(in crate::vst3_wrapper::tests) component_chunk: Mutex<Vec<u8>>,
     pub(in crate::vst3_wrapper::tests) controller_chunk: Mutex<Vec<u8>>,
     pub(in crate::vst3_wrapper::tests) controller_saw_component_chunk: Mutex<Vec<u8>>,
@@ -66,6 +74,8 @@ pub(in crate::vst3_wrapper::tests) struct FakeState {
     pub(in crate::vst3_wrapper::tests) controller_reads: AtomicI32,
     /// What the processor reports in every block's `outputParameterChanges`.
     pub(in crate::vst3_wrapper::tests) output_reports: Mutex<Vec<(ParamID, f64)>>,
+    pub(in crate::vst3_wrapper::tests) output_notes: Mutex<Vec<HostMidiEvent>>,
+    pub(in crate::vst3_wrapper::tests) output_note_results: Mutex<Vec<tresult>>,
 
     /// The audio buses the plugin declares, and the arrangement it currently
     /// runs each of them at.

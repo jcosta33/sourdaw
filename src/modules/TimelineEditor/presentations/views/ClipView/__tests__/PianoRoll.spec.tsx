@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, use, useState } from 'react';
 
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -12,8 +12,11 @@ import {
     toggleStepRecordingForClip,
 } from '#/modules/MIDI/useCases';
 
+import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { usePianoRollInteractions } from '../../../hooks/usePianoRollInteractions';
 import { usePianoRollRenderer } from '../../../hooks/usePianoRollRenderer';
+import { ClipReceivingContext } from '../ClipReceivingContext';
+import { type ClipReceiving } from '../ClipSlot';
 import { PianoRoll } from '../PianoRoll';
 
 const { toolbarPropsRef, notePropertyLanePropsRef, contextMenuPropsRef } = vi.hoisted(() => ({
@@ -38,6 +41,12 @@ type NotePropertyLaneCapturedProps = {
     getValue: (note: { velocity?: number; pressure?: number; slide?: number; pitchBend?: number }) => number;
     setValue: (clipId: string, noteId: string, value: number) => void;
 };
+
+/** Stands in for the clip slot, and says what the roll provides around it. */
+function ReceivingProbe({ onRead }: { onRead: (receiving: ClipReceiving | undefined) => void }): null {
+    onRead(use(ClipReceivingContext));
+    return null;
+}
 
 function invokeToolbarHandler<TArgs extends unknown[]>(name: string, ...args: TArgs): void {
     const handler = toolbarPropsRef.current?.[name];
@@ -141,10 +150,22 @@ vi.mock('../../../hooks/usePianoRollInteractions', () => ({
     })),
 }));
 
+// The note list opens from Options, so the stand-in row carries the one control the list returns the focus to.
 vi.mock('../PianoRollToolbar', () => ({
-    PianoRollToolbar: (props: Record<string, unknown>) => {
+    PianoRollToolbar: (props: {
+        optionsRef: React.Ref<HTMLButtonElement>;
+        onOpenNavigator: () => void;
+        clipSlot: React.ReactNode;
+    }) => {
         toolbarPropsRef.current = props;
-        return <div data-testid="toolbar">Toolbar</div>;
+        return (
+            <div data-testid="toolbar">
+                {props.clipSlot}
+                <button type="button" ref={props.optionsRef} onClick={props.onOpenNavigator}>
+                    Note navigator
+                </button>
+            </div>
+        );
     },
 }));
 
@@ -167,10 +188,9 @@ vi.mock('../../AutomationLane/NotePropertyLane', () => ({
 // bulk of this file's assertions don't depend on real scale/geometry math.
 // `getPianoRollExtentBeats` is stubbed only so PianoRoll's render doesn't
 // crash calling it — its numeric output is NOT asserted anywhere in this
-// file. The real extent rule (rounding, trailing room, the actual
-// GRID_BEATS floor) is covered against the real module in the sibling
-// PianoRollGridExtent.spec.tsx; duplicating that math here with fake inputs
-// would just be a second copy of the same defect risk this issue fixed.
+// file. The real extent rule (rounding, trailing room, the actual GRID_BEATS
+// floor) is asserted against the real module; duplicating that math here with
+// fake inputs would just be a second copy of the same defect risk.
 vi.mock('../../../helpers/pianoRollConstants', () => ({
     NOTE_NAMES: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
     GRID_BEATS: 256,
@@ -208,6 +228,7 @@ vi.mock('#/components/daw/DawSideRail', () => ({
 
 describe('PianoRoll', () => {
     const defaultProps = {
+        editor: bareClipEditor,
         clipId: 'clip-1',
         trackId: 'track-1',
         selectedNoteIds: new Set<string>(),
@@ -768,11 +789,11 @@ describe('PianoRoll', () => {
         expect(screen.getByLabelText('Piano roll editor')).toBeInTheDocument();
     });
 
-    // Regression (#21): the focused canvas must advertise itself as a canvas
-    // editor so the global keyboard contract's `closest('[data-canvas-editor]')`
-    // gate goes live and suppresses the arrangement clip-delete while the piano
-    // roll (which owns Delete via `handleKeyDown`) is focused. Without this
-    // attribute the gate is always-false and Delete double-fires.
+    // The focused canvas must advertise itself as a canvas editor so the global
+    // keyboard contract's `closest('[data-canvas-editor]')` gate goes live and
+    // suppresses the arrangement clip-delete while the piano roll (which owns
+    // Delete via `handleKeyDown`) is focused. Without this attribute the gate is
+    // always-false and Delete double-fires.
     it('marks its focusable canvas with data-canvas-editor so the global delete gate is live', () => {
         render(<PianoRoll {...defaultProps} />);
         const canvas = screen.getByLabelText('Piano roll editor');
@@ -802,20 +823,16 @@ describe('PianoRoll', () => {
         const onBeatWidthChange = vi.fn();
         render(<PianoRoll {...defaultProps} onBeatWidthChange={onBeatWidthChange} />);
 
-        // beatWidth = max(1, 40 * zoom=1) = 40.
         expect(onBeatWidthChange).toHaveBeenCalledWith(40);
     });
 
     // The reported content width is derived from `getPianoRollExtentBeats`,
-    // which this file stubs to a fixed value (see the pianoRollConstants
-    // mock above) so it doesn't crash — real width behaviour, including the
-    // clip-length/furthest-note/GRID_BEATS-floor rule, is asserted against
-    // the real module in PianoRollGridExtent.spec.tsx.
+    // which this file stubs to a fixed value so it doesn't crash — the real
+    // extent rule is asserted against the real module.
     it('reports a content width derived from beat width and the grid extent', () => {
         const onContentWidthChange = vi.fn();
         render(<PianoRoll {...defaultProps} onContentWidthChange={onContentWidthChange} />);
 
-        // extentBeats is stubbed to 256; totalWidth = max(parentClientWidth=0, 256 * 40).
         expect(onContentWidthChange).toHaveBeenCalledWith(10_240);
     });
 
@@ -845,10 +862,10 @@ describe('PianoRoll', () => {
         expect(onScrollChange).toHaveBeenCalledWith(250);
     });
 
-    // Issue #2302: the scroll container's onScroll used to mirror scrollLeft
-    // into a local useState nothing read, re-rendering the canvas editor on
-    // every scroll frame. The renderer hook is called once per render, so its
-    // call count is the render observation: scrolling must leave it unchanged.
+    // The scroll container's onScroll must not mirror scrollLeft into local
+    // state: that re-rendered the canvas editor on every scroll frame. The
+    // renderer hook is called once per render, so its call count is the render
+    // observation: scrolling must leave it unchanged.
     it('does not re-render while the scroll container scrolls', () => {
         render(<PianoRoll {...defaultProps} />);
 
@@ -920,9 +937,6 @@ describe('PianoRoll', () => {
             { handler: 'onToggleFolded', prop: 'isFolded' },
             { handler: 'onToggleConstrainToScale', prop: 'constrainToScale' },
             { handler: 'onToggleGhostNotes', prop: 'showGhostNotes' },
-            { handler: 'onToggleChordMode', prop: 'chordMode' },
-            { handler: 'onTogglePaintMode', prop: 'paintMode' },
-            { handler: 'onToggleLassoMode', prop: 'lassoMode' },
             { handler: 'onToggleNotePreview', prop: 'notePreviewEnabled' },
         ];
 
@@ -939,19 +953,43 @@ describe('PianoRoll', () => {
         render(<PianoRoll {...defaultProps} />);
 
         act(() => {
-            invokeToolbarHandler('onToggleStepInput');
+            invokeToolbarHandler('onChooseTool', 'step');
         });
 
         expect(toggleStepRecordingForClip).toHaveBeenCalledWith({ clipId: 'clip-1' });
     });
 
-    it('maps openedClipIds into toolbar-ready {id, name} entries', () => {
-        render(<PianoRoll {...defaultProps} openedClipIds={['clip-2', 'clip-3']} />);
+    it('hands the clip slot the open clips by name, with the clip that takes new notes', () => {
+        const clip = (id: string, name: string) => ({
+            id,
+            name,
+            type: 'midi',
+            trackId: 'track-1',
+            startBeat: 0,
+            endBeat: 4,
+        });
+        pianoRollStoreState.tracks.tracks = [
+            { id: 'track-1', devices: [], clips: [clip('clip-1', 'Verse'), clip('clip-2', 'Bridge')] },
+        ];
+        const readReceiving = vi.fn();
 
-        expect(toolbarPropsRef.current?.openedClips).toEqual([
-            { id: 'clip-2', name: 'clip-2' },
-            { id: 'clip-3', name: 'clip-3' },
-        ]);
+        render(
+            <PianoRoll
+                {...defaultProps}
+                editor={{ ...bareClipEditor, clipSlot: <ReceivingProbe onRead={readReceiving} /> }}
+                openedClipIds={['clip-2']}
+            />
+        );
+
+        expect(readReceiving).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                clips: [
+                    { id: 'clip-1', name: 'Verse' },
+                    { id: 'clip-2', name: 'Bridge' },
+                ],
+                receivingClipId: 'clip-1',
+            })
+        );
     });
 
     describe('expression lane wiring', () => {
@@ -998,7 +1036,6 @@ describe('PianoRoll', () => {
             activateExpressionLane('pitchBend');
             const { getValue, setValue } = notePropertyLanePropsRef.current as NotePropertyLaneCapturedProps;
 
-            // Centered pitch bend (0) maps to (0 + 8192) / 16383 * 127.
             expect(getValue({})).toBeCloseTo(((0 + 8192) / 16_383) * 127, 5);
 
             setValue('clip-1', 'note-4', 127);

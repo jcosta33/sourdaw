@@ -9,12 +9,6 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { expectExternalProjectLink } from '../../__tests__/expectExternalProjectLink';
 import { StatusBar } from '../StatusBar';
 
-const undoState = vi.hoisted(() => ({
-    canUndo: false,
-    canRedo: false,
-    lastAction: null as { label: string } | null,
-    undoCount: 0,
-}));
 const collab = vi.hoisted<{
     connectionStatus: string;
     isEnabled: boolean;
@@ -34,7 +28,6 @@ const renderQueueValue = vi.hoisted(() => ({
     phraseStatusMap: {},
 }));
 const toggleCollaborationPanelMock = vi.hoisted(() => vi.fn());
-const toggleUndoHistoryMock = vi.hoisted(() => vi.fn());
 const executeUserAppActionMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const originalInnerWidth = window.innerWidth;
 
@@ -60,9 +53,6 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: executeUserAppActionMock,
 }));
-vi.mock('#/modules/WorkspaceShell/presentations/hooks/useUndoState', () => ({
-    useUndoState: () => undoState,
-}));
 vi.mock('#/modules/WorkspaceShell/presentations/hooks/useCollaborationState', () => ({
     useCollaborationState: () => collab,
 }));
@@ -80,9 +70,6 @@ vi.mock('#/modules/WorkspaceShell/presentations/hooks/useMasterLevel', () => ({
 vi.mock('#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/toggleCollaborationPanel', () => ({
     toggleCollaborationPanel: toggleCollaborationPanelMock,
 }));
-vi.mock('#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/toggleUndoHistory', () => ({
-    toggleUndoHistory: toggleUndoHistoryMock,
-}));
 
 const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider delayDuration={0}>{ui}</TooltipProvider>);
@@ -98,7 +85,7 @@ const audioKey = (): HTMLElement => screen.getByRole('button', { name: 'Audio st
 
 const statusFooter = (): HTMLElement => screen.getByRole('contentinfo', { name: 'Application status' });
 
-const undoToggle = (): HTMLElement => screen.getByRole('button', { name: /Toggle undo history panel$/ });
+const licensesKey = (): HTMLElement => screen.getByRole('button', { name: 'Third-party licenses' });
 
 /** A mouse press as a browser reports it: the pointer goes down, the button takes focus, then it is clicked. */
 const pressByPointer = (button: HTMLElement): void => {
@@ -136,10 +123,6 @@ const collaborationKey = (): HTMLElement => screen.getByRole('button', { name: /
 
 describe('StatusBar', () => {
     beforeEach(() => {
-        undoState.canUndo = false;
-        undoState.canRedo = false;
-        undoState.lastAction = null;
-        undoState.undoCount = 0;
         collab.connectionStatus = 'disconnected';
         collab.isEnabled = false;
         collab.isHost = false;
@@ -148,7 +131,6 @@ describe('StatusBar', () => {
         llmState.value = { state: 'idle' };
         renderQueueValue.entries = [];
         toggleCollaborationPanelMock.mockClear();
-        toggleUndoHistoryMock.mockClear();
         executeUserAppActionMock.mockClear();
         // Too narrow for the transport bar's meter, so the status bar holds the master output.
         setViewportWidth(1280);
@@ -169,8 +151,8 @@ describe('StatusBar', () => {
             expect(screen.queryByText('−∞ dB')).not.toBeInTheDocument();
         });
 
-        it('leaves the master output to the transport bar from 1328 up', () => {
-            setViewportWidth(1328);
+        it('leaves the master output to the transport bar from 1296 up', () => {
+            setViewportWidth(1296);
             renderWithTooltip(<StatusBar />);
 
             expect(screen.queryByText('Output', { exact: true })).not.toBeInTheDocument();
@@ -179,9 +161,9 @@ describe('StatusBar', () => {
     });
 
     describe('master output readout width', () => {
-        // The meter writes `${(20 * log10(peak)).toFixed(1)} dB`, with a true minus, for any positive
-        // peak. A float32 peak bottoms out near 1.4e-45, which is −897.1 dB, so no readout is wider.
-        const widestReadout = '−897.1 dB';
+        // At or below −60 dB the meter writes −∞, and the loudest float32 peak is 770.6 dB, so no readout
+        // is wider than a figure just above the floor.
+        const widestReadout = '−59.9 dB';
 
         it('reserves a width in ch that holds the widest level readout', () => {
             renderWithTooltip(<StatusBar />);
@@ -213,9 +195,10 @@ describe('StatusBar', () => {
             for (const label of ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'Output latency']) {
                 expect(card).toHaveTextContent(label);
             }
-            for (const name of [/Toggle undo history panel$/, 'Third-party licenses']) {
-                expect(within(card).getByRole('button', { name })).toBeInTheDocument();
-            }
+            expect(within(card).getByRole('button', { name: 'Third-party licenses' })).toBeInTheDocument();
+            // The undo history is reached from the Undo and Redo keys, not from here.
+            expect(within(card).queryByRole('button', { name: /undo/i })).not.toBeInTheDocument();
+            expect(card).not.toHaveTextContent('Last:');
         });
 
         it('closes on Escape and gives focus back to its key', async () => {
@@ -272,18 +255,16 @@ describe('StatusBar', () => {
             renderWithTooltip(<StatusBar />);
             const card = openAudioStatus();
 
-            const undo = within(card).getByRole('button', { name: /Toggle undo history panel$/ });
             const licenses = within(card).getByRole('button', { name: 'Third-party licenses' });
             const links = ['Source', 'Discussions', 'Report a bug'].map((name) =>
                 within(card).getByRole('link', { name })
             );
-            for (const key of [undo, licenses, ...links]) {
+            for (const key of [licenses, ...links]) {
                 expect(key).toHaveClass('px-2', 'justify-start', 'h-7');
             }
             // One stack holds them all, and reaches out by the inset each key pads its words with.
             const stack = licenses.parentElement;
             expect(stack).toHaveClass('flex-col', '-mx-2');
-            expect(undo.parentElement?.parentElement).toBe(stack);
             for (const link of links) {
                 expect(link.parentElement).toBe(stack);
             }
@@ -297,13 +278,17 @@ describe('StatusBar', () => {
     });
 
     describe('narrow footer', () => {
-        it('paints the footer as a shared sheet plate over its 16px text line', () => {
+        it('draws the footer flat on the backdrop over its 20px line', () => {
             renderWithTooltip(<StatusBar />);
 
             const footer = statusFooter();
-            expect(footer).toHaveClass('daw-panel-surface', 'rounded-lg', 'min-h-4', 'leading-4');
-            expect(footer).not.toHaveClass('h-4');
-            expect(footer.firstElementChild).toHaveClass('min-h-4');
+            expect(footer).toHaveClass('min-h-5', 'leading-4');
+            const fillBorderOrShadow = Array.from(footer.classList).filter((name) =>
+                /(^|:)(bg-|border|shadow|rounded|daw-)/.test(name)
+            );
+            expect(fillBorderOrShadow).toEqual([]);
+            expect(footer).not.toHaveClass('h-5');
+            expect(footer.firstElementChild).toHaveClass('min-h-5', '*:my-0.5');
         });
 
         it('draws no compact mode and lets only latency and rate leave', () => {
@@ -337,9 +322,9 @@ describe('StatusBar', () => {
             renderWithTooltip(<StatusBar />);
 
             const footer = screen.getByRole('contentinfo', { name: 'Application status' });
-            expect(footer).toHaveClass('min-h-4', 'leading-4');
-            expect(footer).not.toHaveClass('h-4');
-            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-4', 'gap-x-[18px]');
+            expect(footer).toHaveClass('min-h-5', 'leading-4');
+            expect(footer).not.toHaveClass('h-5');
+            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-5', '*:my-0.5', 'gap-x-[18px]');
             expect(footer.firstElementChild).not.toHaveClass('h-full');
 
             for (const key of [screen.getByRole('button', { name: 'Audio starting' }), collaborationKey()]) {
@@ -508,73 +493,7 @@ describe('StatusBar', () => {
         });
     });
 
-    describe('undo state', () => {
-        it('hides the last-action label when there is no undo history', () => {
-            renderWithTooltip(<StatusBar />);
-            openAudioStatus();
-
-            expect(screen.queryByText(/Last:/)).not.toBeInTheDocument();
-        });
-
-        it('shows the last action label when history exists', () => {
-            undoState.lastAction = { label: 'Add note' };
-            renderWithTooltip(<StatusBar />);
-            openAudioStatus();
-
-            expect(screen.getByText('Last: Add note')).toBeInTheDocument();
-        });
-
-        it('pluralizes undo count when > 1', () => {
-            undoState.undoCount = 3;
-            renderWithTooltip(<StatusBar />);
-            openAudioStatus();
-
-            expect(screen.getByText(/3 undos/)).toBeInTheDocument();
-        });
-
-        it('uses singular undo when count is exactly 1', () => {
-            undoState.undoCount = 1;
-            renderWithTooltip(<StatusBar />);
-            openAudioStatus();
-
-            const btn = screen.getByLabelText('1 undo. Toggle undo history panel');
-            expect(btn.textContent).toMatch(/1 undo(?!s)/);
-        });
-
-        it('routes the undo history button to toggleUndoHistory', () => {
-            renderWithTooltip(<StatusBar />);
-            openAudioStatus();
-
-            fireEvent.click(screen.getByLabelText(/Toggle undo history panel$/));
-            expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
-        });
-
-        it('closes the card from the keyboard and hands focus back to the audio key', async () => {
-            renderWithTooltip(<StatusBar />);
-            openAudioStatus();
-            const undo = screen.getByRole('button', { name: /Toggle undo history panel$/ });
-            undo.focus();
-            expect(undo).toHaveFocus();
-
-            // A native button turns Enter into a click with no pointer behind it.
-            fireEvent.click(undo, { detail: 0 });
-
-            expect(screen.queryByRole('dialog', { name: 'Audio status' })).not.toBeInTheDocument();
-            expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
-            await waitFor(() => expect(screen.getByRole('button', { name: 'Audio starting' })).toHaveFocus());
-        });
-
-        it('moves focus to the status bar after the undo history is toggled by mouse', async () => {
-            renderWithTooltip(<StatusBar />);
-            pressByPointer(audioKey());
-
-            pressByPointer(undoToggle());
-
-            await waitFor(() => expect(statusFooter()).toHaveFocus());
-            expect(audioCard()).not.toBeInTheDocument();
-            expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
-        });
-
+    describe('card focus', () => {
         it('moves focus to the status bar on Escape when the card was opened by mouse', async () => {
             renderWithTooltip(<StatusBar />);
             pressByPointer(audioKey());
@@ -595,10 +514,10 @@ describe('StatusBar', () => {
             expect(audioCard()).not.toBeInTheDocument();
         });
 
-        it('forgets an earlier mouse toggle when the card is next opened by keyboard', async () => {
+        it('forgets an earlier mouse close when the card is next opened by keyboard', async () => {
             renderWithTooltip(<StatusBar />);
             pressByPointer(audioKey());
-            pressByPointer(undoToggle());
+            fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
             await waitForFocusToLand();
 
             pressByKeyboard(audioKey());
@@ -614,10 +533,10 @@ describe('StatusBar', () => {
             expect(audioKey()).toHaveFocus();
         });
 
-        it('gives Escape back to the key when a keyboard opening follows a mouse toggle', async () => {
+        it('gives Escape back to the key when a keyboard opening follows a mouse close', async () => {
             renderWithTooltip(<StatusBar />);
             pressByPointer(audioKey());
-            pressByPointer(undoToggle());
+            fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
             await waitForFocusToLand();
 
             pressByKeyboard(audioKey());
@@ -652,32 +571,35 @@ describe('StatusBar', () => {
         });
 
         it('keeps what the opening said for a click with no pointer and no key behind it', async () => {
+            const open = vi.spyOn(window, 'open').mockImplementation(() => null);
             renderWithTooltip(<StatusBar />);
             pressByPointer(audioKey());
 
             // Assistive technology clicks without pressing either.
-            fireEvent.click(undoToggle(), { detail: 0 });
+            fireEvent.click(licensesKey(), { detail: 0 });
+            fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
 
             await waitFor(() => expect(statusFooter()).toHaveFocus());
             expect(audioCard()).not.toBeInTheDocument();
+            open.mockRestore();
         });
 
-        it('focuses the card itself on a mouse opening, ahead of the history key', () => {
+        it('focuses the card itself on a mouse opening, ahead of its first key', () => {
             renderWithTooltip(<StatusBar />);
 
             pressByPointer(audioKey());
 
             const card = screen.getByRole('dialog', { name: 'Audio status' });
             expect(card).toHaveFocus();
-            expect(card.querySelector('button, a[href], [tabindex]')).toBe(undoToggle());
+            expect(card.querySelector('button, a[href], [tabindex]')).toBe(licensesKey());
         });
 
-        it('focuses the history key on a keyboard opening', () => {
+        it('focuses the first key on a keyboard opening', () => {
             renderWithTooltip(<StatusBar />);
 
             pressByKeyboard(audioKey());
 
-            expect(undoToggle()).toHaveFocus();
+            expect(licensesKey()).toHaveFocus();
         });
 
         it('takes no action on the first Space after a mouse opening', () => {
@@ -686,16 +608,18 @@ describe('StatusBar', () => {
             registerHandlerMap({
                 togglePlayback: { undoable: false, execute: () => {}, describe: () => ({ label: 'togglePlayback' }) },
             });
+            const open = vi.spyOn(window, 'open').mockImplementation(() => null);
             try {
                 renderWithTooltip(<WithGlobalShortcuts />);
                 pressByPointer(audioKey());
 
                 typeOnFocused(' ');
 
-                expect(toggleUndoHistoryMock).not.toHaveBeenCalled();
+                expect(open).not.toHaveBeenCalled();
                 expect(executeUserAppActionMock).not.toHaveBeenCalled();
                 expect(audioCard()).toBeInTheDocument();
             } finally {
+                open.mockRestore();
                 clearHandlerRegistry();
                 projectStore.set(structuredClone(defaultProjectStoreState));
             }
@@ -805,7 +729,7 @@ describe('StatusBar', () => {
             expect(collaborationKey()).toHaveFocus();
         });
 
-        it('leaves Space to the transport after the undo history is toggled by mouse', async () => {
+        it('leaves Space to the transport after the card is closed by mouse', async () => {
             // Shortcuts reach the app only with a loaded project and a registered handler.
             projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
             registerHandlerMap({
@@ -814,7 +738,7 @@ describe('StatusBar', () => {
             try {
                 renderWithTooltip(<WithGlobalShortcuts />);
                 pressByPointer(audioKey());
-                pressByPointer(undoToggle());
+                fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
                 await waitForFocusToLand();
 
                 fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', code: 'Space' });

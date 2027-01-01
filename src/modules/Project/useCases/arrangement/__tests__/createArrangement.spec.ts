@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
@@ -14,6 +15,8 @@ import { defaultProjectStoreState, projectStore } from '../../../stores/projectS
 import { createArrangement } from '../createArrangement';
 import { loadSnapshot } from '../loadSnapshot';
 import { switchArrangement } from '../switchArrangement';
+
+fillCommittedLoopSlotsPort();
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),

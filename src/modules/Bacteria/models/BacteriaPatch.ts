@@ -1,12 +1,4 @@
-/**
- * Bacteria — creative multi-effects framework patch definition.
- *
- * All parameter definitions, types, and defaults for the multi-band
- * modular processor with distortion, filtering, granular, spectral,
- * modulation, and routing capabilities.
- */
-
-// ── Effect module types ──────────────────────────────────────────────────────
+import { clamp } from '#/utils/Math/clamp';
 
 export type BacteriaDistortionMode =
     'soft-clip' | 'hard-clip' | 'foldback' | 'wavefold' | 'bitcrush' | 'tube' | 'breakdown' | 'smudge' | 'custom';
@@ -23,14 +15,19 @@ export type BacteriaGrainWindow = 'hann' | 'gaussian';
 
 /**
  * The Body stage's built-in bodies, in the order the engine's `convolutionIr`
- * index selects them (`crates/daw-dsp/src/bacteria/convolution.rs`).
+ * index selects them.
  */
 export const BACTERIA_BUILTIN_BODIES = ['ceramic', 'wood', 'metal', 'spring'] as const;
 
 /** The Body stage's impulse response; `''` is no body, which passes the band through. */
 export type BacteriaConvolutionIr = '' | (typeof BACTERIA_BUILTIN_BODIES)[number];
 
-// ── Band configuration ───────────────────────────────────────────────────────
+/** The level after Drive at the drive curve's right edge; the engine holds the same number. */
+export const BACTERIA_DRIVE_CURVE_SPAN = 2.5;
+
+export function clampDriveCurveHandle(value: number): number {
+    return clamp(value, -1, 1);
+}
 
 export type BacteriaBand = {
     enabled: boolean;
@@ -39,7 +36,6 @@ export type BacteriaBand = {
     gain: number; // dB (-24 to +24)
     oversampling: number; // 1, 2, 4, 8
 
-    // Per-band effect chain enables
     distortionEnabled: boolean;
     filterEnabled: boolean;
     granularEnabled: boolean;
@@ -50,7 +46,6 @@ export type BacteriaBand = {
     chorusEnabled: boolean;
     lofiEnabled: boolean;
 
-    // Distortion
     distortionMode: BacteriaDistortionMode;
     drive: number; // 0 – 100
     asymmetry: number; // -1 to 1
@@ -60,7 +55,14 @@ export type BacteriaBand = {
     tubeBias: number; // 0 – 1
     breakdownDepth: number; // 0 – 4 (octaves)
 
-    // Filter
+    // The curve `custom` shapes with: a cubic Bezier from (-1, -1) to (1, 1)
+    // and its two handles. Until one is drawn, `custom` sounds as `soft-clip`.
+    driveCurveDrawn: boolean;
+    driveCurveX1: number; // -1 to 1
+    driveCurveY1: number; // -1 to 1
+    driveCurveX2: number; // -1 to 1
+    driveCurveY2: number; // -1 to 1
+
     filterMode: BacteriaFilterMode;
     filterCutoff: number; // Hz (20 – 20000)
     filterResonance: number; // 0 – 1
@@ -68,20 +70,17 @@ export type BacteriaBand = {
     filterEnvAttack: number; // ms (0.1 – 500)
     filterEnvRelease: number; // ms (1 – 5000)
 
-    // Modulation effects
     chorusRate: number; // Hz (0.01 – 20)
     chorusDepth: number; // 0 – 1
     chorusFeedback: number; // -1 to 1
     chorusMix: number; // 0 – 1
 
-    // Phaser
     phaserEnabled: boolean;
     phaserRate: number; // Hz (0.01 – 10)
     phaserDepth: number; // 0 – 1
     phaserFeedback: number; // -1 to 1
     phaserMix: number; // 0 – 1
 
-    // Granular
     grainSize: number; // ms (10 – 500)
     grainDensity: number; // grains/sec (1 – 100)
     grainPosOffset: number; // ms (0 – 2000)
@@ -90,29 +89,22 @@ export type BacteriaBand = {
     grainFreeze: boolean;
     grainMix: number; // 0 – 1
 
-    // Spectral
     spectralBlur: number; // 0 – 1 (alpha)
     spectralFreeze: boolean;
     spectralMix: number; // 0 – 1
 
-    // Frequency shifter
     freqShiftHz: number; // Hz (-1000 to 1000)
     freqShiftMix: number; // 0 – 1
 
-    // Lo-fi / codec
     lofiAmount: number; // 0 – 100
     codecArtifact: number; // 0 – 1
 
-    // Convolution body
     convolutionIr: BacteriaConvolutionIr;
     convolutionMix: number; // 0 – 1
     convolutionSeparation: number; // 0 – 1 (mono → stereo widening)
 
-    // Per-band routing
     routingMode: BacteriaRoutingMode;
 };
-
-// ── Modulation assignment ────────────────────────────────────────────────────
 
 /**
  * A single mod-source → target-param routing.
@@ -134,15 +126,13 @@ export type BacteriaModAssignment = {
     bipolar: boolean;
 };
 
-// ── Snapshot for XY morphing ─────────────────────────────────────────────────
-
 /**
  * A stored corner of the XY morph pad.
  *
  * Morphing resolves in the XYMorphPad and only sends the scalar parameters
  * it interpolates to the engine. The snapshot itself is non-audio UI/morph
- * metadata that persists in project truth via `deviceState`
- * (`BacteriaSnapshotsState.ts`), hydrated alongside `modAssignments`.
+ * metadata that persists in project truth via `deviceState`, hydrated alongside
+ * `modAssignments`.
  */
 export type BacteriaSnapshot = {
     id: 'A' | 'B' | 'C' | 'D';
@@ -150,18 +140,14 @@ export type BacteriaSnapshot = {
     paramValues: Record<string, number>;
 };
 
-// ── Main patch ───────────────────────────────────────────────────────────────
-
 export type BacteriaPatch = {
     name: string;
 
-    // Global
     mix: number; // 0 – 1 (master wet/dry)
     outputGain: number; // dB (-24 to +24)
     inputGain: number; // dB (-24 to +24)
     bypass: boolean;
 
-    // Crossover
     crossoverMode: BacteriaCrossoverMode;
     bandCount: number; // 1 – 6
     crossoverFreq1: number; // Hz
@@ -171,13 +157,10 @@ export type BacteriaPatch = {
     crossoverFreq5: number; // Hz
     crossoverSlope: number; // 0=12, 1=24, 2=36, 3=48 dB/oct
 
-    // Bands (up to 6)
     bands: BacteriaBand[];
 
-    // Global routing
     globalRouting: BacteriaRoutingMode;
 
-    // Macros (8 performance macros)
     macro1: number; // 0 – 1
     macro2: number;
     macro3: number;
@@ -187,20 +170,13 @@ export type BacteriaPatch = {
     macro7: number;
     macro8: number;
 
-    // XY morph pad
     morphX: number; // 0 – 1
     morphY: number; // 0 – 1
 
-    // Modulation assignments (stored as array).
-    // Factory presets and routing gestures send the whole table through the
-    // patch carrier. See BacteriaModAssignment.
     modAssignments: BacteriaModAssignment[];
 
-    // Snapshots for XY morphing.
-    // Non-audio metadata persisted in `deviceState` — see BacteriaSnapshot.
     snapshots: BacteriaSnapshot[];
 
-    // Global modulation sources
     lfo1Rate: number; // Hz (0.01 – 40)
     lfo1Shape: number; // 0=sine, 1=tri, 2=saw, 3=square, 4=s&h
     lfo1Sync: boolean;
@@ -216,13 +192,11 @@ export type BacteriaPatch = {
     stepSeqSteps: number; // 1 – 32
     stepSeqRate: number; // Hz or tempo-synced divisions
 
-    lorenzSigma: number; // Lorenz σ (default 10)
-    lorenzRho: number; // Lorenz ρ (default 28)
-    lorenzBeta: number; // Lorenz β (default 8/3)
+    lorenzSigma: number;
+    lorenzRho: number;
+    lorenzBeta: number;
     lorenzSpeed: number; // integration rate multiplier
 };
-
-// ── Default band ─────────────────────────────────────────────────────────────
 
 export const DEFAULT_BAND: BacteriaBand = {
     enabled: true,
@@ -249,6 +223,13 @@ export const DEFAULT_BAND: BacteriaBand = {
     sampleRateReduce: 1,
     tubeBias: 0.5,
     breakdownDepth: 1,
+
+    // Not drawn, with the handles where a first drawing starts: the curve there lies close to soft clip's.
+    driveCurveDrawn: false,
+    driveCurveX1: 0.21,
+    driveCurveY1: -1,
+    driveCurveX2: -0.21,
+    driveCurveY2: 1,
 
     filterMode: 'lowpass',
     filterCutoff: 8000,
@@ -292,8 +273,6 @@ export const DEFAULT_BAND: BacteriaBand = {
 
     routingMode: 'serial',
 };
-
-// ── Default patch ────────────────────────────────────────────────────────────
 
 export const DEFAULT_PATCH: BacteriaPatch = {
     name: 'Init',

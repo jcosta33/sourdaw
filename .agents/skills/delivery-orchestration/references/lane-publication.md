@@ -10,7 +10,7 @@ conventional-commit type (`feat`, `fix`, `chore`, `docs`, `test`, `refactor`,
 `perf`, `build`, `ci`; never `style`) chosen at `lane:open --type`. The legacy
 `agent/<issue>/<slug>` and `agent/<slug>` shapes of lanes opened earlier are
 recognized by every script exactly as typed ones are; new lanes never use
-`agent/`. `parseLaneBranch` in `scripts/prContract.ts` is the one reader: only
+`agent/`. `parseLaneBranch` is the one reader: only
 the first segment is the type, a numeric middle segment without a leading zero
 is the issue (a number inside a slug is never an issue), and a slug is
 dash-joined lowercase words that is never purely numeric, so `fix/12-beat` is an
@@ -39,8 +39,8 @@ the author App's stamped identity as both author and committer (name and
 email). The gate checks recorded git identity, not provenance: lane config can
 forge it. A refusal names each offending commit and
 email. Publication also refuses outright while the lane repository's shared
-object store carries rewrites a push bypasses — an `info/grafts` file in the
-common dir or any `refs/replace/*` ref — because `git log` follows the graft
+object store carries rewrites a push bypasses — a graft file in the
+common Git directory or any `refs/replace/*` ref — because `git log` follows the graft
 file even with `--no-replace-objects` and the replace-refs disable applies to
 the gate's read alone. The remedy: restamp with `pnpm lane:identity`, then —
 only when the remote branch holds none of the lane's commits AND the
@@ -77,9 +77,8 @@ the exact owned clean lane, branch, local and remote HEAD, expected base branch
 not push commits and does not edit the title, body, labels, milestone, or
 projects. Replaying `--ready` on an already-ready pull request at the same head
 is idempotent and performs zero writes. Foreign authors, moved heads, wrong
-bases, closed/merged or missing pull requests, dirty lanes, guard-failure
-receipts, rewritten object stores, and mismatched adoption custody fail closed
-with actionable refusals.
+bases, closed/merged or missing pull requests, dirty lanes, rewritten object
+stores, and mismatched adoption custody fail closed with actionable refusals.
 
 ## branch:prune
 
@@ -145,8 +144,7 @@ the failure names the recovery: `pnpm issue:release <issue> --claim <token>`.
 A v2 claim comment is `Claimed by pnpm issue:claim (sourdaw-claim:v2:<uuid>).`; old v1 comments
 are still recognized. A close or reopen ends every earlier claim. A v2 claim also ends at the
 release line appended to its own comment; a legacy v1 claim additionally ends when
-`status:active` is removed. A later label edit never releases a v2 claim. `activeClaimTokens` in
-`scripts/claimTrackerIssue.ts` is the one boundary reader.
+`status:active` is removed. A later label edit never releases a v2 claim. `activeClaimTokens` is the one boundary reader.
 
 After posting, a claim reads the timeline until two consecutive reads agree (at most four reads)
 and wins only when its token is the only active claim. Any other claim withdraws its own comment
@@ -186,13 +184,13 @@ carries it; a change one lane can land stays issueless.
   and merges unless `--title "<conventional-subject>"` supplies the creation or replacement title.
   The same effective title governs body validation, derived metadata, and branch-type warnings.
   Every publish, follow-ups included, also checks that newest lane subject against `TITLE_PATTERN`
-  in `scripts/prContract.ts` (`feat`, `fix`, `chore`, `docs`, `test`, `refactor`, `perf`, `build`,
+  (`feat`, `fix`, `chore`, `docs`, `test`, `refactor`, `perf`, `build`,
   `ci`; never `style`, one line, no control characters) and refuses with `pull-request title is not
 conventional` when it fails. Every title source is also refused when it carries an issue-closing
   reference, because the title becomes the squash commit subject on `main`, so
   the newest lane commit needs a conventional subject before every publish, and on the first
   publish it is the subject the PR should show.
-- **Body flags.** The body follows [`.github/pull_request_template.md`](../../../../.github/pull_request_template.md);
+- **Body flags.** The body follows the repository's pull request template;
   the script controls format and rejects malformed bodies. A new PR requires explicit `--summary`
   and `--test`; on later runs a supplied flag replaces its section and an omitted flag preserves it.
   Updates also preserve existing prose under `Related issues & additional notes`, and refuse
@@ -200,7 +198,7 @@ conventional` when it fails. Every title source is also refused when it carries 
   content, content after `Related`) or bodies exceeding 4000 bytes before any remote write — shorten
   `--summary`/`--test`, or move lengthy notes into a PR comment and trim the PR body before retrying.
 - **Product-scope How to test.** For a product-scope change — any handwritten path under
-  `src/modules/`, `src/components/`, or `electron/` — write `--test` with
+  the domain modules, shared UI components or the Electron shell — write `--test` with
   user/reviewer-observable steps and their expected result, with an app launch folded into the step
   that uses it. Avoid narrating commands, specs, suites, or CI checks in that section.
 
@@ -254,10 +252,10 @@ take on anyway. Issues are a backlog drawn from later, not a list of current wor
 posterity. When the owner explicitly asks for issue-led work, follow that request.
 
 Use GitHub issues for planning handed to future agents. Never use a plan file.
-Leave assigned legacy files in `.agents/specs/` until their work is done and add
+Leave assigned legacy spec files in the specs folder under the agents directory until their work is done and add
 nothing there. The public issue body is authoritative. Delete the local copy after filing.
 
-Use the schema in `.github/ISSUE_TEMPLATE/*.yml`. Preview the fields before adding
+Use the schema of the repository's issue templates. Preview the fields before adding
 `--create` to publish.
 
 ```sh
@@ -325,8 +323,10 @@ current-epoch active claim comment must exist for this token. Delivery proof and
 are unchanged: the original unedited current claim, the merged related PR and its exact immutable
 native delivery receipt are required; a claim and PR created in the same timestamp second are
 refused because their order cannot be proven. Legacy v1 or multiple receipts, newer claims,
-successor work and incomplete inventories refuse. Remove the delivered worktree through native
-cleanup before handback. The exact delivered branch ref may remain.
+successor work and incomplete inventories refuse. If a retained delivered worktree blocks handback,
+inspect `pnpm lane:cleanup --status` from the protected primary checkout, preserve the lane and claim
+while its owner reconciles the blocker, and replay the same handback only after native cleanup succeeds;
+the exact delivered branch ref may remain.
 
 Handback holds the same-primary sanctioned lease across the operation. It releases only the exact
 winning claim comment by `commentId` (appending the `sourdaw-release` line), then sets native

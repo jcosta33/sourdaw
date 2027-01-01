@@ -5,7 +5,7 @@ import { toToasterKitState } from '../../models/ToasterKitState';
 import { createDefaultToasterDeviceState } from '../createDefaultToasterDeviceState';
 import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
 
-/** `crates/sourdaw-native/src/commands/graph.rs`'s `builtin_named_parameter` shape. */
+/** The native `builtin_named_parameter` shape. */
 const ENGINE_PARAM_NAME_SHAPE = /^[A-Za-z0-9_]{1,40}$/;
 
 function withPad2EngineType(engineType: ToasterKit['pads'][number]['engineType']): ToasterKit {
@@ -19,7 +19,6 @@ describe('projectToasterKitToNativePatch', () => {
 
         const patch = projectToasterKitToNativePatch({ deviceState: toToasterKitState(kit) });
 
-        // `TOASTER_ENGINE_MAP['kick-808']`.
         expect(patch.pad2_engine_type).toBe(13);
         expect(patch.pad2_volume).toBe(0.8);
         expect(patch.master_gain).toBe(1);

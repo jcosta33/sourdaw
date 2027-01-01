@@ -8,6 +8,7 @@ import { restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { ensureBusStrip, restoreSidechainRoutes, wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { areMidiOutputRoutesStructurallyValid } from '#/utils/midiOutputRouting';
 import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
@@ -28,8 +29,10 @@ import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindi
 import { restoreTrackMatchesState } from '../../useCases/restoreTrackMatchesState';
 import { setTrackState } from '../../useCases/setTrackState';
 import { applySoloLogic } from '../../useCases/toggleTrackState/applySoloLogic';
+import { trackLoopOwnership } from '../../useCases/trackLoopOwnership';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { hasAnyProjectEntityIdCollision } from '../projectEntityIdCollision';
+import { collectPlannedRemainingTracks } from '../projectTrackThroughPriorBatchActions';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
 
 import { isRestoreTrackSessionPayload } from './isRestoreTrackSessionPayload';
@@ -91,7 +94,15 @@ function appendRestoredVcaEffects(
             effects.push(() => engineSetTrackVcaMultiplier(member.id, multiplier));
         }
     }
-    effects.push(() => applySoloLogic());
+}
+
+function stageCommittedLoopRestore(
+    committedLoopSlots: Extract<AppAction, { type: 'restoreTrack' }>['payload']['committedLoopSlots']
+): (() => void) | undefined {
+    if (committedLoopSlots === undefined || committedLoopSlots.length === 0) {
+        return undefined;
+    }
+    return trackLoopOwnership.read('restoreTrack').stageRestore(committedLoopSlots);
 }
 
 /**
@@ -130,6 +141,9 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
         }
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
         const tracks = buildRestoredTracks(state.tracks, alpha.payload, restored.track);
+        if (!restoredTracksHaveValidMidiOutputRoutes(alpha, tracks, context)) {
+            return { status: 'conflict' };
+        }
         let selectedTrackId = state.selectedTrackId;
         if (wasSelected && selectedTrackId === null) {
             selectedTrackId = alpha.payload.trackId;
@@ -139,6 +153,8 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             tracks,
             selectedTrackId,
         });
+
+        const finalizeLoopRestore = stageCommittedLoopRestore(alpha.payload.committedLoopSlots);
 
         restoreTrackSatellitesAndMidi(alpha.payload, restored.takeLanes);
 
@@ -158,15 +174,17 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                 if (undoEntryId !== undefined) {
                     forgetDiscardedPluginStates(undoEntryId);
                 }
-                const effects: Array<() => void | Promise<void>> = [
-                    () => {
-                        projectTrackToLiveStrip({
-                            trackId: alpha.payload.trackId,
-                            deferSidechainWiring: true,
-                            activateDormantExternalPlugins: true,
-                        });
-                    },
-                ];
+                const effects: Array<() => void | Promise<void>> = [];
+                if (finalizeLoopRestore) {
+                    effects.push(finalizeLoopRestore);
+                }
+                effects.push(() => {
+                    projectTrackToLiveStrip({
+                        trackId: alpha.payload.trackId,
+                        deferSidechainWiring: true,
+                        activateDormantExternalPlugins: true,
+                    });
+                });
                 if (trackKind === 'bus') {
                     effects.push(() => {
                         if (getTrackStrip(alpha.payload.trackId) !== undefined) {
@@ -179,6 +197,8 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     ...routingPatches.map((patch) => () => {
                         projectTrackToLiveStrip({ trackId: patch.trackId, deferSidechainWiring: true });
                     }),
+                    // Each projection re-plans only its own strip; the returning track changes the others too.
+                    () => applySoloLogic(),
                     () => rearmCommittedTrackInputMonitoring(alpha.payload.trackId),
                     () => refreshToasterPadBindings(tracks, trackParentId),
                     finalizeSidechainRestore
@@ -195,15 +215,17 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     runtimeAuthority.guard(() => wireSidechainRoutes())();
                     return;
                 }
-                const effects: Array<() => void | Promise<void>> = [
-                    () => {
-                        projectTrackToLiveStrip({
-                            trackId: committedTrack.id,
-                            deferSidechainWiring: true,
-                            activateDormantExternalPlugins: true,
-                        });
-                    },
-                ];
+                const effects: Array<() => void | Promise<void>> = [];
+                if (finalizeLoopRestore) {
+                    effects.push(finalizeLoopRestore);
+                }
+                effects.push(() => {
+                    projectTrackToLiveStrip({
+                        trackId: committedTrack.id,
+                        deferSidechainWiring: true,
+                        activateDormantExternalPlugins: true,
+                    });
+                });
                 if (committedTrack.kind === 'bus') {
                     effects.push(() => {
                         if (getTrackStrip(committedTrack.id) !== undefined) {
@@ -223,6 +245,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     }
                 }
                 effects.push(
+                    () => applySoloLogic(),
                     () => rearmCommittedTrackInputMonitoring(committedTrack.id),
                     () => refreshToasterPadBindings(committedState.tracks, committedTrack.parentId),
                     () => wireSidechainRoutes()
@@ -371,6 +394,48 @@ function activeAlternativeStoredClipsRepeatId(track: Track): boolean {
 }
 
 /**
+ * Executing an earlier batch member may pass through a graph only a later
+ * member completes or repairs. The last action in the context checks the
+ * final graph; preflight separately checks the complete planned batch.
+ */
+function restoredTracksHaveValidMidiOutputRoutes(
+    action: Extract<AppAction, { type: 'restoreTrack' }>,
+    tracks: readonly Track[],
+    context?: HandlerValidationContext
+): boolean {
+    if (context && context.actionIndex + 1 < context.actions.length) {
+        return true;
+    }
+    if (!batchRestoreTracksPresent(action, tracks)) {
+        return true;
+    }
+    return areMidiOutputRoutesStructurallyValid(tracks);
+}
+
+function batchRestoreTracksPresent(
+    action: Extract<AppAction, { type: 'restoreTrack' }>,
+    tracks: readonly Track[]
+): boolean {
+    const batchRestoreTrackIds = action.payload.batchRestoreTracks?.map((entry) => entry.trackId) ?? [];
+    return batchRestoreTrackIds.every((trackId) => tracks.some((track) => track.id === trackId));
+}
+
+function plannedRestoredTracksHaveValidMidiOutputRoutes(
+    action: Extract<AppAction, { type: 'restoreTrack' }>,
+    context: HandlerValidationContext
+): boolean {
+    const plannedTracks = collectPlannedRemainingTracks({
+        context: { ...context, actionIndex: context.actions.length },
+        excludedTrackIds: new Set(),
+        resolvePlannedTrack: getPlannedTrackState,
+    });
+    if (!batchRestoreTracksPresent(action, plannedTracks)) {
+        return true;
+    }
+    return areMidiOutputRoutesStructurallyValid(plannedTracks);
+}
+
+/**
  * #3814 order sensitivity: a group's inverse batch replays newest-first, so a
  * `restoreTrack` whose `removeTrack` member committed LAST validates first,
  * against the live state that member's reconciliation produced — the plain
@@ -404,16 +469,21 @@ function restoreStateMatches(
         });
     }
     const { presentTrackIds, occupiedClipIds } = resolveRestorePrefixState(state.tracks, context);
-    return restoreTrackMatchesState({
-        payload: action.payload,
-        restored,
-        tracks: state.tracks,
-        presentTrackIds,
-        occupiedClipIds,
-        resolvePatchTargetRouting: (trackId) => getPlannedTrackState(context, trackId) ?? undefined,
-        resolvePatchTargetVcaGroupId: (trackId) => {
-            const planned = getPlannedTrackState(context, trackId);
-            return planned ? (planned.vcaGroupId ?? null) : undefined;
-        },
-    });
+    if (
+        !restoreTrackMatchesState({
+            payload: action.payload,
+            restored,
+            tracks: state.tracks,
+            presentTrackIds,
+            occupiedClipIds,
+            resolvePatchTargetRouting: (trackId) => getPlannedTrackState(context, trackId) ?? undefined,
+            resolvePatchTargetVcaGroupId: (trackId) => {
+                const planned = getPlannedTrackState(context, trackId);
+                return planned ? (planned.vcaGroupId ?? null) : undefined;
+            },
+        })
+    ) {
+        return false;
+    }
+    return plannedRestoredTracksHaveValidMidiOutputRoutes(action, context);
 }

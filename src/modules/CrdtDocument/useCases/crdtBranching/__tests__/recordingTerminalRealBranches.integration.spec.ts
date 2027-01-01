@@ -62,10 +62,10 @@ import { forkProjectBranch } from '../forkProjectBranch';
 import { switchBranch } from '../switchBranch';
 
 /**
- * The global `AudioContext` stub in `setupTests.ts` omits `createStereoPanner`.
- * The real TrackNode built by branch-switch reconciliation reads whatever
- * `AudioContext` is global when the AudioEngine module first resolves, so
- * augment the stub here in `vi.hoisted` before that import.
+ * The global `AudioContext` stub omits `createStereoPanner`. The real TrackNode
+ * built by branch-switch reconciliation reads whatever `AudioContext` is global
+ * when the AudioEngine module first resolves, so augment the stub here in
+ * `vi.hoisted` before that import.
  */
 vi.hoisted(() => {
     const OriginalAudioContext = globalThis.AudioContext;

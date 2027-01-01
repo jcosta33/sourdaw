@@ -6,20 +6,17 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 /**
  * Per-parameter guidance for Fermenter's sound sources — the engine selector,
  * oscillator, unison, noise, drift, warp, audio-rate modulation, the additive,
- * plucked-string, granular, sampler and FM engines, and per-voice drive —
- * taken from `crates/daw-dsp/src/fermenter` (`voice.rs`, `oscillator.rs`,
- * `noise.rs`, `spectral.rs`, `additive.rs`, `physical.rs`, `granular.rs`,
- * `sampler.rs`, `fm.rs`). Every id here is per layer: `MasterSynth::set_param`
- * hands it to the layer `activeLayer` selects.
+ * plucked-string, granular, sampler and FM engines, and per-voice drive.
+ * Every id here is per layer: `MasterSynth::set_param` hands it to the layer
+ * `activeLayer` selects.
  *
  * The agent reads these in eight-parameter manifest pages that must each fit
- * one tool receipt (`deviceManifestPaging.spec.ts`), so the text stays terse.
+ * one tool receipt, so the text stays terse.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;
 
 export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, DeviceParameterGuidance>> = {
-    // ── Oscillator ─────────────────────────────────────────────────────────
     oscEngine: parameterGuidance(
         'Synthesis engine',
         'Selects 0 wavetable, 1 analog, 2 FM, 3 string, 4 granular, 5 additive or 6 sampler; the window stops at 5: the sampler plays only a built-in 440 Hz tone.',
@@ -77,7 +74,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Unison ─────────────────────────────────────────────────────────────
     unisonVoices: parameterGuidance(
         'Unison copies per note',
         'Stacks up to 16 detuned wavetable copies per note at gain 1/√count.',
@@ -106,7 +102,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Noise and drift ────────────────────────────────────────────────────
     noiseLevel: parameterGuidance(
         'Noise level',
         'Adds noise peaking at ±level after oscLevel, before the filter; at 0.3 white-noise peaks sit about 10 dB under a full-scale oscillator.',
@@ -135,7 +130,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Time-domain warp ──────────────────────────────────────────────────
     warpMode: parameterGuidance(
         'Warp algorithm',
         'Selects 0 off, 1 sync, 2 reduction, 3 squeeze, 4 bend, 5 formant, 6 fold; stops at 4 as fold reaches 3.4 × full scale. Sync and formant use a moving phase on every engine.',
@@ -157,7 +151,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Audio-rate modulation ─────────────────────────────────────────────
     audioModRate: parameterGuidance(
         'Audio-rate modulator rate',
         'A fixed-Hz sine modulator, 0–5000 Hz, independent of the note; 0 outputs nothing.',
@@ -186,7 +179,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Additive ───────────────────────────────────────────────────────────
     additivePartials: parameterGuidance(
         'Additive partial count',
         'Sums up to 64 sines of a 1/n series over √count, so fewer are louder: 8 peak near 0.59, 32 near 0.32.',
@@ -226,7 +218,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Plucked string ─────────────────────────────────────────────────────
     ksDamping: parameterGuidance(
         'String loop damping',
         'Sets the loop low-pass coefficient to 1 − 0.5 × damping each block; 0 has no loss filter, 0.99 gives about 0.5.',
@@ -246,7 +237,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Granular ───────────────────────────────────────────────────────────
     grainDensity: parameterGuidance(
         'Grains started per second',
         'Starts a grain every 1/density s; at the default 50 ms size, 20 per second is the first density without gaps.',
@@ -302,7 +292,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Sampler ────────────────────────────────────────────────────────────
     samplerMode: parameterGuidance(
         'Sampler playback mode',
         'Selects 0 one-shot (64-sample end fade), 1 loop (64-sample crossfade) or 2 ping-pong (no crossfade).',
@@ -331,7 +320,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── Per-voice drive ───────────────────────────────────────────────────
     voiceDrive: parameterGuidance(
         'Per-voice drive',
         'Drives each filtered voice by 1 + drive into a rational tanh reaching 1 at an input of 3; up to 2, full scale lands at that knee.',
@@ -342,7 +330,6 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
         noExternalModulation
     ),
 
-    // ── FM ─────────────────────────────────────────────────────────────────
     fmAlgorithm: parameterGuidance(
         'FM operator routing',
         'Selects 0 stack 4→3→2→1, 1 pairs, 2 Y, 3 all carriers, 4 fork, 5–6 with fixed operator-4 feedback, 7 a pair plus two carriers; 0–2 have at most two carriers and no fixed feedback.',

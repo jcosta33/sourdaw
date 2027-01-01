@@ -777,4 +777,89 @@ describe('handleWebMidiPitchBend passing the wheel through to a hosted instrumen
 
         expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
+
+    it('takes the oscillator base detune from the routed destination instrument', () => {
+        mpe_enabled.value = false;
+        apply_note_expression.mockClear();
+        target_track_id.value = 'source-track';
+        const set_target_at_time = vi.fn();
+        activeNotes.set(createWebMidiNoteKey(0, 60), {
+            channel: 0,
+            note: 60,
+            trackId: 'source-track',
+            instrumentTrackId: 'dest-track',
+            startTime: 0,
+            startBeat: 0,
+            osc: { detune: { setTargetAtTime: set_target_at_time } } as unknown as OscillatorNode,
+        });
+        const getSynthParamsForTrack = vi.fn((trackId: string) =>
+            trackId === 'dest-track' ? { detune: 700 } : { detune: 0 }
+        );
+        const fn = handleWebMidiPitchBend._factory(
+            make_dependencies({
+                getSynthParamsForTrack,
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'source-track',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            devices: [],
+                            clips: [],
+                        },
+                        { id: 'dest-track', kind: 'midi', devices: [], clips: [] },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+            })
+        );
+
+        fn(0, 0, 96);
+
+        expect(getSynthParamsForTrack).toHaveBeenCalledExactlyOnceWith('dest-track');
+        // +4096 of the 8192 centre at the standard ±2 semitone range is +100
+        // cents, so the destination's 700-cent base detune lands at 800.
+        expect(set_target_at_time).toHaveBeenCalledExactlyOnceWith(800, LIVE_DISPATCH_TIME, 0.003);
+    });
+
+    it('records a routed bend but withholds voice expression while the source is muted', () => {
+        mpe_enabled.value = false;
+        apply_note_expression.mockClear();
+        target_track_id.value = 'source-track';
+        const set_target_at_time = vi.fn();
+        const key = createWebMidiNoteKey(0, 60);
+        activeNotes.set(key, {
+            channel: 0,
+            note: 60,
+            trackId: 'source-track',
+            instrumentTrackId: 'dest-track',
+            startTime: 0,
+            startBeat: 0,
+            osc: { detune: { setTargetAtTime: set_target_at_time } } as unknown as OscillatorNode,
+        });
+        const fn = handleWebMidiPitchBend._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'source-track',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            muted: true,
+                            devices: [],
+                            clips: [],
+                        },
+                        { id: 'dest-track', kind: 'midi', devices: [], clips: [] },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+            })
+        );
+
+        fn(0, 0, 96);
+
+        expect(set_target_at_time).not.toHaveBeenCalled();
+        expect(apply_note_expression).not.toHaveBeenCalled();
+        expect(activeNotes.get(key)?.channelPitchBend).toEqual({ pitchBend: 4096, bendRangeSemitones: 2 });
+    });
 });

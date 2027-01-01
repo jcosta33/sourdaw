@@ -74,16 +74,12 @@ function validatedBatchRejection(input: {
 }): ExecuteAppActionBatchResult | null {
     const validationActions = input.preparedActions.map((prepared) => prepared.action);
     for (const [actionIndex, prepared] of input.preparedActions.entries()) {
-        let validationContext: HandlerValidationContext = {
+        const validationContext: HandlerValidationContext = {
             actions: validationActions,
             actionIndex,
             signal: input.options?.signal,
-            // Only the undo and redo replays pass the history identities of the steps they replay.
-            replaysRecordedHistory: input.options?.undoEntryIds !== undefined,
+            ...recordedHistoryExecutionContext(input.options?.undoEntryIds?.[actionIndex], prepared.recordedRedo),
         };
-        if (prepared.recordedRedo !== undefined) {
-            validationContext = { ...validationContext, recordedRedo: prepared.recordedRedo };
-        }
         if (prepared.handler.validate && !prepared.handler.validate(prepared.action, validationContext)) {
             return {
                 status: 'conflicted',
@@ -145,7 +141,9 @@ function runtimePreflightFailure(input: {
     undoEntryIds: readonly string[] | undefined;
 }): ExecuteAppActionBatchResult | null {
     assertExecutionAuthorized(input.options?.shouldExecute);
-    if (input.prepared.handler.isNoop?.(input.prepared.action, recordedHistoryExecutionContext(input.undoEntryIds))) {
+    if (
+        input.prepared.handler.isNoop?.(input.prepared.action, recordedHistoryExecutionContext(input.undoEntryIds?.[0]))
+    ) {
         return { status: 'no-op', actions: [] };
     }
     const approvalFailure = input.options?.authorizeFirstHandler?.() ?? null;

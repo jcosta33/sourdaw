@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
@@ -17,7 +17,7 @@ const FRAMES: { frame: string; deviceColor?: string; opens: { height: number; to
 ];
 let frameColor: string | undefined;
 
-function Workspace({ children }: { children?: ReactNode }) {
+function Workspace({ children, openerVisible = true }: { children?: ReactNode; openerVisible?: boolean }) {
     const [open, setOpen] = useState(false);
     const [geometry, setGeometry] = useState<DevicePanelGeometry | null>(null);
     return (
@@ -25,7 +25,7 @@ function Workspace({ children }: { children?: ReactNode }) {
             <main id="main-content" tabIndex={-1}>
                 Timeline
             </main>
-            <button onClick={() => setOpen(true)}>Open editor</button>
+            {openerVisible ? <button onClick={() => setOpen(true)}>Open editor</button> : null}
             {open ? (
                 <FloatingDevicePanel
                     label="Sampler"
@@ -106,6 +106,20 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor, opens }) => 
 
         expect(panel).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
+    });
+
+    it('returns focus to the workspace when Close is pressed after the opener disappears', () => {
+        const { rerender } = render(<Workspace />);
+        const panel = openEditor();
+        expect(panel).toHaveFocus();
+
+        rerender(<Workspace openerVisible={false} />);
+        expect(screen.queryByRole('button', { name: 'Open editor' })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+
+        expect(panel).not.toBeInTheDocument();
+        expect(screen.getByRole('main')).toHaveFocus();
     });
 
     it('cancels just the active title drag on the first plain Escape and closes on the next', () => {
@@ -981,19 +995,17 @@ describe('FloatingDevicePanel — what carries over to the next device window', 
 });
 
 /**
- * Regression guard for #2311: the Bacteria faceplate spilled past its own box
- * and, painting as the later sibling of the panel column, covered the chrome's
- * Close Bacteria button — pointer clicks hit the faceplate subtree and did
- * nothing, while keyboard activation kept working.
+ * Regression guard for #2311: the Bacteria editor once painted over the window's
+ * Close Bacteria button, so pointer clicks did nothing while keyboard
+ * activation kept working.
  */
-describe('FloatingDevicePanel — Bacteria faceplate containment (#2311)', () => {
-    const getFaceplate = (): HTMLElement | null => document.querySelector<HTMLElement>('.bacteria-faceplate');
-
+describe('FloatingDevicePanel — Bacteria editor containment (#2311)', () => {
     const renderBacteriaPanel = (deviceId: string, onClose: () => void): void => {
         render(
             <FloatingDevicePanel
                 label="Bacteria"
                 labelColor="text-rose-400"
+                deviceColor="var(--color-device-bacteria)"
                 otherSurfaceOwnsEscape={() => false}
                 geometry={null}
                 setGeometry={vi.fn()}
@@ -1004,22 +1016,21 @@ describe('FloatingDevicePanel — Bacteria faceplate containment (#2311)', () =>
         );
     };
 
-    it('clicking Close Bacteria fires the close path with the faceplate clipped off the chrome', () => {
+    it('clicking Close Bacteria fires the close path with the editor held inside the window body', () => {
         const onClose = vi.fn();
         renderBacteriaPanel('dev-2311-click', onClose);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Close Bacteria' }));
+        const closeBtn = screen.getByRole('button', { name: 'Close Bacteria' });
+        fireEvent.click(closeBtn);
         expect(onClose).toHaveBeenCalledTimes(1);
 
-        // jsdom lays nothing out, so the overlap itself cannot render here and
-        // the click above exercises only the handler wiring. This asserts the
-        // fix's mechanism instead: the faceplate root clips its subtree. In a
-        // real browser an `overflow: hidden` faceplate can neither paint nor
-        // hit-test above its own box, so the Close button — an earlier sibling
-        // in the panel column — stays the top hit target for pointer clicks.
-        const faceplate = getFaceplate();
-        expect(faceplate).not.toBeNull();
-        expect(getComputedStyle(faceplate as HTMLElement).overflow).toBe('hidden');
+        // jsdom lays nothing out, so an overlap cannot render here. This asserts
+        // what prevents one: the editor scrolls inside the clipping window body,
+        // and the close key is not part of that body.
+        const body = screen.getByTestId('floating-device-panel-body');
+        expect(body).toHaveClass('overflow-auto');
+        expect(body).toContainElement(screen.getByRole('region', { name: 'Bacteria controls' }));
+        expect(body).not.toContainElement(closeBtn);
     });
 
     it('Close Bacteria stays keyboard-operable', () => {
@@ -1028,7 +1039,7 @@ describe('FloatingDevicePanel — Bacteria faceplate containment (#2311)', () =>
 
         const closeBtn = screen.getByRole('button', { name: 'Close Bacteria' });
         closeBtn.focus();
-        // The containment clips painting only; the control must remain
+        // The close key must remain
         // focusable for Enter activation, which the browser synthesizes into
         // the same click jsdom cannot synthesize here.
         expect(closeBtn).toBe(document.activeElement);
@@ -1036,18 +1047,17 @@ describe('FloatingDevicePanel — Bacteria faceplate containment (#2311)', () =>
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('faceplate controls keep receiving their own interactions', async () => {
+    it('editor controls keep receiving their own interactions', () => {
         const onClose = vi.fn();
-        renderBacteriaPanel('dev-2311-faceplate', onClose);
+        renderBacteriaPanel('dev-2311-controls', onClose);
 
-        // The fix clips overflow; it must not blanket-disable pointer events on
-        // the faceplate, or every control inside it would die with the fix.
-        const faceplate = getFaceplate() as HTMLElement;
-        expect(getComputedStyle(faceplate).pointerEvents).not.toBe('none');
+        // Containment must not blanket-disable pointer events on the editor.
+        const editor = screen.getByRole('region', { name: 'Bacteria controls' });
+        expect(getComputedStyle(editor).pointerEvents).not.toBe('none');
 
-        // Task navigation still reaches the band controls through the clipped faceplate.
-        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
-        expect(await screen.findByText('Zoomed strips')).toBeTruthy();
+        // The tabs on the title row still reach the sections below it.
+        fireEvent.click(screen.getByRole('tab', { name: 'Motion' }));
+        expect(within(editor).getByRole('group', { name: 'Morph snapshots' })).toBeInTheDocument();
         expect(onClose).not.toHaveBeenCalled();
     });
 });

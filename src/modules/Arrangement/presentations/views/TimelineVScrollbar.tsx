@@ -21,7 +21,6 @@ import { handleTimelineWheel } from '../hooks/useTimelineGestures';
 import { beginTimelineVScrollbarDrag, handleTimelineVScrollbarKeyDown } from './timelineVScrollbarControls';
 
 const MINIMUM_THUMB_HEIGHT = 40;
-/** The bar's one item, as the focus recovery names it. */
 const THUMB_ID = 'thumb';
 
 type TimelineVScrollbarThumbProps = {
@@ -82,10 +81,10 @@ const TimelineVScrollbarThumb = ({
             aria-valuemin={0}
             aria-valuemax={Math.round(maxScrollY)}
             aria-valuenow={Math.round(shownScrollY)}
-            // The colours `main.css` gives a native bar, in each contrast mode, with an edge in the lanes' ground
-            // that keeps the thumb apart from a clip under it. Forced colours drop the ring, so an outline
-            // stands for it there. While the canvas before the strip is pressed, the thumb takes no pointer, so
-            // that a drag there does not end by leaving the canvas.
+            // The colours a native bar has, in each contrast mode, with an edge in the lanes' ground that keeps
+            // the thumb apart from a clip under it. Forced colours drop the ring, so an outline stands for it
+            // there. While the canvas before the strip is pressed, the thumb takes no pointer, so that a drag
+            // there does not end by leaving the canvas.
             className="pointer-events-auto [.peer:active~*>&]:pointer-events-none absolute inset-x-0.5 cursor-grab touch-none rounded-full border border-bg-well bg-scrollbar-thumb outline-none focus-visible:ring-1 focus-visible:ring-border-focus contrast-more:bg-(--color-foreground) forced-colors:border-[Canvas] forced-colors:bg-[ButtonText] forced-colors:focus-visible:[outline:2px_solid_Highlight]"
             style={{ top: (shownScrollY / maxScrollY) * travel, height: thumbHeight }}
             onMouseDown={keepFocusOnPress}

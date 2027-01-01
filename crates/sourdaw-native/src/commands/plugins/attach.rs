@@ -57,9 +57,9 @@ pub struct AttachedPlugin {
 ///
 /// The engine starts lazily, on the first graph batch, so a plugin loaded
 /// before the first Play is parked in `state.plugins` with no engine plugin id.
-/// Nothing used to move it out again: it stayed dormant, rendering nothing, for
-/// the rest of the session. This is what moves it, called by
-/// `apply_graph_commands` once its batch is fenced, and by the re-attach worker.
+/// Without this, it would stay dormant, rendering nothing, for the rest of the
+/// session. This moves it, called by `apply_graph_commands` once its batch is
+/// fenced, and by the re-attach worker.
 ///
 /// Each attach pushes [`ENGINE_COMMANDS_PER_ATTACH`] commands, and every
 /// holder of the engine handle may push onto the same ring (the latency
@@ -71,9 +71,8 @@ pub struct AttachedPlugin {
 /// [`attach_under_one_hold`] re-checks that room and makes every push of the
 /// chunk under one further hold that waits on nothing. Room spent between
 /// the two leaves the chunk dormant with a re-attach owed, never half pushed.
-/// A batch with nothing parked stays as small as it was before any of this
-/// existed, and an instance parked after the caller counted is left for the
-/// next pass.
+/// A batch with nothing parked reserves nothing, and an instance parked after
+/// the caller counted is left for the next pass.
 ///
 /// A reservation refused ends the pass. When nothing attached before it the
 /// refusal is this call's `Err`, which the caller reports; after a chunk has
@@ -89,7 +88,7 @@ pub struct AttachedPlugin {
 /// Those three holds are transient, so a refusal by one of them is not left to
 /// whichever edit happens to send the next batch: the pass owes a re-attach
 /// against the hold that refused it, and the hold's release wakes the
-/// re-attach worker (`commands::dormant_reattach`), which runs this same pass.
+/// re-attach worker, which runs this same pass.
 ///
 /// Locks in the load path's order, `PLUGIN_RUNTIME_GATE` then the per-instance
 /// lifecycle gate then `plugins` then `engine` then `engine_plugins`, and never
@@ -252,7 +251,7 @@ impl AttachPass {
 /// The one wait an attach pass has — a channel swap waiting for the callback
 /// to drain the old ring, bounded inside the engine — happens here, never in
 /// the hold that pushes. No engine, or a poisoned lock, provisions nothing:
-/// the attach hold refuses each instance for it, as it always has.
+/// the attach hold refuses each instance for it.
 pub(crate) fn reserve_attach_room(
     state: &AppState,
     instances: usize,
@@ -401,13 +400,12 @@ pub(crate) fn take_dormant_chunk(
 /// Everything else that takes this lock is control-side and pushes or reads
 /// through the handle: the graph batch (`apply_live_batch`), this pass and
 /// the re-attach worker's engine check, a plugin load, bypass, note send and
-/// retire (`commands/plugins.rs`), the latency watcher's compensation
-/// (`host/latency_watcher.rs`), crumbs create, destroy, attach, arm and take
-/// service (`commands/crumbs.rs`), transport maps and position, retrospective
-/// arm, RT diagnostics, timeline sample retire, the lost-engine drain, and the
-/// quit cascade's scheduler removal (`shutdown.rs`). The render callback never
-/// takes or waits on it: it reaches the engine only through the command ring's
-/// consumer, and `daw-engine`, which owns the callback, cannot name this lock.
+/// retire, the latency watcher's compensation, crumbs create, destroy, attach,
+/// arm and take service, transport maps and position, retrospective arm, RT
+/// diagnostics, timeline sample retire, the lost-engine drain, and the quit
+/// cascade's scheduler removal. The render callback never takes or waits on it:
+/// it reaches the engine only through the command ring's consumer, and
+/// `daw-engine`, which owns the callback, cannot name this lock.
 pub(crate) fn attach_under_one_hold(
     state: &AppState,
     taken: Vec<TakenDormant>,

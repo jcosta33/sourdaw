@@ -875,3 +875,46 @@ fn a_failed_block_allocates_nothing() {
     assert_eq!(wrapper.host_state().dropped_parameter_edits(), TABLE as u32);
     assert_eq!(after - before, 0);
 }
+
+#[test]
+fn touch_removes_scheduled_writes_retained_after_a_skipped_or_failed_block() {
+    for failed in [false, true] {
+        let _hint = refusal_hint_guard();
+        let state = FakeState::new();
+        let mut wrapper = running(&state);
+        wrapper.set_parameter_update_origins(&[
+            HostParameterOrigin::Scheduled,
+            HostParameterOrigin::Live,
+            HostParameterOrigin::Scheduled,
+        ]);
+        let updates = [write(0, 0.1, 20), write(1, 0.4, 0), write(2, 0.8, 30)];
+        if failed {
+            failed_block(&mut wrapper, &state, &updates);
+        } else {
+            wrapper.processing.request_stop();
+            assert_eq!(block(&mut wrapper, &state, &updates), []);
+            wrapper.processing.request_start();
+        }
+        assert!(wrapper.acquire_parameter_on_audio_thread(FIRST_ID));
+        let mut delivered = block(&mut wrapper, &state, &[]);
+        delivered.extend(block(&mut wrapper, &state, &[]));
+        assert_eq!(points_of(&delivered, 0), []);
+        assert_eq!(points_of(&delivered, 1), [(0, 0.4)]);
+        assert_eq!(points_of(&delivered, 2), [(0, 0.8)]);
+    }
+}
+
+#[test]
+fn a_live_value_coalesced_over_automation_is_kept_by_touch() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    wrapper.processing.request_stop();
+    wrapper.set_parameter_update_origins(&[HostParameterOrigin::Scheduled]);
+    assert_eq!(block(&mut wrapper, &state, &[write(0, 0.1, 20)]), []);
+    wrapper
+        .host_state()
+        .queue_host_parameter_write(FIRST_ID, 0.6);
+    assert!(wrapper.acquire_parameter_on_audio_thread(FIRST_ID));
+    wrapper.processing.request_start();
+    assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.6)]);
+}

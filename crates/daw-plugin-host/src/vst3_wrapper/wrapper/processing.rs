@@ -3,9 +3,9 @@
 use super::*;
 
 impl super::Vst3Wrapper {
-    /// Answer a block the plugin must not be handed, the way ADR 0021 DG-003
-    /// decides for a failed slot: only an effect with a valid dry input passes
-    /// it, because muting a crashed EQ takes the track with it.
+    /// Answer a block the plugin must not be handed, under the failed-slot
+    /// policy: only an effect with a valid dry input passes it, because muting a
+    /// crashed EQ takes the track with it.
     ///
     /// Two shapes have no valid dry input to pass. An instrument, which the
     /// factory's sub-categories name — a synth fed routed audio would otherwise

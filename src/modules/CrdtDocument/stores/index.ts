@@ -3,5 +3,5 @@ export { agentProjectRepairStateStore } from './agentProjectRepairStateStore';
 export type { AgentProjectRepairState } from './agentProjectRepairStateStore';
 export type { ActionHistoryEntry, ActionHistoryState } from './actionHistoryStore';
 export { branchStore, MAIN_BRANCH_ID } from './branchStore';
-export { captureProjectIdentity } from './documentIdentityEpoch';
+export { captureProjectIdentity, subscribeToProjectIdentityChanges } from './documentIdentityEpoch';
 export { captureProjectRootIdentity } from './rootIdentityEpoch';

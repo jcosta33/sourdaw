@@ -226,7 +226,7 @@ type IndependentEvidence = {
     };
 };
 
-// Must match PhaseDelayNs in desktopGrandBoulePhaseChannel.h.
+// Must match PhaseDelayNs in the native phase channel.
 const PHASE_SAMPLE_MIN_ELAPSED_MS = 6000;
 
 function readPhaseSample(stream: Readable | null, deadline: number) {

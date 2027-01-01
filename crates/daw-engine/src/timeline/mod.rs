@@ -8,12 +8,11 @@
 //! collection is created with a fixed capacity, and a command that would push
 //! past that capacity is refused and counted rather than reallocating inside
 //! the callback. Removal hands ownership back over the scheduler's retirement
-//! channel (ADR 0020), so nothing is freed here either.
+//! channel, so nothing is freed here either.
 //!
-//! The submodules split the graph by owner: `automation` holds parameter
-//! addressing and ramps, `clips` clip playback, `strips` strip and bus state,
-//! `graph` graph state and control, `diagnostics` the RT telemetry,
-//! `compensation` plugin delay compensation, and `render` the callback path.
+//! The submodules split the graph by owner: parameter addressing and ramps,
+//! clip playback, strip and bus state, graph state and control, the RT
+//! telemetry, plugin delay compensation, and the callback path.
 
 mod automation;
 mod clips;

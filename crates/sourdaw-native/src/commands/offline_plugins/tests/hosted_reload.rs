@@ -224,6 +224,103 @@ fn exercise_vst3_hosted_reload(engine_owned: bool) {
     assert_eq!(constructed.load(Ordering::SeqCst), 1);
 }
 
+#[test]
+fn vst3_state_command_preserves_state_when_component_refuses() {
+    let fx = InstalledFx::create("vst3-state-refusal");
+    let state = AppState::default();
+    let host = ReloadUi::new();
+    let document = HostedPluginDocument {
+        window_id: "window".into(),
+        document_id: "document".into(),
+    };
+    state
+        .set_hosted_plugin_document(Some(document.clone()))
+        .unwrap();
+
+    let descriptor = format_class_id(&VST3_CLASS_ID);
+    let resolution = fx.load_resolution(Format::Vst3, &descriptor);
+    let mut entry = resolution.entry;
+    entry.scanned_fingerprint = Some(resolution.fingerprint);
+    state
+        .plugin_registry
+        .lock()
+        .unwrap()
+        .insert("refusal-fx".into(), entry);
+    let activated = block_on_test(activate_plugin_with_backend(
+        PluginActivation {
+            plugin_id: PluginId("refusal-fx".into()),
+            instance_id: PluginInstanceId("refusal-instance".into()),
+            scope: Some((&document, None)),
+        },
+        &host,
+        &state,
+        PluginScanPolicy::with_allowed_roots(vec![fx.root.clone()]),
+        |_: &str, _: &Path, _: &str, _: &str| panic!("unchanged fixture must not rescan"),
+        create_hosted_runtime,
+    ))
+    .unwrap();
+    assert_eq!(activated.disposition, PluginActivationDisposition::Loaded);
+
+    let saved = |gain| {
+        daw_plugin_host::vst3_wrapper::encode_state(
+            &sourdaw_harness_fx::state::encode(RecordedState {
+                gain,
+                configured_mode: 0,
+                last_block_mode: MODE_NEVER_SET,
+                declared_min_frames: u32::MAX,
+                smallest_block_frames: u32::MAX,
+            }),
+            &[],
+        )
+    };
+    block_on_test(set_plugin_state_bytes(
+        "refusal-instance".into(),
+        &saved(0.375),
+        document.clone(),
+        &state,
+    ))
+    .unwrap();
+    let before = read_plugin_state_chunk("refusal-instance", &state).unwrap();
+    assert_eq!(
+        decode(&decode_vst3_container(&before).unwrap().0)
+            .unwrap()
+            .gain,
+        0.375
+    );
+
+    let refused = daw_plugin_host::vst3_wrapper::encode_state(b"invalid component state", &[]);
+    let error = block_on_test(set_plugin_state_bytes(
+        "refusal-instance".into(),
+        &refused,
+        document.clone(),
+        &state,
+    ))
+    .unwrap_err();
+    assert!(
+        error.contains("refused the processor state saved in this project"),
+        "{error}"
+    );
+    assert_eq!(
+        read_plugin_state_chunk("refusal-instance", &state).unwrap(),
+        before
+    );
+
+    block_on_test(set_plugin_state_bytes(
+        "refusal-instance".into(),
+        &saved(0.625),
+        document,
+        &state,
+    ))
+    .unwrap();
+    let after = read_plugin_state_chunk("refusal-instance", &state).unwrap();
+    assert_eq!(
+        decode(&decode_vst3_container(&after).unwrap().0)
+            .unwrap()
+            .gain,
+        0.625
+    );
+}
+
 struct ReloadUi {
     ui: DedicatedUiWindowHost,
     bounded_reads: AtomicUsize,

@@ -1,14 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { BUILD_COMMANDS, collectBuildInputs } from '../listening/runner/buildInputs.ts';
 import { HarnessError } from '../listening/runner/harnessError.ts';
 import { profiles } from '../resourceGuardBudgets.ts';
-
-const SKILL_PATH = resolve(import.meta.dirname, '../../.agents/skills/listening-tests/SKILL.md');
 
 const EXPECTED_INPUTS = [
     { name: 'renderer bundle', relative: 'dist/index.html' },
@@ -37,25 +35,6 @@ function writeLaneOutputs(lane: string, skip?: readonly string[]): void {
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, 'fixture');
     }
-}
-
-function extractHostPrerequisitesCommands(markdown: string): string[] {
-    const heading = '## Host prerequisites';
-    const start = markdown.indexOf(heading);
-    if (start === -1) {
-        throw new Error(`Missing heading "${heading}" in ${SKILL_PATH}`);
-    }
-    const afterHeading = markdown.slice(start + heading.length);
-    const nextHeadingIndex = afterHeading.search(/^##\s/m);
-    const section = nextHeadingIndex === -1 ? afterHeading : afterHeading.slice(0, nextHeadingIndex);
-    const match = section.match(/```bash\r?\n([\s\S]*?)```/);
-    if (!match?.[1]) {
-        throw new Error(`Missing bash code block under "${heading}" in ${SKILL_PATH}`);
-    }
-    return match[1]
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0);
 }
 
 describe('listening build inputs', () => {
@@ -116,13 +95,5 @@ describe('listening build inputs', () => {
             expect(entry?.mtime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
             expect(Number.isNaN(Date.parse(entry?.mtime ?? ''))).toBe(false);
         }
-    });
-
-    it('matches the Host prerequisites bash block in listening-tests SKILL.md verbatim', () => {
-        const markdown = readFileSync(SKILL_PATH, 'utf8');
-        const skillCommands = extractHostPrerequisitesCommands(markdown);
-
-        expect(skillCommands).toEqual([...BUILD_COMMANDS]);
-        expect(skillCommands).toContain(BROAD_NATIVE_ADDON_COMMAND);
     });
 });

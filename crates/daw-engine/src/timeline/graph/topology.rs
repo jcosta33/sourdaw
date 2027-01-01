@@ -275,13 +275,15 @@ impl TimelineGraph {
     }
 
     /// Open or close a track's pre-fader solo gate. Independent of the mute for
-    /// the reason given on [`TimelineTrack`].
+    /// the reason given on [`TimelineTrack`]. This is an explicit gate answer,
+    /// so the engine keeps it rather than deriving a new one from raw solo state.
     pub(crate) fn set_track_solo_gate(&mut self, id: usize, gated: bool) {
         let Some(track) = self.track_mut(id) else {
             self.diagnostics.record_unknown_target();
             return;
         };
         track.solo_gated = gated;
+        track.solo_gate_authoritative = true;
     }
 
     pub(crate) fn set_bus_mute(&mut self, id: usize, muted: bool) {
@@ -300,6 +302,7 @@ impl TimelineGraph {
             return;
         };
         bus.solo_gated = gated;
+        bus.solo_gate_authoritative = true;
     }
 
     /// Whether any chain in the graph — on a track or on a bus — already holds

@@ -1,3 +1,5 @@
+import { type ReactNode } from 'react';
+
 import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -8,9 +10,12 @@ import {
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
 import * as crdtUseCases from '#/modules/CrdtDocument/useCases';
+import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 
 import { type ChatMessage } from '../../../models/Chat';
 import { MISSING_EXACT_CHECKPOINT_RECOVERY_REASON } from '../../../models/GetPendingEffectRecoveryPolicy';
+import { aiActionHistoryStore } from '../../../stores/aiActionHistoryStore';
+import { mixAnalysisStore } from '../../../stores/mixAnalysisStore';
 import { digestCommandBatchContent } from '../../../useCases/digestCommandBatchContent';
 import * as retainedReviewProjection from '../../../useCases/selectRetainedSectionRenderManualReviews';
 import { ChatPanel } from '../ChatPanel';
@@ -50,7 +55,6 @@ const retainedPreviewMocks = vi.hoisted(() => ({
     stopChorus: vi.fn(),
 }));
 
-// Mock external dependencies - factories are hoisted, so define mocks inside
 vi.mock('#/infra/store/useStore', () => ({ useStore: useStoreMock }));
 
 vi.mock('#/modules/AiRuntime/stores/chatStore', () => ({
@@ -124,6 +128,9 @@ vi.mock('../../../useCases/recoverAgentRunPendingEffects', () => ({
     recoverAgentRunPendingEffects: vi.fn(),
 }));
 
+// This file's store double answers every store with the chat state, so no change line can be read here.
+vi.mock('../chatPanel/useChatChangeLines', () => ({ useChatChangeLines: () => new Map() }));
+
 vi.mock('#/modules/AiRuntime/useCases/aiPanelActions/toggleChat', () => ({
     toggleChat: vi.fn(),
 }));
@@ -147,7 +154,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     releasePreviewAudioBuffer: retainedPreviewMocks.release,
 }));
 
-// Non-spread so the AudioRendering barrel does not walk unread AudioEngine names.
+// Non-spread so the AudioRendering mock does not walk unread AudioEngine names.
 vi.mock('#/modules/AudioRendering/useCases', () => ({
     exportExactAgentSectionRenderArtifactAsWav: retainedPreviewMocks.exportWav,
     getExactAgentSectionRenderArtifact: retainedPreviewMocks.getExact,
@@ -157,7 +164,7 @@ vi.mock('../../../useCases/settleRetainedSectionRenderManualReview', () => ({
     settleRetainedSectionRenderManualReview: retainedPreviewMocks.settle,
 }));
 
-// The shared comparison's own behaviour is `measuredPreviewAuditionSurfaces.spec.tsx`'s; here, what the card mounts.
+// Here the test asserts what the card mounts, not the audition component's playback behaviour.
 const auditionMock = vi.hoisted(() => vi.fn());
 vi.mock('../MeasuredPreviewAudition', () => ({
     MeasuredPreviewAudition: (props: { confirmationId: string; surface: string }) => {
@@ -181,6 +188,9 @@ vi.mock('../../components/ChatComposer', () => ({
         onExecutionModeChange,
         isGenerating,
         inputValue,
+        llmAvailable,
+        isCheckingLlmAvailability,
+        modelSlot,
     }: {
         executionMode?: string;
         onSend: () => void;
@@ -189,8 +199,16 @@ vi.mock('../../components/ChatComposer', () => ({
         onExecutionModeChange?: (mode: string) => void;
         isGenerating: boolean;
         inputValue: string;
+        llmAvailable: boolean;
+        isCheckingLlmAvailability: boolean;
+        modelSlot?: ReactNode;
     }) => (
-        <div data-testid="chat-composer">
+        <div
+            data-testid="chat-composer"
+            data-llm-available={String(llmAvailable)}
+            data-checking-availability={String(isCheckingLlmAvailability)}
+        >
+            {modelSlot}
             <label>
                 Agent execution mode
                 <select value={executionMode} onChange={(event) => onExecutionModeChange?.(event.target.value)}>
@@ -213,7 +231,6 @@ vi.mock('../../components/ChatComposer', () => ({
     ),
 }));
 
-// Import the mocked modules to access mock functions
 const { useStore } = await import('#/infra/store/useStore');
 const { useStore: useRealStore } =
     await vi.importActual<typeof import('#/infra/store/useStore')>('#/infra/store/useStore');
@@ -368,6 +385,11 @@ function usePendingChatState(
     useStoreMock.mockImplementation(usePendingFixtureStore);
 }
 
+async function chooseFromMoreMenu(item: string): Promise<void> {
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'More chat actions' }), { pointerId: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
 describe('ChatPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -418,7 +440,7 @@ describe('ChatPanel', () => {
 
     it('should render without crashing', () => {
         render(<ChatPanel />);
-        expect(screen.getByText('AI Chat')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Agent' })).toBeInTheDocument();
     });
 
     it('should render with custom style', () => {
@@ -429,24 +451,69 @@ describe('ChatPanel', () => {
 
     it('should render empty state when no messages', () => {
         render(<ChatPanel />);
-        expect(screen.getByText('The kitchen is quiet')).toBeInTheDocument();
-        expect(screen.getByText(/Say something to get the dough rising/)).toBeInTheDocument();
+        expect(
+            screen.getByText('Ask about music production, finding your way around, or your project.')
+        ).toBeInTheDocument();
     });
 
-    it('clears saved creative context after a reload leaves the chat transcript empty', () => {
+    it('clears saved creative context after a reload leaves the chat transcript empty', async () => {
         const storageKey = 'sourdaw-creative-thread-session';
         sessionStorage.setItem(storageKey, 'saved creative context');
         try {
             render(<ChatPanel />);
-            expect(screen.getByText('The kitchen is quiet')).toBeInTheDocument();
-            const clearButton = screen.getByRole('button', { name: 'Clear chat history' });
-            expect(clearButton).toBeEnabled();
-            fireEvent.click(clearButton);
+            expect(
+                screen.getByText('Ask about music production, finding your way around, or your project.')
+            ).toBeInTheDocument();
+            await chooseFromMoreMenu('Clear chat history');
             expect(clearChatMessages).toHaveBeenCalled();
             expect(sessionStorage.getItem(storageKey)).toBeNull();
         } finally {
             sessionStorage.removeItem(storageKey);
         }
+    });
+
+    it('refuses to clear the chat history while a request is generating', async () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({ ...chatState, isGenerating: true });
+        render(<ChatPanel />);
+
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'More chat actions' }), { pointerId: 1 });
+        const clearItem = await screen.findByRole('menuitem', { name: 'Clear chat history' });
+        expect(clearItem).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(clearItem);
+
+        expect(clearChatMessages).not.toHaveBeenCalled();
+    });
+
+    it('shows and hides the action history from the More menu', async () => {
+        render(<ChatPanel />);
+        expect(aiActionHistoryStore.value?.panelOpen).toBe(false);
+
+        await chooseFromMoreMenu('Action history');
+        expect(aiActionHistoryStore.value?.panelOpen).toBe(true);
+
+        await chooseFromMoreMenu('Action history');
+        expect(aiActionHistoryStore.value?.panelOpen).toBe(false);
+    });
+
+    it('shows and hides the mix analysis from the More menu', async () => {
+        render(<ChatPanel />);
+        expect(mixAnalysisStore.value?.panelOpen).toBe(false);
+
+        await chooseFromMoreMenu('Mix analysis');
+        expect(mixAnalysisStore.value?.panelOpen).toBe(true);
+
+        await chooseFromMoreMenu('Mix analysis');
+        expect(mixAnalysisStore.value?.panelOpen).toBe(false);
+    });
+
+    it('asks the shell to show the Agent tab from the More menu', async () => {
+        const emit = vi.fn(async () => undefined);
+        setWorkspaceEventBus({ emit, on: vi.fn(() => () => undefined) });
+        render(<ChatPanel />);
+
+        await chooseFromMoreMenu('Open the Agent tab');
+
+        expect(emit).toHaveBeenCalledExactlyOnceWith('bottomDock.showAgent', undefined);
     });
 
     it('should render close chat button', () => {
@@ -457,27 +524,30 @@ describe('ChatPanel', () => {
         expect(toggleChat).toHaveBeenCalled();
     });
 
-    it('should show LLM unavailable warning when not available', () => {
+    it('tells the composer the AI is unavailable when no model is ready', () => {
         capabilityStore.set({ phase: 'error', message: 'adapter unavailable' });
         (isLlmAvailable as ReturnType<typeof vi.fn>).mockReturnValue(false);
 
         render(<ChatPanel />);
-        expect(screen.getByText('AI Not Available')).toBeInTheDocument();
+        const composer = screen.getByTestId('chat-composer');
+        expect(composer).toHaveAttribute('data-llm-available', 'false');
+        expect(composer).toHaveAttribute('data-checking-availability', 'false');
     });
 
     it('re-renders from capability checking to available when BrowserAi detection completes', () => {
         capabilityStore.set({ phase: 'detecting' });
         (isLlmAvailable as ReturnType<typeof vi.fn>).mockImplementation(isWebGpuAvailable);
         render(<ChatPanel />);
-        expect(screen.getByText('Checking AI availability')).toBeInTheDocument();
+        const composer = screen.getByTestId('chat-composer');
+        expect(composer).toHaveAttribute('data-checking-availability', 'true');
         expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
 
         act(() => {
             capabilityStore.set({ phase: 'done', report: capabilityReport });
         });
 
-        expect(screen.queryByText('Checking AI availability')).not.toBeInTheDocument();
-        expect(screen.queryByText('AI Not Available')).not.toBeInTheDocument();
+        expect(composer).toHaveAttribute('data-checking-availability', 'false');
+        expect(composer).toHaveAttribute('data-llm-available', 'true');
         expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     });
 
@@ -836,11 +906,59 @@ describe('ChatPanel', () => {
         });
     });
 
-    it('shows the shell-supplied route badge in its header while AI is available', () => {
-        render(<ChatPanel routeBadge={<span role="status">Answering with Browser · Pro</span>} />);
+    it('hands the shell-supplied model slot to the composer', () => {
+        render(<ChatPanel modelSlot={<span role="status">Answering with Browser · Pro</span>} />);
 
-        expect(screen.getByRole('status')).toHaveTextContent('Answering with Browser · Pro');
-        expect(screen.queryByText('AI Not Available')).not.toBeInTheDocument();
+        const composer = screen.getByTestId('chat-composer');
+        expect(composer).toHaveAttribute('data-llm-available', 'true');
+        expect(within(composer).getByRole('status')).toHaveTextContent('Answering with Browser · Pro');
+    });
+
+    it('marks a failed answer in words', () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            ...chatState,
+            messages: [
+                {
+                    id: 'failed-answer',
+                    role: 'assistant',
+                    content: 'The provider did not reply.',
+                    timestamp: 1,
+                    error: 'The provider did not reply.',
+                },
+            ],
+        });
+
+        render(<ChatPanel />);
+
+        expect(screen.getByText('The provider did not reply.')).toBeInTheDocument();
+        expect(screen.getByText('Failed')).toBeInTheDocument();
+    });
+
+    it('divides a first request from an answer that precedes it', () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            ...chatState,
+            messages: [
+                { id: 'opening-answer', role: 'assistant', content: 'Ready when you are.', timestamp: 1 },
+                { id: 'first-request', role: 'user', content: 'Warm up the drums.', timestamp: 2 },
+            ],
+        });
+
+        render(<ChatPanel />);
+
+        const request = screen.getByText('You').parentElement;
+        expect(request?.previousElementSibling).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('draws no divider above a request that opens the thread', () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            ...chatState,
+            messages: [{ id: 'first-request', role: 'user', content: 'Warm up the drums.', timestamp: 1 }],
+        });
+
+        render(<ChatPanel />);
+
+        const request = screen.getByText('You').parentElement;
+        expect(request?.previousElementSibling).toBeNull();
     });
 
     it('offers Skip batch and Stop run on a vibe batch card, skipping that card on activation', () => {
@@ -1173,6 +1291,7 @@ describe('ChatPanel', () => {
         expect(screen.getByText('The mix peaks at -1.2 dBFS.')).toBeInTheDocument();
         expect(screen.getByText('Assistant')).toBeInTheDocument();
         expect(screen.queryByText('Action')).not.toBeInTheDocument();
+        expect(screen.queryByText('Failed')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Confirm pending actions' })).not.toBeInTheDocument();
         const toggle = screen.getByRole('button', { name: /Evidence/ });
         expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -1631,7 +1750,9 @@ describe('ChatPanel', () => {
 
         render(<ChatPanel />);
 
-        expect(screen.queryByText('The kitchen is quiet')).not.toBeInTheDocument();
+        expect(
+            screen.queryByText('Ask about music production, finding your way around, or your project.')
+        ).not.toBeInTheDocument();
         expect(screen.getByRole('list', { name: 'Pending effects for batch batch-evicted' })).toHaveTextContent(
             'loadExternalPlugin: The native plugin host needs a graph rebuild.'
         );
@@ -1675,7 +1796,9 @@ describe('ChatPanel', () => {
 
         render(<ChatPanel />);
 
-        expect(screen.queryByText('The kitchen is quiet')).not.toBeInTheDocument();
+        expect(
+            screen.queryByText('Ask about music production, finding your way around, or your project.')
+        ).not.toBeInTheDocument();
         expect(screen.getByText('Prepared stem import requires manual repair')).toBeInTheDocument();
         expect(screen.getByText('Retained media: buffer-evicted-stems')).toBeInTheDocument();
         expect(screen.getByText(/retained command proof is invalid/i)).toBeInTheDocument();
@@ -1933,7 +2056,8 @@ describe('ChatPanel', () => {
 
     it('should have correct accessibility attributes', () => {
         render(<ChatPanel />);
-        const panel = screen.getByText('AI Chat').closest('[class*="flex-col"]');
-        expect(panel).toBeInTheDocument();
+        const panel = screen.getByRole('complementary', { name: 'Agent' });
+        expect(within(panel).getByRole('heading', { name: 'Agent' })).toBeInTheDocument();
+        expect(within(panel).getByRole('log')).toBeInTheDocument();
     });
 });

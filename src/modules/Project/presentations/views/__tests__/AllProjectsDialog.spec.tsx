@@ -51,6 +51,7 @@ const readableEntry = (
 describe('AllProjectsDialog', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.unstubAllGlobals();
         mocks.projectState = {
             initialized: true,
             createdAt: 1_700_000_000_000,
@@ -77,8 +78,74 @@ describe('AllProjectsDialog', () => {
         expect(screen.getByRole('button', { name: /Older Song/ })).toBeInTheDocument();
         expect(screen.getByText('Unreadable')).toBeInTheDocument();
         expect(screen.getByText('999')).toBeInTheDocument();
-        expect(screen.getByText('This stored project could not be read.')).toBeInTheDocument();
+        expect(screen.getByText('999').closest('li')?.textContent).toBe('999Unreadable');
         expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Open Song/ })).toHaveAttribute('aria-current', 'true');
+        expect(screen.getByRole('button', { name: /Older Song/ })).not.toHaveAttribute('aria-current');
+    });
+
+    it('writes a project name in the resting tone, in full when pointed at, focused or open', async () => {
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(0, {
+                name: 'Open Song',
+                projectId: '11111111-1111-4111-8111-111111111111',
+            }),
+            readableEntry(1, { name: 'Older Song' }),
+        ]);
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+
+        const resting = await screen.findByText('Older Song');
+        expect(screen.getByRole('button', { name: /Older Song/ })).toHaveClass('group');
+        expect(resting).toHaveClass(
+            'group-enabled:text-text-name',
+            'group-enabled:group-hover:text-foreground',
+            'group-focus-visible:text-foreground'
+        );
+        expect(resting).not.toHaveClass('text-foreground');
+        expect(resting).not.toHaveClass('text-text-primary');
+        expect(screen.getByText('Open Song')).not.toHaveClass('group-enabled:text-text-name');
+    });
+
+    it('lets a long project name wrap instead of cutting it off', async () => {
+        const name = 'Northern_Lights_suite_second_movement_rough_mix_take_07';
+        const label = 'unreadable_backup_from_the_old_studio_machine_before_the_move';
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(0, { name }),
+            { status: 'unreadable', key: 'sourdaw:project:999', label },
+        ]);
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+
+        // Nothing is laid out here, so the classes that decide wrapping are what can be read.
+        expect(await screen.findByText(name)).toHaveClass('min-w-0', 'break-words');
+        expect(screen.getByText(name)).not.toHaveClass('truncate');
+        expect(screen.getByText(label)).toHaveClass('min-w-0', 'break-words');
+        expect(screen.getByText(label)).not.toHaveClass('truncate');
+    });
+
+    it.each([
+        ['the browser', false, 'Stored in this browser.'],
+        ['the desktop app', true, 'Stored on this computer.'],
+    ])('says where the projects are stored in %s', async (_host, isDesktop, words) => {
+        if (isDesktop) {
+            vi.stubGlobal('sourdaw', {});
+        }
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+
+        expect(screen.getByRole('dialog', { name: 'All Projects' })).toHaveAccessibleDescription(words);
+        expect(await screen.findByText('No stored projects found.')).toBeInTheDocument();
+    });
+
+    it('closes from the Close key', async () => {
+        const onClose = vi.fn();
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+        expect(await screen.findByText('No stored projects found.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it('shows an error alert and retries loading when storage fails', async () => {
@@ -168,12 +235,33 @@ describe('AllProjectsDialog', () => {
         fireEvent.click(row);
 
         expect(openStoredProject).toHaveBeenCalledTimes(1);
-        expect(row).toBeDisabled();
+        expect(row).toHaveAttribute('aria-disabled', 'true');
         fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
         expect(onClose).not.toHaveBeenCalled();
 
         deferred.resolve('committed');
         await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('keeps the last-edited time of a waiting row in its own colour while another project opens', async () => {
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(1, { name: 'Slow Song' }),
+            readableEntry(2, { name: 'Other Song' }),
+        ]);
+        vi.mocked(openStoredProject).mockReturnValue(new Promise<never>(() => undefined));
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+        const opening = await screen.findByRole('button', { name: /Slow Song/ });
+        const waiting = screen.getByRole('button', { name: /Other Song/ });
+        const timeOf = (row: HTMLElement): Element | null => row.querySelector('.whitespace-nowrap');
+        expect(timeOf(waiting)).not.toHaveClass('text-text-tertiary!');
+
+        fireEvent.click(opening);
+
+        expect(waiting).toBeDisabled();
+        expect(timeOf(waiting)).toHaveClass('text-text-tertiary!', 'forced-colors:text-[CanvasText]!');
+        expect(timeOf(opening)).not.toHaveClass('text-text-tertiary!');
+        expect(waiting).not.toHaveClass('text-text-tertiary!');
     });
 
     it('re-enables rows after failed or cancelled opens', async () => {
@@ -185,13 +273,39 @@ describe('AllProjectsDialog', () => {
         const row = await screen.findByRole('button', { name: /Retry Song/ });
 
         fireEvent.click(row);
-        await waitFor(() => expect(row).not.toBeDisabled());
+        await waitFor(() => expect(row).toHaveAttribute('aria-disabled', 'false'));
 
         fireEvent.click(row);
         await waitFor(() =>
             expect(notifyUser).toHaveBeenCalledWith('Could not open "Retry Song" — see logs for details.', 'error')
         );
+        expect(openStoredProject).toHaveBeenCalledTimes(2);
+        expect(row).toHaveAttribute('aria-disabled', 'false');
         expect(row).not.toBeDisabled();
+    });
+
+    it.each(['cancelled', 'failed'] as const)('keeps focus on the row when the open is %s', async (outcome) => {
+        const opening = Promise.withResolvers<typeof outcome>();
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(1, { name: 'Focus Song' }),
+            readableEntry(2, { name: 'Other Song' }),
+        ]);
+        vi.mocked(openStoredProject).mockReturnValue(opening.promise);
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+        const row = await screen.findByRole('button', { name: /Focus Song/ });
+        const otherRow = screen.getByRole('button', { name: /Other Song/ });
+        row.focus();
+        fireEvent.click(row);
+
+        // A browser drops the focus of a button that becomes `disabled`; this environment does not.
+        expect(row).not.toBeDisabled();
+        expect(row).toHaveAttribute('aria-disabled', 'true');
+        expect(otherRow).toBeDisabled();
+
+        opening.resolve(outcome);
+        await waitFor(() => expect(row).toHaveAttribute('aria-disabled', 'false'));
+        expect(row).toHaveFocus();
     });
 
     it('ignores stale settlement from an earlier open session after close and reopen', async () => {
@@ -213,14 +327,15 @@ describe('AllProjectsDialog', () => {
         const secondRow = await screen.findByRole('button', { name: /Second Song/ });
         fireEvent.click(secondRow);
         expect(openStoredProject).toHaveBeenCalledTimes(2);
-        expect(secondRow).toBeDisabled();
+        expect(secondRow).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: /First Song/ })).toBeDisabled();
 
         firstOpen.resolve('committed');
         await Promise.resolve();
         await Promise.resolve();
 
         expect(onClose).not.toHaveBeenCalled();
-        expect(secondRow).toBeDisabled();
+        expect(secondRow).toHaveAttribute('aria-disabled', 'true');
 
         secondOpen.resolve('committed');
         await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -240,6 +355,7 @@ describe('AllProjectsDialog', () => {
             expect(notifyUser).toHaveBeenCalledWith('Could not open "Throwing Song" — see logs for details.', 'error')
         );
         expect(onClose).not.toHaveBeenCalled();
+        expect(row).toHaveAttribute('aria-disabled', 'false');
         expect(row).not.toBeDisabled();
     });
 });

@@ -81,7 +81,7 @@
             {
                 "path": "package.json",
                 "projection": "package-json-packaging",
-                "sha256": "e47fc87b2bac781d5a7deee8d263e05f3fd851f1fb9dfa9c64f8afac9b79080f"
+                "sha256": "6827c8e7ce0d7ef8981d27d5d2abef5c47d1ae60702f01d375eb78e1d904ea89"
             },
             {
                 "path": "rust-toolchain.toml",
@@ -8739,17 +8739,6 @@
                     "Apache-2.0"
                 ]
             }
-        },
-        "npm:ws@8.23.4": {
-            "source": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
-            "revision": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==",
-            "files": [
-                {
-                    "archivePath": "release/dependency-license-proofs/ws-8.23.4.tgz",
-                    "sourcePath": "LICENSE",
-                    "sha256": "2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef"
-                }
-            ]
         },
         "cargo:objc2-metal@0.3.2": {
             "source": "https://crates.io/api/v1/crates/objc2-metal/0.3.2/download",

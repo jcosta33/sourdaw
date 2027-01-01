@@ -4,30 +4,25 @@
  * Converts English lyrics to CMU ARPAbet phoneme sequences, then to
  * DiffSinger phoneme token IDs.
  *
- * Implementation
- * ──────────────
- *  1. Exception dictionary  ~1 200 entries: function words, irregular
- *     pronunciations, and words the G2P engine cannot derive correctly.
- *  2. G2P rule engine       Context-sensitive ordered rewrite rules covering
- *     all major English spelling patterns. Handles arbitrary out-of-vocabulary
- *     words including proper nouns, slang, and invented lyrics with ~85 %
- *     phoneme accuracy on English running text.
- *  3. phonemize()           Splits lyrics → exception dict → G2P engine
- *                           → DiffSinger phoneme-ID sequence.
+ * 1. Exception dictionary of function words, irregular pronunciations, and
+ *    words the G2P engine cannot derive correctly.
+ * 2. G2P rule engine with context-sensitive ordered rewrite rules covering
+ *    English spelling patterns, including out-of-vocabulary words and invented
+ *    lyrics.
+ * 3. phonemize() splits lyrics → exception dict → G2P engine → DiffSinger
+ *    phoneme-ID sequence.
  *
  * Phoneme conventions: CMU ARPAbet without stress digits (AA, AE, AH …).
  * SP / AP silence tokens are inserted by phonemize(); the dict and rule
  * engine never emit them.
  *
- * Spec requirement §15. All exports are API-stable.
+ * All exports are API-stable.
  */
 
-// ── Exception dictionary ──────────────────────────────────────────────────────
-// Covers: function words (100 %), common irregular verbs + forms, high-frequency
-// content words, and any word whose pronunciation the G2P engine cannot derive
-// from spelling alone (silent letters, ough/augh, o→AH shifts, etc.).
+// Covers function words, common irregular verbs and forms, high-frequency content
+// words, and words whose pronunciation the G2P engine cannot derive from spelling
+// alone (silent letters, ough/augh, o→AH shifts, etc.).
 const EXCEPTION_DICT: Record<string, string[]> = {
-    // ── Articles / determiners ────────────────────────────────────────────────
     a: ['AH'],
     an: ['AE', 'N'],
     the: ['DH', 'AH'],
@@ -57,7 +52,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     either: ['IY', 'DH', 'ER'],
     neither: ['N', 'IY', 'DH', 'ER'],
 
-    // ── Personal pronouns ────────────────────────────────────────────────────
     i: ['AY'],
     you: ['Y', 'UW'],
     he: ['HH', 'IY'],
@@ -108,7 +102,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     everywhere: ['EH', 'V', 'R', 'IY', 'W', 'EH', 'R'],
     nowhere: ['N', 'OW', 'W', 'EH', 'R'],
 
-    // ── Prepositions ─────────────────────────────────────────────────────────
     in: ['IH', 'N'],
     on: ['AO', 'N'],
     at: ['AE', 'T'],
@@ -156,7 +149,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     throughout: ['TH', 'R', 'UW', 'AW', 'T'],
     of: ['AH', 'V'],
 
-    // ── Conjunctions ─────────────────────────────────────────────────────────
     and: ['AE', 'N', 'D'],
     but: ['B', 'AH', 'T'],
     or: ['AO', 'R'],
@@ -180,7 +172,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     whenever: ['W', 'EH', 'N', 'EH', 'V', 'ER'],
     wherever: ['W', 'EH', 'R', 'EH', 'V', 'ER'],
 
-    // ── Auxiliary verbs ───────────────────────────────────────────────────────
     be: ['B', 'IY'],
     am: ['AE', 'M'],
     is: ['IH', 'Z'],
@@ -208,7 +199,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     could: ['K', 'UH', 'D'],
     must: ['M', 'AH', 'S', 'T'],
 
-    // ── Contractions ─────────────────────────────────────────────────────────
     // (apostrophe stripped by tokenizer)
     im: ['AY', 'M'],
     ive: ['AY', 'V'],
@@ -253,7 +243,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     outta: ['AW', 'T', 'AH'],
     lotta: ['L', 'AA', 'T', 'AH'],
 
-    // ── Common adverbs ────────────────────────────────────────────────────────
     very: ['V', 'EH', 'R', 'IY'],
     really: ['R', 'IY', 'AH', 'L', 'IY'],
     just: ['JH', 'AH', 'S', 'T'],
@@ -294,7 +283,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     rather: ['R', 'AE', 'DH', 'ER'],
     pretty: ['P', 'R', 'IH', 'T', 'IY'],
 
-    // ── Irregular verbs: base form ────────────────────────────────────────────
     go: ['G', 'OW'],
     get: ['G', 'EH', 'T'],
     come: ['K', 'AH', 'M'],
@@ -401,7 +389,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     place: ['P', 'L', 'EY', 'S'],
     raise: ['R', 'EY', 'Z'],
 
-    // ── Irregular verbs: past tense ───────────────────────────────────────────
     went: ['W', 'EH', 'N', 'T'],
     got: ['G', 'AA', 'T'],
     came: ['K', 'EY', 'M'],
@@ -470,7 +457,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     loved: ['L', 'AH', 'V', 'D'],
     lived: ['L', 'IH', 'V', 'D'],
 
-    // ── Past participles (where different from past tense) ────────────────────
     gone: ['G', 'AO', 'N'],
     given: ['G', 'IH', 'V', 'AH', 'N'],
     taken: ['T', 'EY', 'K', 'AH', 'N'],
@@ -502,7 +488,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     woken: ['W', 'OW', 'K', 'AH', 'N'],
     been2: ['B', 'IH', 'N'],
 
-    // ── Common nouns (song-lyrics vocabulary) ─────────────────────────────────
     heart: ['HH', 'AA', 'R', 'T'],
     soul: ['S', 'OW', 'L'],
     life: ['L', 'AY', 'F'],
@@ -595,7 +580,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     eighteen: ['EY', 'T', 'IY', 'N'],
     straight: ['S', 'T', 'R', 'EY', 'T'],
 
-    // ── Numbers / ordinals ────────────────────────────────────────────────────
     one: ['W', 'AH', 'N'],
     two: ['T', 'UW'],
     three: ['TH', 'R', 'IY'],
@@ -628,7 +612,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     fifth: ['F', 'IH', 'F', 'TH'],
     last: ['L', 'AE', 'S', 'T'],
 
-    // ── Common adjectives ─────────────────────────────────────────────────────
     good: ['G', 'UH', 'D'],
     bad: ['B', 'AE', 'D'],
     big: ['B', 'IH', 'G'],
@@ -679,8 +662,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     afraid: ['AH', 'F', 'R', 'EY', 'D'],
     alive: ['AH', 'L', 'AY', 'V'],
 
-    // ── Words with silent letters ─────────────────────────────────────────────
-    // kn-
     knife: ['N', 'AY', 'F'],
     knee: ['N', 'IY'],
     knight: ['N', 'AY', 'T'],
@@ -689,12 +670,10 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     kneel: ['N', 'IY', 'L'],
     knob: ['N', 'AA', 'B'],
     knowledge: ['N', 'AA', 'L', 'IH', 'JH'],
-    // wr-
     wrap: ['R', 'AE', 'P'],
     wrist: ['R', 'IH', 'S', 'T'],
     wreck: ['R', 'EH', 'K'],
     wring: ['R', 'IH', 'NG'],
-    // -mb (final)
     lamb: ['L', 'AE', 'M'],
     bomb: ['B', 'AA', 'M'],
     thumb: ['TH', 'AH', 'M'],
@@ -705,15 +684,12 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     dumb: ['D', 'AH', 'M'],
     tomb: ['T', 'UW', 'M'],
     womb: ['W', 'UW', 'M'],
-    // -bt
     debt: ['D', 'EH', 'T'],
     doubt: ['D', 'AW', 'T'],
     subtle: ['S', 'AH', 'T', 'AH', 'L'],
-    // -gh- (silent)
     daughter: ['D', 'AO', 'T', 'ER'],
     slaughter: ['S', 'L', 'AO', 'T', 'ER'],
     naughty: ['N', 'AO', 'T', 'IY'],
-    // -lk, -lf, -lm (l silent before certain consonants)
     folk: ['F', 'OW', 'K'],
     yolk: ['Y', 'OW', 'K'],
     calm: ['K', 'AA', 'M'],
@@ -721,25 +697,17 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     psalm: ['S', 'AA', 'M'],
     half: ['HH', 'AE', 'F'],
     calf: ['K', 'AE', 'F'],
-    // h silent
     honest: ['AA', 'N', 'AH', 'S', 'T'],
     honor: ['AA', 'N', 'ER'],
     heir: ['EH', 'R'],
-    // island
     island: ['AY', 'L', 'AH', 'N', 'D'],
     aisle: ['AY', 'L'],
-    // iron
     iron: ['AY', 'ER', 'N'],
-    // sword
     sword: ['S', 'AO', 'R', 'D'],
-    // answer
     answer: ['AE', 'N', 'S', 'ER'],
-    // colonel
     colonel: ['K', 'ER', 'N', 'AH', 'L'],
-    // yacht
     yacht: ['Y', 'AE', 'T'],
 
-    // ── -ough / -augh words ───────────────────────────────────────────────────
     rough: ['R', 'AH', 'F'],
     tough: ['T', 'AH', 'F'],
     laugh: ['L', 'AE', 'F'],
@@ -749,7 +717,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     dough: ['D', 'OW'],
     thorough: ['TH', 'ER', 'OW'],
 
-    // ── o → AH (love-class) ───────────────────────────────────────────────────
     shove: ['SH', 'AH', 'V'],
     glove: ['G', 'L', 'AH', 'V'],
     dove: ['D', 'AH', 'V'],
@@ -776,7 +743,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     son: ['S', 'AH', 'N'],
     none: ['N', 'AH', 'N'],
 
-    // ── Irregular vowel digraphs ──────────────────────────────────────────────
     says: ['S', 'EH', 'Z'],
     bread: ['B', 'R', 'EH', 'D'],
     dead: ['D', 'EH', 'D'],
@@ -806,10 +772,8 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     tear: ['T', 'EH', 'R'], // to rip; T IH R = drop of water
     pear: ['P', 'EH', 'R'],
     swear: ['S', 'W', 'EH', 'R'],
-    // -oo irregulars
     flood: ['F', 'L', 'AH', 'D'],
     poor: ['P', 'UH', 'R'],
-    // -ow as OW
     blow: ['B', 'L', 'OW'],
     flow: ['F', 'L', 'OW'],
     glow: ['G', 'L', 'OW'],
@@ -821,11 +785,9 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     window: ['W', 'IH', 'N', 'D', 'OW'],
     elbow: ['EH', 'L', 'B', 'OW'],
     rainbow: ['R', 'EY', 'N', 'B', 'OW'],
-    // -ou as other
     pour: ['P', 'AO', 'R'],
     tour: ['T', 'UH', 'R'],
     group: ['G', 'R', 'UW', 'P'],
-    // -ei
     vein: ['V', 'EY', 'N'],
     rein: ['R', 'EY', 'N'],
     veil: ['V', 'EY', 'L'],
@@ -833,7 +795,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     receive: ['R', 'IH', 'S', 'IY', 'V'],
     believe: ['B', 'IH', 'L', 'IY', 'V'],
     achieve: ['AH', 'CH', 'IY', 'V'],
-    // -ch as K (Greek-origin)
     choir: ['K', 'W', 'AY', 'ER'],
     chord: ['K', 'AO', 'R', 'D'],
     chrome: ['K', 'R', 'OW', 'M'],
@@ -841,14 +802,11 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     character: ['K', 'EH', 'R', 'AH', 'K', 'T', 'ER'],
     chemistry: ['K', 'EH', 'M', 'IH', 'S', 'T', 'R', 'IY'],
     echo: ['EH', 'K', 'OW'],
-    // -ch as SH (French-origin)
     machine: ['M', 'AH', 'SH', 'IY', 'N'],
     chef: ['SH', 'EH', 'F'],
-    // -sch as SK
     school: ['S', 'K', 'UW', 'L'],
     schedule: ['S', 'K', 'EH', 'JH', 'UW', 'L'],
 
-    // ── Song interjections / filler syllables ─────────────────────────────────
     la: ['L', 'AH'],
     oh: ['OW'],
     ah: ['AA'],
@@ -866,7 +824,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     da: ['D', 'AH'],
     ba: ['B', 'AH'],
 
-    // ── Common phrases / compounds ────────────────────────────────────────────
     tonight: ['T', 'AH', 'N', 'AY', 'T'],
     today: ['T', 'AH', 'D', 'EY'],
     tomorrow: ['T', 'AH', 'M', 'AO', 'R', 'OW'],
@@ -881,7 +838,6 @@ const EXCEPTION_DICT: Record<string, string[]> = {
     sorry: ['S', 'AO', 'R', 'IY'],
 };
 
-// ── G2P rule engine ───────────────────────────────────────────────────────────
 // Context-sensitive ordered rewrite rules. At each position the first matching
 // rule wins. Rules with longer `m` strings and/or context constraints are placed
 // before shorter/unconditional ones (most-specific-first ordering).
@@ -894,20 +850,16 @@ type G2pRule = {
 };
 
 const G2P_RULES: readonly G2pRule[] = [
-    // ── Trigraphs ─────────────────────────────────────────────────────────────
     { m: 'tch', o: ['CH'] }, // catch, watch, stretch
     { m: 'dge', o: ['JH'] }, // edge, bridge, judge
 
-    // ── Word-initial silent pairs ─────────────────────────────────────────────
     { m: 'kn', o: ['N'], p: /^$/ }, // knife, know, knee, knight
     { m: 'wr', o: ['R'], p: /^$/ }, // write, wrong, wrap, wrist
     { m: 'gn', o: ['N'], p: /^$/ }, // gnat, gnu
 
-    // ── Word-final silent consonant clusters ──────────────────────────────────
     { m: 'mb', o: ['M'], s: /^$/ }, // lamb, bomb, thumb, climb
     { m: 'mn', o: ['M'], s: /^$/ }, // damn, hymn, column
 
-    // ── Consonant digraphs ────────────────────────────────────────────────────
     { m: 'ck', o: ['K'] }, // back, clock, duck
     { m: 'sh', o: ['SH'] }, // she, push, fish
     { m: 'ch', o: ['CH'] }, // church, each (exceptions in dict)
@@ -922,7 +874,6 @@ const G2P_RULES: readonly G2pRule[] = [
     { m: 'gh', o: [] }, // night, light, thought (silent)
     { m: 'dg', o: ['JH'], s: /^[eiy]/ }, // edge, badge, fridge
 
-    // ── Context-sensitive consonants ──────────────────────────────────────────
     { m: 'c', o: ['S'], s: /^[eiy]/ }, // cell, city, cycle
     { m: 'c', o: ['K'] }, // cat, cup, class
     { m: 'g', o: ['JH'], s: /^[ei]/ }, // gem, age, gentle
@@ -930,7 +881,6 @@ const G2P_RULES: readonly G2pRule[] = [
     { m: 'x', o: ['G', 'Z'], p: /[aeiou]$/, s: /^[aeiou]/ }, // exact, exam
     { m: 'x', o: ['K', 'S'] }, // fox, next, flex
 
-    // ── Vowel digraphs ────────────────────────────────────────────────────────
     { m: 'ai', o: ['EY'] }, // rain, wait, paid
     { m: 'ay', o: ['EY'] }, // day, say, play
     { m: 'au', o: ['AO'] }, // cause, haul, fault
@@ -952,30 +902,26 @@ const G2P_RULES: readonly G2pRule[] = [
     { m: 'oy', o: ['OY'] }, // boy, joy, toy
     { m: 'ue', o: ['UW'] }, // blue, true, due
 
-    // ── Magic-e: preceding vowel + consonant(s) + silent-e at end ─────────────
-    // Match fires on the stressed vowel; look-ahead sees C+e at word boundary.
+    // Magic-e: the match fires on the stressed vowel; look-ahead sees C+e at the
+    // word boundary.
     { m: 'a', o: ['EY'], s: /^[^aeiou]+e$/ }, // make, late, came, name
     { m: 'i', o: ['AY'], s: /^[^aeiou]+e$/ }, // like, time, write, side
     { m: 'o', o: ['OW'], s: /^[^aeiou]+e$/ }, // home, note, hope, stone
     { m: 'u', o: ['UW'], s: /^[^aeiou]+e$/ }, // rule, flute, tune
 
-    // ── Silent final -e ───────────────────────────────────────────────────────
     { m: 'e', o: [], s: /^$/ }, // consumed but silent at word end
 
-    // ── Y: position-sensitive ─────────────────────────────────────────────────
     { m: 'y', o: ['Y'], p: /^$/, s: /^[aeiou]/ }, // yes, yet (initial, before vowel)
     { m: 'y', o: ['Y'], p: /^$/ }, // year, young (initial, before C)
     { m: 'y', o: ['IY'], s: /^$/ }, // happy, city, story (final)
     { m: 'y', o: ['IH'] }, // gym, system (default)
 
-    // ── Default single vowels ─────────────────────────────────────────────────
     { m: 'a', o: ['AE'] }, // cat, man, hat
     { m: 'e', o: ['EH'] }, // bed, set, men
     { m: 'i', o: ['IH'] }, // bit, sit, him
     { m: 'o', o: ['AA'] }, // hot, top, stop (GenAm "cot" vowel)
     { m: 'u', o: ['AH'] }, // but, cut, run
 
-    // ── Default single consonants ─────────────────────────────────────────────
     { m: 'b', o: ['B'] },
     { m: 'd', o: ['D'] },
     { m: 'f', o: ['F'] },
@@ -995,7 +941,6 @@ const G2P_RULES: readonly G2pRule[] = [
     { m: 'z', o: ['Z'] },
 ];
 
-// Apply G2P rules to a single lowercase word, returning an ARPAbet sequence.
 function applyG2p(word: string): string[] {
     const phonemes: string[] = [];
     let pos = 0;
@@ -1030,8 +975,6 @@ function applyG2p(word: string): string[] {
     return phonemes;
 }
 
-// ── Types ─────────────────────────────────────────────────────────────────────
-
 type PhonemizeInput = {
     lyrics: string;
     /** Voicebank phoneme → token ID mapping */
@@ -1058,7 +1001,6 @@ type PhonemizeOutput = {
     wordIsSp: boolean[];
 };
 
-// Resolve phonemes for one word: exception dict → G2P rule engine.
 function getPhonemes(word: string): string[] {
     const lower = word.toLowerCase();
     const entry = EXCEPTION_DICT[lower];
@@ -1068,14 +1010,12 @@ function getPhonemes(word: string): string[] {
     return applyG2p(lower);
 }
 
-// ── Public API ────────────────────────────────────────────────────────────────
-
 /**
  * Convert lyrics to DiffSinger-compatible phoneme token IDs.
  *
  * Inserts SP (silence) tokens at word boundaries and at the start/end of the
- * sequence. Token IDs come from the voicebank's phonemes.txt mapping; any
- * phoneme not in the map falls back to silenceId.
+ * sequence. Token IDs come from the voicebank's phoneme mapping; any phoneme not
+ * in the map falls back to silenceId.
  */
 export function phonemize({
     lyrics,
@@ -1096,7 +1036,6 @@ export function phonemize({
     const wordDiv: number[] = [];
     const wordIsSp: boolean[] = [];
 
-    // Leading SP
     allPhonemes.push('SP');
     wordDiv.push(1);
     wordIsSp.push(true);
@@ -1107,7 +1046,6 @@ export function phonemize({
         wordIsSp.push(false);
         allPhonemes.push(...wordPhones);
 
-        // Inter-word SP (not after the last word)
         if (idx < words.length - 1) {
             allPhonemes.push('SP');
             wordDiv.push(1);
@@ -1115,7 +1053,6 @@ export function phonemize({
         }
     }
 
-    // Trailing SP
     allPhonemes.push('SP');
     wordDiv.push(1);
     wordIsSp.push(true);
@@ -1129,7 +1066,7 @@ export function phonemize({
 }
 
 /**
- * Parse a DiffSinger phonemes.txt file into a phoneme → token ID map.
+ * Parse DiffSinger phoneme-map text into a phoneme → token ID map.
  * Format: one phoneme per line; index = line number.
  */
 export function parsePhonemesTxt(content: string): Record<string, number> {

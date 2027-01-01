@@ -2,8 +2,6 @@
 
 use super::*;
 
-// ── Identity ────────────────────────────────────────────────────────────
-
 /// The scan publishes this spelling and a project stores it, so parsing and
 /// formatting must be inverses or a saved plugin never loads again.
 #[test]
@@ -33,10 +31,10 @@ fn a_malformed_class_id_is_refused_rather_than_padded() {
     assert!(parse_class_id("zz22334455667788AABBCCDDEEFF0011").is_err());
 }
 
-/// A bundle's `moduleinfo.json` is an unsigned side-car file, so a class id read
-/// out of one may name a class the binary beside it does not implement — or one
-/// that belongs to somebody else's plugin. The factory is the only authority,
-/// and it is asked before anything is instantiated.
+/// A bundle's class-description metadata is an unsigned side-car, so a class id
+/// read out of it may name a class the binary beside it does not implement — or
+/// one that belongs to somebody else's plugin. The factory is the only
+/// authority, and it is asked before anything is instantiated.
 #[test]
 fn a_class_the_bundles_own_factory_does_not_list_is_not_declared() {
     let state = FakeState::new();

@@ -76,7 +76,9 @@ function createCapturedDeviceReplayContract(
 function createOwnerEntryReplayContract(
     actionType:
         | 'addGainEnvelopePoint'
+        | 'addMidiFx'
         | 'appendOverdubControllers'
+        | 'bypassMidiFx'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -89,6 +91,7 @@ function createOwnerEntryReplayContract(
         | 'moveSection'
         | 'removeChordEvent'
         | 'removeGainEnvelopePoint'
+        | 'removeMidiFx'
         | 'reorderSection'
         | 'resetClipGainEnvelope'
         | 'resizeSection'
@@ -99,6 +102,7 @@ function createOwnerEntryReplayContract(
         | 'toggleClipGainEnvelope'
         | 'unfreezeTrack'
         | 'updateChordEvent'
+        | 'updateMidiFxParam'
         | 'zoomTracksVertical'
         | 'toggleLoop'
         | 'toggleSoloSafe'
@@ -161,6 +165,15 @@ function createTransportToggleReplayContracts(): readonly SessionActionContract[
  */
 function createVerticalZoomReplayContracts(): readonly SessionActionContract[] {
     return [createOwnerEntryReplayContract('zoomTracksVertical'), createInternalReplayContract('restoreTrackHeights')];
+}
+
+function createMidiFxReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('addMidiFx'),
+        createOwnerEntryReplayContract('removeMidiFx'),
+        createOwnerEntryReplayContract('bypassMidiFx'),
+        createOwnerEntryReplayContract('updateMidiFxParam'),
+    ];
 }
 
 function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[] {
@@ -264,6 +277,19 @@ function createCapturedDeviceReplayContracts(): readonly SessionActionContract[]
 }
 
 /**
+ * Not an agent command, but recorded loop takes and pad edits undo across a reload. The handler checks
+ * the saved loop again when it replays.
+ */
+function createLoopSlotReplayContract(): SessionActionContract {
+    return {
+        actionType: 'editLoopStationSlot',
+        operationVersion: 1,
+        role: 'forward',
+        validateArguments: (payload: unknown) => validateVersionedCommandArguments('editLoopStationSlot', payload),
+    };
+}
+
+/**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
  * while injecting them into the store-owned mirror at production registration.
@@ -307,8 +333,10 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
+        ...createMidiFxReplayContracts(),
         ...createGainEnvelopeReplayContracts(),
         ...createLoopAndSoloSafeReplayContracts(),
+        createLoopSlotReplayContract(),
         ...createMarkerAndSectionReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),

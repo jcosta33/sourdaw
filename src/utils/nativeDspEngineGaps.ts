@@ -6,26 +6,22 @@ import { type NativeDspDeviceType } from './nativeDspDeviceTypes';
  *
  * ## Why this is production code and not a test fixture
  *
- * This table started life inside `descriptorEngineParamWeld.spec.ts`, where it
- * exists to keep the census honest: every row is asserted in both directions,
- * so a gap that gets closed reds until the row is deleted, and a gap that
- * appears reds until a row is added. That property is the reason it is worth
- * anything, and it is the reason nothing else may keep a second copy.
+ * The table stays honest: every row is asserted in both directions, so a gap
+ * that gets closed fails until the row is deleted, and a gap that appears fails
+ * until a row is added. That property is the reason it is worth anything, and
+ * the reason nothing else may keep a second copy.
  *
  * `ProofChamberPanel` needs the same fact — the Dutch Oven renders every
  * control on every algorithm, so on these rows the knob turns, the automation
  * lane records and persists, and the DSP never hears it. A hand-maintained
  * second list in the panel would drift the day a gap closed, and drift
- * silently, which is the exact defect class this census exists to catch. So the
- * table moves down here, into a cross-cutting module a production view and a
- * spec can both import, and the weld spec keeps asserting it.
+ * silently. The table therefore lives in a cross-cutting module a production
+ * view and verification can both import, so the facts cannot drift.
  *
- * `src/utils/` rather than either module: `src/modules/ProofChamber` is not
- * importable from `src/modules/Arrangement`'s tests (models are private, and
- * the tests cruise forbids relative cross-module reach), and
- * `src/modules/Arrangement` is not importable from a ProofChamber view for the
- * same reason. `nativeDspDeviceTypes.ts` — which the weld spec already reads —
- * sits here for exactly this reason.
+ * The vocabulary lives in utils rather than either module: ProofChamber is not
+ * importable from Arrangement (models are private, and relative cross-module
+ * reach is forbidden there), and Arrangement is not importable from a
+ * ProofChamber view for the same reason.
  *
  * ## Structural versus unbuilt
  *
@@ -33,29 +29,25 @@ import { type NativeDspDeviceType } from './nativeDspDeviceTypes';
  *
  * - `unbuilt` — a defect awaiting DSP. The stage is simply not written, and
  *   writing it closes the row. The row is temporary; the day someone writes it,
- *   the weld spec reds until the row is deleted, and every consumer of this
- *   table re-enables the control with no further edit.
+ *   the row fails until it is deleted, and every consumer of this table
+ *   re-enables the control with no further edit.
  * - `structural` — a category error *for the engine as it is built*. The
  *   parameter has nothing to act on here, so no amount of implementing the
  *   named feature closes the row: `width` has no side component to scale
  *   because the wet path is mono, and shimmer has no feedback loop to put a
- *   pitch shifter in. Established with cited research in #1506; each row
- *   carries its own reason.
+ *   pitch shifter in. Each row carries its own reason.
  *
  * The distinction is *what would have to change*, not "never" versus "later".
  * A `structural` row can still be retired — but only by changing the engine's
  * topology, at which point the parameter becomes an ordinary unbuilt feature
  * or an ordinary working one. `width` on reverse is the live example: it is
- * structural today because the buffer is mono, and
- * `crates/proof-chamber/tests/output_stage_parameter_surface.rs` pins that
- * mono path precisely so the row turns into a defect the day the buffer goes
- * stereo. Reading `structural` as "nobody may ever revisit this" would make
- * that pin pointless; reading it as "this is not a missing stage" is what the
- * label is for.
+ * structural today because the buffer is mono, and it must become a defect the
+ * day the buffer goes stereo. Reading `structural` as "nobody may ever revisit
+ * this" would miss that trigger; reading it as "this is not a missing stage" is
+ * what the label is for.
  *
- * Research: `dutch-oven-per-algorithm-parameter-conventions.md`, workspace
- * artifacts. Both populations are inaudible to the user, so both are gated in
- * the panel; the difference survives in what the panel *says*.
+ * Both populations are inaudible to the user, so both are gated in the panel;
+ * the difference survives in what the panel *says*.
  */
 export type NativeDspEngineGapParam =
     | {
@@ -78,7 +70,7 @@ export type NativeDspEngineGap = {
 
 /**
  * Grouped by engine rather than one row per parameter because the reason is per
- * engine: it is one missing feature set, not forty-three unrelated omissions.
+ * engine: it is one missing feature set, not a list of unrelated omissions.
  */
 export const NATIVE_DSP_ENGINE_GAPS: readonly NativeDspEngineGap[] = [
     {
@@ -203,17 +195,15 @@ export const NATIVE_DSP_ENGINE_GAPS: readonly NativeDspEngineGap[] = [
  * Which reverb engine each stored `algorithm` wire value selects.
  *
  * The keys are a wire format: the number is written into project files and
- * replayed verbatim on load, and `ProofChamberInstance::set_param`
- * (`crates/proof-chamber/src/lib.rs`) is the only thing that decides
- * what each number means. 4 and 5 are reserved for the two convolution-backed
- * engines that fall through to the plate because nothing can supply an impulse
- * response; they are absent here because nothing should treat them as
- * selectable.
+ * replayed verbatim on load, and `ProofChamberInstance::set_param` is the only
+ * thing that decides what each number means. 4 and 5 are reserved for the two
+ * convolution-backed engines that fall through to the plate because nothing can
+ * supply an impulse response; they are absent here because nothing should treat
+ * them as selectable.
  *
  * Declared rather than derived because production runs in a browser and cannot
- * read `lib.rs`. `descriptorEngineParamWeld.spec.ts` can, and asserts this map
- * against the dispatch it scans out of the Rust — so the declaration cannot
- * drift from the engine it describes.
+ * read the Rust source. The map is verified against the dispatch scanned from
+ * that source, so the declaration cannot drift from the engine it describes.
  */
 export const DUTCH_OVEN_ENGINE_BY_WIRE_VALUE: Readonly<Record<number, string>> = {
     0: 'plate',

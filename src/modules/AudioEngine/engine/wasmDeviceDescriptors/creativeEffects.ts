@@ -1,6 +1,9 @@
 import { logger } from '#/infra/logger/appLogger';
+import { listBacteriaBandWriteTargets } from '#/utils/bacteriaParameterReplay';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
+import { BACTERIA_SILENCE_DB } from '../../models/BacteriaMeter';
+import { readDeviceOnStrip } from '../../stores/readDeviceOnStrip';
 import { getAudioDeviceRuntimeSink } from '../audioDeviceRuntimeSink';
 import {
     isBacteriaDevice,
@@ -11,6 +14,7 @@ import {
 } from '../BacteriaNode';
 import { isKneadDevice, createKneadNode, type KneadNodeResult } from '../KneadNode';
 import { isProofChamberDevice, createProofChamberNode, type ProofChamberNodeResult } from '../ProofChamberNode';
+import { BACTERIA_BAND_COUNT } from '../telemetryAllocator';
 import {
     effectRuntime,
     type WasmDeviceCreateDeps,
@@ -83,6 +87,7 @@ type BacteriaPublishContext = {
     state: BacteriaLoadState;
     audioContext: AudioContext;
     collaborators: WasmDeviceCreateDeps['collaborators'];
+    trackId: string | undefined;
     deviceId: string;
     deviceType: string;
     signal: AbortSignal | undefined;
@@ -93,16 +98,17 @@ type BacteriaPublishContext = {
 
 function resetBacteriaMeters(deviceId: string): void {
     getAudioDeviceRuntimeSink().updateBacteriaMeters(deviceId, {
-        inputDb: 0,
-        outputDb: 0,
-        bandLevels: [0, 0, 0, 0, 0, 0],
+        inputDb: BACTERIA_SILENCE_DB,
+        outputDb: BACTERIA_SILENCE_DB,
+        bandLevels: Array.from({ length: BACTERIA_BAND_COUNT }, () => BACTERIA_SILENCE_DB),
         latency: 0,
     });
 }
 
 function createBacteriaLoadedNode(
     result: BacteriaNodeResult,
-    publishContext: BacteriaPublishContext
+    publishContext: BacteriaPublishContext,
+    setParam: BacteriaNodeResult['setParam']
 ): BuiltinDeviceNode {
     const { deviceId, deviceType, collaborators } = publishContext;
     return {
@@ -113,7 +119,7 @@ function createBacteriaLoadedNode(
         outputNode: result.workletNode,
         dispose: result.destroy,
         controller: {
-            setParam: result.setParam,
+            setParam,
             setBypass: result.setBypass,
             // The structured table arrives spelled as a patch, so
             // Bacteria's patch door carries only its assignment
@@ -135,7 +141,7 @@ function createBacteriaLoadedNode(
                 resetBacteriaMeters(deviceId);
             },
         },
-        nativeDspControls: { setParam: result.setParam, setBypass: result.setBypass },
+        nativeDspControls: { setParam, setBypass: result.setBypass },
     };
 }
 
@@ -169,7 +175,8 @@ async function publishBacteriaResult(
     result: BacteriaNodeResult,
     publishContext: BacteriaPublishContext
 ): Promise<void> {
-    const { state, audioContext, collaborators, deviceId, deviceType, signal, isCurrent, onLoaded } = publishContext;
+    const { state, audioContext, collaborators, trackId, deviceId, deviceType, signal, isCurrent, onLoaded } =
+        publishContext;
     const readyData = await waitForDeviceReady({ deviceType, result, signal });
     if (!readyData) {
         return;
@@ -184,8 +191,22 @@ async function publishBacteriaResult(
     }
     const initialLatency = typeof readyData.latency === 'number' ? readyData.latency : 0;
     collaborators.reportLatency(deviceId, (initialLatency / audioContext.sampleRate) * 1000);
+    const setParam: BacteriaNodeResult['setParam'] = (paramId, ...args) => {
+        const device = trackId === undefined ? undefined : readDeviceOnStrip(trackId, deviceId);
+        if (device?.type !== 'bacteria') {
+            result.setParam(paramId, ...args);
+            return;
+        }
+
+        const targets = listBacteriaBandWriteTargets(paramId, (bandId) =>
+            Object.hasOwn(device.parameterValues, bandId)
+        );
+        for (const target of targets) {
+            result.setParam(target, ...args);
+        }
+    };
     for (const [name, value] of state.pendingParams) {
-        result.setParam(name, value);
+        setParam(name, value);
     }
     if (state.pendingModAssignments) {
         result.setModAssignments(state.pendingModAssignments);
@@ -196,7 +217,7 @@ async function publishBacteriaResult(
     result.onMeterData((data) => {
         getAudioDeviceRuntimeSink().updateBacteriaMeters(deviceId, data);
     });
-    const loadedNode = createBacteriaLoadedNode(result, publishContext);
+    const loadedNode = createBacteriaLoadedNode(result, publishContext, setParam);
     const accepted = onLoaded(loadedNode);
     if (accepted === false) {
         result.destroy();
@@ -286,6 +307,7 @@ export const bacteriaDescriptor: WasmDeviceDescriptor = {
             state,
             audioContext: context,
             collaborators,
+            trackId,
             deviceId,
             deviceType,
             signal,

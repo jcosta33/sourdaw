@@ -28,6 +28,7 @@ import { ProjectLoadingOverlay } from '../../components/ProjectLoadingOverlay';
 import { useAppEventHandlers } from '../../hooks/useAppEventHandlers';
 import { LaunchScreen } from '../LaunchScreen';
 import { ShortcutHelp } from '../ShortcutHelp';
+import { UnlitTitleStrip } from '../Transport/UnlitTitleStrip';
 
 import type { PreferencesSection } from '#/modules/Preferences/events';
 
@@ -304,13 +305,14 @@ export const AppShellGlobalChannels = ({
             {/* Loading overlay for returning-user project load — sibling outside
                 `inert` shell root, mounted before failure overlay so load failure
                 keeps focus if both are ever present. */}
-            {isProjectLoading ? <ProjectLoadingOverlay /> : null}
+            {isProjectLoading ? <ProjectLoadingOverlay titleStrip={<UnlitTitleStrip />} /> : null}
 
             {projectLoadFailure ? (
                 <ProjectLoadFailureOverlay
                     message={projectLoadFailure.message}
                     projectName={projectLoadFailure.projectName}
                     onReload={() => window.location.reload()}
+                    titleStrip={<UnlitTitleStrip />}
                 />
             ) : null}
         </>
