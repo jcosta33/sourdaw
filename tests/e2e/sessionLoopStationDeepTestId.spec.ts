@@ -1,16 +1,13 @@
 import { test, expect } from './e2eTest';
-import { choose_view_entry, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { choose_view_entry, select_dock_tab, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
-async function openTab(page: import('@playwright/test').Page, tabId: string): Promise<void> {
+async function openTab(page: import('@playwright/test').Page, name: string): Promise<void> {
     const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) === 'false') {
         await dock.click();
         await page.waitForTimeout(500);
     }
-    const tab = page.locator(`#bottom-dock-tab-${tabId}`);
-    await expect(tab).toBeVisible();
-    await tab.click();
-    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await select_dock_tab(page, name);
 }
 
 test.describe('Session view & loop station deep — EDM template', () => {
@@ -60,7 +57,7 @@ test.describe('Session view & loop station deep — EDM template', () => {
         await page.waitForTimeout(500);
 
         // Open loop station.
-        await openTab(page, 'loopStation');
+        await openTab(page, 'Loop Station');
         // Should not crash.
         await expect(page.getByTestId('transport-play')).toBeVisible();
     });

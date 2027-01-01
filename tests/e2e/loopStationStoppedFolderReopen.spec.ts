@@ -6,7 +6,7 @@ import { chromium, devices, type Page } from '@playwright/test';
 
 import { buildSineWav } from './audioClipFixture';
 import { expect, test } from './e2eTest';
-import { setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
+import { select_dock_tab, setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
 import {
     LOOP_TRACK_NAME,
     openLoopStationWithStereoInput,
@@ -292,7 +292,7 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
         if ((await dock.getAttribute('aria-pressed')) === 'false') {
             await dock.click();
         }
-        await page.locator('#bottom-dock-tab-loopStation').click();
+        await select_dock_tab(page, 'Loop Station');
         const region = page.getByRole('region', { name: 'Loop station' });
         await expect(region.getByText('Stopped', { exact: true })).toHaveCount(2);
         await expect(region.getByRole('button', { name: 'Arm keys' })).toBeVisible();

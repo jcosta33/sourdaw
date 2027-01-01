@@ -6,7 +6,7 @@ import { executeUserAppAction, executeUserRedo, executeUserUndo } from '#/module
 import { dispatchCanvasEditorCommand, isNativeTextEditableTarget } from '#/modules/CommandInterface/useCases';
 import { captureProjectRevision, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
-import { projectStore } from '#/modules/Project/stores';
+import { projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import {
     exportProjectFile,
     discardProjectChanges,
@@ -16,6 +16,7 @@ import {
     pendingProjectReplacements,
     loadRecentProject,
     newProject,
+    offerBackupRecoveryForFailedOpen,
     pickAndImportProjectFile,
     recentProjectChanges,
     saveProject,
@@ -192,6 +193,32 @@ const handleSaveProjectMenuAction = async (intent: NativeMenuIntent): Promise<vo
     await reportCloseResult(requestId, saved, projectKey);
 };
 
+function hasProjectLoadFailure(): boolean {
+    return projectLoadFailureStore.value !== null;
+}
+
+async function recoverFailedNativeRecentOpen(recentKey: string, isStillChosen: () => boolean): Promise<void> {
+    const entry = getRecentProjects().find((candidate) => candidate.key === recentKey);
+    if (!entry?.projectId) {
+        return;
+    }
+    const recovery = await offerBackupRecoveryForFailedOpen({
+        projectId: entry.projectId,
+        projectName: entry.name,
+        shouldContinue: isStillChosen,
+    });
+    if (!isStillChosen() || hasProjectLoadFailure()) {
+        return;
+    }
+    if (recovery === 'recovered') {
+        notifyUser(`Opened a backup copy of "${entry.name}".`, 'info');
+        return;
+    }
+    if (recovery === 'failed') {
+        notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
+    }
+}
+
 /** Choosing the open project withdraws a pending replacement; any other project opens after a clean save or Don't Save. */
 const openRecentProject = async (recentKey: string): Promise<void> => {
     // Reopening the open project would hydrate a read taken before a closing take's save (#5536).
@@ -201,8 +228,12 @@ const openRecentProject = async (recentKey: string): Promise<void> => {
     }
     const isStillChosen = pendingProjectReplacements.capture();
     const outgoingProject = await settleOutgoingProject(recentKey);
-    if (outgoingProject !== 'stay' && isStillChosen()) {
-        await loadRecentProject(recentKey, { outgoingProject, shouldProceed: isStillChosen });
+    if (outgoingProject === 'stay' || !isStillChosen()) {
+        return;
+    }
+    const outcome = await loadRecentProject(recentKey, { outgoingProject, shouldProceed: isStillChosen });
+    if (outcome === 'failed' && isStillChosen() && !hasProjectLoadFailure()) {
+        await recoverFailedNativeRecentOpen(recentKey, isStillChosen);
     }
 };
 

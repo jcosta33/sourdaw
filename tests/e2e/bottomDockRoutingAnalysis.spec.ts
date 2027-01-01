@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -21,7 +21,7 @@ test.describe('Bottom Dock — Routing & Analysis', () => {
     });
 
     test('Can switch to the Analysis tab', async ({ page }) => {
-        await page.locator('#bottom-dock-tab-analysis').click();
+        await select_dock_tab(page, 'Analysis');
         const panel = page.locator('#bottom-dock-tabpanel');
         await expect(panel).toBeVisible();
     });
@@ -44,7 +44,7 @@ test.describe('Bottom Dock — Routing & Analysis', () => {
         await page.locator('#bottom-dock-tab-routing').click();
         await expect(panel).toBeVisible();
 
-        await page.locator('#bottom-dock-tab-analysis').click();
+        await select_dock_tab(page, 'Analysis');
         await expect(panel).toBeVisible();
 
         await page.locator('#bottom-dock-tab-mixer').click();

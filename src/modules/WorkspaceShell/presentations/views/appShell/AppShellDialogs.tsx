@@ -26,11 +26,13 @@ import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { ProjectLoadFailureOverlay } from '../../components/ProjectLoadFailureOverlay';
 import { ProjectLoadingOverlay } from '../../components/ProjectLoadingOverlay';
 import { useAppEventHandlers } from '../../hooks/useAppEventHandlers';
+import { useProjectLoadFailureRecovery } from '../../hooks/useProjectLoadFailureRecovery';
 import { LaunchScreen } from '../LaunchScreen';
 import { ShortcutHelp } from '../ShortcutHelp';
 import { UnlitTitleStrip } from '../Transport/UnlitTitleStrip';
 
 import type { PreferencesSection } from '#/modules/Preferences/events';
+import type { ProjectLoadFailureState } from '#/modules/Project/stores';
 
 const CollaborationPanelLazy = lazy(() =>
     import('#/modules/Collaboration/presentations/views').then((m) => ({
@@ -265,7 +267,7 @@ type AppShellGlobalChannelsProps = {
     isProjectLoading: boolean;
     canRestoreFocusToWorkspace: boolean;
     onboardingActive: boolean;
-    projectLoadFailure: { message: string; projectName: string } | null;
+    projectLoadFailure: ProjectLoadFailureState | null;
 };
 
 export const AppShellGlobalChannels = ({
@@ -276,6 +278,7 @@ export const AppShellGlobalChannels = ({
     projectLoadFailure,
 }: AppShellGlobalChannelsProps): ReactElement => {
     const wasProjectLoadingRef = useRef(isProjectLoading);
+    const recovery = useProjectLoadFailureRecovery(projectLoadFailure);
 
     useEffect(() => {
         const wasProjectLoading = wasProjectLoadingRef.current;
@@ -313,6 +316,10 @@ export const AppShellGlobalChannels = ({
                     projectName={projectLoadFailure.projectName}
                     onReload={() => window.location.reload()}
                     titleStrip={<UnlitTitleStrip />}
+                    recoveryBackup={recovery.recoveryBackup}
+                    recoveringBackup={recovery.recoveringBackup}
+                    recoveryError={recovery.recoveryError}
+                    onRecoverFromBackup={recovery.onRecoverFromBackup}
                 />
             ) : null}
         </>

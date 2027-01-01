@@ -2,7 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { test, expect } from './e2eTest';
-import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 import {
     createLoopbackAddTracksProposalToolCalls,
     startLoopbackOpenAiProvider,
@@ -48,7 +48,7 @@ async function openAgentWorkspace(page: Page): Promise<Locator> {
     if ((await agentTab.count()) === 0) {
         await page.getByTestId('toggle-bottom-dock').click();
     }
-    await agentTab.click({ timeout: 10_000 });
+    await select_dock_tab(page, 'Agent');
     const workspace = agentWorkspace(page);
     await expect(workspace).toBeVisible({ timeout: 10_000 });
     return workspace;
