@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
@@ -6,9 +6,11 @@ import { type ReadableStore } from '#/infra/store/types';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { AppActionConflictError } from '../../../errors/AppActionExecutionError';
-import { type UndoEntry } from '../../../models/UndoEntry';
+import { type UndoEntry, type UndoSource } from '../../../models/UndoEntry';
 import { undoStore } from '../../../stores/undoStore';
 import { UndoHistoryPanel } from '../UndoHistoryPanel';
+
+const aiHistoryState = vi.hoisted(() => ({ panelOpen: false }));
 
 // Mock external dependencies
 vi.mock('#/infra/store/useStore', () => ({
@@ -43,6 +45,18 @@ vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     focusUndoHistoryOpener: vi.fn(),
 }));
 
+vi.mock('#/modules/AiRuntime/stores', () => ({
+    aiActionHistoryStore: {
+        get value() {
+            return aiHistoryState;
+        },
+    },
+}));
+
+vi.mock('#/modules/AiRuntime/useCases', () => ({
+    toggleAiHistoryPanel: vi.fn(),
+}));
+
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: { error: vi.fn() },
 }));
@@ -56,16 +70,17 @@ vi.mock('#/modules/Command/useCases/moveHistoryToStep', () => ({
 }));
 
 const { useStore } = await import('#/infra/store/useStore');
+const { toggleAiHistoryPanel } = await import('#/modules/AiRuntime/useCases');
 const { closeUndoHistory } = await import('#/modules/WorkspaceShell/useCases');
 const { moveHistoryToStep } = await import('#/modules/Command/useCases/moveHistoryToStep');
 
-function entry(id: string, groupId?: string): UndoEntry {
+function entry(id: string, groupId?: string, source: UndoSource = 'manual'): UndoEntry {
     const row: UndoEntry = {
         kind: 'callback',
         id,
         label: id,
         timestamp: 0,
-        source: 'manual',
+        source,
         undo: () => undefined,
         redo: () => undefined,
     };
@@ -88,6 +103,7 @@ function openPanelOverHistory(): void {
 describe('UndoHistoryPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        aiHistoryState.panelOpen = false;
         vi.mocked(moveHistoryToStep).mockResolvedValue(undefined);
         undoStore.set({ past: [], future: [] });
     });
@@ -113,9 +129,9 @@ describe('UndoHistoryPanel', () => {
         });
 
         const { container } = render(<UndoHistoryPanel />);
-        expect(screen.getByText(/Undo History/i)).toBeInTheDocument();
-        // The Undo key ends 6px above the project bar's bottom edge, so 10px opens 4px under the bar.
-        expect(container.firstElementChild).toHaveClass('top-full', 'left-0', 'mt-[10px]');
+        expect(screen.getByRole('region', { name: 'Undo history' })).toBeInTheDocument();
+        expect(screen.getByText('Undo history')).toBeInTheDocument();
+        expect(container.firstElementChild).toHaveClass('w-[300px]', 'top-[calc(100%+4px)]', '-left-px');
     });
 
     it('should render empty state when no history', () => {
@@ -127,7 +143,10 @@ describe('UndoHistoryPanel', () => {
         });
 
         render(<UndoHistoryPanel />);
-        expect(screen.getByText(/No history yet/i)).toBeInTheDocument();
+        expect(screen.getByText('Nothing to undo yet')).toBeInTheDocument();
+        expect(screen.getByText(/Your steps appear here as you work\./)).toBeInTheDocument();
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Action history/i })).not.toBeInTheDocument();
     });
 
     it('should render close button', () => {
@@ -215,6 +234,155 @@ describe('UndoHistoryPanel', () => {
 
         expect(screen.getByText('move clip')).toBeInTheDocument();
         expect(screen.queryByText('cut clip')).not.toBeInTheDocument();
+    });
+
+    it('shows the playhead status and undone warning sentence only when future steps exist', () => {
+        undoStore.set({ past: [entry('Set track gain')], future: [] });
+        openPanelOverHistory();
+
+        const { rerender } = render(<UndoHistoryPanel />);
+        expect(screen.getByRole('status')).toHaveTextContent('You are here');
+        expect(screen.queryByText(/Your next edit removes/i)).not.toBeInTheDocument();
+
+        undoStore.set({ past: [entry('Set track gain')], future: [entry('Add marker')] });
+        rerender(<UndoHistoryPanel />);
+        expect(screen.getByText('Your next edit removes the undone step.')).toBeInTheDocument();
+
+        undoStore.set({
+            past: [entry('Set track gain')],
+            future: [entry('Add marker'), entry('Set track pan'), entry('Trim clip end')],
+        });
+        rerender(<UndoHistoryPanel />);
+        expect(screen.getByText('Your next edit removes the 3 undone steps.')).toBeInTheDocument();
+    });
+
+    it('shows shortcut hints on adjacent steps and source tags on non-manual steps', () => {
+        undoStore.set({
+            past: [
+                entry('Paste clip', undefined, 'prompt'),
+                entry('Mute the shaker', undefined, 'voice'),
+                entry('Widen the chords', undefined, 'ai'),
+                entry('Set track gain', undefined, 'manual'),
+            ],
+            future: [entry('Add marker', undefined, 'manual'), entry('Trim clip end', undefined, 'ai')],
+        });
+        openPanelOverHistory();
+
+        render(<UndoHistoryPanel />);
+
+        const appliedList = screen.getByRole('list', { name: 'Applied steps' });
+        expect(within(appliedList).getByRole('button', { name: /^Set track gain/ })).toHaveTextContent('⌘Z');
+        expect(within(appliedList).getByRole('button', { name: /^Widen the chords/ })).toHaveTextContent('Agent');
+        expect(within(appliedList).getByRole('button', { name: /^Mute the shaker/ })).toHaveTextContent('Voice');
+        expect(within(appliedList).getByRole('button', { name: /^Paste clip/ })).toHaveTextContent('Command');
+
+        const undoneList = screen.getByRole('list', { name: 'Undone steps' });
+        expect(within(undoneList).getByRole('button', { name: /^Add marker/ })).toHaveTextContent('⌘⇧Z');
+        expect(within(undoneList).getByRole('button', { name: /^Trim clip end/ })).toHaveTextContent('Agent');
+    });
+
+    it('shows step counts when pointing at an older applied step or an undone step', () => {
+        undoStore.set({
+            past: [entry('Paste clip'), entry('Mute the shaker', undefined, 'voice'), entry('Set track gain')],
+            future: [entry('Add marker'), entry('Set track pan'), entry('Trim clip end')],
+        });
+        openPanelOverHistory();
+
+        render(<UndoHistoryPanel />);
+
+        const olderApplied = screen.getByRole('button', { name: /^Paste clip/ });
+        fireEvent.mouseEnter(olderApplied);
+        expect(olderApplied).toHaveTextContent('Undo 2 steps');
+        fireEvent.mouseLeave(olderApplied);
+        expect(olderApplied).not.toHaveTextContent('Undo 2 steps');
+
+        const secondApplied = screen.getByRole('button', { name: /^Mute the shaker/ });
+        fireEvent.focus(secondApplied);
+        expect(secondApplied).toHaveTextContent('Undo 1 step');
+        fireEvent.blur(secondApplied);
+        expect(secondApplied).toHaveTextContent('Voice');
+
+        const nextUndone = screen.getByRole('button', { name: /^Add marker/ });
+        fireEvent.mouseEnter(nextUndone);
+        expect(nextUndone).toHaveTextContent('Redo 1 step');
+        fireEvent.mouseLeave(nextUndone);
+        expect(nextUndone).toHaveTextContent('⌘⇧Z');
+
+        const furthestUndone = screen.getByRole('button', { name: /^Trim clip end/ });
+        fireEvent.focus(furthestUndone);
+        expect(furthestUndone).toHaveTextContent('Redo 3 steps');
+    });
+
+    it('opens Action history and closes Undo history from the footer button', () => {
+        undoStore.set({ past: [entry('first')], future: [] });
+        openPanelOverHistory();
+
+        const { rerender } = render(<UndoHistoryPanel />);
+        const footerButton = screen.getByRole('button', { name: /Take back a single change in Action history/i });
+
+        fireEvent.click(footerButton);
+        expect(toggleAiHistoryPanel).toHaveBeenCalledTimes(1);
+        expect(closeUndoHistory).toHaveBeenCalledTimes(1);
+
+        vi.clearAllMocks();
+        aiHistoryState.panelOpen = true;
+        rerender(<UndoHistoryPanel />);
+
+        fireEvent.click(footerButton);
+        expect(toggleAiHistoryPanel).not.toHaveBeenCalled();
+        expect(closeUndoHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('moves focus across undone and applied step buttons with ArrowDown and ArrowUp', () => {
+        undoStore.set({
+            past: [entry('Applied old'), entry('Applied new')],
+            future: [entry('Undone next'), entry('Undone far')],
+        });
+        openPanelOverHistory();
+
+        render(<UndoHistoryPanel />);
+
+        const panel = screen.getByRole('region', { name: 'Undo history' });
+        const stepA = screen.getByRole('button', { name: /^Undone far/ });
+        const stepB = screen.getByRole('button', { name: /^Undone next/ });
+        const stepC = screen.getByRole('button', { name: /^Applied new/ });
+        const stepD = screen.getByRole('button', { name: /^Applied old/ });
+
+        fireEvent.keyDown(panel, { key: 'ArrowDown' });
+        expect(stepA).toHaveFocus();
+
+        fireEvent.keyDown(stepA, { key: 'ArrowDown' });
+        expect(stepB).toHaveFocus();
+
+        fireEvent.keyDown(stepB, { key: 'ArrowDown' });
+        expect(stepC).toHaveFocus();
+
+        fireEvent.keyDown(stepC, { key: 'ArrowDown' });
+        expect(stepD).toHaveFocus();
+
+        fireEvent.keyDown(stepD, { key: 'ArrowUp' });
+        expect(stepC).toHaveFocus();
+
+        fireEvent.keyDown(stepA, { key: 'ArrowUp' });
+        expect(stepD).toHaveFocus();
+    });
+
+    it('stops Delete and Backspace from propagating to parent listeners', () => {
+        undoStore.set({ past: [entry('first')], future: [] });
+        openPanelOverHistory();
+        const parentKeyDown = vi.fn();
+
+        render(
+            <div onKeyDown={parentKeyDown}>
+                <UndoHistoryPanel />
+            </div>
+        );
+
+        const stepButton = screen.getByRole('button', { name: /^first/ });
+        fireEvent.keyDown(stepButton, { key: 'Delete' });
+        fireEvent.keyDown(stepButton, { key: 'Backspace' });
+
+        expect(parentKeyDown).not.toHaveBeenCalled();
     });
 
     it('passes an error reporter that logs and notifies an Undo error when a past step fails', () => {
