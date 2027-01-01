@@ -56,6 +56,7 @@ import { setProofParamWithPatch } from '../../../useCases/proofParamBridge/setPr
 import { unregisterProofDevice } from '../../../useCases/proofParamBridge/unregisterProofDevice';
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
 import { selectProofPatch } from '../../../useCases/selectProofPatch';
+import { eqFreqToX, eqGainToY } from '../../helpers/proofEqResponseMath';
 import { ProofPanel } from '../ProofPanel';
 
 type CaptureAuthorityOverride = (
@@ -397,9 +398,12 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             await addProofDevice('a');
             render(<ProofPanel deviceId="a" />);
             selectSection(section);
-            const toggle = within(screen.getByRole('region', { name: `${section} controls` })).getByRole('button', {
-                name: buttonName,
-            });
+            const toggle =
+                section === 'EQ'
+                    ? screen.getByRole('button', { name: buttonName })
+                    : within(screen.getByRole('region', { name: `${section} controls` })).getByRole('button', {
+                          name: buttonName,
+                      });
             const baseHistory = historyLength();
             const toggledBypassed = !initialBypassed;
             const initialEncoded = initialBypassed ? 1 : 0;
@@ -510,15 +514,11 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(getProofState('a').patch.ditherBits).toBe(24);
     });
 
-    it('undoes and redoes EQ band knob, enable toggle, type select, channel select, and curve drag in one step', async () => {
+    it('undoes and redoes EQ band controls and curve drag in one step', async () => {
         await addProofDevice('a');
         const { container } = render(<ProofPanel deviceId="a" />);
         selectSection('EQ');
-        const eqControls = screen.getByRole('region', { name: 'EQ controls' });
-        const selects = within(eqControls).getAllByRole('combobox');
-        const band2Type = selects[4]!;
-        const band2Channel = selects[5]!;
-        const band0Enable = screen.getByRole('button', { name: 'EQ Low Cut band' });
+        const band0Enable = screen.getByRole('button', { name: 'EQ Low cut band' });
         const band2Q = screen.getByRole('slider', { name: 'EQ Low-Mid Q' });
         const baseHistory = historyLength();
 
@@ -528,12 +528,16 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(getProofState('a').patch.eqBands[0]?.enabled).toBe(true);
         expect(band0Enable).toHaveAttribute('aria-pressed', 'true');
 
-        fireEvent.change(band2Type, { target: { value: '1' } });
+        fireEvent.click(
+            within(screen.getByRole('radiogroup', { name: 'Type' })).getByRole('radio', { name: 'Low shelf' })
+        );
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
         expect(projectParameter('a', 'eq_band2_type')).toBe(1);
         expect(getProofState('a').patch.eqBands[2]?.type).toBe(1);
 
-        fireEvent.change(band2Channel, { target: { value: '2' } });
+        fireEvent.click(
+            within(screen.getByRole('radiogroup', { name: 'Channel' })).getByRole('radio', { name: 'Side' })
+        );
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
         expect(projectParameter('a', 'eq_band2_channel')).toBe(2);
         expect(getProofState('a').patch.eqBands[2]?.channel).toBe(2);
@@ -550,13 +554,14 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         if (!canvas) {
             throw new Error('Expected EQ curve canvas');
         }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
         Object.defineProperties(canvas, {
             setPointerCapture: { configurable: true, value: vi.fn() },
             releasePointerCapture: { configurable: true, value: vi.fn() },
         });
-        fireEvent.pointerDown(canvas, { button: 0, clientX: peakX, clientY: 60, pointerId: 11 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 18, clientY: 32, pointerId: 11 });
+        fireEvent.pointerDown(canvas, { button: 0, clientX: peakX, clientY: peakY, pointerId: 11 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 18, clientY: peakY - 50, pointerId: 11 });
         expect(historyLength()).toBe(baseHistory + 4);
         fireEvent.pointerUp(canvas, { pointerId: 11 });
 
@@ -1130,17 +1135,18 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             throw new Error('Expected EQ curve canvas');
         }
         const baseHistory = historyLength();
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
         Object.defineProperties(canvas, {
             setPointerCapture: { configurable: true, value: vi.fn() },
             releasePointerCapture: { configurable: true, value: vi.fn() },
         });
 
-        fireEvent.pointerDown(canvas, { button: 0, clientX: peakX, clientY: 60, pointerId: 12 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 18, clientY: 32, pointerId: 12 });
+        fireEvent.pointerDown(canvas, { button: 0, clientX: peakX, clientY: peakY, pointerId: 12 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 18, clientY: peakY - 50, pointerId: 12 });
         expect(proofPatchProjection.hasHeldPreview('a')).toBe(true);
 
-        fireEvent.pointerMove(canvas, { clientX: peakX, clientY: 60, pointerId: 12 });
+        fireEvent.pointerMove(canvas, { clientX: peakX, clientY: peakY, pointerId: 12 });
         fireEvent.pointerUp(canvas, { pointerId: 12 });
 
         expect(historyLength()).toBe(baseHistory);

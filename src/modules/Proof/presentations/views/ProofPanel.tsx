@@ -27,6 +27,7 @@ import { ProofNormalizationAlert } from './ProofMeterLeaves';
 import { ProofPanelHeader } from './ProofPanelHeader';
 import { type ProofPatchChange, type ProofSection } from './proofPanelModel';
 import { ProofSectionContent } from './ProofPanelSections';
+import { ProofTabFooter } from './ProofTabFooter';
 import { useProofPanelPatch } from './useProofPanelPatch';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -176,6 +177,22 @@ const ProofPanelBody = ({
                 <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
                     {children}
                 </div>
+            </div>
+        );
+    }
+
+    if (section === 'EQ') {
+        return (
+            <div className="proof-tab-shell">
+                <div
+                    id={panelId}
+                    role="tabpanel"
+                    aria-labelledby={getDawTabId(tabsId, section)}
+                    className="proof-tab-panel"
+                >
+                    {children}
+                </div>
+                <ProofTabFooter deviceId={deviceId} patch={patch} onSelectTarget={onSelectTarget} />
             </div>
         );
     }

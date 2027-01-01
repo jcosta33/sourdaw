@@ -3,8 +3,9 @@ import { type ReactElement } from 'react';
 import { type GestureAuthority } from '#/components/daw/RotaryKnob';
 
 import { type ProofPatch } from '../../models/ProofPatch';
+import { getProofLoudnessAlert } from '../../stores/proofLoudnessAlert';
 import { ProofDynSection } from '../components/ProofDynSection';
-import { ProofEqSection } from '../components/ProofEqSection';
+import { ProofEqTab } from '../components/ProofEqTab';
 import { ProofExciterSection } from '../components/ProofExciterSection';
 import { ProofImagerSection } from '../components/ProofImagerSection';
 import { ProofLimiterSection } from '../components/ProofLimiterSection';
@@ -52,8 +53,9 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
     }
     if (section === 'EQ') {
         return (
-            <ProofEqSection
+            <ProofEqTabWithAlert
                 patch={patch}
+                deviceId={deviceId}
                 gestureOwner={gestureOwner}
                 gestureAuthority={gestureAuthority}
                 onPatchChange={onPatchChange}
@@ -116,6 +118,14 @@ export const ProofSectionContent = (props: ProofSectionContentProps): ReactEleme
         );
     }
 
+    if (props.section === 'EQ') {
+        return (
+            <section aria-label="EQ controls" className="flex min-h-0 min-w-0 flex-1 flex-col">
+                {renderSectionBody(props)}
+            </section>
+        );
+    }
+
     return (
         <section aria-label={`${props.section} controls`} className="proof-window min-w-0 p-3">
             {renderSectionBody(props)}
@@ -129,6 +139,34 @@ type SectionWithMetersProps = {
     gestureOwner: number;
     gestureAuthority?: GestureAuthority;
     onPatchChange: ProofPatchChange;
+};
+
+const ProofEqTabWithAlert = ({
+    patch,
+    deviceId,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+}: SectionWithMetersProps): ReactElement => {
+    const hasAlert = useProofMeter(
+        deviceId,
+        (state) =>
+            getProofLoudnessAlert({
+                target: patch.target,
+                targetLufs: patch.targetLufs,
+                integratedLufs: state.integratedLufs,
+            }) !== null
+    );
+
+    return (
+        <ProofEqTab
+            patch={patch}
+            hasAlert={hasAlert}
+            gestureOwner={gestureOwner}
+            gestureAuthority={gestureAuthority}
+            onPatchChange={onPatchChange}
+        />
+    );
 };
 
 const ProofDynSectionWithMeters = ({

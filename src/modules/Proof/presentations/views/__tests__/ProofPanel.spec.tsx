@@ -22,6 +22,7 @@ import { proofParamCommit } from '../../../useCases/proofParamBridge/proofParamC
 import { proofLimiterCeilingProjection } from '../../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
 import { proofPatchProjection } from '../../../useCases/proofParamBridge/reconcileProofPatch';
 import { PROOF_PRESETS } from '../../../useCases/proofPresets';
+import { eqFreqToX, eqGainToY } from '../../helpers/proofEqResponseMath';
 import { ProofPanel } from '../ProofPanel';
 
 // getAudioSampleRate reads the live AudioContext, which jsdom does not provide.
@@ -586,17 +587,20 @@ describe('ProofPanel', () => {
     });
 
     it.each([
-        ['Chain', ['Dynamics Threshold', 'Imager Width', 'Exciter Drive', 'Input gain', 'Output gain']],
-        ['EQ', ['EQ Low Cut frequency']],
-        ['Dynamics', ['Dynamics Sub threshold']],
-        ['Imager', ['Imager Sub width']],
-        ['Exciter', ['Exciter Sub drive']],
-        ['Limiter', ['Limiter ceiling']],
+        [
+            'Chain',
+            ['Dynamics Threshold', 'Imager Width', 'Exciter Drive', 'Input gain', 'Output gain', 'Master limiter ceiling'],
+        ],
+        ['EQ', ['EQ Low-Mid frequency', 'EQ Low-Mid gain', 'EQ Low-Mid Q']],
+        ['Dynamics', ['Dynamics Sub threshold', 'Master limiter ceiling']],
+        ['Imager', ['Imager Sub width', 'Master limiter ceiling']],
+        ['Exciter', ['Exciter Sub drive', 'Master limiter ceiling']],
+        ['Limiter', ['Limiter ceiling', 'Master limiter ceiling']],
     ])('exposes named %s controls', (section, names) => {
         renderProofPanel();
         selectSection(section);
         const labels = screen.getAllByRole('slider').map((control) => control.getAttribute('aria-label'));
-        expect(labels).toEqual(expect.arrayContaining([...names, 'Master limiter ceiling']));
+        expect(labels).toEqual(expect.arrayContaining([...names]));
         expect(new Set(labels).size).toBe(labels.length);
     });
 
@@ -607,17 +611,18 @@ describe('ProofPanel', () => {
 
         renderProofPanel();
 
-        const knob = screen.getByRole('slider', { name: 'EQ Low Cut frequency' });
-        const initialFrequency = getProofState(DEVICE_ID).patch.eqBands[0]?.freq;
+        const knob = screen.getByRole('slider', { name: 'EQ Low-Mid frequency' });
+        const initialFrequency = getProofState(DEVICE_ID).patch.eqBands[2]?.freq;
 
         fireEvent.pointerDown(knob, { button: 0, pointerId: 61, clientY: 100 });
         fireEvent.pointerMove(knob, { pointerId: 61, clientY: 70 });
 
-        const previewFrequency = getProofState(DEVICE_ID).patch.eqBands[0]?.freq;
+        const previewFrequency = getProofState(DEVICE_ID).patch.eqBands[2]?.freq;
         expect(previewFrequency).not.toBe(initialFrequency);
         expect(executeUserAppAction).not.toHaveBeenCalled();
 
-        fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Integrated, target and reset' }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Broadcast/ }));
 
         await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
         expect(executeUserAppAction).toHaveBeenNthCalledWith(
@@ -626,7 +631,7 @@ describe('ProofPanel', () => {
                 type: 'setDeviceParameter',
                 payload: expect.objectContaining({
                     deviceId: DEVICE_ID,
-                    paramId: 'eq_band0_freq',
+                    paramId: 'eq_band2_freq',
                     value: previewFrequency,
                 }),
             }),
@@ -647,7 +652,7 @@ describe('ProofPanel', () => {
 
         expect(executeUserAppAction).toHaveBeenCalledTimes(1);
         expect(persistDevicePatch).not.toHaveBeenCalled();
-        expect(getProofState(DEVICE_ID).patch.eqBands[0]?.freq).toBe(previewFrequency);
+        expect(getProofState(DEVICE_ID).patch.eqBands[2]?.freq).toBe(previewFrequency);
     });
 
     it('finalizes an EQ curve preview before dispatching an interrupted target selection', async () => {
@@ -667,8 +672,8 @@ describe('ProofPanel', () => {
             throw new Error('Expected EQ band 2');
         }
         const point = {
-            x: (Math.log10(initialBand.freq / 20) / Math.log10(20000 / 20)) * 500,
-            y: 60 - (initialBand.gain / 18) * 60,
+            x: eqFreqToX(initialBand.freq, 880),
+            y: eqGainToY(initialBand.gain, 420, 7),
         };
 
         fireEvent.pointerDown(canvas, {
@@ -679,7 +684,7 @@ describe('ProofPanel', () => {
         });
         fireEvent.pointerMove(canvas, {
             clientX: point.x + 15,
-            clientY: point.y - 20,
+            clientY: point.y - 40,
             pointerId: 62,
         });
 
@@ -688,7 +693,8 @@ describe('ProofPanel', () => {
         expect(previewBand?.gain).not.toBe(initialBand.gain);
         expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
-        fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Integrated, target and reset' }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Broadcast/ }));
 
         await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
         expect(executeUserAppActionBatch).toHaveBeenNthCalledWith(
@@ -887,8 +893,8 @@ describe('ProofPanel', () => {
             throw new Error('Expected EQ band 2');
         }
         const point = {
-            x: (Math.log10(initialBand.freq / 20) / Math.log10(20000 / 20)) * 500,
-            y: 60 - (initialBand.gain / 18) * 60,
+            x: eqFreqToX(initialBand.freq, 880),
+            y: eqGainToY(initialBand.gain, 420, 7),
         };
 
         fireEvent.pointerDown(canvas, {
@@ -899,7 +905,7 @@ describe('ProofPanel', () => {
         });
         fireEvent.pointerMove(canvas, {
             clientX: point.x + 15,
-            clientY: point.y - 20,
+            clientY: point.y - 40,
             pointerId: 64,
         });
 
@@ -908,9 +914,7 @@ describe('ProofPanel', () => {
         expect(previewBand?.gain).not.toBe(initialBand.gain);
         expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
-        fireEvent.click(
-            within(screen.getByRole('region', { name: 'EQ controls' })).getByRole('button', { name: 'EQ module' })
-        );
+        fireEvent.click(screen.getByRole('button', { name: 'EQ module' }));
 
         await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
         await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
@@ -1082,10 +1086,11 @@ describe('ProofPanel', () => {
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
 
-        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 14 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 14 });
+        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: peakY, pointerId: 14 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: peakY - 50, pointerId: 14 });
         const transientBand = getProofState(DEVICE_ID).patch.eqBands[2];
 
         expect(executeUserAppActionBatch).not.toHaveBeenCalled();
@@ -1114,10 +1119,11 @@ describe('ProofPanel', () => {
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
 
-        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 15 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 15 });
+        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: peakY, pointerId: 15 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: peakY - 50, pointerId: 15 });
         fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         fireEvent.click(screen.getByRole('button', { name: 'Streaming Master' }));
 
@@ -1144,10 +1150,11 @@ describe('ProofPanel', () => {
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
 
-        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 21 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 21 });
+        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: peakY, pointerId: 21 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: peakY - 50, pointerId: 21 });
         const curveBand = getProofState(DEVICE_ID).patch.eqBands[2];
         selectSection('Dynamics');
         const dynamicsCrossover = knobsForSelectedSection(container)[0];
@@ -1198,16 +1205,15 @@ describe('ProofPanel', () => {
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const knobs = knobsForSelectedSection(container);
-        const otherEqGain = knobs[10];
-        if (!otherEqGain) {
-            throw new Error('Expected the next EQ band gain knob');
-        }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
 
-        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 23 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 23 });
+        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: peakY, pointerId: 23 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: peakY - 50, pointerId: 23 });
         const curveBand = getProofState(DEVICE_ID).patch.eqBands[2];
+
+        fireEvent.click(screen.getByRole('button', { name: 'Select 4 Mid band' }));
+        const otherEqGain = screen.getByRole('slider', { name: 'EQ Mid gain' });
 
         fireEvent.pointerDown(otherEqGain, { button: 0, pointerId: 24, clientY: 100 });
         fireEvent.pointerMove(otherEqGain, { pointerId: 24, clientY: 80 });
@@ -1251,14 +1257,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 3, patch: factoryPreset.patch });
 
-        const { container, unmount } = renderProofPanel();
-        const knobs = knobsForSelectedSection(container);
-        expect(knobs.length).toBeGreaterThan(10);
-        const firstKnob = knobs[6];
-        const secondKnob = knobs[10];
-        if (!firstKnob || !secondKnob) {
-            throw new Error('Expected both EQ gesture controls');
-        }
+        const { unmount } = renderProofPanel();
+        const firstKnob = screen.getByRole('slider', { name: 'EQ Low-Mid frequency' });
 
         fireEvent.pointerDown(firstKnob, { button: 0, pointerId: 41, clientY: 100 });
         fireEvent.pointerMove(firstKnob, { pointerId: 41, clientY: 80 });
@@ -1266,6 +1266,8 @@ describe('ProofPanel', () => {
         expect(firstTransientPatch.presetId).toBe('streaming');
         expect(executeUserAppAction).not.toHaveBeenCalled();
 
+        fireEvent.click(screen.getByRole('button', { name: 'Select 4 Mid band' }));
+        const secondKnob = screen.getByRole('slider', { name: 'EQ Mid gain' });
         const secondStartGain = getProofState(DEVICE_ID).patch.eqBands[3]?.gain;
         fireEvent.pointerDown(secondKnob, { button: 0, pointerId: 42, clientY: 100 });
 
@@ -1327,7 +1329,7 @@ describe('ProofPanel', () => {
                 throw new Error('Expected the Level 3 EQ curve canvas');
             }
             const knobs = knobsForSelectedSection(container);
-            const knob = knobs[field === 'frequency' ? 6 : 7];
+            const knob = knobs[field === 'frequency' ? 0 : 1];
             if (!knob) {
                 throw new Error(`Expected the EQ band 2 ${field} knob`);
             }
@@ -1340,8 +1342,8 @@ describe('ProofPanel', () => {
                     throw new Error('Expected EQ band 2');
                 }
                 return {
-                    x: (Math.log10(band.freq / 20) / Math.log10(20000 / 20)) * 500,
-                    y: 60 - (band.gain / 18) * 60,
+                    x: eqFreqToX(band.freq, 880),
+                    y: eqGainToY(band.gain, 420, 7),
                 };
             };
 
@@ -1355,7 +1357,7 @@ describe('ProofPanel', () => {
                 });
                 fireEvent.pointerMove(canvas, {
                     clientX: point.x + 10,
-                    clientY: point.y - 30,
+                    clientY: point.y - 50,
                     pointerId: curvePointerId,
                 });
             };
@@ -1447,7 +1449,7 @@ describe('ProofPanel', () => {
 
             const { container, unmount } = renderProofPanel();
             const knobs = knobsForSelectedSection(container);
-            const knob = knobs[6 + fieldIndex];
+            const knob = knobs[fieldIndex];
             if (!knob) {
                 throw new Error(`Expected the EQ ${_field} knob`);
             }
@@ -1522,7 +1524,7 @@ describe('ProofPanel', () => {
 
         const { container } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        const knob = knobs[6 + fieldIndex];
+        const knob = knobs[fieldIndex];
         if (!knob) {
             throw new Error(`Expected the EQ ${_field} knob`);
         }
@@ -1745,8 +1747,8 @@ describe('ProofPanel', () => {
         // silent spy is the desk — knobs, sections and gesture ownership —
         // holding still through the ~62 frames a second the engine pushes.
         expect(snapshot).not.toHaveBeenCalled();
-        expect(screen.getAllByText('-7.5 LUFS').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('-8.5 LUFS').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('−7.5 LUFS').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('−8.5 LUFS').length).toBeGreaterThan(0);
 
         // Control: a patch change through the same store still reaches the
         // desk, so the assertion above cannot pass merely because the spy went
@@ -1961,7 +1963,7 @@ describe('ProofPanel', () => {
 
     it('lets the readout grid shrink inside the scroll region', () => {
         renderProofPanel();
-        selectSection('EQ');
+        selectSection('Dynamics');
         const comparison = screen.getByRole('region', { name: 'Listening comparison' });
         const grid = comparison.querySelector<HTMLElement>('.grid');
         expect(grid).toHaveClass('min-w-0');
