@@ -8,10 +8,8 @@
  * Telemetry (meters) is held in a *separate* store from the patch so a meter
  * tick — which arrives at ~60 Hz per open panel — never rewrites the patch map.
  * `updateCrustMeters` replaces only the ticking device's slice and leaves every
- * other device's slice referentially identical, so a `useCrustMeters` subscriber
- * for an untouched device re-uses its previous snapshot and React skips its
- * re-render. The `useCrustMeters` React binding lives in the presentation layer
- * so this store stays React-free.
+ * other device's slice referentially identical, so a subscriber for an
+ * untouched device sees the same object reference.
  */
 import { createStore } from '#/infra/store/createStore';
 
@@ -104,7 +102,7 @@ export function updateCrustMeters(deviceId: string, meters: Partial<CrustMeterSt
     const instances = crustMeterStore.value ?? {};
     const prev = instances[deviceId] ?? INITIAL_METERS;
     // Replace only this device's slice; every other device keeps its existing
-    // object reference so its `useCrustMeters` snapshot stays `Object.is`-stable.
+    // object reference so subscribers for untouched devices see the same snapshot.
     crustMeterStore.set({ ...instances, [deviceId]: { ...prev, ...meters } });
 }
 

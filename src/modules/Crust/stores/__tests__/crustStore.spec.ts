@@ -125,8 +125,7 @@ describe('updateCrustMeters', () => {
         const before = crustMeterStore.value?.[A];
         updateCrustMeters(B, { grDb: -31 });
 
-        // Referential identity for the untouched slice is what lets the
-        // `useCrustMeters` subscriber for A skip its re-render.
+        // Referential identity for the untouched slice keeps subscribers for A untouched.
         expect(crustMeterStore.value?.[A]).toBe(before);
         expect(crustMeterStore.value?.[A]?.grDb).toBe(-12);
     });
