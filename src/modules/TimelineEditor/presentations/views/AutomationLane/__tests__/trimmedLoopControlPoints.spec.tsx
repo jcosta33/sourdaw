@@ -133,12 +133,7 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
             readPoints: () => midiStore.value?.pitchBendByClipId[CLIP_ID] ?? [],
             renderLane: (scrollRef: { current: HTMLDivElement }) =>
                 render(
-                    <PitchBendLane
-                        clipId={CLIP_ID}
-                        beatWidth={BEAT_WIDTH}
-                        contentWidth={800}
-                        scrollRef={scrollRef}
-                    />
+                    <PitchBendLane clipId={CLIP_ID} beatWidth={BEAT_WIDTH} contentWidth={800} scrollRef={scrollRef} />
                 ),
         },
     ])('$kind', ({ selector, seedPoint, readPoints, renderLane }) => {
