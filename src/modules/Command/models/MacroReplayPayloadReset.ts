@@ -395,6 +395,7 @@ export const macroReplayPayloadResetByActionType: {
     createProjectFromTemplate: keepRecordedPayload,
     setProductionBrief: keepRecordedPayload,
     repairProjectData: keepRecordedPayload,
+    setProjectPanLaw: keepRecordedPayload,
     setProjectTuning: keepRecordedPayload,
     setMidiOutput: keepRecordedPayload,
     setTrackVca: keepRecordedPayload,

@@ -85,6 +85,8 @@ test.describe('Preset sound audition', () => {
                 await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
             }
             await browser.getByRole('searchbox', { name: 'Search browser' }).fill(name);
+            // The preview key lies over the row's glyph and shows once the pointer is on the row.
+            await browser.getByRole('button', { name, exact: true }).hover();
             await browser.getByRole('button', { name: `Preview ${name}`, exact: true }).click();
             await expect
                 .poll(() => page.evaluate(() => window.presetPreviewStarts.length), {

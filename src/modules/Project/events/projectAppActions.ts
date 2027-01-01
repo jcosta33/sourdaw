@@ -1,3 +1,5 @@
+import { type PanLawDb } from '#/utils/audioLevelLaw';
+
 export type ProjectAppAction =
     | { type: 'createProjectFromTemplate'; payload: { templateId: string } }
     | {
@@ -28,6 +30,13 @@ export type ProjectAppAction =
                   name: string;
                   frequencies: number[];
               };
+          };
+      }
+    | {
+          type: 'setProjectPanLaw';
+          payload: {
+              panLawDb: PanLawDb;
+              expectedPanLawDb?: PanLawDb;
           };
       };
 

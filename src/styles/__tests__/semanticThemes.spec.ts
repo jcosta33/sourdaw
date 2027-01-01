@@ -172,13 +172,12 @@ const tunerSource = [
     'src/modules/Tuner/presentations/views/presentPitch.ts',
     'src/modules/Tuner/presentations/components/NeedleDisplay.tsx',
     'src/modules/Tuner/presentations/components/StrobeDisplay.tsx',
-    'src/modules/Tuner/presentations/components/HistoryGraph.tsx',
     'src/modules/Tuner/presentations/components/PolyDisplay.tsx',
+    'src/modules/Tuner/presentations/components/needleHistoryModel.ts',
     'src/modules/Tuner/presentations/components/needlePainter.ts',
     'src/modules/Tuner/presentations/components/strobePainter.ts',
-    'src/modules/Tuner/presentations/components/historyGraphModel.ts',
-    'src/modules/Tuner/presentations/components/historyGraphPainter.ts',
     'src/modules/Tuner/presentations/components/polyDisplayModel.ts',
+    'src/modules/Tuner/presentations/components/scoringDialParts.tsx',
     'src/modules/Tuner/presentations/hooks/useTunerPanel.ts',
     'src/modules/Tuner/presentations/hooks/useTunerScaleImport.ts',
 ]
@@ -1170,14 +1169,6 @@ describe('semantic light theme', () => {
             preservedDisplay: '[--color-screen:var(--color-card-floor)]',
             headingTone: 'text-text-name',
         },
-        {
-            route: 'Tuner',
-            source: tunerSource,
-            utility: 'scoring-window',
-            accents: ['--color-accent-indigo', '--color-accent-mint', '--color-state-warning', '--color-state-danger'],
-            preservedDisplay: "ctx.fillStyle = 'white';",
-            headingTone: 'text-text-primary',
-        },
     ])(
         'keeps $route semantic text readable on its real Light windows and nested wells',
         ({ source, utility, accents, preservedDisplay, headingTone }) => {
@@ -1227,52 +1218,38 @@ describe('semantic light theme', () => {
         }
     );
 
-    it('keeps every Tuner main-read state readable over its actual inline center glow', () => {
-        const inactiveBlock =
-            /if \(!isEligible\(state\)\) \{\s*return \{([\s\S]*?)\n\s*\};/u.exec(tunerSource)?.[1] ?? '';
-        const toneBlock = /function describePitchTone\(cents: number\) \{([\s\S]*?)\n\}/u.exec(tunerSource)?.[1] ?? '';
-        const toneClasses = [
-            /toneColor: '([^']+)'/u.exec(inactiveBlock)?.[1],
-            ...Array.from(toneBlock.matchAll(/toneColor: '([^']+)'/gu), (match) => match[1]),
-        ];
-        const glowSources = [
-            /centerGlow: '([^']+)'/u.exec(inactiveBlock)?.[1],
-            ...Array.from(toneBlock.matchAll(/centerGlow: '([^']+)'/gu), (match) => match[1]),
-        ];
-        const stateNames = ['inactive', 'active in-tune', 'active warning', 'active danger'];
-        expect(toneClasses).toEqual([
-            'text-text-secondary',
-            'text-[var(--color-accent-mint)]',
-            'text-[var(--color-state-warning)]',
-            'text-[var(--color-state-danger)]',
-        ]);
-        expect(glowSources).toHaveLength(stateNames.length);
-        expect(tunerSource).toContain(
-            'background: `radial-gradient(circle at 50% 50%, ${centerGlow}, transparent 56%)`'
-        );
+    it.each(THEMES)('keeps Scoring display and corner tokens readable in %s', (theme) => {
+        expect(tunerSource).not.toMatch(/\btext-white\//u);
+        expect(tunerSource).not.toMatch(/text-\[var\(--color-accent-[^\]]+\)\]\/\d+/u);
+        expect(tunerSource).not.toMatch(/\btext-(?:emerald|yellow|red)-400\b/u);
+        expect(tunerSource).not.toContain('scoring-faceplate');
+        expect(tunerSource).not.toContain('scoring-window');
 
-        const secondary = readLightColor('--color-text-secondary');
-        for (const [index, toneClass] of toneClasses.entries()) {
-            const glowSource = glowSources[index];
-            const stateName = stateNames[index];
-            if (toneClass === undefined || glowSource === undefined || stateName === undefined) {
-                throw new Error('Missing Tuner main-read state');
+        const screen = readThemeToken(theme, '--color-screen');
+        const tightWedge = readThemeToken(theme, '--color-scoring-tight');
+        const usableWedge = readThemeToken(theme, '--color-scoring-usable');
+
+        for (const token of ['--color-device-scoring', '--color-part-amber', '--color-part-red']) {
+            const color = readThemeToken(theme, token);
+            expect(contrast(color, screen), `${token} on screen`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(color, usableWedge), `${token} on usable wedge`).toBeGreaterThanOrEqual(3);
+            expect(contrast(color, tightWedge), `${token} on tight wedge`).toBeGreaterThanOrEqual(3);
+        }
+        for (const token of ['--color-scoring-bar', '--color-scoring-lock', '--color-scoring-tick']) {
+            expect(contrast(readThemeToken(theme, token), screen), `${token} on screen`).toBeGreaterThanOrEqual(3);
+        }
+        for (const token of ['--color-text-primary', '--color-text-secondary', '--color-text-tertiary']) {
+            const color = readThemeToken(theme, token);
+            expect(contrast(color, screen), `${token} on screen`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(color, usableWedge), `${token} on usable wedge`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(color, tightWedge), `${token} on tight wedge`).toBeGreaterThanOrEqual(4.5);
+            for (const backdrop of surfaceBackdrops(theme, 'daw-floating-surface')) {
+                expect(contrast(color, backdrop), `${token} on ${backdrop}`).toBeGreaterThanOrEqual(4.5);
             }
-            const token = /^text-\[var\((--[a-z-]+)\)\]$/u.exec(toneClass)?.[1];
-            if (toneClass !== 'text-text-secondary' && token === undefined) {
-                throw new Error(`Missing ${stateName} foreground token`);
-            }
-            const stateForeground = readLightColor(token ?? '--color-text-secondary');
-            const glow = parseCssColor(glowSource);
-            for (const [stop, surface] of Object.entries(mainWindowStops('scoring-window'))) {
-                const background = composite(glow.color, surface, glow.alpha);
-                for (const [role, foreground] of Object.entries({ state: stateForeground, secondary })) {
-                    expect(
-                        contrast(foreground, background),
-                        `Tuner ${stateName} ${role} over centerGlow on ${stop}`
-                    ).toBeGreaterThanOrEqual(4.5);
-                }
-            }
+        }
+        const danger = readThemeToken(theme, '--color-state-danger');
+        for (const backdrop of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            expect(contrast(danger, backdrop), `danger on ${backdrop}`).toBeGreaterThanOrEqual(4.5);
         }
     });
 

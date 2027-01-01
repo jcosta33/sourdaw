@@ -4,8 +4,11 @@ import { Input } from '#/components/ui/input';
 import { cn } from '#/utils/Styles/cn';
 
 type DawCompactInputProps = Omit<ComponentProps<typeof Input>, 'size'> & {
-    /** `sidebar` is the size of a field in a side panel. */
-    size?: 'micro' | 'sm' | 'sidebar';
+    /**
+     * `sidebar` is the size of a field in a side panel.
+     * `inherit` takes the font size, line height and weight of the text around it.
+     */
+    size?: 'micro' | 'sm' | 'sidebar' | 'inherit';
     align?: 'left' | 'center' | 'right';
     monospace?: boolean;
 };
@@ -14,6 +17,7 @@ const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactInputProps['size']>, string
     micro: 'h-6 px-2 text-xs',
     sm: 'h-7 px-[9px] text-xs',
     sidebar: 'h-[26px] rounded-sm py-0 pl-[9px] pr-[7px] text-xs',
+    inherit: 'h-auto p-0 text-[length:inherit] leading-[inherit] [font-weight:inherit]',
 };
 
 const ALIGN_CLASS_NAMES: Record<NonNullable<DawCompactInputProps['align']>, string> = {

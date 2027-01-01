@@ -25,7 +25,15 @@ type TestPort = NonNullable<Parameters<typeof configureAutomergeStoragePort>[0]>
 
 type DurableProjectMeta = Pick<
     ProjectStoreState,
-    'projectId' | 'name' | 'createdAt' | 'updatedAt' | 'keyRoot' | 'scaleName' | 'tuning' | 'productionBrief'
+    | 'projectId'
+    | 'name'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'keyRoot'
+    | 'scaleName'
+    | 'tuning'
+    | 'panLawDb'
+    | 'productionBrief'
 >;
 
 const fake_doc: TestDoc = {};
@@ -79,6 +87,7 @@ function create_valid_meta(): DurableProjectMeta {
         keyRoot: 7,
         scaleName: 'dorian',
         tuning: create_valid_tuning(),
+        panLawDb: -3,
         productionBrief: structuredClone(defaultProjectStoreState.productionBrief),
     };
 }
@@ -339,6 +348,7 @@ describe('projectStore', () => {
             keyRoot: defaultProjectStoreState.keyRoot,
             scaleName: valid_meta.scaleName,
             tuning: valid_meta.tuning,
+            panLawDb: defaultProjectStoreState.panLawDb,
             productionBrief: valid_meta.productionBrief,
             initialized: false,
         });
@@ -421,6 +431,7 @@ describe('projectStore', () => {
             keyRoot: clean.keyRoot,
             scaleName: clean.scaleName,
             tuning: clean.tuning,
+            panLawDb: clean.panLawDb,
             productionBrief: clean.productionBrief,
         };
 
@@ -473,4 +484,44 @@ describe('projectStore', () => {
         expect(fake_doc.projectMeta).toEqual(expect.objectContaining({ projectId: state.projectId }));
         expect(mutation_count).toBe(1);
     });
+
+    it('hydrates legacy projectMeta without panLawDb to -3 dB and preserves valid pan laws', async () => {
+        const { panLawDb: _omitted, ...legacyMeta } = create_valid_meta();
+        fake_doc.projectMeta = legacyMeta;
+
+        projectStore.hydrate();
+        expect(projectStore.value?.panLawDb).toBe(-3);
+
+        for (const panLawDb of [0, -3, -4.5, -6] as const) {
+            await reset_store_and_doc();
+            fake_doc.projectMeta = { ...create_valid_meta(), panLawDb };
+            projectStore.hydrate();
+            expect(projectStore.value?.panLawDb).toBe(panLawDb);
+
+            const next = { ...create_default_state(), panLawDb };
+            projectStore.set(next);
+            await flush_pending_frame();
+            expect(fake_doc.projectMeta).toEqual(expect.objectContaining({ panLawDb }));
+        }
+    });
+
+    it.each([-2, -9, '6', null, Number.NaN])(
+        'defaults malformed panLawDb %j to -3 dB without dropping neighboring metadata',
+        (badPanLaw) => {
+            const valid_meta = create_valid_meta();
+            fake_doc.projectMeta = { ...valid_meta, panLawDb: badPanLaw };
+
+            projectStore.hydrate();
+
+            expect(projectStore.value).toEqual({
+                ...valid_meta,
+                panLawDb: defaultProjectStoreState.panLawDb,
+                dirty: false,
+                loading: true,
+                identityMigrationPending: false,
+                identityPersistencePending: false,
+                initialized: false,
+            });
+        }
+    );
 });

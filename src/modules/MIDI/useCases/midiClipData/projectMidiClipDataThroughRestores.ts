@@ -342,6 +342,7 @@ const controllerRestoresByActionType: {
     createProjectFromTemplate: noControllerRestores,
     setProductionBrief: noControllerRestores,
     repairProjectData: noControllerRestores,
+    setProjectPanLaw: noControllerRestores,
     setProjectTuning: noControllerRestores,
     setMidiOutput: noControllerRestores,
     setTrackVca: noControllerRestores,

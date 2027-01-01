@@ -143,7 +143,13 @@
     --color-device-crust: #713f41;
     --color-device-proof: #1e546c;
     --color-device-yeast: #72303f;
-    --color-device-scoring: #36437b;
+    --color-device-scoring: #43530f;
+
+    --color-scoring-tight: #b9bba0;
+    --color-scoring-usable: #c2beb3;
+    --color-scoring-bar: #726a62;
+    --color-scoring-lock: #5a6c1c;
+    --color-scoring-tick: #726a62;
 
     --color-screen-crumbs: #825a00;
     --color-screen-crumbs-alt: #654400;

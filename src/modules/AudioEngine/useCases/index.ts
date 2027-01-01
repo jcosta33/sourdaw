@@ -161,6 +161,8 @@ export { getMasterStereoAnalysers } from './engineAccess/getMasterStereoAnalyser
 export { getMasterStereoPeak } from './engineAccess/getMasterStereoPeak';
 export { getMasterPeakLevel } from './engineAccess/getMasterPeakLevel';
 export { setMasterGainValue } from './engineAccess/setMasterGainValue';
+export { getPanLawValue } from './engineAccess/getPanLawValue';
+export { setPanLawValue } from './engineAccess/setPanLawValue';
 export { setMasterComparisonTrimDb } from './engineAccess/setMasterComparisonTrimDb';
 export { setControlRoomMonitoring } from './engineAccess/setControlRoomMonitoring';
 export { getAudioSampleRate } from './engineAccess/getAudioSampleRate';

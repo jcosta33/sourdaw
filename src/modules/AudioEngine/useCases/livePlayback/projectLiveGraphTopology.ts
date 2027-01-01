@@ -84,6 +84,7 @@ import {
     type AudioGraphDeviceChain,
     type AudioGraphStripState,
 } from '../../models/AudioGraphBackend';
+import { panLawState } from '../engineAccess/panLawState';
 import { buildActiveVcaTrackCommands } from '../offlineRender/buildActiveVcaTrackCommands';
 import { collectDisabledOutputSinks } from '../offlineRender/collectDisabledOutputSinks';
 import { createDisabledSinkStripCommand } from '../offlineRender/createDisabledSinkStripCommand';
@@ -218,14 +219,19 @@ function createStripCommand(input: {
     // Live playback always honours a mute the engineer pressed; only an
     // export chooses otherwise, and only for stems.
     const shared = { name: track.name, state, devices, honorMuted: true } as const;
-    return track.kind === 'bus'
-        ? { kind: 'create-bus-strip', busId: track.id, ...shared, contributesAudio: false }
-        : {
-              kind: 'create-track-strip',
-              trackId: track.id,
-              ...shared,
-              contributesAudio: carriers.get(track.id)?.carrier === 'native',
-          };
+    if (track.kind === 'bus') {
+        return { kind: 'create-bus-strip', busId: track.id, ...shared, contributesAudio: false };
+    }
+    const baseCommand = {
+        kind: 'create-track-strip' as const,
+        trackId: track.id,
+        ...shared,
+        contributesAudio: carriers.get(track.id)?.carrier === 'native',
+    };
+    if (track.kind === 'master') {
+        return { ...baseCommand, bypassPanLaw: true };
+    }
+    return baseCommand;
 }
 
 /**
@@ -464,6 +470,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
             positionSeconds: transport.positionSeconds,
         },
         { kind: 'set-master-gain', gain: masterGain },
+        { kind: 'set-pan-law', panLawDb: panLawState.panLawDb, smoothed: false },
         ...strips,
         ...routes,
         ...inputMonitors,

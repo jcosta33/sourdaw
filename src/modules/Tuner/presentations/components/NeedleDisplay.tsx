@@ -1,21 +1,59 @@
 import { type ReactElement, useEffect, useRef } from 'react';
 
-import { paintNeedleFrame } from './needlePainter';
+import { useThemeRevision } from '#/components/useThemeRevision';
 
-export const NeedleDisplay = ({
-    cents,
-    active,
-    confidence,
-}: {
-    cents: number;
-    active: boolean;
-    confidence: number;
-}): ReactElement => {
+import {
+    NEEDLE_CX,
+    NEEDLE_CY,
+    NEEDLE_FIELD_RADIUS,
+    NEEDLE_HUB_RADIUS,
+    type NeedleHistoryEntry,
+    recordNeedleSample,
+} from './needleHistoryModel';
+import { paintNeedleCanvas } from './needlePainter';
+import { arcPath, HubReadoutSvg, resizeDialCanvas, RimZonesAndRuler, type ScoringDialProps } from './scoringDialParts';
+
+const TIME_RINGS = [1, 2, 3, 4].map((seconds) => {
+    const radius = NEEDLE_FIELD_RADIUS - ((NEEDLE_FIELD_RADIUS - NEEDLE_HUB_RADIUS) * seconds) / 5;
+    return {
+        seconds,
+        path: arcPath(radius),
+        labelX: NEEDLE_CX - radius + 6,
+        labelY: NEEDLE_CY - 9,
+    };
+});
+
+function DialBackdropSvg(): ReactElement {
+    return (
+        <svg viewBox="0 0 1168 584" className="block h-full w-full" fill="none" aria-hidden="true">
+            <RimZonesAndRuler />
+            {TIME_RINGS.map((ring) => (
+                <g key={ring.seconds}>
+                    <path d={ring.path} stroke="var(--color-screen-grid)" fill="none" />
+                    <text
+                        x={ring.labelX}
+                        y={ring.labelY}
+                        fill="var(--color-text-tertiary)"
+                        fontSize={11}
+                        fontWeight={500}
+                        className="tabular-nums"
+                    >
+                        {`${ring.seconds} s`}
+                    </text>
+                </g>
+            ))}
+        </svg>
+    );
+}
+
+function useNeedleCanvas({ cents, active, confidence }: Pick<ScoringDialProps, 'cents' | 'active' | 'confidence'>) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const historyRef = useRef<NeedleHistoryEntry[]>([]);
+    const lastTimeRef = useRef(0);
     const centsRef = useRef(cents);
     const activeRef = useRef(active);
     const confidenceRef = useRef(confidence);
-    const rafRef = useRef(0);
+    const themeRevision = useThemeRevision();
 
     useEffect(() => {
         centsRef.current = cents;
@@ -25,53 +63,89 @@ export const NeedleDisplay = ({
 
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) {
-            return undefined;
-        }
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
+        const ctx = canvas?.getContext('2d');
+        if (!canvas || !ctx) {
             return undefined;
         }
 
-        let logicalWidth = 480;
-        let logicalHeight = 200;
-        const resize = (): void => {
-            logicalWidth = canvas.clientWidth || 480;
-            logicalHeight = (logicalWidth * 200) / 480;
-            const dpr = window.devicePixelRatio || 1;
-            canvas.width = Math.round(logicalWidth * dpr);
-            canvas.height = Math.round(logicalHeight * dpr);
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        };
-        resize();
-        const observer = new ResizeObserver(resize);
+        resizeDialCanvas(canvas, ctx);
+        const observer = new ResizeObserver(() => resizeDialCanvas(canvas, ctx));
         observer.observe(canvas);
 
-        const draw = (): void => {
-            paintNeedleFrame(ctx, {
-                width: logicalWidth,
-                height: logicalHeight,
-                cents: centsRef.current,
+        let rafId = 0;
+        const draw = (timestamp: number): void => {
+            let nowMs = timestamp;
+            if (!Number.isFinite(nowMs)) {
+                nowMs = performance.now();
+            }
+            lastTimeRef.current = nowMs;
+            recordNeedleSample(historyRef.current, {
+                timeMs: nowMs,
                 active: activeRef.current,
+                cents: centsRef.current,
                 confidence: confidenceRef.current,
             });
-            rafRef.current = requestAnimationFrame(draw);
+            paintNeedleCanvas(ctx, {
+                entries: historyRef.current,
+                nowMs,
+                cents: centsRef.current,
+                active: activeRef.current,
+            });
+            rafId = requestAnimationFrame(draw);
         };
 
-        rafRef.current = requestAnimationFrame(draw);
+        rafId = requestAnimationFrame(draw);
         return () => {
             observer.disconnect();
-            cancelAnimationFrame(rafRef.current);
+            cancelAnimationFrame(rafId);
         };
     }, []);
 
+    useEffect(() => {
+        const ctx = canvasRef.current?.getContext('2d');
+        if (!ctx) {
+            return;
+        }
+        paintNeedleCanvas(ctx, {
+            entries: historyRef.current,
+            nowMs: lastTimeRef.current,
+            cents: centsRef.current,
+            active: activeRef.current,
+        });
+    }, [themeRevision]);
+
+    return canvasRef;
+}
+
+export const NeedleDisplay = ({
+    cents,
+    active,
+    confidence,
+    noteName,
+    octave,
+    frequency,
+    confidenceText,
+}: ScoringDialProps): ReactElement => {
+    const canvasRef = useNeedleCanvas({ cents, active, confidence });
+
     return (
-        <canvas
-            ref={canvasRef}
-            className="mx-auto block aspect-[12/5] h-auto w-full max-w-[480px]"
-            role="img"
-            aria-label="Needle tuner display"
-            data-testid="tuner-needle-display"
-        />
+        <div className="relative h-full w-full">
+            <DialBackdropSvg />
+            <canvas
+                ref={canvasRef}
+                className="pointer-events-none absolute inset-0 h-full w-full"
+                role="img"
+                aria-label="Needle tuner display"
+                data-testid="tuner-needle-display"
+            />
+            <HubReadoutSvg
+                cents={cents}
+                active={active}
+                noteName={noteName}
+                octave={octave}
+                frequency={frequency}
+                confidenceText={confidenceText}
+            />
+        </div>
     );
 };

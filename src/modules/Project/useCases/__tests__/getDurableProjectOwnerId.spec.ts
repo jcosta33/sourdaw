@@ -41,6 +41,7 @@ function createProjectState(overrides: Partial<ProjectStoreState> = {}): Project
             name: 'Equal Temperament',
             frequencies: [440],
         },
+        panLawDb: -3,
         initialized: true,
         productionBrief: createDefaultProductionBrief(1),
         ...overrides,

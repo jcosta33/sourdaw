@@ -1,4 +1,12 @@
-import { clampFaderGain, configureDualMonoPannerInput, toStereoPan } from '#/utils/audioLevelLaw';
+import {
+    clampFaderGain,
+    configureDualMonoPannerInput,
+    DEFAULT_PAN_LAW_DB,
+    PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS,
+    panLawCompensationGain,
+    toStereoPan,
+    type PanLawDb,
+} from '#/utils/audioLevelLaw';
 import { hasSharedArrayBuffer } from '#/utils/capabilities';
 
 import { createAnalyserFallbackMeter, type AnalyserFallbackMeter } from './analyserFallbackMeter';
@@ -23,6 +31,7 @@ export type TrackChannelStripHost = Readonly<{
     getBusGainNode: (id: string) => GainNode | undefined;
     reconnectRoutingForTrack?: (trackId: string) => void;
     routeOutput: () => void;
+    initialPanLawDb?: PanLawDb;
 }>;
 
 export type TrackChannelStripDisposeEffects = Readonly<{
@@ -39,6 +48,7 @@ type StripNodes = {
     vcaGainNode: GainNode;
     postFaderGain: GainNode;
     panNode: StereoPannerNode;
+    panLawGain: GainNode;
     analyserNode: AnalyserNode;
     carrierGate: GainNode;
     postFaderSendGate: GainNode;
@@ -51,13 +61,16 @@ type StripNodes = {
 export class TrackChannelStripOwner {
     public readonly strip: TrackChannelStrip;
     private readonly _host: TrackChannelStripHost;
+    private _currentPan = 0;
+    private _panLawDb: PanLawDb;
     /** When SAB is unavailable, getPeakLevel meters max(|L|, |R|) through this
      *  splitter-and-two-analysers fallback instead of the metering worklet. */
     private _analyserFallbackMeter: AnalyserFallbackMeter | null;
 
     constructor(host: TrackChannelStripHost) {
         this._host = host;
-        const built = buildTrackChannelStrip(host.trackId, host.context);
+        this._panLawDb = host.initialPanLawDb ?? DEFAULT_PAN_LAW_DB;
+        const built = buildTrackChannelStrip(host.trackId, host.context, this._panLawDb);
         this.strip = built.strip;
         this._analyserFallbackMeter = built.fallbackMeter;
     }
@@ -72,7 +85,21 @@ export class TrackChannelStripOwner {
     }
 
     public setPan(pan: number): void {
-        this.strip.panNode.pan.setTargetAtTime(toStereoPan(pan), this._host.context.currentTime, 0.01);
+        const norm = toStereoPan(pan);
+        this._currentPan = norm;
+        const now = this._host.context.currentTime;
+        this.strip.panNode.pan.setTargetAtTime(norm, now, 0.01);
+        this.strip.panLawGain.gain.setTargetAtTime(panLawCompensationGain(norm, this._panLawDb), now, 0.01);
+    }
+
+    public setPanLaw(panLawDb: PanLawDb): void {
+        this._panLawDb = panLawDb;
+        const now = this._host.context.currentTime;
+        this.strip.panLawGain.gain.setTargetAtTime(
+            panLawCompensationGain(this._currentPan, panLawDb),
+            now,
+            PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS
+        );
     }
 
     /**
@@ -99,7 +126,10 @@ export class TrackChannelStripOwner {
     /** RT-5 companion to {@link scheduleGainAutomation} for the panner. `pan` is
      *  the canonical −50..50 range `setPan` accepts; it is scaled to −1..1. */
     public schedulePanAutomation(pan: number, time: number): void {
-        this.rampAutomationParam(this.strip.panNode.pan, toStereoPan(pan), time);
+        const norm = toStereoPan(pan);
+        this._currentPan = norm;
+        this.rampAutomationParam(this.strip.panNode.pan, norm, time);
+        this.rampAutomationParam(this.strip.panLawGain.gain, panLawCompensationGain(norm, this._panLawDb), time);
     }
 
     /** PDC-aligned automation for one existing pre- or post-fader send. */
@@ -139,7 +169,12 @@ export class TrackChannelStripOwner {
      */
     public cancelAutomationRamps(): void {
         const now = this._host.context.currentTime;
-        const trackParams = [this.strip.faderNode.gain, this.strip.vcaGainNode.gain, this.strip.panNode.pan];
+        const trackParams = [
+            this.strip.faderNode.gain,
+            this.strip.vcaGainNode.gain,
+            this.strip.panNode.pan,
+            this.strip.panLawGain.gain,
+        ];
         for (const param of trackParams) {
             param.cancelScheduledValues(now);
             param.setValueAtTime(param.value, now);
@@ -277,17 +312,18 @@ export class TrackChannelStripOwner {
         s.faderNode.connect(s.vcaGainNode);
         s.vcaGainNode.connect(s.postFaderGain);
         s.postFaderGain.connect(s.panNode);
+        s.panNode.connect(s.panLawGain);
         if (s.meterNode) {
-            s.panNode.connect(s.meterNode);
+            s.panLawGain.connect(s.meterNode);
             s.meterNode.connect(s.analyserNode);
         } else {
-            s.panNode.connect(s.analyserNode);
-            // The fallback meter taps the same pan output the meter worklet
-            // would scan; the sweep above cleared every panNode edge, so the
-            // splitter tap is re-laid beside the analyser edge.
+            s.panLawGain.connect(s.analyserNode);
+            // The fallback meter taps the same pan-compensated output the meter
+            // worklet would scan; the sweep above cleared every panLawGain edge,
+            // so the splitter tap is re-laid beside the analyser edge.
             const fallbackMeter = this._analyserFallbackMeter;
             if (fallbackMeter) {
-                s.panNode.connect(fallbackMeter.splitter);
+                s.panLawGain.connect(fallbackMeter.splitter);
             }
         }
 
@@ -307,6 +343,7 @@ export class TrackChannelStripOwner {
         s.vcaGainNode.disconnect();
         s.postFaderGain.disconnect();
         s.panNode.disconnect();
+        s.panLawGain.disconnect();
         s.meterNode?.disconnect();
 
         for (const dn of s.deviceNodes) {
@@ -375,6 +412,7 @@ export class TrackChannelStripOwner {
                 () => this.strip.vcaGainNode.disconnect(),
                 () => this.strip.postFaderGain.disconnect(),
                 () => this.strip.panNode.disconnect(),
+                () => this.strip.panLawGain.disconnect(),
                 () => this.strip.analyserNode.disconnect(),
             ],
             gateDisconnects: [
@@ -388,7 +426,7 @@ export class TrackChannelStripOwner {
     }
 }
 
-function createStripNodes(context: AudioContext): StripNodes {
+function createStripNodes(context: AudioContext, panLawDb: PanLawDb): StripNodes {
     const preFaderTap = context.createGain();
     preFaderTap.gain.value = 1;
 
@@ -407,6 +445,9 @@ function createStripNodes(context: AudioContext): StripNodes {
 
     const panNode = context.createStereoPanner();
     panNode.pan.value = 0;
+
+    const panLawGain = context.createGain();
+    panLawGain.gain.value = panLawCompensationGain(0, panLawDb);
 
     const analyserNode = context.createAnalyser();
     analyserNode.fftSize = 256;
@@ -436,7 +477,7 @@ function createStripNodes(context: AudioContext): StripNodes {
         meterBuffer = new Float32Array(meterSab);
     } else {
         meterBuffer = new Float32Array(1);
-        fallbackMeter = createAnalyserFallbackMeter(context, panNode);
+        fallbackMeter = createAnalyserFallbackMeter(context, panLawGain);
     }
 
     return {
@@ -446,6 +487,7 @@ function createStripNodes(context: AudioContext): StripNodes {
         vcaGainNode,
         postFaderGain,
         panNode,
+        panLawGain,
         analyserNode,
         carrierGate,
         postFaderSendGate,
@@ -457,7 +499,8 @@ function createStripNodes(context: AudioContext): StripNodes {
 }
 
 function wireInitialStrip(nodes: StripNodes): void {
-    const { gainNode, preFaderTap, faderNode, preFaderSendGate, vcaGainNode, postFaderGain, panNode } = nodes;
+    const { gainNode, preFaderTap, faderNode, preFaderSendGate, vcaGainNode, postFaderGain, panNode, panLawGain } =
+        nodes;
     const { meterNode, analyserNode, carrierGate, postFaderSendGate } = nodes;
 
     gainNode.connect(preFaderTap);
@@ -466,11 +509,12 @@ function wireInitialStrip(nodes: StripNodes): void {
     faderNode.connect(vcaGainNode);
     vcaGainNode.connect(postFaderGain);
     postFaderGain.connect(panNode);
+    panNode.connect(panLawGain);
     if (meterNode) {
-        panNode.connect(meterNode);
+        panLawGain.connect(meterNode);
         meterNode.connect(analyserNode);
     } else {
-        panNode.connect(analyserNode);
+        panLawGain.connect(analyserNode);
     }
     analyserNode.connect(carrierGate);
     analyserNode.connect(postFaderSendGate);
@@ -478,9 +522,10 @@ function wireInitialStrip(nodes: StripNodes): void {
 
 function buildTrackChannelStrip(
     trackId: string,
-    context: AudioContext
+    context: AudioContext,
+    panLawDb: PanLawDb
 ): { strip: TrackChannelStrip; fallbackMeter: AnalyserFallbackMeter | null } {
-    const nodes = createStripNodes(context);
+    const nodes = createStripNodes(context, panLawDb);
     wireInitialStrip(nodes);
     return {
         strip: {
@@ -491,6 +536,7 @@ function buildTrackChannelStrip(
             vcaGainNode: nodes.vcaGainNode,
             postFaderGain: nodes.postFaderGain,
             panNode: nodes.panNode,
+            panLawGain: nodes.panLawGain,
             meterNode: nodes.meterNode,
             analyserNode: nodes.analyserNode,
             carrierGate: nodes.carrierGate,

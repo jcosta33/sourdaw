@@ -51,7 +51,42 @@ function mergeChangedBands<Item extends object, Change extends { bandIndex: numb
     return { value, changedParams };
 }
 
+type PersistedAggregateProofPatchEdit = Extract<
+    OtherProofPatchEdit,
+    { key: 'eqBands' | 'dynCrossoverFreqs' | 'dynBands' | 'imgBandWidth' | 'excBands' | 'chainOrder' }
+>;
+
+const PERSISTED_AGGREGATE_PATCH_KEYS: Record<OtherProofPatchEdit['key'], boolean> = {
+    eqBands: true,
+    dynCrossoverFreqs: true,
+    dynBands: true,
+    imgBandWidth: true,
+    excBands: true,
+    chainOrder: true,
+    inputGain: false,
+    outputGain: false,
+    eqBypassed: false,
+    dynBypassed: false,
+    imgBypassed: false,
+    imgAutoMonoBass: false,
+    imgMonoBassFreq: false,
+    excBypassed: false,
+    limBypassed: false,
+    limRelease: false,
+    limLookahead: false,
+    ditherMode: false,
+    ditherBits: false,
+};
+
+function isPersistedAggregateEdit(input: OtherProofPatchEdit): input is PersistedAggregateProofPatchEdit {
+    return PERSISTED_AGGREGATE_PATCH_KEYS[input.key];
+}
+
 function getPersistedPatchParams(input: OtherProofPatchEdit): ProofEngineParam[] {
+    if (!isPersistedAggregateEdit(input)) {
+        return [];
+    }
+
     switch (input.key) {
         case 'eqBands':
             return input.value.flatMap((band, index) => [
@@ -86,20 +121,6 @@ function getPersistedPatchParams(input: OtherProofPatchEdit): ProofEngineParam[]
             ]);
         case 'chainOrder':
             return input.value.map((value, index) => ({ name: `chain_order_${index}`, value }));
-        case 'inputGain':
-        case 'outputGain':
-        case 'eqBypassed':
-        case 'dynBypassed':
-        case 'imgBypassed':
-        case 'imgAutoMonoBass':
-        case 'imgMonoBassFreq':
-        case 'excBypassed':
-        case 'limBypassed':
-        case 'limRelease':
-        case 'limLookahead':
-        case 'ditherMode':
-        case 'ditherBits':
-            return [];
     }
 
     return [];
@@ -313,49 +334,49 @@ function getMappedScalarParam(input: OtherProofPatchEdit): GetMappedScalarParamO
     return null;
 }
 
-/** Set a patch parameter and send to audio engine. */
-export function setProofParamWithPatch(input: SetProofParamWithPatchInput): void {
-    const { deviceId } = input;
-    const target = resolveEligibleDeviceWriteTarget(deviceId);
-    if (target.status !== 'eligible') {
+function applyNormalizedAggregateEdit(
+    deviceId: string,
+    currentPatch: ProofPatch,
+    normalizedAggregate: NormalizedChangedAggregateEdit
+): void {
+    const nextPatch: ProofPatch = { ...currentPatch, ...normalizedAggregate.patch };
+    if (!normalizedAggregate.valid || !isValidProofPatch(nextPatch)) {
         return;
     }
 
-    // Before bridge registration, hydrate the store from the persisted row so
-    // this edit applies over restored values; the engine hears only the edit,
-    // because a natively carried body already holds the persisted record and
-    // the web twin takes its full sync at registration.
-    if (!bridges.has(deviceId)) {
-        rehydrateRestoredPatch(deviceId);
-    }
-
-    const currentPatch = getProofState(deviceId).patch;
-    const normalizedAggregate = normalizeChangedAggregateEdit(input, currentPatch);
-    if (normalizedAggregate) {
-        const nextPatch: ProofPatch = { ...currentPatch, ...normalizedAggregate.patch };
-        if (!normalizedAggregate.valid || !isValidProofPatch(nextPatch)) {
-            return;
-        }
-
-        updateProofPatch({
+    updateProofPatch({
+        deviceId,
+        patch: normalizedAggregate.patch,
+        preservePresetId: normalizedAggregate.isTransient,
+    });
+    if (!normalizedAggregate.isTransient && normalizedAggregate.persistedParams.length > 0) {
+        persistDevicePatch(
             deviceId,
-            patch: normalizedAggregate.patch,
-            preservePresetId: normalizedAggregate.isTransient,
-        });
-        if (!normalizedAggregate.isTransient && normalizedAggregate.persistedParams.length > 0) {
-            persistDevicePatch(
-                deviceId,
-                Object.fromEntries(normalizedAggregate.persistedParams.map((param) => [param.name, param.value]))
-            );
-        }
-
-        for (const param of normalizedAggregate.changedParams) {
-            sendProofParam(deviceId, param.name, param.value);
-        }
-        return;
+            Object.fromEntries(normalizedAggregate.persistedParams.map((param) => [param.name, param.value]))
+        );
     }
 
-    const { key, value } = input;
+    for (const param of normalizedAggregate.changedParams) {
+        sendProofParam(deviceId, param.name, param.value);
+    }
+}
+
+function syncNonScalarPatch(deviceId: string, input: SetProofParamWithPatchInput): void {
+    if (input.key === 'eqBands') {
+        syncEqBands(deviceId);
+    } else if (input.key === 'dynBands' || input.key === 'dynCrossoverFreqs') {
+        syncDynBands(deviceId);
+    } else if (input.key === 'imgBandWidth') {
+        syncImager(deviceId);
+    } else if (input.key === 'excBands') {
+        syncExciter(deviceId);
+    } else if (input.key === 'chainOrder') {
+        sendProofChainOrder(deviceId, input.value);
+    }
+}
+
+function applyNonAggregateEdit(input: SetProofParamWithPatchInput, currentPatch: ProofPatch): void {
+    const { deviceId, key, value } = input;
     const nextPatch: ProofPatch = { ...currentPatch, [key]: value };
     if (!isValidProofPatch(nextPatch)) {
         return;
@@ -380,15 +401,31 @@ export function setProofParamWithPatch(input: SetProofParamWithPatchInput): void
         return;
     }
 
-    if (input.key === 'eqBands') {
-        syncEqBands(deviceId);
-    } else if (input.key === 'dynBands' || input.key === 'dynCrossoverFreqs') {
-        syncDynBands(deviceId);
-    } else if (input.key === 'imgBandWidth') {
-        syncImager(deviceId);
-    } else if (input.key === 'excBands') {
-        syncExciter(deviceId);
-    } else if (input.key === 'chainOrder') {
-        sendProofChainOrder(deviceId, input.value);
+    syncNonScalarPatch(deviceId, input);
+}
+
+/** Set a patch parameter and send to audio engine. */
+export function setProofParamWithPatch(input: SetProofParamWithPatchInput): void {
+    const { deviceId } = input;
+    const target = resolveEligibleDeviceWriteTarget(deviceId);
+    if (target.status !== 'eligible') {
+        return;
     }
+
+    // Before bridge registration, hydrate the store from the persisted row so
+    // this edit applies over restored values; the engine hears only the edit,
+    // because a natively carried body already holds the persisted record and
+    // the web twin takes its full sync at registration.
+    if (!bridges.has(deviceId)) {
+        rehydrateRestoredPatch(deviceId);
+    }
+
+    const currentPatch = getProofState(deviceId).patch;
+    const normalizedAggregate = normalizeChangedAggregateEdit(input, currentPatch);
+    if (normalizedAggregate) {
+        applyNormalizedAggregateEdit(deviceId, currentPatch, normalizedAggregate);
+        return;
+    }
+
+    applyNonAggregateEdit(input, currentPatch);
 }

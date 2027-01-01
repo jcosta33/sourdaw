@@ -427,6 +427,7 @@ const projectTakeLaneOwnersByActionType: {
     createProjectFromTemplate: keepOwners,
     setProductionBrief: keepOwners,
     repairProjectData: keepOwners,
+    setProjectPanLaw: keepOwners,
     setProjectTuning: keepOwners,
     setMidiOutput: keepOwners,
     setTrackVca: keepOwners,

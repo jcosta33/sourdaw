@@ -412,6 +412,7 @@ const lowerByActionType: {
     createProjectFromTemplate: cloneForReplay,
     setProductionBrief: cloneForReplay,
     repairProjectData: cloneForReplay,
+    setProjectPanLaw: cloneForReplay,
     setProjectTuning: cloneForReplay,
     setMidiOutput: cloneForReplay,
     setTrackVca: cloneForReplay,

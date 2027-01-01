@@ -1,3 +1,5 @@
+import { type PanLawDb } from '#/utils/audioLevelLaw';
+
 import { type EngineTransportMaps } from '../EngineTransportMaps';
 
 /**
@@ -75,6 +77,18 @@ export type AudioGraphSetMonitorShadowCommand = Readonly<{
 export type AudioGraphSetMasterGainCommand = Readonly<{
     kind: 'set-master-gain';
     gain: number;
+}>;
+
+/**
+ * Project-wide pan law (`0`, `-3`, `-4.5`, or `-6` dB), applied across tracks
+ * and buses. `smoothed: true` glides live switches with a 5 ms time constant;
+ * `smoothed: false` or omitted snaps immediately on topology init and offline
+ * render.
+ */
+export type AudioGraphSetPanLawCommand = Readonly<{
+    kind: 'set-pan-law';
+    panLawDb: PanLawDb;
+    smoothed?: boolean;
 }>;
 
 /**

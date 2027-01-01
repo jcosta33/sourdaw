@@ -27,7 +27,7 @@
  * not the seam's, and a native backend answers none of them.
  */
 
-import { clampFaderGain, toStereoPan } from '#/utils/audioLevelLaw';
+import { clampFaderGain, panLawCompensationGain, toStereoPan } from '#/utils/audioLevelLaw';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import {
@@ -45,7 +45,9 @@ import {
     type AudioGraphStripReport,
 } from '../../models/AudioGraphBackend';
 import { type DeviceNodeEntry, type BuildDeviceChainContext } from '../buildDeviceChain';
+import { panLawState } from '../engineAccess/panLawState';
 
+import { applyOfflinePanLawWrite, type OfflinePanLawRuntimeState } from './applyOfflinePanLawWrite';
 import { connectOfflineRouteWithDelay } from './connectOfflineRouteWithDelay';
 import { createOfflineBusStrip } from './createOfflineBusStrip';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
@@ -157,6 +159,11 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     const sendParamsByTrack = new Map<string, Map<string, AudioParam>>();
     const outputDelayNodesByTrack = new Map<string, DelayNode>();
     const vcaState = createWebAudioOfflineVcaState(trackStrips);
+    const offlinePanLaw: OfflinePanLawRuntimeState = {
+        panLawDb: panLawState.panLawDb,
+        bypassedTracks: new Set(),
+        lastScheduledStereoPanByTrack: new Map(),
+    };
     let runtimeRevision = 0;
     let disposed = false;
 
@@ -183,15 +190,9 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
         }
         switch (target.kind) {
             case 'track-fader':
-                return {
-                    param: strip.faderNode.gain,
-                    toNodeValue: clampFaderGain,
-                };
+                return { param: strip.faderNode.gain, toNodeValue: clampFaderGain };
             case 'track-pan':
-                return {
-                    param: strip.panNode.pan,
-                    toNodeValue: toStereoPan,
-                };
+                return { param: strip.panNode.pan, toNodeValue: toStereoPan };
             case 'track-mute-gate':
                 return { param: strip.postFaderGain.gain, toNodeValue: (value) => value };
             case 'track-solo-gate':
@@ -281,6 +282,12 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'create-track-strip':
             case 'create-bus-strip': {
                 const id = command.kind === 'create-track-strip' ? command.trackId : command.busId;
+                const bypassPanLaw = command.kind === 'create-track-strip' && command.bypassPanLaw === true;
+                if (bypassPanLaw) {
+                    offlinePanLaw.bypassedTracks.add(id);
+                } else {
+                    offlinePanLaw.bypassedTracks.delete(id);
+                }
                 const { vcaMultiplier, effectiveMuted } = vcaState.resolveInitialStrip(command.state);
                 const strip = await createOfflineTrackStrip(
                     context,
@@ -302,12 +309,15 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                         cancellationSignal: deps.cancellationSignal,
                         refuseFailedFaustDevices: deps.refuseFailedFaustDevices,
                         deviceLatencyMs: deps.deviceLatencyMs,
+                        panLawDb: offlinePanLaw.panLawDb,
+                        bypassPanLaw,
                     }
                 );
                 if (command.state.soloGated) {
                     strip.preFaderTap.gain.value = 0;
                 }
                 trackStrips.set(strip.trackId, strip);
+                offlinePanLaw.lastScheduledStereoPanByTrack.set(strip.trackId, toStereoPan(command.state.pan));
                 deviceEntriesByTrack.set(strip.trackId, strip.deviceEntries);
                 vcaState.registerStrip(strip.trackId, command.state, command.honorMuted);
                 if (command.kind === 'create-bus-strip') {
@@ -417,6 +427,20 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                     return null;
                 }
                 applyParameterWrite(resolved.param, command.write, resolved.toNodeValue);
+                if (command.target.kind === 'track-pan') {
+                    applyOfflinePanLawWrite(command.target.trackId, command.write, offlinePanLaw, trackStrips);
+                }
+                return null;
+            }
+            case 'set-pan-law': {
+                offlinePanLaw.panLawDb = command.panLawDb;
+                for (const [trackId, strip] of trackStrips) {
+                    if (!offlinePanLaw.bypassedTracks.has(trackId)) {
+                        const currentPan =
+                            offlinePanLaw.lastScheduledStereoPanByTrack.get(trackId) ?? strip.panNode.pan.value;
+                        strip.panLawGain.gain.value = panLawCompensationGain(currentPan, offlinePanLaw.panLawDb);
+                    }
+                }
                 return null;
             }
             case 'write-device-parameter':

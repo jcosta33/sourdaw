@@ -480,6 +480,7 @@ const applicationIdMaterializerByActionType: {
     createProjectFromTemplate: materializeByIdRule,
     setProductionBrief: materializeByIdRule,
     repairProjectData: materializeByIdRule,
+    setProjectPanLaw: materializeByIdRule,
     setProjectTuning: materializeByIdRule,
     setMidiOutput: materializeByIdRule,
     setTrackVca: materializeByIdRule,

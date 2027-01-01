@@ -1,4 +1,4 @@
-import { type ReactElement, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactElement, type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { Plus } from 'lucide-react';
 
@@ -7,9 +7,10 @@ import { logger } from '#/infra/logger/appLogger';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
 
-import { type LoopSlot } from '../../stores/loopStationStore';
+import { DEFAULT_OVERDUB_FEEDBACK, type LoopSlot } from '../../stores/loopStationStore';
 import { clearSlot } from '../../useCases/loopStation/clearSlot';
 import { createSlot } from '../../useCases/loopStation/createSlot';
+import { setSlotOverdubFeedback } from '../../useCases/loopStation/setSlotOverdubFeedback';
 import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
 import {
@@ -238,13 +239,12 @@ export const LoopSlotCell = ({
     beatsPerBar,
     discretePlayheadPosition,
 }: LoopSlotCellProps): ReactElement => {
-    const [draft, setDraft] = useState<{ slotId: string; feedback: number }>();
     const cellRef = useRef<HTMLDivElement>(null);
     const moreRef = useRef<HTMLButtonElement>(null);
     const focusTargetRef = useRef<CellFocusTarget | null>(null);
     const slotNumber = row + 1;
     const description = slot ? describeLoopSlotCell(slot, canStartCapture) : null;
-    const feedback = slot && draft?.slotId === slot.id ? draft.feedback : 100;
+    const feedback = slot?.overdubFeedback ?? DEFAULT_OVERDUB_FEEDBACK;
 
     useLayoutEffect(() => {
         const focusTarget = focusTargetRef.current;
@@ -298,7 +298,7 @@ export const LoopSlotCell = ({
                     feedback={feedback}
                     moreRef={moreRef}
                     focusTargetRef={focusTargetRef}
-                    onFeedbackChange={(value) => setDraft({ slotId: slot.id, feedback: value })}
+                    onFeedbackChange={(value) => setSlotOverdubFeedback(slot.id, value)}
                     onClear={() => clearHere(slot.id)}
                 />
             ) : (

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     clearSlot: vi.fn(),
     createSlot: vi.fn(),
     executeUserAppAction: vi.fn(),
+    setSlotOverdubFeedback: vi.fn(),
     stopSlot: vi.fn(),
     triggerSlot: vi.fn(),
 }));
@@ -26,6 +27,9 @@ vi.mock('../../../useCases/loopStation/createSlotPlaybackProgressReader', () => 
 vi.mock('../../hooks/useLoopSoundPath', () => ({ useLoopSoundPath: () => null }));
 vi.mock('../../../useCases/loopStation/clearSlot', () => ({ clearSlot: mocks.clearSlot }));
 vi.mock('../../../useCases/loopStation/createSlot', () => ({ createSlot: mocks.createSlot }));
+vi.mock('../../../useCases/loopStation/setSlotOverdubFeedback', () => ({
+    setSlotOverdubFeedback: mocks.setSlotOverdubFeedback,
+}));
 vi.mock('../../../useCases/loopStation/stopSlot', () => ({ stopSlot: mocks.stopSlot }));
 vi.mock('../../../useCases/loopStation/triggerSlot', () => ({ triggerSlot: mocks.triggerSlot }));
 
@@ -447,7 +451,7 @@ describe('LoopSlotCell', () => {
     });
 
     it('keeps a lowered feedback through closing the menu, marks and names More and overdubs with it', () => {
-        render(cell(slotWith({ state: 'playing' })));
+        const view = render(cell(slotWith({ state: 'playing' })));
         expect(screen.queryByTestId('loop-slot-feedback-lamp')).not.toBeInTheDocument();
         const more = moreKey();
         expect(more).not.toHaveAttribute('title');
@@ -455,6 +459,8 @@ describe('LoopSlotCell', () => {
         expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '100%');
 
         fireEvent.keyDown(feedbackSlider(), { key: 'ArrowLeft' });
+        expect(mocks.setSlotOverdubFeedback).toHaveBeenCalledExactlyOnceWith('slot-1', 99);
+        view.rerender(cell(slotWith({ state: 'playing', overdubFeedback: 99 })));
         expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '99%');
         fireEvent.click(more);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -468,6 +474,11 @@ describe('LoopSlotCell', () => {
             type: 'toggleLoopRecord',
             payload: { slotId: 'slot-1', feedback: 99 },
         });
+
+        view.rerender(cell(slotWith({ state: 'playing', overdubFeedback: undefined })));
+        expect(screen.queryByTestId('loop-slot-feedback-lamp')).not.toBeInTheDocument();
+        fireEvent.click(moreKey());
+        expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '100%');
     });
 
     it('draws the pad key for the eye only, and names it on the disc', () => {
@@ -514,12 +525,14 @@ describe('LoopSlotCell', () => {
     });
 
     it('reads a typed fraction of feedback as a whole percentage', () => {
-        render(cell(slotWith({ state: 'playing' })));
+        const view = render(cell(slotWith({ state: 'playing' })));
         fireEvent.click(moreKey());
         fireEvent.doubleClick(feedbackSlider());
         fireEvent.change(screen.getByRole('textbox'), { target: { value: '60.55' } });
         fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
 
+        expect(mocks.setSlotOverdubFeedback).toHaveBeenCalledExactlyOnceWith('slot-1', 61);
+        view.rerender(cell(slotWith({ state: 'playing', overdubFeedback: 61 })));
         expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '61%');
         expect(
             screen.getByRole('button', { name: 'More actions for slot 1 on Drums, overdub feedback 61%' })

@@ -477,6 +477,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     createProjectFromTemplate: readEffectDeclaredEdits,
     setProductionBrief: readEffectDeclaredEdits,
     repairProjectData: readEffectDeclaredEdits,
+    setProjectPanLaw: readEffectDeclaredEdits,
     setProjectTuning: readEffectDeclaredEdits,
     setMidiOutput: readEffectDeclaredEdits,
     setTrackVca: readEffectDeclaredEdits,

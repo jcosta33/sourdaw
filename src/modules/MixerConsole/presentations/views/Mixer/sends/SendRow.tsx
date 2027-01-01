@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, type ReactElement, useRef, useState } from 'react';
 
 import { Slider } from '#/components/ui/slider';
+import { logger } from '#/infra/logger/appLogger';
 import { commitSendEdit, commitSendLevel, compileSendPreFaderAction } from '#/modules/Arrangement/useCases';
 import { setSend as previewSend } from '#/modules/Routing/useCases';
 import { levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
@@ -33,10 +34,14 @@ const useSendLevelGesture = (trackId: string, busId: string, send: SendState | u
         setLocalLevel(committed);
         const pending = commitSendLevel(trackId, busId, committed);
         latestCommitRef.current = pending;
-        void pending.finally(() => {
+        const clearLocalLevel = (): void => {
             if (latestCommitRef.current === pending) {
                 setLocalLevel(null);
             }
+        };
+        void pending.then(clearLocalLevel, (error: unknown) => {
+            logger.error(new Error('Send level commit failed', { cause: error }));
+            clearLocalLevel();
         });
     };
 

@@ -1,5 +1,6 @@
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { DEFAULT_PAN_LAW_DB } from '#/utils/audioLevelLaw';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { TRACK_RENDER_CHANNEL_COUNT } from '#/utils/trackRenderChannelCount';
@@ -9,6 +10,7 @@ import { connectOfflineSidechainRoutes } from '../../repositories/offlineRouting
 import { makeOfflineFrameScheduler } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
 import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { getAudioContext } from '../engineAccess/getAudioContext';
+import { panLawState } from '../engineAccess/panLawState';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSidechainKeyDelay';
 
@@ -338,10 +340,12 @@ export async function renderTrackSubgraphOffline({
     // `finally` rather than a line after the returned buffer.
     try {
         for (const track of audioRenderTracks) {
+            const isTarget = track.id === targetTrackId;
+            const bypassTargetPanLaw = isTarget && (targetMixer === 'keepLive' || !includeAutomation);
             const honorMuted = sidechainKeySourceIds.has(track.id);
             const projected = projectStripTrack({
                 track,
-                isTarget: track.id === targetTrackId,
+                isTarget,
                 includeInserts,
                 includeAutomation,
                 targetMixer,
@@ -394,6 +398,8 @@ export async function renderTrackSubgraphOffline({
                     loadedExternalInstanceIds: captured?.loadedExternalInstanceIds,
                     deviceLatencyMs: latency.deviceLatencyMs,
                     cancellationSignal: abortSignal,
+                    panLawDb: panLawState.panLawDb,
+                    bypassPanLaw: bypassTargetPanLaw,
                 }
             ).catch((error: unknown) => {
                 if (abortSignal?.aborted) {
@@ -456,6 +462,8 @@ export async function renderTrackSubgraphOffline({
                 composition,
                 trackGainNode: strip.faderNode,
                 trackPanNode: strip.panNode,
+                trackPanLawGain: strip.panLawGain,
+                panLawDb: panLawState.panLawDb,
                 baseGain: track.gain,
                 basePan: track.pan,
                 vcaMultiplier: 1,
@@ -488,6 +496,11 @@ export async function renderTrackSubgraphOffline({
                 trackGainNode: strip.faderNode,
                 trackPreFaderTap: strip.preFaderTap,
                 trackPanNode: strip.panNode,
+                trackPanLawGain: strip.panLawGain,
+                panLawDb:
+                    track.id === targetTrackId && (targetMixer === 'keepLive' || !includeAutomation)
+                        ? DEFAULT_PAN_LAW_DB
+                        : panLawState.panLawDb,
                 destination: offlineCtx.destination,
                 durationSeconds,
                 defaultTempo,

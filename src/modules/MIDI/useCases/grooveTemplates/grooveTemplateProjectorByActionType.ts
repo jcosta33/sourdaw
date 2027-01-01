@@ -434,6 +434,7 @@ export const grooveTemplateProjectorByActionType: {
     createProjectFromTemplate: leaveGrooveTemplateStateUnchanged,
     setProductionBrief: leaveGrooveTemplateStateUnchanged,
     repairProjectData: leaveGrooveTemplateStateUnchanged,
+    setProjectPanLaw: leaveGrooveTemplateStateUnchanged,
     setProjectTuning: leaveGrooveTemplateStateUnchanged,
     setMidiOutput: leaveGrooveTemplateStateUnchanged,
     setTrackVca: leaveGrooveTemplateStateUnchanged,

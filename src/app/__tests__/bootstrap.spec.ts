@@ -626,6 +626,8 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     updateDevicePatch: noop,
     getAudioContext: callbackWiring.getAudioContext,
     getCompensationDelay: noop,
+    getPanLawValue: vi.fn(() => -3),
+    setPanLawValue: vi.fn(),
     getFinalFeatureHandlers: sentinelHandlers('FinalFeature'),
     configureAudioDeviceRuntimeSink: configureAudioDeviceRuntimeSinkMock,
     configureOfflineDeviceParameterLaw: noop,
@@ -946,6 +948,7 @@ vi.mock('#/modules/Project/useCases', () => ({
 
 vi.mock('#/modules/Project/stores', () => ({
     getSettledProjectId: getSettledProjectIdMock,
+    projectStore: { value: undefined, subscribe: vi.fn(() => vi.fn()) },
     projectTransitionEpoch: { captureEditAuthority: () => ({ isCurrent: () => false }) },
 }));
 

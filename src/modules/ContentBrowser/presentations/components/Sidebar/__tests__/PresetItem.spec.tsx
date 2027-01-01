@@ -48,7 +48,7 @@ describe('PresetItem', () => {
         expect(onClick).toHaveBeenCalledTimes(1);
     });
 
-    it('draws its name in the name tone at rest and in the primary tone while the card is under the pointer', () => {
+    it('draws its name in the name tone at rest and in the primary tone while the row is under the pointer', () => {
         const preview: PreviewHandle = {
             playingId: null,
             play: vi.fn<PreviewHandle['play']>(),
