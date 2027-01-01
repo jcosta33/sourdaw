@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 
 import { readCustomLaneId } from '../customLanePath.ts';
 import { AUTHOR_LOCK_REASON, removalLockPid } from '../githubAppIdentity.ts';
-import { canonicalPath, containsPath, fail, isLaneBranch, parseLaneBranch } from '../prContract.ts';
+import { canonicalPath, containsPath, fail, isLaneBranch, nativeGitWorktreePath, parseLaneBranch } from '../prContract.ts';
 import { executePullRequestReadyTransition } from '../pullRequestReadiness.ts';
 
 import { objectStoreRewritesRefusal } from './authorship.ts';
@@ -310,7 +310,7 @@ export function parsePublishWorktrees(value: string): PublishWorktree[] {
             }
             const locked = fields.find((field) => field === 'locked' || field.startsWith('locked '));
             return {
-                path: worktree,
+                path: nativeGitWorktreePath(worktree),
                 branch: fields.find((field) => field.startsWith('branch '))?.slice('branch refs/heads/'.length),
                 locked: locked !== undefined,
                 lockReason: locked?.slice('locked '.length) || undefined,

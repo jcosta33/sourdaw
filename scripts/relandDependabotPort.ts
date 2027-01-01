@@ -254,7 +254,7 @@ function fetchPullRequestHeadInIsolatedDir(
         writeFileSync(join(tmpGitDir, 'HEAD'), 'ref: refs/heads/main\n', { mode: 0o600 });
         mkdirSync(join(tmpGitDir, 'refs', 'heads'), { recursive: true });
         mkdirSync(join(tmpGitDir, 'refs', 'tags'), { recursive: true });
-        symlinkSync(objects, join(tmpGitDir, 'objects'), 'dir');
+        symlinkSync(objects, join(tmpGitDir, 'objects'), process.platform === 'win32' ? 'junction' : 'dir');
 
         run(
             'git',
