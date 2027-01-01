@@ -1,23 +1,49 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { isModalSurfaceOpen } from '#/utils/UI/modalSurfaces';
 
 import { getToolShortcutKeys } from '../../../models/EditingTool';
 import { ShortcutCheatSheet } from '../ShortcutCheatSheet';
 
-function rowsOf(title: string): { description: string; keys: string }[] {
-    const stack = screen.getByText(title).nextElementSibling;
-    return Array.from(stack?.children ?? []).map((row) => ({
-        description: row.children[0]?.textContent ?? '',
-        keys: Array.from(row.children[1]?.children ?? [])
-            .map((keycap) => keycap.textContent)
-            .join(' '),
-    }));
+function listFor(title: string): HTMLUListElement {
+    const heading = screen.getByRole('heading', { level: 2, name: title });
+    let sibling = heading.nextElementSibling;
+    while (sibling !== null && !(sibling instanceof HTMLUListElement)) {
+        sibling = sibling.nextElementSibling;
+    }
+    if (!(sibling instanceof HTMLUListElement)) {
+        throw new TypeError(`Expected list after heading ${title}`);
+    }
+    return sibling;
 }
 
-function allRows(): { description: string; keys: string }[] {
-    const titles = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent ?? '');
+function rowsOf(title: string): { keys: string; description: string }[] {
+    return Array.from(listFor(title).children).map((item) => {
+        const children = Array.from(item.children);
+        return {
+            keys: children[0]?.textContent ?? '',
+            description: children[1]?.textContent ?? '',
+        };
+    });
+}
+
+function toolRows(): { letters: string; number: string; name: string }[] {
+    return Array.from(listFor('Tools').children).map((item) => {
+        const children = Array.from(item.children);
+        return {
+            letters: children[0]?.textContent ?? '',
+            number: children[1]?.textContent ?? '',
+            name: children[3]?.textContent ?? '',
+        };
+    });
+}
+
+function allStandardRows(): { keys: string; description: string }[] {
+    const titles = screen
+        .getAllByRole('heading', { level: 2 })
+        .map((heading) => heading.textContent ?? '')
+        .filter((title) => title !== 'Tools');
     return titles.flatMap(rowsOf);
 }
 
@@ -40,8 +66,9 @@ describe('ShortcutCheatSheet — open/close lifecycle', () => {
     it('closes when the Escape key is pressed while open', () => {
         render(<ShortcutCheatSheet />);
         fireEvent.keyDown(window, { key: '?' });
-        expect(screen.getByRole('dialog')).toBeTruthy();
-        fireEvent.keyDown(window, { key: 'Escape' });
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toBeTruthy();
+        fireEvent.keyDown(dialog, { key: 'Escape' });
         expect(screen.queryByRole('dialog')).toBeNull();
     });
 
@@ -54,11 +81,12 @@ describe('ShortcutCheatSheet — open/close lifecycle', () => {
 
         rerender(<ShortcutCheatSheet disabled={false} />);
         fireEvent.keyDown(window, { key: '?' });
-        expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toBeTruthy();
 
         rerender(<ShortcutCheatSheet disabled />);
-        fireEvent.keyDown(window, { key: 'Escape' });
-        expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+        fireEvent.keyDown(dialog, { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('closes when the close button is clicked', () => {
@@ -75,35 +103,83 @@ describe('ShortcutCheatSheet — open/close lifecycle', () => {
         fireEvent.keyDown(window, { key: '?' });
         expect(isModalSurfaceOpen()).toBe(true);
 
-        fireEvent.keyDown(window, { key: 'Escape' });
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
         expect(isModalSurfaceOpen()).toBe(false);
     });
 });
 
-describe('ShortcutCheatSheet — shortcut groups rendered', () => {
-    it('renders all shortcut group titles when open', () => {
+describe('ShortcutCheatSheet — shortcut groups and dialog surface', () => {
+    it('renders all ten shortcut section headings when open', () => {
         render(<ShortcutCheatSheet />);
         fireEvent.keyDown(window, { key: '?' });
-        for (const title of ['Transport', 'Tools (letter)', 'Tools (number)', 'Editing']) {
-            expect(screen.getByText(title)).toBeTruthy();
+        const expectedTitles = [
+            'Transport',
+            'Tracks',
+            'Tools',
+            'Getting around',
+            'Clips',
+            'Project',
+            'View and zoom',
+            'Automation',
+            'Loop Station, when armed',
+            'Undo and redo',
+        ];
+        for (const title of expectedTitles) {
+            expect(screen.getByRole('heading', { level: 2, name: title })).toBeTruthy();
         }
     });
 
-    it('renders shortcut descriptions with keycap labels', () => {
+    it('renders shortcut descriptions with key labels including Shift+F10', () => {
         render(<ShortcutCheatSheet />);
         fireEvent.keyDown(window, { key: '?' });
-        // "Play / Pause" description is under Transport
-        expect(screen.getByText('Play / Pause')).toBeTruthy();
-        // "Undo" description is under Editing
-        expect(screen.getByText('Undo')).toBeTruthy();
+        expect(rowsOf('Transport')).toContainEqual({ keys: 'Space', description: 'Play or pause' });
+        expect(rowsOf('Undo and redo')).toContainEqual({ keys: '⌘Z', description: 'Undo' });
+        expect(rowsOf('Undo and redo')).toContainEqual({ keys: '⇧F10', description: 'Undo history, on Undo' });
+    });
+
+    it('renders the Loop Station 32-key pad grid and action rows', () => {
+        render(<ShortcutCheatSheet />);
+        fireEvent.keyDown(window, { key: '?' });
+        const pads = screen.getByRole('img', {
+            name: 'Keys 1 to 8, Q to I, A to K and Z to comma play tracks 1 to 8 of rows 1 to 4',
+        });
+        const padLabels = Array.from(pads.children).map((cell) => cell.textContent);
+        expect(padLabels).toStrictEqual('12345678QWERTYUIASDFGHJKZXCVBNM,'.split(''));
+        expect(rowsOf('Loop Station, when armed')).toStrictEqual([
+            { keys: 'A pad', description: 'Play it' },
+            { keys: '⇧ pad', description: 'Record or re-record it' },
+            { keys: 'Esc', description: 'Stop all loops' },
+        ]);
+    });
+
+    it('uses the shared dialog overlay without backdrop blur and sets aria-modal="true"', () => {
+        render(<ShortcutCheatSheet />);
+        fireEvent.keyDown(window, { key: '?' });
+        const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+        const overlay = document.querySelector('[data-slot="dialog-overlay"]');
+        expect(dialog).toHaveAttribute('aria-modal', 'true');
+        expect(overlay).not.toBeNull();
+        expect(overlay).toHaveClass('bg-bg-scrim');
+        expect(overlay?.className ?? '').not.toContain('backdrop-blur');
+    });
+
+    it('stops Delete and Backspace inside the dialog from propagating to window', () => {
+        const windowListener = vi.fn();
+        window.addEventListener('keydown', windowListener);
+        render(<ShortcutCheatSheet />);
+        fireEvent.keyDown(window, { key: '?' });
+
+        const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+        fireEvent.keyDown(dialog, { key: 'Delete' });
+        fireEvent.keyDown(dialog, { key: 'Backspace' });
+
+        window.removeEventListener('keydown', windowListener);
+        expect(windowListener).not.toHaveBeenCalled();
     });
 });
 
 describe('ShortcutCheatSheet — focus management', () => {
-    it('moves focus into the dialog on open and restores it on close', () => {
-        // `aria-modal="true"` tells assistive tech the rest of the app is gone. If
-        // focus never enters the dialog, a screen reader is not told it opened and
-        // Tab continues from wherever the user already was.
+    it('moves focus into the dialog on open and restores it on close', async () => {
         const opener = document.createElement('button');
         document.body.append(opener);
         opener.focus();
@@ -112,59 +188,70 @@ describe('ShortcutCheatSheet — focus management', () => {
         render(<ShortcutCheatSheet />);
         fireEvent.keyDown(window, { key: '?' });
 
-        expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Keyboard shortcuts' }));
+        const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+        expect(document.activeElement).toBe(dialog);
 
-        fireEvent.keyDown(window, { key: 'Escape' });
+        fireEvent.keyDown(dialog, { key: 'Escape' });
 
-        expect(document.activeElement).toBe(opener);
+        await waitFor(() => {
+            expect(document.activeElement).toBe(opener);
+        });
         opener.remove();
     });
 });
 
 describe('ShortcutCheatSheet — tool keys', () => {
-    const TOOL_ROWS = [
-        ['select', 'Select tool'],
-        ['cut', 'Cut / Split tool'],
-        ['draw', 'Draw tool'],
-        ['automation', 'Automation tool'],
-        ['stretch', 'Stretch tool'],
-        ['marquee', 'Marquee tool'],
+    const TOOL_EXPECTED = [
+        ['select', 'Select'],
+        ['cut', 'Cut'],
+        ['draw', 'Draw'],
+        ['automation', 'Automation'],
+        ['stretch', 'Stretch'],
+        ['marquee', 'Marquee'],
     ] as const;
 
     it('shows each tool exactly the keys that select it, and no automation letter', () => {
         render(<ShortcutCheatSheet />);
         fireEvent.keyDown(window, { key: '?' });
 
-        const shown = [...rowsOf('Tools (letter)'), ...rowsOf('Tools (number)')];
+        const shown = toolRows();
 
-        const keysShownFor = (description: string): string[] => {
-            const rows = shown.filter((row) => row.description === description);
-            const keys = rows.map((row) => row.keys);
-            return keys.sort();
+        const keysShownFor = (name: string): string[] => {
+            const row = shown.find((candidate) => candidate.name === name);
+            if (row === undefined) {
+                return [];
+            }
+            const letters = row.letters === '' ? [] : row.letters.split(' / ');
+            const numbers = row.number === '' ? [] : row.number.split(' / ');
+            return [...letters, ...numbers].sort();
         };
-        const actual = TOOL_ROWS.map(([tool, description]) => ({ tool, keys: keysShownFor(description) }));
-        const expected = TOOL_ROWS.map(([tool]) => ({ tool, keys: [...getToolShortcutKeys(tool)].sort() }));
+
+        const actual = TOOL_EXPECTED.map(([tool, name]) => ({ tool, keys: keysShownFor(name) }));
+        const expected = TOOL_EXPECTED.map(([tool]) => ({ tool, keys: [...getToolShortcutKeys(tool)].sort() }));
 
         expect(actual).toStrictEqual(expected);
 
-        const letterKeys = rowsOf('Tools (letter)').map((row) => row.keys);
+        const letterKeys = shown.flatMap((row) => (row.letters === '' ? [] : row.letters.split(' / ')));
         expect(letterKeys).not.toContain('A');
     });
 
-    it('lists the store-owned shortcuts under View / Zoom', () => {
-        render(<ShortcutCheatSheet storeShortcuts={[{ keys: 'A', description: 'Cycle Automation Visibility' }]} />);
+    it('lists the store-owned shortcuts under Automation', () => {
+        render(<ShortcutCheatSheet storeShortcuts={[{ keys: 'A', description: 'Cycle its visibility' }]} />);
         fireEvent.keyDown(window, { key: '?' });
 
-        expect(rowsOf('View / Zoom')).toContainEqual({ description: 'Cycle Automation Visibility', keys: 'A' });
+        expect(rowsOf('Automation')).toContainEqual({ keys: 'A', description: 'Cycle its visibility' });
     });
 
     it('does not advertise bindings the keyboard handler lacks', () => {
         render(<ShortcutCheatSheet />);
         fireEvent.keyDown(window, { key: '?' });
 
-        const shownKeys = allRows().map((row) => row.keys);
+        const shownKeys = [
+            ...allStandardRows().map((row) => row.keys),
+            ...toolRows().flatMap((row) => [row.letters, row.number]),
+        ];
 
         expect(shownKeys).not.toContain('V');
-        expect(shownKeys).not.toContain('⌘ ⇧ A');
+        expect(shownKeys).not.toContain('⌘⇧A');
     });
 });

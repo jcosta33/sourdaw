@@ -14005,11 +14005,6 @@
             "count": 2
         }
     },
-    "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/WorkspaceShell/presentations/components/SourdawLogo.tsx": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
