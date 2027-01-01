@@ -1433,11 +1433,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/models/SemanticCommandList.ts": {
-        "eslint/complexity": {
-            "count": 3
-        }
-    },
     "src/modules/AiRuntime/models/__tests__/WorkflowCapability.spec.ts": {
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
