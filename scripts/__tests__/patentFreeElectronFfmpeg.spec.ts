@@ -175,7 +175,7 @@ describe('Electron non-proprietary FFmpeg contract', () => {
         const installedElectronVersion = electronPackage.version;
         expect(installedElectronVersion).toMatch(/^\d+\.\d+\.\d+$/);
         if (typeof installedElectronVersion !== 'string') {
-            throw new Error('Installed Electron package.json is missing version');
+            throw new TypeError('Installed Electron package.json is missing version');
         }
         const devDependencies = projectPackage.devDependencies;
         if (!isRecord(devDependencies)) {
