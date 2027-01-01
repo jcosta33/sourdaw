@@ -104,7 +104,9 @@ describe('AiSection', () => {
         expect(screen.getByLabelText('Hosted AI model')).toHaveValue(mocks.catalogModelA.value);
     });
 
-    it('passes a desktop API-key draft only to hosted-provider configuration and clears it after connecting', async () => {
+    it(
+        'passes a desktop API-key draft only to hosted-provider configuration and clears it after connecting',
+        async () => {
         render(<AiSection />);
 
         const apiKey = screen.getByLabelText('Hosted AI API key');

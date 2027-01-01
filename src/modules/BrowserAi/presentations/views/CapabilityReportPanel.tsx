@@ -82,10 +82,10 @@ function SupportedCapabilitiesView({
 }): ReactElement {
     const tier = getTierDisplay(report.webGpuTier);
     const throughputValue = getThroughputValue(report.inference);
-    const probeText =
-        report.inference.status === 'measured'
-            ? `${report.inference.modelId} · ${report.inference.executionProviders.join(' → ')}`
-            : null;
+    let probeText: string | null = null;
+    if (report.inference.status === 'measured') {
+        probeText = `${report.inference.modelId} · ${report.inference.executionProviders.join(' → ')}`;
+    }
     const opfsLabel = report.opfsAvailable ? 'Available' : 'Unavailable';
     const opfsClassName = report.opfsAvailable ? 'text-text-primary' : 'text-state-danger';
 
@@ -158,6 +158,54 @@ function CapabilityStatusMessage({
     );
 }
 
+function TimedOutCapabilitiesView({
+    isTransportBusy,
+    onRetry,
+}: {
+    isTransportBusy: boolean;
+    onRetry: () => void;
+}): ReactElement {
+    const retryTitle = isTransportBusy
+        ? 'Stop playback or recording before checking the graphics card'
+        : 'Check graphics card availability again';
+    return (
+        <CapabilityStatusMessage
+            title="Graphics Card Check Timed Out"
+            titleClassName="text-state-warning"
+            description="Couldn't check the graphics card yet."
+            action={
+                <Button
+                    variant="default"
+                    size="sm"
+                    lamp={false}
+                    type="button"
+                    disabled={isTransportBusy}
+                    title={retryTitle}
+                    onClick={onRetry}
+                >
+                    Check again
+                </Button>
+            }
+        />
+    );
+}
+
+function UnsupportedCapabilitiesView({
+    report,
+}: {
+    report: Extract<CapabilityReport, { capability: 'unsupported-browser' }>;
+}): ReactElement {
+    return (
+        <div className="flex w-full min-w-0 flex-col text-xs leading-6">
+            <div className="flex items-center justify-between gap-4">
+                <span className="font-medium text-text-primary">Browser AI Unavailable</span>
+                <span className="text-state-danger">Unsupported</span>
+            </div>
+            <span className="text-text-tertiary">{getUnsupportedDescription(report)}</span>
+        </div>
+    );
+}
+
 export function CapabilityReportPanel(): ReactElement {
     const state = useStore(capabilityStore, { phase: 'idle' });
     const transportState = useStore(transportStore, defaultTransportState);
@@ -216,43 +264,13 @@ export function CapabilityReportPanel(): ReactElement {
     }
 
     if (state.phase === 'timed-out') {
-        const retryTitle = isTransportBusy
-            ? 'Stop playback or recording before checking the graphics card'
-            : 'Check graphics card availability again';
-        return (
-            <CapabilityStatusMessage
-                title="Graphics Card Check Timed Out"
-                titleClassName="text-state-warning"
-                description="Couldn't check the graphics card yet."
-                action={
-                    <Button
-                        variant="default"
-                        size="sm"
-                        lamp={false}
-                        type="button"
-                        disabled={isTransportBusy}
-                        title={retryTitle}
-                        onClick={handleRetryCheck}
-                    >
-                        Check again
-                    </Button>
-                }
-            />
-        );
+        return <TimedOutCapabilitiesView isTransportBusy={isTransportBusy} onRetry={handleRetryCheck} />;
     }
 
     const { report } = state;
 
     if (report.capability !== 'supported') {
-        return (
-            <div className="flex w-full min-w-0 flex-col text-xs leading-6">
-                <div className="flex items-center justify-between gap-4">
-                    <span className="font-medium text-text-primary">Browser AI Unavailable</span>
-                    <span className="text-state-danger">Unsupported</span>
-                </div>
-                <span className="text-text-tertiary">{getUnsupportedDescription(report)}</span>
-            </div>
-        );
+        return <UnsupportedCapabilitiesView report={report} />;
     }
 
     return <SupportedCapabilitiesView report={report} onRefresh={handleRefresh} />;

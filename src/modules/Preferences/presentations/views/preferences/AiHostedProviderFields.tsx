@@ -110,10 +110,10 @@ export function createInitialDraft(configured: HostedProviderStatus): HostedProv
         return createProviderSwitchDraft('anthropic');
     }
     const thinkingType = configured.thinking ? configured.thinking.type : '';
-    const budget =
-        configured.thinking?.type === 'enabled'
-            ? String(configured.thinking.budgetTokens)
-            : String(DEFAULT_THINKING_BUDGET_TOKENS);
+    let budget = String(DEFAULT_THINKING_BUDGET_TOKENS);
+    if (configured.thinking?.type === 'enabled') {
+        budget = String(configured.thinking.budgetTokens);
+    }
     return {
         provider: configured.provider,
         model: configured.model,
@@ -363,10 +363,11 @@ const ApiKeyRow = ({
     onKeepQuestion,
     onAcceptQuestion,
 }: ApiKeyRowProps): ReactElement => {
-    const apiKeyPlaceholder =
-        draft.authentication === 'none'
-            ? 'No API key is used for this endpoint'
-            : `Paste your ${getProviderLabel(draft.provider)} API key`;
+    const providerLabel = getProviderLabel(draft.provider);
+    let apiKeyPlaceholder = `Paste your ${providerLabel} API key`;
+    if (draft.authentication === 'none') {
+        apiKeyPlaceholder = 'No API key is used for this endpoint';
+    }
     const connectDisabled = isConnectDisabled(draft, configurationPending);
 
     return (
@@ -458,7 +459,10 @@ export const HostedProviderGroupView = ({
     onAcceptQuestion,
 }: HostedProviderGroupViewProps): ReactElement => {
     const providerStatus = configuredProvider ? CONFIGURED_STATUS : NOT_CONFIGURED_STATUS;
-    const configuredCaption = configuredProvider ? formatConfiguredCaption(configuredProvider) : undefined;
+    let configuredCaption: string | undefined;
+    if (configuredProvider !== null) {
+        configuredCaption = formatConfiguredCaption(configuredProvider);
+    }
 
     return (
         <SettingGroup>

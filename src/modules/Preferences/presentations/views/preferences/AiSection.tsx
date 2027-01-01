@@ -61,10 +61,7 @@ function getSelectedBackend({ backend, preference, hostedProvidersAvailable }: S
     return 'auto';
 }
 
-function getActiveBackendLabel(
-    backend: 'webllm' | 'cloud' | 'none',
-    configuredProvider: HostedProviderStatus
-): string {
+function getActiveBackendLabel(backend: 'webllm' | 'cloud' | 'none', configuredProvider: HostedProviderStatus): string {
     if (backend === 'cloud') {
         if (configuredProvider) {
             return `Cloud (${getProviderLabel(configuredProvider.provider)})`;
@@ -255,7 +252,12 @@ export const AiSection = (): ReactElement => {
     const configuredProvider = useStore(hostedLlmProviderStatusStore, null);
     const llmStatus = useStore(llmStatusStore, { state: 'idle' });
     const hostedProvidersAvailable = getPlatformCapabilities().isDesktopApp;
-    const backend = llmStatus.state === 'ready' ? llmStatus.backend : resolveBackend();
+    let backend: 'webllm' | 'cloud' | 'none';
+    if (llmStatus.state === 'ready') {
+        backend = llmStatus.backend;
+    } else {
+        backend = resolveBackend();
+    }
     const selectedBackend = getSelectedBackend({
         backend,
         preference: backendPreference,
