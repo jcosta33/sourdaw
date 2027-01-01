@@ -1367,29 +1367,43 @@ describe('affected unit plan classification', () => {
             diffSummary: [summary],
         });
         expect(content.outcome).toBe('full');
-        expect(content.reasons).toEqual([{ code: 'diff-summary-change', detail: summary }]);
-        expect(calls.affected).toEqual([]);
-    });
-
-    it.each([
-        'src/modules/Sample/models/queried.ts?raw',
-        'src/modules/Sample/models/hashed#fragment.ts',
-    ])('forces full via graph-path-unsupported when renaming to %s', async (newPath) => {
-        const oldPath = 'src/modules/Sample/models/plain.ts';
-        const { content, calls } = await planFor([change(oldPath, 'R100'), change(newPath, 'R100')], {
-            unitSpecs: [SPEC_A],
-            diffSummary: [`rename ${oldPath} => ${newPath} (100%)`],
-        });
-        expect(content.outcome).toBe('full');
         expect(content.reasons).toEqual([
-            {
-                code: 'graph-path-unsupported',
-                path: newPath,
-                detail: 'Vitest related query treats ? and # as query or fragment',
-            },
+            { code: 'diff-summary-change', detail: summary },
+            { code: 'change-status-not-modified', path, detail: 'D' },
         ]);
         expect(calls.affected).toEqual([]);
     });
+
+    it('forces full when a D record lacks a regular delete mode summary', async () => {
+        const path = 'src/modules/Sample/models/removed.ts';
+        const { content, calls } = await planFor([change(path, 'D')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'change-status-not-modified', path, detail: 'D' }]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each(['src/modules/Sample/models/queried.ts?raw', 'src/modules/Sample/models/hashed#fragment.ts'])(
+        'forces full via graph-path-unsupported when renaming to %s',
+        async (newPath) => {
+            const oldPath = 'src/modules/Sample/models/plain.ts';
+            const { content, calls } = await planFor([change(oldPath, 'R100'), change(newPath, 'R100')], {
+                unitSpecs: [SPEC_A],
+                diffSummary: [`rename ${oldPath} => ${newPath} (100%)`],
+            });
+            expect(content.outcome).toBe('full');
+            expect(content.reasons).toEqual([
+                {
+                    code: 'graph-path-unsupported',
+                    path: newPath,
+                    detail: 'Vitest related query treats ? and # as query or fragment',
+                },
+            ]);
+            expect(calls.affected).toEqual([]);
+        }
+    );
 
     it('forces full via diff-summary-change when a rename also carries a mode change summary', async () => {
         const oldPath = 'src/modules/Sample/models/old.ts';

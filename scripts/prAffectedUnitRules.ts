@@ -176,10 +176,12 @@ function bracePathSide(prefix: string, middle: string, suffix: string): string {
 
 function regularCreateModePath(line: string): string | undefined {
     const create = /^create mode (?:100644|100755) (.+)$/u.exec(line);
-    if (create === null) {
-        return undefined;
-    }
-    return create[1];
+    return create === null ? undefined : create[1];
+}
+
+function regularDeleteModePath(line: string): string | undefined {
+    const remove = /^delete mode (?:100644|100755) (.+)$/u.exec(line);
+    return remove === null ? undefined : remove[1];
 }
 
 function regularCreateModePathsFrom(summaryLines: readonly string[]): Set<string> {
@@ -302,7 +304,7 @@ function consumeEndpoint(path: string, endpointCounts: Map<string, number>): boo
     return true;
 }
 
-/** Accept a non-rename summary line against matching change records, consuming each matching record once. */
+/** Accept a non-rename/non-delete summary line against matching change records, consuming each matching record once. */
 function consumeDiffSummaryLine(line: string, representation: DiffSummaryRepresentation): boolean {
     if (line.startsWith('copy ')) {
         const pair = summaryPathPair(line);
@@ -312,12 +314,6 @@ function consumeDiffSummaryLine(line: string, representation: DiffSummaryReprese
     const createPath = regularCreateModePath(line);
     if (createPath !== undefined) {
         return consumeEndpoint(createPath, representation.addedPathCounts);
-    }
-
-    const remove = /^delete mode (?:100644|100755) (.+)$/u.exec(line);
-    if (remove !== null) {
-        const path = remove[1];
-        return path !== undefined && consumeEndpoint(path, representation.deletedPathCounts);
     }
 
     return false;
@@ -432,6 +428,7 @@ export function classifyAffectedUnitChanges(
     const representedByChanges = diffSummaryRepresentation(canonicalChanges);
     const renameOldPathCounts = new Map<string, number>();
     const renameNewPathCounts = new Map<string, number>();
+    const regularDeleteModePathCounts = new Map<string, number>();
 
     for (const line of summaryLines) {
         if (line.startsWith('rename ')) {
@@ -439,6 +436,15 @@ export function classifyAffectedUnitChanges(
             if (pair !== undefined && consumePathPair(pair, representedByChanges.renameEndpointCounts)) {
                 incrementCount(renameOldPathCounts, pair.oldPath);
                 incrementCount(renameNewPathCounts, pair.newPath);
+                continue;
+            }
+            fullReasons.push({ code: 'diff-summary-change', detail: line });
+            continue;
+        }
+        const deletePath = regularDeleteModePath(line);
+        if (deletePath !== undefined) {
+            if (consumeEndpoint(deletePath, representedByChanges.deletedPathCounts)) {
+                incrementCount(regularDeleteModePathCounts, deletePath);
                 continue;
             }
             fullReasons.push({ code: 'diff-summary-change', detail: line });
@@ -466,6 +472,9 @@ export function classifyAffectedUnitChanges(
             continue;
         }
         if (role === 'deleted') {
+            if (change.status === 'D' && !consumeEndpoint(change.path, regularDeleteModePathCounts)) {
+                fullReasons.push({ code: 'change-status-not-modified', path: change.path, detail: change.status });
+            }
             continue;
         }
         const admissionFailure = inputAdmissionFailure(change.path, role === 'added', regularCreateModePaths);
