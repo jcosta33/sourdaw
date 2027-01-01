@@ -59,8 +59,7 @@ export type AgentRunAudibleVerification = {
 
 /** The metrics a bound measurement moved, never a prediction; omitted when more moved than a plan can list. */
 export type AgentRunObservedAudibleImpact =
-    | { status: 'listed'; metrics: AgentRunMeasuredAudibleMetric[] }
-    | { status: 'omitted'; reason: string };
+    { status: 'listed'; metrics: AgentRunMeasuredAudibleMetric[] } | { status: 'omitted'; reason: string };
 
 /**
  * What the plan says the batch does to the sound: nothing, the figures of a measurement bound to

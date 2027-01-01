@@ -121,13 +121,7 @@ export type AgentRunErrorCause = { kind: 'known-domain' | 'unknown-internal'; so
 export const AGENT_RUN_SAGA_SCHEMA_VERSION = 1 as const;
 
 export type AgentRunSagaStepState =
-    | 'pending'
-    | 'external-pending'
-    | 'committed'
-    | 'compensated'
-    | 'uncompensated'
-    | 'manual-repair'
-    | 'reviewed';
+    'pending' | 'external-pending' | 'committed' | 'compensated' | 'uncompensated' | 'manual-repair' | 'reviewed';
 
 export type AgentRunSagaStep = {
     stepId: string;

@@ -37,8 +37,7 @@ export type {
 export { SEMANTIC_COMMAND_LIST_V1_JSON_SCHEMA } from './SemanticCommandList/Schema';
 
 type SemanticCommandListParseResult =
-    | { status: 'accepted'; value: SemanticCommandListV1 }
-    | { status: 'rejected'; reason: string };
+    { status: 'accepted'; value: SemanticCommandListV1 } | { status: 'rejected'; reason: string };
 
 function quantityFieldNames(quantity: Record<string, unknown>): string[] {
     return ['exactly', 'maximum'].filter((key) => Object.hasOwn(quantity, key));
