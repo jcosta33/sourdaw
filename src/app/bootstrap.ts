@@ -485,6 +485,12 @@ function startProjectObservers(): void {
             resetLoopStationForProject();
         }
     });
+    projectStore.subscribe((state) => {
+        const nextPanLawDb = normalizePanLawDb(state?.panLawDb);
+        if (nextPanLawDb !== getPanLawValue()) {
+            setPanLawValue(nextPanLawDb);
+        }
+    });
     initStalenessDetection();
     initTimelineViewReconciliation();
     initElasticEditorSelectionFollow();
@@ -500,12 +506,6 @@ function startProjectObservers(): void {
     // Edits made inside a hosted plugin's own editor never pass through this app,
     // so no store changes and neither subscription above sees them.
     initPluginStateDirtyTracking();
-    projectStore.subscribe((state) => {
-        const nextPanLawDb = normalizePanLawDb(state?.panLawDb);
-        if (nextPanLawDb !== getPanLawValue()) {
-            setPanLawValue(nextPanLawDb);
-        }
-    });
 }
 
 function startBrowserAiProbes(): void {

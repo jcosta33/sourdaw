@@ -81,5 +81,6 @@ export function describeSubgraphPrintInput(input: SubgraphPrintInput, describeTr
         gainEnvelopes: input.gainEnvelopes.filter((entry) => entry.envelope !== undefined),
         adjustmentLayersByTrack: input.adjustmentLayersByTrack.map((layers) => layers.map(readPrintedAdjustmentLayer)),
         modulators: input.modulators.map(readPrintedModulator),
+        upstreamPanLawDb: input.upstreamPanLawDb,
     };
 }
