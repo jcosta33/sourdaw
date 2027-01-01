@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { matchProofChamberSpace } from '../matchProofChamberSpace';
+import { matchProofChamberSpace } from '../ProofChamberSpace';
 import {
     BOOLEAN_ENGINE_FIELDS,
     DEFAULT_PARAMS,
