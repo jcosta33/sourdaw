@@ -9,6 +9,7 @@ import {
 
 export const committedLoopStationStore = createStore<CommittedLoopStation>({
     initialData: { slots: [] },
+    sanitize: (value) => value,
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'loopStation', {
         fromCrdt: readCommittedLoopStation,
         discardsRaw: discardRetiredLoopStationRawFields,
