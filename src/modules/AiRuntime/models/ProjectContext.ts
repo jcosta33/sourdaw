@@ -3,7 +3,6 @@ import {
     METRONOME_LEVEL_LAW,
     SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
-    VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
 
 export type ProjectContext = {
@@ -87,7 +86,7 @@ export const PROJECT_CONTEXT_LEVEL_LAW: ProjectContextLevelLaw = {
     sendFloorDb: SEND_LEVEL_LAW.floorDb,
     sendCeilingDb: 0,
     clipCeilingDb: CLIP_GAIN_LAW.ceilingDb,
-    vcaCeilingDb: VCA_LEVEL_LAW.ceilingDb,
+    vcaCeilingDb: TRACK_FADER_LAW.ceilingDb,
     metronomeCeilingDb: METRONOME_LEVEL_LAW.ceilingDb,
 };
 
