@@ -597,12 +597,7 @@ describe('a slider disabled while its box is open', () => {
         render(
             <fieldset disabled>
                 <legend>
-                    <Slider
-                        value={[30]}
-                        onValueChange={firstChanges}
-                        onValueCommit={firstCommits}
-                        aria-label="First"
-                    />
+                    <Slider value={[30]} onValueChange={firstChanges} onValueCommit={firstCommits} aria-label="First" />
                 </legend>
                 <legend>
                     <Slider

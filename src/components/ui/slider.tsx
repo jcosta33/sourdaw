@@ -326,6 +326,16 @@ const PLAIN_NUMBER_TEXT: SliderTypedText = {
     },
 };
 
+type SliderProps = ComponentProps<typeof SliderPrimitive.Root> & {
+    trackClassName?: string;
+    rangeClassName?: string;
+    thumbClassName?: string;
+    /** For a slider whose value is not the figure a person would type. */
+    typedText?: SliderTypedText;
+    /** For a caller that takes a press before the slider sees it, and so ends typing itself. */
+    entryRef?: RefObject<SliderEntryHandle | null>;
+} & SliderLookProps;
+
 function Slider({
     className,
     trackClassName,
@@ -352,15 +362,7 @@ function Slider({
     typedText = PLAIN_NUMBER_TEXT,
     entryRef,
     ...props
-}: ComponentProps<typeof SliderPrimitive.Root> & {
-    trackClassName?: string;
-    rangeClassName?: string;
-    thumbClassName?: string;
-    /** For a slider whose value is not the figure a person would type. */
-    typedText?: SliderTypedText;
-    /** For a caller that takes a press before the slider sees it, and so ends typing itself. */
-    entryRef?: RefObject<SliderEntryHandle | null>;
-} & SliderLookProps) {
+}: SliderProps) {
     const canEdit = onValueChange !== undefined;
     const _values = computeValues({ value, defaultValue, min, max });
     const gesture = useSliderGesture({
