@@ -1,0 +1,506 @@
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { logger } from '#/infra/logger/appLogger';
+import { acquireCheckpointAudioRetention, ensureCachedAudioBuffersDurable, releaseCheckpointAudioRetention } from '#/modules/AudioEngine/useCases';
+import {
+    captureCheckpointRoot,
+    inspectCheckpointRootMedia,
+    packageRootDocument,
+    settlePendingProjectWritesAndCaptureRevision,
+} from '#/modules/CrdtDocument/useCases';
+import { getTransportState } from '#/modules/Transport/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
+import { openProjectBackupsDatabase } from '../../../repositories/projectBackups/openProjectBackupsDatabase';
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
+import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
+import { createProjectBackup } from '../createProjectBackup';
+import { listProjectBackups } from '../listProjectBackups';
+import { readProjectBackup } from '../readProjectBackup';
+
+const mocks = vi.hoisted(() => ({
+    transportState: { isPlaying: false, isRecording: false } as { isPlaying: boolean; isRecording: boolean } | null,
+    currentRevision: 'rev-1',
+    rootBytesByRevision: new Map<string, Uint8Array>(),
+    audioBufferIds: ['buf-1', 'buf-2'] as string[],
+    durabilityRelease: vi.fn(),
+    ownershipCounter: 0,
+    acquireRetention: vi.fn(),
+    ensureDurable: vi.fn(),
+    releaseRetention: vi.fn(),
+    notifyUser: vi.fn(),
+}));
+
+vi.mock('#/infra/logger/appLogger', () => ({
+    logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+}));
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: mocks.notifyUser,
+}));
+vi.mock('#/infra/storage/withProjectAudioStorageLock', () => ({
+    withProjectAudioStorageLock: vi.fn(async <T>(operation: (scope: object) => Promise<T>) => operation({})),
+}));
+vi.mock('#/modules/Transport/useCases', () => ({
+    getTransportState: vi.fn(() => mocks.transportState),
+}));
+vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    settlePendingProjectWritesAndCaptureRevision: vi.fn(() => mocks.currentRevision),
+    captureCheckpointRoot: vi.fn(async () => {
+        const bytes = mocks.rootBytesByRevision.get(mocks.currentRevision) ?? new Uint8Array([1, 2, 3, 4]);
+        return { rootBytes: bytes, projectRevision: mocks.currentRevision };
+    }),
+    inspectCheckpointRootMedia: vi.fn(async () => ({ audioBufferIds: [...mocks.audioBufferIds] })),
+    packageRootDocument: vi.fn((bytes: Uint8Array) => {
+        const sdaw = new Uint8Array(bytes.byteLength + 2);
+        sdaw.set([0x53, 0x44], 0);
+        sdaw.set(bytes, 2);
+        return { projectMeta: { name: 'Demo' }, sdaw };
+    }),
+}));
+vi.mock('#/modules/AudioEngine/useCases', () => ({
+    ensureCachedAudioBuffersDurable: mocks.ensureDurable,
+    acquireCheckpointAudioRetention: mocks.acquireRetention,
+    releaseCheckpointAudioRetention: mocks.releaseRetention,
+}));
+
+class InMemoryWritableFileStream
+    extends WritableStream<FileSystemWriteChunkType>
+    implements FileSystemWritableFileStream
+{
+    constructor(onCommit: (bytes: Uint8Array) => void) {
+        const chunks: Uint8Array[] = [];
+        super({
+            write(chunk) {
+                if (chunk instanceof Uint8Array) {
+                    chunks.push(new Uint8Array(chunk));
+                } else if (chunk instanceof ArrayBuffer) {
+                    chunks.push(new Uint8Array(chunk));
+                }
+            },
+            close() {
+                const total = chunks.reduce((sum, part) => sum + part.byteLength, 0);
+                const merged = new Uint8Array(total);
+                let offset = 0;
+                for (const part of chunks) {
+                    merged.set(part, offset);
+                    offset += part.byteLength;
+                }
+                onCommit(merged);
+            },
+        });
+    }
+
+    async write(data: FileSystemWriteChunkType): Promise<void> {
+        const writer = this.getWriter();
+        try {
+            await writer.write(data);
+        } finally {
+            writer.releaseLock();
+        }
+    }
+
+    async seek(_position: number): Promise<void> {}
+
+    async truncate(_size: number): Promise<void> {}
+}
+
+class InMemoryBackupFile implements FileSystemFileHandle {
+    readonly kind = 'file' as const;
+    private data = new Uint8Array(0);
+
+    constructor(readonly name: string) {}
+
+    async getFile(): Promise<File> {
+        return new File([new Uint8Array(this.data)], this.name);
+    }
+
+    async createWritable(): Promise<FileSystemWritableFileStream> {
+        return new InMemoryWritableFileStream((next) => {
+            this.data = next;
+        });
+    }
+
+    isSameEntry(other: FileSystemHandle): Promise<boolean> {
+        return Promise.resolve(other === this);
+    }
+
+    queryPermission(): Promise<PermissionState> {
+        return Promise.resolve('granted');
+    }
+
+    requestPermission(): Promise<PermissionState> {
+        return Promise.resolve('granted');
+    }
+}
+
+class InMemoryBackupDirectory implements FileSystemDirectoryHandle {
+    readonly kind = 'directory' as const;
+    readonly dirs = new Map<string, InMemoryBackupDirectory>();
+    readonly files = new Map<string, InMemoryBackupFile>();
+    permission: PermissionState = 'granted';
+    requestPermission = vi.fn(async () => this.permission);
+
+    constructor(readonly name: string) {}
+
+    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions): Promise<InMemoryBackupDirectory> {
+        const existing = this.dirs.get(name);
+        if (existing) {
+            return existing;
+        }
+        if (!options?.create) {
+            throw new DOMException('Missing directory', 'NotFoundError');
+        }
+        const created = new InMemoryBackupDirectory(name);
+        this.dirs.set(name, created);
+        return created;
+    }
+
+    async getFileHandle(name: string, options?: FileSystemGetFileOptions): Promise<InMemoryBackupFile> {
+        const existing = this.files.get(name);
+        if (existing) {
+            return existing;
+        }
+        if (!options?.create) {
+            throw new DOMException('Missing file', 'NotFoundError');
+        }
+        const created = new InMemoryBackupFile(name);
+        this.files.set(name, created);
+        return created;
+    }
+
+    async removeEntry(name: string): Promise<void> {
+        if (!this.files.delete(name) && !this.dirs.delete(name)) {
+            throw new DOMException('Missing entry', 'NotFoundError');
+        }
+    }
+
+    isSameEntry(other: FileSystemHandle): Promise<boolean> {
+        return Promise.resolve(other === this);
+    }
+
+    queryPermission(): Promise<PermissionState> {
+        return Promise.resolve(this.permission);
+    }
+
+    async *entries(): AsyncGenerator<[string, FileSystemDirectoryHandle | FileSystemFileHandle], undefined, unknown> {
+        yield* this.dirs;
+        yield* this.files;
+        return undefined;
+    }
+
+    [Symbol.asyncIterator]() {
+        return this.entries();
+    }
+
+    async *keys(): AsyncGenerator<string, undefined, unknown> {
+        yield* this.dirs.keys();
+        yield* this.files.keys();
+        return undefined;
+    }
+
+    async *values(): AsyncGenerator<FileSystemDirectoryHandle | FileSystemFileHandle, undefined, unknown> {
+        yield* this.dirs.values();
+        yield* this.files.values();
+        return undefined;
+    }
+
+    async resolve(): Promise<string[] | null> {
+        return null;
+    }
+}
+
+describe('createProjectBackup', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.stubGlobal('indexedDB', new IDBFactory());
+        mocks.transportState = { isPlaying: false, isRecording: false };
+        mocks.currentRevision = 'rev-1';
+        mocks.rootBytesByRevision.clear();
+        mocks.rootBytesByRevision.set('rev-1', new Uint8Array([1, 2, 3, 4]));
+        mocks.audioBufferIds = ['buf-1', 'buf-2'];
+        mocks.ownershipCounter = 0;
+
+        mocks.durabilityRelease.mockReset();
+        mocks.ensureDurable.mockImplementation(async () => ({
+            status: 'durable' as const,
+            isCurrent: () => true,
+            release: mocks.durabilityRelease,
+        }));
+        mocks.acquireRetention.mockImplementation(async () => {
+            mocks.ownershipCounter += 1;
+            return { status: 'retained' as const, ownershipToken: `token-${mocks.ownershipCounter}` };
+        });
+        mocks.releaseRetention.mockResolvedValue(true);
+
+        vi.spyOn(projectDirectoryBinding, 'loadProjectDirectoryRoot').mockResolvedValue(null);
+
+        projectLoadFailureStore.set(null);
+        projectStore.set({
+            ...defaultProjectStoreState,
+            projectId: 'project-1',
+            name: 'Backup Song',
+            dirty: false,
+            loading: false,
+            initialized: true,
+        });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    it('creates a dated backup when revision changes and skips when unchanged regardless of project.dirty', async () => {
+        const first = await createProjectBackup({ now: () => 1_700_000_000_000 });
+        expect(first.status).toBe('created');
+        if (first.status !== 'created') {
+            throw new Error('Expected created backup');
+        }
+        expect(first.backup.projectRevision).toBe('rev-1');
+        expect(first.backup.createdAt).toBe(1_700_000_000_000);
+        expect(first.backup.storageLocation).toBe('browser');
+
+        // Even with dirty: true, identical revision must be skipped.
+        projectStore.set({ ...projectStore.value!, dirty: true });
+        expect(await createProjectBackup({ now: () => 1_700_000_060_000 })).toEqual({
+            status: 'skipped',
+            reason: 'unchanged',
+        });
+
+        // Even with dirty: false, a new revision must create a new backup.
+        projectStore.set({ ...projectStore.value!, dirty: false });
+        mocks.currentRevision = 'rev-2';
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([5, 6, 7, 8]));
+        const second = await createProjectBackup({ now: () => 1_700_000_120_000 });
+        expect(second.status).toBe('created');
+
+        const backups = await listProjectBackups('project-1');
+        expect(backups).toHaveLength(2);
+        expect(backups[0]?.projectRevision).toBe('rev-2');
+        expect(backups[1]?.projectRevision).toBe('rev-1');
+    });
+
+    it('retains maxCount backups, prunes the oldest, and releases its checkpoint audio retention', async () => {
+        let clock = 1_700_000_000_000;
+        const createdIds: Array<{ backupId: string; token: string }> = [];
+
+        for (let i = 1; i <= 11; i++) {
+            const revision = `rev-${i}`;
+            mocks.currentRevision = revision;
+            mocks.rootBytesByRevision.set(revision, new Uint8Array([i, i + 1, i + 2]));
+            clock += 60_000;
+            const result = await createProjectBackup({ maxCount: 10, now: () => clock });
+            expect(result.status).toBe('created');
+            if (result.status !== 'created') {
+                throw new Error(`Expected backup ${i} to succeed`);
+            }
+            createdIds.push({ backupId: result.backup.backupId, token: result.backup.audioOwnershipToken });
+        }
+
+        const remaining = await listProjectBackups('project-1');
+        expect(remaining).toHaveLength(10);
+        expect(remaining.some((b) => b.backupId === createdIds[0]!.backupId)).toBe(false);
+        expect(remaining[0]?.backupId).toBe(createdIds[10]!.backupId);
+        expect(remaining[9]?.backupId).toBe(createdIds[1]!.backupId);
+
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledTimes(1);
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledWith({
+            checkpointId: createdIds[0]!.backupId,
+            projectOwnerId: 'project-1',
+            ownershipToken: createdIds[0]!.token,
+        });
+    });
+
+    it('skips when recording is active, and succeeds during playback without recording', async () => {
+        mocks.transportState = { isPlaying: true, isRecording: true };
+        expect(await createProjectBackup()).toEqual({ status: 'skipped', reason: 'recording' });
+        expect(captureCheckpointRoot).not.toHaveBeenCalled();
+
+        mocks.transportState = { isPlaying: true, isRecording: false };
+        const result = await createProjectBackup({ now: () => 1_700_000_000_000 });
+        expect(result.status).toBe('created');
+        expect(getTransportState).toHaveBeenCalled();
+    });
+
+    it('acquires durability and checkpoint audio retention with exact audioBufferIds and releases receipt', async () => {
+        mocks.audioBufferIds = ['clip-audio-9', 'freeze-audio-3'];
+        const result = await createProjectBackup({ now: () => 1_700_000_000_000 });
+        expect(result.status).toBe('created');
+
+        expect(ensureCachedAudioBuffersDurable).toHaveBeenCalledWith(['clip-audio-9', 'freeze-audio-3']);
+        expect(acquireCheckpointAudioRetention).toHaveBeenCalledWith({
+            checkpointId: result.status === 'created' ? result.backup.backupId : '',
+            projectOwnerId: 'project-1',
+            durabilityReceipt: expect.objectContaining({ status: 'durable' }),
+            scope: expect.any(Object),
+        });
+        expect(mocks.durabilityRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('cleans up, releases retention, notifies user, and refuses to prune when read-back verification detects corrupt bytes', async () => {
+        const baseline = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_000_000 });
+        expect(baseline.status).toBe('created');
+        vi.mocked(releaseCheckpointAudioRetention).mockClear();
+
+        mocks.currentRevision = 'rev-2';
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([9, 8, 7, 6]));
+
+        const originalGet = IDBObjectStore.prototype.get;
+        vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, key) {
+            const request = originalGet.call(this, key);
+            request.addEventListener('success', () => {
+                const value = request.result as Record<string, unknown> | undefined;
+                if (value && value.projectRevision === 'rev-2') {
+                    value.rootBytes = new Uint8Array([0, 0, 0, 0]);
+                }
+            });
+            return request;
+        });
+
+        const failed = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
+        expect(failed.status).toBe('failed');
+        if (failed.status !== 'failed') {
+            throw new Error('Expected failure');
+        }
+        expect(failed.reason).toBe('verification-failed');
+        expect(notifyUser).toHaveBeenCalledWith('Automatic backup failed — the backup could not be verified.', 'error');
+
+        // Older backup must NOT have been pruned, and the failed backup must be rolled back.
+        const backups = await listProjectBackups('project-1');
+        expect(backups).toHaveLength(1);
+        expect(backups[0]?.projectRevision).toBe('rev-1');
+
+        // Retention acquired for the failed backup (token-2) must be released.
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledTimes(1);
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledWith({
+            checkpointId: expect.any(String),
+            projectOwnerId: 'project-1',
+            ownershipToken: 'token-2',
+        });
+    });
+
+    it('cleans up, releases retention, notifies user, and refuses to prune when inspectCheckpointRootMedia fails on read-back', async () => {
+        const baseline = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_000_000 });
+        expect(baseline.status).toBe('created');
+        vi.mocked(releaseCheckpointAudioRetention).mockClear();
+
+        mocks.currentRevision = 'rev-2';
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([4, 4, 4, 4]));
+        vi.mocked(inspectCheckpointRootMedia)
+            .mockResolvedValueOnce({ audioBufferIds: ['buf-1'] })
+            .mockRejectedValueOnce(new Error('Corrupt automerge document'));
+
+        const failed = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
+        expect(failed.status).toBe('failed');
+        if (failed.status !== 'failed') {
+            throw new Error('Expected failure');
+        }
+        expect(failed.reason).toBe('verification-failed');
+        expect(notifyUser).toHaveBeenCalledWith('Automatic backup failed — the backup could not be verified.', 'error');
+
+        const backups = await listProjectBackups('project-1');
+        expect(backups).toHaveLength(1);
+        expect(backups[0]?.projectRevision).toBe('rev-1');
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledWith({
+            checkpointId: expect.any(String),
+            projectOwnerId: 'project-1',
+            ownershipToken: 'token-2',
+        });
+    });
+
+    it('handles QuotaExceededError by cleaning up, releasing retention, notifying user, and preserving existing backups', async () => {
+        const baseline = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_000_000 });
+        expect(baseline.status).toBe('created');
+        vi.mocked(releaseCheckpointAudioRetention).mockClear();
+
+        mocks.currentRevision = 'rev-2';
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([7, 7, 7, 7]));
+        vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+            throw new DOMException('Browser storage quota exceeded', 'QuotaExceededError');
+        });
+
+        const failed = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
+        expect(failed.status).toBe('failed');
+        if (failed.status !== 'failed') {
+            throw new Error('Expected quota failure');
+        }
+        expect(failed.reason).toBe('quota-exceeded');
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Automatic backup failed — storage is full. Free space to keep backups.',
+            'error'
+        );
+
+        const backups = await listProjectBackups('project-1');
+        expect(backups).toHaveLength(1);
+        expect(backups[0]?.projectRevision).toBe('rev-1');
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledWith({
+            checkpointId: expect.any(String),
+            projectOwnerId: 'project-1',
+            ownershipToken: 'token-2',
+        });
+    });
+
+    it('mirrors .sdaw into backups/ when folder permission is granted, and falls back to browser without requesting permission when prompt', async () => {
+        const projectDir = new InMemoryBackupDirectory('project-1');
+        vi.mocked(projectDirectoryBinding.loadProjectDirectoryRoot).mockResolvedValue(projectDir);
+
+        // 1. Granted: writes .sdaw into backups/ and records storageLocation: 'folder'.
+        const createdAt = Date.UTC(2027, 0, 15, 8, 5, 9);
+        const grantedResult = await createProjectBackup({ now: () => createdAt });
+        expect(grantedResult.status).toBe('created');
+        if (grantedResult.status !== 'created') {
+            throw new Error('Expected folder backup');
+        }
+        expect(grantedResult.backup.storageLocation).toBe('folder');
+        expect(grantedResult.backup.folderFileName).toBe(
+            `backup-20270115-080509-${grantedResult.backup.backupId.slice(0, 8)}.sdaw`
+        );
+        expect(packageRootDocument).toHaveBeenCalledTimes(1);
+        const backupsSubdir = projectDir.dirs.get('backups');
+        expect(backupsSubdir?.files.has(grantedResult.backup.folderFileName!)).toBe(true);
+
+        // 2. Prompt: falls back to 'browser' and NEVER calls requestPermission.
+        projectDir.permission = 'prompt';
+        mocks.currentRevision = 'rev-2';
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([11, 22, 33]));
+
+        const promptResult = await createProjectBackup({ now: () => createdAt + 60_000 });
+        expect(promptResult.status).toBe('created');
+        if (promptResult.status !== 'created') {
+            throw new Error('Expected browser fallback backup');
+        }
+        expect(promptResult.backup.storageLocation).toBe('browser');
+        expect(promptResult.backup.folderFileName).toBeUndefined();
+        expect(projectDir.requestPermission).not.toHaveBeenCalled();
+    });
+
+    it('readProjectBackup returns verified record and returns null if stored bytes are tampered', async () => {
+        const created = await createProjectBackup({ now: () => 1_700_000_000_000 });
+        expect(created.status).toBe('created');
+        if (created.status !== 'created') {
+            throw new Error('Expected created backup');
+        }
+
+        const verified = await readProjectBackup(created.backup.backupId);
+        expect(verified).not.toBeNull();
+        expect(Array.from(verified!.rootBytes)).toEqual([1, 2, 3, 4]);
+
+        // Tamper stored rootBytes in IndexedDB without updating sha256.
+        const db = await openProjectBackupsDatabase();
+        await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction('backups', 'readwrite');
+            tx.objectStore('backups').put({
+                ...verified!,
+                rootBytes: new Uint8Array([99, 98, 97, 96]),
+            });
+            tx.oncomplete = () => resolve();
+            tx.onabort = () => reject(tx.error);
+        });
+
+        expect(await readProjectBackup(created.backup.backupId)).toBeNull();
+        expect(settlePendingProjectWritesAndCaptureRevision).toHaveBeenCalled();
+        expect(logger.warn).not.toHaveBeenCalled();
+    });
+});

@@ -16,6 +16,7 @@ import { initWebMidi } from '#/modules/MIDI/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { projectStore } from '#/modules/Project/stores';
 import {
+    createProjectBackup,
     loadProject,
     reportProjectLoadFailure,
     saveProject,
@@ -261,6 +262,60 @@ export const useAppInitialization = (): void => {
 
         applyAutosaveSchedule();
         const unsubscribe = preferencesStore.subscribe(applyAutosaveSchedule);
+        return () => {
+            disposed = true;
+            if (interval !== null) {
+                clearInterval(interval);
+            }
+            unsubscribe();
+        };
+    }, []);
+
+    useEffect(() => {
+        let interval: ReturnType<typeof setInterval> | null = null;
+        let backupInFlight = false;
+        let disposed = false;
+
+        const runAutoBackup = async (): Promise<void> => {
+            if (backupInFlight || disposed) {
+                return;
+            }
+
+            const prefs = preferencesStore.value;
+            const enabled = prefs?.autoBackupEnabled ?? true;
+            const project = projectStore.value;
+            if (!enabled || !project?.projectId || project.loading === true || getTransportState()?.isRecording === true) {
+                return;
+            }
+
+            backupInFlight = true;
+            try {
+                await createProjectBackup({ maxCount: prefs?.autoBackupMaxCount ?? 10 });
+            } catch (error) {
+                logger.warn('[useAppInitialization] Automatic project backup tick failed:', error);
+            } finally {
+                backupInFlight = false;
+            }
+        };
+
+        const applyAutoBackupSchedule = (): void => {
+            if (interval !== null) {
+                clearInterval(interval);
+                interval = null;
+            }
+            const prefs = preferencesStore.value;
+            const enabled = prefs?.autoBackupEnabled ?? true;
+            if (!enabled) {
+                return;
+            }
+            const intervalMs = prefs?.autoBackupIntervalMs ?? 300_000;
+            interval = setInterval(() => {
+                void runAutoBackup();
+            }, intervalMs);
+        };
+
+        applyAutoBackupSchedule();
+        const unsubscribe = preferencesStore.subscribe(applyAutoBackupSchedule);
         return () => {
             disposed = true;
             if (interval !== null) {

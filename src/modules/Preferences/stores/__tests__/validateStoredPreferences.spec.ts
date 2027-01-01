@@ -289,6 +289,30 @@ describe('validateStoredPreferences — per-field schema guards', () => {
         expect(result.autoSaveIntervalMs).toBe(defaultPreferences.autoSaveIntervalMs);
     });
 
+    it('preserves valid automatic backup preferences and defaults invalid ones', () => {
+        const valid = validateStoredPreferences({
+            ...defaultPreferences,
+            autoBackupEnabled: false,
+            autoBackupIntervalMs: 900_000,
+            autoBackupMaxCount: 20,
+        });
+
+        expect(valid.autoBackupEnabled).toBe(false);
+        expect(valid.autoBackupIntervalMs).toBe(900_000);
+        expect(valid.autoBackupMaxCount).toBe(20);
+
+        const invalid = validateStoredPreferences({
+            ...defaultPreferences,
+            autoBackupEnabled: 'yes',
+            autoBackupIntervalMs: 30_000,
+            autoBackupMaxCount: 15,
+        });
+
+        expect(invalid.autoBackupEnabled).toBe(defaultPreferences.autoBackupEnabled);
+        expect(invalid.autoBackupIntervalMs).toBe(defaultPreferences.autoBackupIntervalMs);
+        expect(invalid.autoBackupMaxCount).toBe(defaultPreferences.autoBackupMaxCount);
+    });
+
     it('replaces a non-string voiceCommandKey with its default', () => {
         const result = validateStoredPreferences({ ...defaultPreferences, voiceCommandKey: 42 });
 
