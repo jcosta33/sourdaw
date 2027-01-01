@@ -347,6 +347,7 @@ const extraTargetsByActionType: {
     createProjectFromTemplate: noExtraTargets,
     setProductionBrief: noExtraTargets,
     repairProjectData: noExtraTargets,
+    setProjectPanLaw: noExtraTargets,
     setProjectTuning: noExtraTargets,
     setMidiOutput: noExtraTargets,
     setTrackVca: noExtraTargets,

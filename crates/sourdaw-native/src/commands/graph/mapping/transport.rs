@@ -4,7 +4,9 @@ use crate::commands::engine_transport::{
     transport_maps_commands, TransportMapsApplied, TransportMapsPayload,
 };
 use crate::commands::graph_refusals::GraphRefusal;
-use daw_engine::scheduler::GraphCommand;
+use daw_engine::scheduler::{GraphCommand, PanLaw};
+
+const PAN_LAW_TIME_CONSTANT_SECONDS: f32 = 0.005;
 
 pub(in crate::commands::graph) fn set_transport(
     sample_rate: f32,
@@ -73,6 +75,21 @@ pub(in crate::commands::graph) fn set_master_gain(
     ops.push(GraphCommand::SetMasterGain {
         value,
         smoothing: master_gain_smoothing(sample_rate),
+    });
+    Ok(())
+}
+
+pub(in crate::commands::graph) fn set_pan_law(
+    ops: &mut Vec<GraphCommand>,
+    pan_law_db: &f64,
+    smoothed: &bool,
+) -> Result<(), GraphRefusal> {
+    let pan_law = PanLaw::from_db(*pan_law_db).ok_or(GraphRefusal::InvalidPanLaw {
+        pan_law_db: *pan_law_db,
+    })?;
+    ops.push(GraphCommand::SetPanLaw {
+        pan_law,
+        smoothing: smoothed.then_some(PAN_LAW_TIME_CONSTANT_SECONDS),
     });
     Ok(())
 }

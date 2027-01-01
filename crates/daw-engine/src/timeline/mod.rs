@@ -19,6 +19,7 @@ mod clips;
 mod compensation;
 mod diagnostics;
 mod graph;
+mod pan_law;
 mod render;
 mod strips;
 
@@ -37,6 +38,7 @@ pub use graph::{
     ChainEntry, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, RouteTarget,
     SendTap, TimelineGraph, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TIMELINE_VCAS,
 };
+pub use pan_law::PanLaw;
 pub use strips::{
     InitialStripGates, StripSend, TimelineBus, TimelineTrack, TimelineVca, MAX_BUS_DEVICES,
     MAX_TRACK_DEVICES, MAX_TRACK_SENDS,

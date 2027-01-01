@@ -205,6 +205,7 @@ function stubTrackStrip(): void {
         postFaderSendGate: gainNode,
         preFaderSendGate: gainNode,
         panNode: {} as StereoPannerNode,
+        panLawGain: gainNode,
         analyserNode: {} as AnalyserNode,
         meterNode: null,
         muted: false,

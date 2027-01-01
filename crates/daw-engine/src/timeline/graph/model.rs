@@ -2,6 +2,7 @@ use super::super::automation::RampedParam;
 use super::super::clips::TimelineClip;
 use super::super::compensation::{ActiveClapAuxReturn, ClapAuxCompensation};
 use super::super::diagnostics::{TimelineRtDiagnostics, TimelineRtDiagnosticsSnapshot};
+use super::super::pan_law::{PanLaw, PanLawSmoother};
 use super::super::strips::{MasterFader, TimelineBus, TimelineTrack, TimelineVca};
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
@@ -198,6 +199,8 @@ pub struct TimelineGraph {
     pub(in crate::timeline) detector_scratch: Vec<f32>,
     pub(in crate::timeline) master_gain: RampedParam,
     pub(in crate::timeline) master_fader: MasterFader,
+    pub(in crate::timeline) pan_law: PanLawSmoother,
+    pub(in crate::timeline) pan_law_delta_scratch: Vec<f32>,
     pub(in crate::timeline) scratch_left: Vec<f32>,
     pub(in crate::timeline) scratch_right: Vec<f32>,
     /// Where a generator writes before it is summed into the chain it sits on.
@@ -253,6 +256,8 @@ impl TimelineGraph {
             detector_scratch: vec![0.0; MAX_CALLBACK_FRAMES],
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
+            pan_law: PanLawSmoother::new(PanLaw::Minus3Db.center_delta_db()),
+            pan_law_delta_scratch: vec![0.0; MAX_CALLBACK_FRAMES],
             scratch_left: vec![0.0; MAX_CALLBACK_FRAMES],
             scratch_right: vec![0.0; MAX_CALLBACK_FRAMES],
             generator_left: vec![0.0; MAX_CALLBACK_FRAMES],
@@ -291,6 +296,8 @@ impl TimelineGraph {
             detector_scratch: Vec::new(),
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
+            pan_law: PanLawSmoother::new(PanLaw::Minus3Db.center_delta_db()),
+            pan_law_delta_scratch: Vec::new(),
             scratch_left: Vec::new(),
             scratch_right: Vec::new(),
             generator_left: Vec::new(),

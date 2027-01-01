@@ -50,6 +50,7 @@ const expectedByFlag = {
         'addTimeSignatureChange',
         'removeTimeSignatureChange',
         'setProductionBrief',
+        'setProjectPanLaw',
         'setProjectTuning',
         'insertTime',
         'deleteTime',
@@ -73,6 +74,7 @@ const expectedByFlag = {
         'setDeviceState',
         'setExternalPluginState',
         'setProductionBrief',
+        'setProjectPanLaw',
         'setProjectTuning',
     ],
     sourceMutation: [

@@ -1,3 +1,5 @@
+import { DEFAULT_PAN_LAW_DB } from '#/utils/audioLevelLaw';
+
 import { createDefaultProductionBrief } from '../models/ProductionBrief';
 import { createProjectId } from '../models/ProjectData';
 import { type ProjectStoreState } from '../stores/projectStore';
@@ -28,6 +30,7 @@ export function createFreshProjectMetadata(input: CreateFreshProjectMetadataInpu
             name: 'Equal Temperament',
             frequencies: Array.from({ length: 128 }, (_, index) => 440 * 2 ** ((index - 69) / 12)),
         },
+        panLawDb: DEFAULT_PAN_LAW_DB,
         productionBrief: createDefaultProductionBrief(createdAt),
         initialized: input.initialized,
     };

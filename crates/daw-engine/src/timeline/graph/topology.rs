@@ -274,6 +274,14 @@ impl TimelineGraph {
         track.muted = muted;
     }
 
+    pub(crate) fn set_track_pan_law_bypass(&mut self, id: usize, bypassed: bool) {
+        let Some(track) = self.track_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        track.pan_law_bypassed = bypassed;
+    }
+
     /// Open or close a track's pre-fader solo gate. Independent of the mute for
     /// the reason given on [`TimelineTrack`]. This is an explicit gate answer,
     /// so the engine keeps it rather than deriving a new one from raw solo state.

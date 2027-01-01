@@ -313,6 +313,7 @@ export const recordingHostEffectByActionType: {
     createProjectFromTemplate: leaveHosts,
     setProductionBrief: leaveHosts,
     repairProjectData: leaveHosts,
+    setProjectPanLaw: leaveHosts,
     setProjectTuning: leaveHosts,
     setMidiOutput: leaveHosts,
     setTrackVca: leaveHosts,

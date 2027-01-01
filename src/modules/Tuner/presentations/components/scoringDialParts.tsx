@@ -9,6 +9,7 @@ import {
     NEEDLE_CX,
     NEEDLE_CY,
     NEEDLE_HUB_RADIUS,
+    NEEDLE_RIM_RADIUS,
     type NeedleZone,
     polarToDialPoint,
 } from './needleHistoryModel';
@@ -21,6 +22,10 @@ export type ScoringDialProps = {
     octave: number;
     frequency: number;
     confidenceText: string;
+};
+
+export type HubReadoutProps = Omit<ScoringDialProps, 'confidence'> & {
+    waitingMessage?: string;
 };
 
 export const ZONE_FILL_VARS: Record<NeedleZone, string> = {
@@ -49,6 +54,81 @@ export function sectorPath(c0: number, c1: number, r0: number, r1: number): stri
 
 export function arcPath(radius: number): string {
     return `M${NEEDLE_CX - radius} ${NEEDLE_CY}A${radius} ${radius} 0 0 1 ${NEEDLE_CX + radius} ${NEEDLE_CY}`;
+}
+
+const USABLE_WEDGE_PATH = sectorPath(-10, 10, NEEDLE_HUB_RADIUS, NEEDLE_RIM_RADIUS);
+const TIGHT_WEDGE_PATH = sectorPath(-2, 2, NEEDLE_HUB_RADIUS, NEEDLE_RIM_RADIUS);
+const BOUNDARY_RAYS_PATH = [
+    rayPath(-10, NEEDLE_HUB_RADIUS, NEEDLE_RIM_RADIUS),
+    rayPath(10, NEEDLE_HUB_RADIUS, NEEDLE_RIM_RADIUS),
+].join('');
+
+const ALL_CENTS = Array.from({ length: 101 }, (_, index) => index - 50);
+const MINOR_TICKS_PATH = ALL_CENTS.filter((cents) => cents % 5 !== 0)
+    .map((cents) => rayPath(cents, NEEDLE_RIM_RADIUS - 8, NEEDLE_RIM_RADIUS - 2))
+    .join('');
+const MAJOR_TICKS_PATH = ALL_CENTS.filter((cents) => cents % 5 === 0)
+    .map((cents) => rayPath(cents, NEEDLE_RIM_RADIUS - 14, NEEDLE_RIM_RADIUS - 2))
+    .join('');
+
+const SCALE_LABELS = [-40, -30, -20, -10, 10, 20, 30, 40].map((cents) => {
+    let labelCents = cents;
+    if (Math.abs(cents) === 10) {
+        labelCents = cents * 1.13;
+    }
+    const { x, y } = polarToDialPoint(labelCents, NEEDLE_RIM_RADIUS - 27);
+    const sign = cents > 0 ? '+' : '\u2212';
+    return {
+        key: cents,
+        x: x.toFixed(1),
+        y: (y + 4).toFixed(1),
+        text: `${sign}${Math.abs(cents)}`,
+    };
+});
+
+export function RimZonesAndRuler(): ReactElement {
+    return (
+        <>
+            <path d={USABLE_WEDGE_PATH} fill="var(--color-scoring-usable)" />
+            <path d={TIGHT_WEDGE_PATH} fill="var(--color-scoring-tight)" />
+            <path d={BOUNDARY_RAYS_PATH} stroke="var(--color-screen-grid-strong)" />
+            <path d={MINOR_TICKS_PATH} stroke="var(--color-scoring-tick)" />
+            <path d={MAJOR_TICKS_PATH} stroke="var(--color-text-tertiary)" />
+            {SCALE_LABELS.map((entry) => (
+                <text
+                    key={entry.key}
+                    x={entry.x}
+                    y={entry.y}
+                    textAnchor="middle"
+                    fill="var(--color-text-tertiary)"
+                    fontSize={11}
+                    fontWeight={500}
+                    className="tabular-nums"
+                >
+                    {entry.text}
+                </text>
+            ))}
+            <text
+                x={NEEDLE_CX - 557}
+                y={NEEDLE_CY - 45}
+                fill="var(--color-text-tertiary)"
+                fontSize={11}
+                fontWeight={500}
+            >
+                Flat
+            </text>
+            <text
+                x={NEEDLE_CX + 557}
+                y={NEEDLE_CY - 45}
+                textAnchor="end"
+                fill="var(--color-text-tertiary)"
+                fontSize={11}
+                fontWeight={500}
+            >
+                Sharp
+            </text>
+        </>
+    );
 }
 
 const HUB_FILL_PATH = `${arcPath(NEEDLE_HUB_RADIUS)}Z`;
@@ -120,7 +200,13 @@ function ActiveHubReadout({
     );
 }
 
-function WaitingHubReadout({ confidenceText }: { confidenceText: string }): ReactElement {
+function WaitingHubReadout({
+    confidenceText,
+    waitingMessage = 'Waiting for pitch',
+}: {
+    confidenceText: string;
+    waitingMessage?: string;
+}): ReactElement {
     return (
         <>
             <text
@@ -131,7 +217,7 @@ function WaitingHubReadout({ confidenceText }: { confidenceText: string }): Reac
                 fontSize={18}
                 fontWeight={300}
             >
-                Waiting for pitch
+                {waitingMessage}
             </text>
             <text
                 x={NEEDLE_CX}
@@ -155,7 +241,8 @@ export function HubReadoutSvg({
     octave,
     frequency,
     confidenceText,
-}: Omit<ScoringDialProps, 'confidence'>): ReactElement {
+    waitingMessage,
+}: HubReadoutProps): ReactElement {
     return (
         <svg viewBox="0 0 1168 584" className="pointer-events-none absolute inset-0 h-full w-full" fill="none">
             <path d={HUB_FILL_PATH} fill="var(--color-screen)" />
@@ -169,7 +256,7 @@ export function HubReadoutSvg({
                     confidenceText={confidenceText}
                 />
             ) : (
-                <WaitingHubReadout confidenceText={confidenceText} />
+                <WaitingHubReadout confidenceText={confidenceText} waitingMessage={waitingMessage} />
             )}
         </svg>
     );

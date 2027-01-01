@@ -5,12 +5,53 @@ import { FileUp } from 'lucide-react';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { projectStore } from '#/modules/Project/stores';
 import { importSclFile } from '#/modules/Project/useCases';
+import { DEFAULT_PAN_LAW_DB, PAN_LAW_OPTIONS, type PanLawDb } from '#/utils/audioLevelLaw';
 import { getScaleLabel } from '#/utils/Music/MusicalScale';
 
 import { ChoiceCard } from '../../components/ChoiceCard';
 import { SectionHeader } from '../../components/ProjectSectionHeader';
+
+const ProjectPanLawSection = ({ activePanLawDb }: { activePanLawDb: PanLawDb }): ReactElement => (
+    <div>
+        <SectionHeader title="Mixing" />
+        <ChoiceCard interactive={false} className="flex flex-col gap-2 p-2.5">
+            <Row justify="between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-accent-orange)]">
+                    Pan Law
+                </span>
+                <span className="text-[10px] text-muted-foreground">{activePanLawDb} dB</span>
+            </Row>
+
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Sets how much quieter centered sounds are compared to hard-panned ones; keep -3 dB unless matching a
+                session from another DAW.
+            </p>
+
+            <div className="grid grid-cols-4 gap-1" role="group" aria-label="Pan Law">
+                {PAN_LAW_OPTIONS.map((option) => (
+                    <Button
+                        key={option}
+                        variant="default"
+                        size="sm"
+                        lamp={false}
+                        aria-pressed={activePanLawDb === option}
+                        onClick={() => {
+                            void executeUserAppAction({
+                                type: 'setProjectPanLaw',
+                                payload: { panLawDb: option, expectedPanLawDb: activePanLawDb },
+                            });
+                        }}
+                    >
+                        {option} dB
+                    </Button>
+                ))}
+            </div>
+        </ChoiceCard>
+    </div>
+);
 
 export const ProjectTab = (): ReactElement => {
     const project = useStore(projectStore);
@@ -20,6 +61,7 @@ export const ProjectTab = (): ReactElement => {
     }
 
     const keyNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const activePanLawDb = project.panLawDb ?? DEFAULT_PAN_LAW_DB;
 
     return (
         <Stack gap={4} className="p-3">
@@ -36,6 +78,8 @@ export const ProjectTab = (): ReactElement => {
                     </Row>
                 </Stack>
             </div>
+
+            <ProjectPanLawSection activePanLawDb={activePanLawDb} />
 
             <div>
                 <SectionHeader title="Tuning & Scale" />

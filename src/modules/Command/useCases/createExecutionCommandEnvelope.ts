@@ -338,6 +338,7 @@ const seedMaterializerByActionType: {
     createProjectFromTemplate: leaveSeedUnminted,
     setProductionBrief: leaveSeedUnminted,
     repairProjectData: leaveSeedUnminted,
+    setProjectPanLaw: leaveSeedUnminted,
     setProjectTuning: leaveSeedUnminted,
     setMidiOutput: leaveSeedUnminted,
     setTrackVca: leaveSeedUnminted,

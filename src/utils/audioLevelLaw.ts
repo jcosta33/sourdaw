@@ -591,6 +591,73 @@ export function levelToSendPosition(level: number): number {
  */
 export const PAN_SCALE_MAX = 50;
 
+/** Supported project-wide pan laws, in decibels at center relative to hard pan. */
+export const PAN_LAW_OPTIONS = [0, -3, -4.5, -6] as const;
+
+export type PanLawDb = (typeof PAN_LAW_OPTIONS)[number];
+
+/** Default constant-power stereo pan law matching Web Audio's `StereoPannerNode`. */
+export const DEFAULT_PAN_LAW_DB: PanLawDb = -3;
+
+/** Exponential glide time constant (seconds) for live pan law switches. */
+export const PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS = 0.005;
+
+/** Type guard matching exact supported pan law values (`0`, `-3`, `-4.5`, `-6`). */
+export function isPanLawDb(value: unknown): value is PanLawDb {
+    return typeof value === 'number' && (value === 0 || value === -3 || value === -4.5 || value === -6);
+}
+
+/** Normalize an untrusted pan law value to a supported `PanLawDb`, collapsing `-0` to `0`. */
+export function normalizePanLawDb(value: unknown): PanLawDb {
+    if (!isPanLawDb(value)) {
+        return DEFAULT_PAN_LAW_DB;
+    }
+    return value === 0 ? 0 : value;
+}
+
+/**
+ * Multiplicative compensation gain applied after `StereoPannerNode` (whose
+ * stereo-input baseline is −3 dB at center) to realize `panLawDb`.
+ *
+ * Returns `1` for `-3` dB or hard-panned positions (`|pan| >= 1`), and
+ * `dbToGain((panLawDb - (-3)) * cos(pan * π / 2))` otherwise.
+ */
+export function panLawCompensationGain(pan: number, panLawDb: PanLawDb): number {
+    if (panLawDb === DEFAULT_PAN_LAW_DB) {
+        return 1;
+    }
+    const clampedPan = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
+    if (Math.abs(clampedPan) >= 1) {
+        return 1;
+    }
+    const centerDeltaDb = panLawDb - DEFAULT_PAN_LAW_DB;
+    return dbToGain(centerDeltaDb * Math.cos(clampedPan * (Math.PI / 2)));
+}
+
+/**
+ * Combined 2x2 stereo-input pan matrix `[lToL, rToL, lToR, rToR]` for `pan` in
+ * `[-1, 1]` under `panLawDb`, matching W3C `StereoPannerNode` stereo-input
+ * gains scaled by {@link panLawCompensationGain}.
+ */
+export function panLawStereoGains(pan: number, panLawDb: PanLawDb): readonly [number, number, number, number] {
+    const clampedPan = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
+    let base: readonly [number, number, number, number];
+    if (clampedPan === 0) {
+        base = [1, 0, 0, 1];
+    } else if (clampedPan < 0) {
+        const angle = (clampedPan + 1) * (Math.PI / 2);
+        base = [1, Math.cos(angle), 0, Math.sin(angle)];
+    } else {
+        const angle = clampedPan * (Math.PI / 2);
+        base = [Math.cos(angle), 0, Math.sin(angle), 1];
+    }
+    const scale = panLawCompensationGain(clampedPan, panLawDb);
+    if (scale === 1) {
+        return base;
+    }
+    return [base[0] * scale, base[1] * scale, base[2] * scale, base[3] * scale];
+}
+
 /**
  * Convert a stored pan position (±{@link PAN_SCALE_MAX}) onto the −1…+1 input
  * a `StereoPannerNode` takes. Unit conversion only — the node applies the

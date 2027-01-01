@@ -6,6 +6,7 @@ import { automationStore } from '#/modules/Automation/stores';
 import { buildOfflineModulatorPlans, getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
+import { type PanLawDb } from '#/utils/audioLevelLaw';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
@@ -29,6 +30,7 @@ import {
 import { type OfflineYeastMidiProcessor } from '../../repositories/offlineScheduler/offlineYeastMidiProcessorState';
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { type DeviceNodeEntry, buildDeviceChain } from '../buildDeviceChain';
+import { panLawState } from '../engineAccess/panLawState';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 import { hasReplacedLocalInstrument } from '../livePlayback/hasReplacedLocalInstrument';
 
@@ -112,6 +114,8 @@ export type ScheduleTrackClipsInput = {
      */
     trackPreFaderTap?: GainNode;
     trackPanNode: StereoPannerNode;
+    trackPanLawGain?: { gain: AudioParam };
+    panLawDb?: PanLawDb;
     sendAutomationParams?: ReadonlyMap<string, AudioParam>;
     destination: AudioNode;
     durationSeconds: number;
@@ -316,6 +320,8 @@ function prepareOfflineTrackAutomation(
             trackId: track.id,
             trackGainNode: input.trackGainNode,
             trackPanNode: input.trackPanNode,
+            trackPanLawGain: input.trackPanLawGain,
+            panLawDb: input.panLawDb ?? panLawState.panLawDb,
             sendAutomationParams: input.sendAutomationParams,
             deviceEntries,
             durationSeconds: input.durationSeconds,

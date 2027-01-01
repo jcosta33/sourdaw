@@ -318,6 +318,7 @@ const midiReplayProducerByActionType: {
     createProjectFromTemplate: producesNothing,
     setProductionBrief: producesNothing,
     repairProjectData: producesNothing,
+    setProjectPanLaw: producesNothing,
     setProjectTuning: producesNothing,
     setMidiOutput: producesNothing,
     setTrackVca: producesNothing,
