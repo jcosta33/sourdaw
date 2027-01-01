@@ -31,7 +31,8 @@ const {
         timeSignatureDenominator: 4,
     },
 }));
-vi.mock('#/modules/Transport/stores', () => ({
+vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
     transportStore: mockTransportStore,
     tempoMapStore: mockTempoMapStore,
     timeSignatureMapStore: mockTimeSignatureMapStore,
@@ -189,8 +190,7 @@ const defaultResolveTimeSignatureFieldState = (input: ResolveTimeSignatureFieldS
 const mockResolveTimeSignatureFieldState = vi.fn(defaultResolveTimeSignatureFieldState);
 
 vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
-    resolveTempoMapAddOffer: (await importOriginal<typeof import('#/modules/Transport/useCases')>())
-        .resolveTempoMapAddOffer,
+    ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
     preferencesSeededTransportState: vi.fn(),
     resolveTempoFieldState: (input: ResolveTempoFieldStateInput): TempoFieldState => {
         return mockResolveTempoFieldState(input);
@@ -204,7 +204,8 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
     defaultTransportState: hoistedDefaultTransportState,
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: (action: unknown): void => {
         mockExecuteAppAction(action);
     },

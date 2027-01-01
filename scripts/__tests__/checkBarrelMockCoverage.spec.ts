@@ -160,6 +160,34 @@ describe('checkBarrelMockCoverage — planted broken fixtures', () => {
 
         expect(violationsOf(fixture).map((violation) => violation.missing)).toEqual([['Beta']]);
     });
+
+    it('collapses multiple violations for the same (spec, barrel) pair into one sorted summary line', () => {
+        const fixture = buildFixture({
+            [barrel]:
+                "export { Alpha } from './Alpha';\nexport { Beta } from './Beta';\nexport { Gamma } from './Gamma';\nexport { Delta } from './Delta';\n",
+            'src/modules/Host/presentations/views/ConsumerA.tsx': `import { Beta, Gamma } from '${barrelSpecifier}';\nexport const ConsumerA = () => [Beta, Gamma];\n`,
+            'src/modules/Host/presentations/views/ConsumerB.tsx': `import { Beta, Delta } from '${barrelSpecifier}';\nexport const ConsumerB = () => [Beta, Delta];\n`,
+            'src/modules/Host/presentations/views/HostPanel.tsx':
+                "import { ConsumerA } from './ConsumerA';\nimport { ConsumerB } from './ConsumerB';\nexport const HostPanel = () => [ConsumerA, ConsumerB];\n",
+            'src/modules/Host/presentations/views/__tests__/HostPanel.spec.tsx': `vi.mock('${barrelSpecifier}', () => ({ Alpha: () => null }));\nimport { HostPanel } from '../HostPanel';\n`,
+        });
+
+        const result = analyzeSpecs(fixture);
+
+        expect(result.violations).toHaveLength(2);
+        expect(describeViolations(result, (candidate) => candidate === barrelSpecifier)).toEqual([
+            `modules/Host/presentations/views/__tests__/HostPanel.spec.tsx: ${barrelSpecifier} (3 missing: Beta, Delta, Gamma)`,
+        ]);
+
+        const cleanResult = analyzeSpecs(
+            buildFixture({
+                [barrel]: "export { Alpha } from './Alpha';\n",
+                'src/modules/Host/presentations/views/HostPanel.tsx': `import { Alpha } from '${barrelSpecifier}';\nexport const HostPanel = () => Alpha;\n`,
+                'src/modules/Host/presentations/views/__tests__/HostPanel.spec.tsx': `vi.mock('${barrelSpecifier}', () => ({ Alpha: () => null }));\nimport { HostPanel } from '../HostPanel';\n`,
+            })
+        );
+        expect(describeViolations(cleanResult, () => true)).toEqual([]);
+    });
 });
 
 describe('checkBarrelMockCoverage — Vite-erased type-only module edges', () => {
@@ -830,10 +858,39 @@ function kindOf(barrel: string): string | undefined {
     return allBarrelKinds.find((kind) => barrel.endsWith(`/${kind}`));
 }
 
-function describeViolations(result: RealTreeScan, predicate: (barrel: string) => boolean): string[] {
-    return result.violations
-        .filter((violation) => predicate(violation.barrel))
-        .map((violation) => `${violation.spec.replace(`${sourceRoot}/`, '')}: ${violation.barrel}`);
+function describeViolations(
+    result: Pick<RealTreeScan, 'violations'>,
+    predicate: (barrel: string) => boolean
+): string[] {
+    const missingByPair = new Map<string, Set<string>>();
+    for (const violation of result.violations) {
+        if (!predicate(violation.barrel)) {
+            continue;
+        }
+        const pair = `${violation.spec.replace(`${sourceRoot}/`, '')}: ${violation.barrel}`;
+        let names = missingByPair.get(pair);
+        if (!names) {
+            names = new Set<string>();
+            missingByPair.set(pair, names);
+        }
+        for (const name of violation.missing) {
+            names.add(name);
+        }
+    }
+    return [...missingByPair.entries()]
+        .sort(([left], [right]) => {
+            if (left < right) {
+                return -1;
+            }
+            if (left > right) {
+                return 1;
+            }
+            return 0;
+        })
+        .map(([pair, names]) => {
+            const sortedNames = [...names].sort();
+            return `${pair} (${String(sortedNames.length)} missing: ${sortedNames.join(', ')})`;
+        });
 }
 
 /**

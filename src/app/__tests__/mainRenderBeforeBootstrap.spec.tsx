@@ -104,10 +104,13 @@ vi.mock('#/styles/main.css', () => ({
     },
 }));
 
+vi.mock('#/modules/WorkspaceShell/presentations/views', () => ({ UnlitTitleStrip: () => null }));
+
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     setWorkspaceEventBus: mocks.setWorkspaceEventBus,
     onZoomToFit: vi.fn(),
     resetDisplayScaleForStartup: mocks.resetDisplayScaleForStartup,
+    windowChromeControls: () => ({ frameless: false }),
 }));
 
 vi.mock('#/modules/AiRuntime/useCases', () => ({

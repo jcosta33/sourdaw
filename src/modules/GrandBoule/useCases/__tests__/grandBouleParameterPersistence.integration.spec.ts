@@ -157,6 +157,7 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Routing/useCases')>();
     return {
         addSidechainRouteSnapshot: vi.fn(),
+        readSidechainRouteSnapshot: vi.fn(),
         ensureBusStrip: vi.fn(),
         getAllSidechainRoutes: vi.fn(),
         getSidechainRoutesForTrack: vi.fn(),

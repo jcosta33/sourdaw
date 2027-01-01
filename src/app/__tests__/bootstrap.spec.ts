@@ -709,6 +709,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     createUserAppActionRefusalEpisodes: () => ({ execute: noop, end: noop, endAll: noop }),
     executeAppAction: noop,
     executeUserAppAction: executeUserAppActionBinding,
+    isAppActionConflictError: () => false,
     getExecutableAppActionGroundingCatalog: getExecutableAppActionGroundingCatalogMock,
     getVersionedCommandBatchCommitDisposition: getVersionedCommandBatchCommitDispositionMock,
     registerProductionCommandHandlers: registerProductionCommandHandlersMock,

@@ -232,6 +232,7 @@ vi.mock('#/modules/Routing/useCases', () => ({
     setSend: mocks.setSend,
     wireSidechainRoutes: mocks.wireSidechainRoutes,
     addSidechainRouteSnapshot: vi.fn(),
+    readSidechainRouteSnapshot: vi.fn(),
     getAllSidechainRoutes: vi.fn(),
     getSidechainRoutesForTrack: vi.fn(),
     hydrateSidechainRoutes: vi.fn(),
