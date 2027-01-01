@@ -79,25 +79,7 @@ const AiActionHistoryList = (): ReactElement => {
     );
     const [clear_error, setClearError] = useState<string | null>(null);
 
-    const items: HistoryItem[] = [];
-
-    for (const group of aiState.groups) {
-        items.push({ kind: 'ai', group });
-    }
-
-    for (const entry of historyState.entries) {
-        if (entry.source !== 'ai') {
-            items.push({ kind: 'action', entry });
-        }
-    }
-
-    items.sort((alpha, b) => {
-        const ta = alpha.kind === 'ai' ? alpha.group.timestamp : alpha.entry.timestamp;
-        const tb = b.kind === 'ai' ? b.group.timestamp : b.entry.timestamp;
-        return tb - ta;
-    });
-
-    const visibleItems = items.slice(0, 50);
+    const visibleItems = buildVisibleHistoryItems(aiState.groups, historyState.entries);
 
     const handleClearAll = () => {
         setClearError(null);
@@ -345,6 +327,31 @@ const ActionItem = ({ entry }: { entry: ActionHistoryEntryView }): ReactElement 
         />
     );
 };
+
+function buildVisibleHistoryItems(
+    groups: readonly AiActionGroupView[],
+    entries: readonly ActionHistoryEntryView[]
+): HistoryItem[] {
+    const items: HistoryItem[] = [];
+
+    for (const group of groups) {
+        items.push({ kind: 'ai', group });
+    }
+
+    for (const entry of entries) {
+        if (entry.source !== 'ai') {
+            items.push({ kind: 'action', entry });
+        }
+    }
+
+    items.sort((alpha, b) => {
+        const ta = alpha.kind === 'ai' ? alpha.group.timestamp : alpha.entry.timestamp;
+        const tb = b.kind === 'ai' ? b.group.timestamp : b.entry.timestamp;
+        return tb - ta;
+    });
+
+    return items.slice(0, 50);
+}
 
 function getActionHistoryEntryIdentity(entry: ActionHistoryEntryView): string {
     return JSON.stringify([
