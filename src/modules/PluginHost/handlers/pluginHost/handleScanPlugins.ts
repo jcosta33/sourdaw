@@ -7,5 +7,6 @@ export const handleScanPlugins = createHandler<'scanPlugins'>({
         await startPluginScan();
     },
     describe: () => ({ label: 'Scan external plugins' }),
+    historyNavigationWait: 'none',
     undoable: false,
 });

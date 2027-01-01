@@ -26,6 +26,7 @@ import {
 } from '../errors/AppActionExecutionError';
 import { type VersionedCommandEnvelope } from '../models/VersionedCommandEnvelope';
 import { runActionHistoryStaging } from '../stores/actionReplayCapabilities';
+import { getHandler } from '../stores/handlerRegistry';
 import { beginPendingForwardAction } from '../stores/pendingForwardActions';
 
 import { actionHistoryMetadataPort, type ActionHistoryMetadata } from './actionHistoryMetadataPort';
@@ -573,6 +574,10 @@ const executeTrackedAppAction = withHistoryReplayNavigation(executeAppActionImpl
 
 export function executeAppAction(action: AppAction, options?: ExecuteAppActionOptions): Promise<void> {
     if (options?.replaysRecordedAction === true || action.type === 'undo' || action.type === 'redo') {
+        return executeTrackedAppAction(action, options);
+    }
+    const handler = getHandler(action);
+    if (!handler || handler.executionKind === 'runtime' || handler.historyNavigationWait === 'none') {
         return executeTrackedAppAction(action, options);
     }
     const releaseForwardCommit = beginPendingForwardAction();

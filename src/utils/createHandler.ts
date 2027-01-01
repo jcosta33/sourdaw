@@ -65,6 +65,7 @@ type HandlerConfig<ActionType extends AppAction['type']> = {
     ) => Extract<AppAction, { type: ActionType }>;
     requiresAbortCompensation?: boolean;
     executionKind?: 'project' | 'runtime';
+    historyNavigationWait?: 'commit' | 'none';
     batchExecution?: 'singleton';
 } & (
     | {
@@ -124,6 +125,7 @@ export function createHandler<ActionType extends AppAction['type']>(
         rebindDeviceOwner: config.rebindDeviceOwner,
         requiresAbortCompensation: config.requiresAbortCompensation,
         executionKind: config.executionKind,
+        historyNavigationWait: config.historyNavigationWait,
         batchExecution,
         batchRestriction,
     };

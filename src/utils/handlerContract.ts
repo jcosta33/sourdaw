@@ -277,6 +277,13 @@ type ActionHandlerCommon<Action extends AppAction> = {
     requiresAbortCompensation?: boolean;
     /** Runtime handlers execute outside Automerge and cannot join project-mutation batches. */
     executionKind?: 'project' | 'runtime';
+    /**
+     * Whether `undo()`, `redo()`, and `moveHistoryToStep()` wait for this forward action to commit
+     * before reading history. Defaults to `'commit'` for project handlers; runtime handlers never wait.
+     * Set `'none'` on long-running, externally-settled, or orchestrating handlers so history navigation
+     * stays responsive and never deadlocks while `execute()` awaits work.
+     */
+    historyNavigationWait?: 'commit' | 'none';
     /** Actions whose preflight description depends on live state must not be combined with other batch writes. */
     batchExecution?: 'singleton';
     /** Why this handler is singleton-only, so explicit domain restrictions take precedence in rejection messages. */
