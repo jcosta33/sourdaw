@@ -249,7 +249,7 @@ export const Fader = ({
             return;
         }
         const drivenNormalized = faderValueToPosition(drivenValue, min, max, valueScale);
-        const deltaPct = (normalized - drivenNormalized) * 100;
+        const deltaPct = Number(((normalized - drivenNormalized) * 100).toPrecision(12));
         capRailRef.current?.style.setProperty(DRIVEN_CAP_TRANSFORM, `translate3d(0, ${deltaPct}%, 0)`);
         if (baseMarkRef.current) {
             baseMarkRef.current.hidden = false;
@@ -442,7 +442,11 @@ export const Fader = ({
             const startPosition = faderValueToPosition(startValueRef.current, min, max, valueScale);
             newValue = faderPositionToValue(startPosition + travelDelta, min, max, valueScale);
         }
-        if (!hasEmittedTransientRef.current && Math.abs(newValue - startValueRef.current) < currentStep / 2) {
+        if (
+            drivenValueStateRef.current !== null &&
+            !hasEmittedTransientRef.current &&
+            Math.abs(newValue - startValueRef.current) < currentStep / 2
+        ) {
             return;
         }
         newValue = snapToStep(newValue, currentStep);

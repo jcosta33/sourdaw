@@ -323,9 +323,9 @@ describe('playing audio track mixer automation display', () => {
         fireEvent.pointerDown(panSlider, { button: 0, pointerId: 2, clientY: 100 });
         fireEvent.pointerMove(panSlider, { pointerId: 2, clientY: 70 });
 
-        expect(strip.getByText('R20')).toHaveAttribute(
+        expect(strip.getByText('L10')).toHaveAttribute(
             'title',
-            'Base pan R20. The knob follows the automated pan; the mark shows the base pan.'
+            'Base pan L10. The knob follows the automated pan; the mark shows the base pan.'
         );
         expect(strip.queryByLabelText('Playing pan')).toBeNull();
 
@@ -445,7 +445,7 @@ describe('playing audio track mixer automation display', () => {
         expect(setTrackGain).not.toHaveBeenCalled();
 
         fireEvent.pointerMove(gainSlider, { pointerId: 1, clientY: 40 });
-        expect(setTrackGain).toHaveBeenLastCalledWith(TRACK_ID, expect.closeTo(expectedDraggedGain, 2), true);
+        expect(setTrackGain).toHaveBeenLastCalledWith(TRACK_ID, expect.closeTo(expectedDraggedGain, 2));
         expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
         expect(baseMark).not.toBeVisible();
 
@@ -462,7 +462,7 @@ describe('playing audio track mixer automation display', () => {
         expect(setTrackPan).not.toHaveBeenCalled();
 
         fireEvent.pointerMove(panSlider, { pointerId: 2, clientY: 115 });
-        expect(setTrackPan).toHaveBeenLastCalledWith(TRACK_ID, 20, true);
+        expect(setTrackPan).toHaveBeenLastCalledWith(TRACK_ID, 20);
         expect(panSlider).toHaveAttribute('aria-valuenow', '20');
         expect(drivenPointer()).toBe('');
         expect(drivenArc()).toBe('');

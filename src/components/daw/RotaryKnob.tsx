@@ -456,7 +456,11 @@ export const RotaryKnob = ({
         }
 
         const currentStep = event.shiftKey ? fineStep : step;
-        if (!hasEmittedTransientRef.current && Math.abs(raw - startValueRef.current) < currentStep / 2) {
+        if (
+            drivenValueStateRef.current !== null &&
+            !hasEmittedTransientRef.current &&
+            Math.abs(raw - startValueRef.current) < currentStep / 2
+        ) {
             return;
         }
         const clamped = quantize(raw, currentStep);
