@@ -16,7 +16,7 @@ const ITEMS: DawTabStripItem<string>[] = [
 const TAB_WIDTH = 100;
 const KEY_WIDTH = 60;
 const layoutState: { width: number; keyWidths: Record<number, number> } = { width: 500, keyWidths: {} };
-const resizeCallbacks: (() => void)[] = [];
+const resizeObservers: TestResizeObserver[] = [];
 
 const restorers: (() => void)[] = [];
 
@@ -51,12 +51,23 @@ const mockLayout = () => {
 };
 
 class TestResizeObserver {
-    constructor(callback: () => void) {
-        resizeCallbacks.push(callback);
+    private readonly callback: ResizeObserverCallback;
+
+    constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        resizeObservers.push(this);
     }
     observe(): void {}
     unobserve(): void {}
-    disconnect(): void {}
+    disconnect(): void {
+        const index = resizeObservers.indexOf(this);
+        if (index !== -1) {
+            resizeObservers.splice(index, 1);
+        }
+    }
+    trigger(): void {
+        this.callback([], this);
+    }
 }
 
 const renderStrip = (activeId = 'a') => {
@@ -85,8 +96,15 @@ const renderStrip = (activeId = 'a') => {
     };
 };
 
-// Hidden tabs are asked for too, because the tests check that they are hidden.
-const tab = (name: string): HTMLElement => screen.getByRole('tab', { name, hidden: true });
+// Hidden tabs keep `role="tab"` when queried with `hidden: true`, but their accessible name
+// becomes empty once `hidden` is set, so match them by text content.
+const tab = (name: string): HTMLElement => {
+    const match = screen.getAllByRole('tab', { hidden: true }).find((element) => element.textContent === name);
+    if (!match) {
+        throw new Error(`Unable to find tab with text "${name}"`);
+    }
+    return match;
+};
 const moreKey = (): HTMLElement => screen.getByRole('button', { name: /more tabs?$/ });
 const openMenu = (): void => {
     fireEvent.pointerDown(moreKey(), { pointerId: 1 });
@@ -96,8 +114,8 @@ const openMenu = (): void => {
 const resizeRow = (width: number): void => {
     layoutState.width = width;
     act(() => {
-        for (const callback of resizeCallbacks) {
-            callback();
+        for (const observer of [...resizeObservers]) {
+            observer.trigger();
         }
     });
 };
@@ -111,7 +129,7 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
-    resizeCallbacks.length = 0;
+    resizeObservers.length = 0;
     for (const restore of restorers.splice(0)) {
         restore();
     }
