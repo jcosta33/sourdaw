@@ -20,12 +20,7 @@ import type { AgentContextEvidence, AgentContextProjectSnapshot } from '../../mo
 import type { UnknownRecord } from './readPrimitives';
 
 export { readApplicationToolReceipt, readApplicationToolReceiptFields } from './readApplicationToolReceipt';
-export {
-    isThreadCommitStanding,
-    readCommitStanding,
-    readIncludedThreadEvidence,
-    readThreadContextEvidence,
-};
+export { isThreadCommitStanding, readCommitStanding, readIncludedThreadEvidence, readThreadContextEvidence };
 
 function readContextSnapshotLinks(value: unknown): Array<{ id: string; digest: string }> | null {
     return readCollection(value, (candidate) => {

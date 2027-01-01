@@ -1,4 +1,7 @@
-import { APPLICATION_TOOL_RECEIPT_MAX_BYTES, measureApplicationToolReceiptBytes } from '../../models/ApplicationOwnedTool';
+import {
+    APPLICATION_TOOL_RECEIPT_MAX_BYTES,
+    measureApplicationToolReceiptBytes,
+} from '../../models/ApplicationOwnedTool';
 
 import { isRecord, readNonNegativeInteger, readNullableString, readString, readStringArray } from './readPrimitives';
 
