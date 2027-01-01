@@ -73,6 +73,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     },
     'validation.yml': {
         'affected-unit': ['Checkout'],
+        boundaries: ['Checkout'],
         'native-linux': ['Checkout'],
         'pr-secrets': ['Checkout trusted scanner', 'Checkout scan target'],
     },
