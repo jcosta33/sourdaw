@@ -15,6 +15,7 @@ export type CommittedLoopSlot = {
     row: number;
     column: number;
     lengthBeats: number;
+    recordedBeatsPerBar?: number | null;
     audioBufferId: string;
     layers: CommittedLoopLayer[];
     volume: number;
@@ -32,6 +33,7 @@ const SLOT_KEYS = new Set([
     'row',
     'column',
     'lengthBeats',
+    'recordedBeatsPerBar',
     'audioBufferId',
     'layers',
     'volume',
@@ -60,6 +62,14 @@ function isUnitGain(value: unknown): value is number {
     return isNonnegativeNumber(value) && value <= 1;
 }
 
+function hasValidRecordedBeatsPerBar(pad: Record<string, unknown>): boolean {
+    if (!Object.hasOwn(pad, 'recordedBeatsPerBar')) {
+        return true;
+    }
+    const value = pad.recordedBeatsPerBar;
+    return value === null || (isNonnegativeNumber(value) && value !== 0);
+}
+
 function isCommittedLoopLayer(value: unknown, index: number): value is CommittedLoopLayer {
     return (
         isRecord(value) &&
@@ -82,6 +92,7 @@ function hasValidPadMetadata(pad: Record<string, unknown>): boolean {
         isIndex(pad.column) &&
         isNonnegativeNumber(pad.lengthBeats) &&
         pad.lengthBeats !== 0 &&
+        hasValidRecordedBeatsPerBar(pad) &&
         isUnitGain(pad.volume) &&
         typeof pad.quantize === 'boolean' &&
         isNonnegativeNumber(pad.fadeBeats)

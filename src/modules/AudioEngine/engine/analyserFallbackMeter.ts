@@ -16,13 +16,13 @@ export type AnalyserFallbackMeter = {
     buffers: readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
 };
 
-export function createAnalyserFallbackMeter(context: AudioContext, panNode: StereoPannerNode): AnalyserFallbackMeter {
+export function createAnalyserFallbackMeter(context: AudioContext, sourceNode: AudioNode): AnalyserFallbackMeter {
     const splitter = context.createChannelSplitter(2);
     const leftAnalyser = context.createAnalyser();
     const rightAnalyser = context.createAnalyser();
     leftAnalyser.fftSize = FALLBACK_METER_FFT_SIZE;
     rightAnalyser.fftSize = FALLBACK_METER_FFT_SIZE;
-    panNode.connect(splitter);
+    sourceNode.connect(splitter);
     splitter.connect(leftAnalyser, 0, 0);
     splitter.connect(rightAnalyser, 1, 0);
     return {

@@ -300,6 +300,7 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     createProjectFromTemplate: 'none',
     setProductionBrief: 'none',
     repairProjectData: 'none',
+    setProjectPanLaw: 'none',
     setProjectTuning: 'none',
     setMidiOutput: 'none',
     setTrackVca: 'none',

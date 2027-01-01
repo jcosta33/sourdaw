@@ -348,8 +348,8 @@ async function expectEqCanvasDrag(page: Page, app: FrameLocator): Promise<void> 
     const dialog = app.getByRole('dialog', { name: 'Proof', exact: true });
     await expect(dialog.getByRole('button', { name: /reset meters/i })).toBeVisible({ timeout: 15_000 });
     await dialog
-        .getByRole('group', { name: 'Proof editor sections', exact: true })
-        .getByRole('button', { name: 'EQ', exact: true })
+        .getByRole('tablist', { name: 'Proof editor sections', exact: true })
+        .getByRole('tab', { name: 'EQ', exact: true })
         .click();
     const canvas = dialog.getByLabel('8-band parametric EQ frequency response');
     const band = dialog.getByRole('slider', { name: /EQ band 1/i });

@@ -8,7 +8,7 @@ const DEVICE_ROUTES = [
     ['Gluten', 'audio-effect', 'Gluten', 'Search Gluten presets'],
     ['Bacteria', 'audio-effect', 'Bacteria', 'Input'],
     ['Grinder', 'audio-effect', 'Grinder', 'Search Grinder presets'],
-    ['Proof', 'audio-effect', 'Proof', 'Mastering desk'],
+    ['Proof', 'audio-effect', 'Proof', 'Master limiter ceiling'],
     ['Scoring', 'audio-effect', 'Scoring', 'Concert A reference'],
     ['Yeast', 'midi-effect', 'Yeast', 'Rack frame'],
     ['Crust', 'audio-effect', 'Crust', 'True peak'],

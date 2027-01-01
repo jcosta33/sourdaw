@@ -20,7 +20,7 @@ import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '#/modules/ElasticAudio/st
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { clapAuxReturnStore } from '#/modules/Routing/stores';
 import { setlistStore } from '#/modules/Setlist/stores';
-import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { FADER_MAX_GAIN, type PanLawDb } from '#/utils/audioLevelLaw';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { getCommandHandler } from '../getCommandHandler';
@@ -309,6 +309,39 @@ function createProjectTuningFixture(): Slice1DivergedFixture {
     };
 }
 
+function createProjectPanLawFixture(): Slice1DivergedFixture {
+    const livePanLawDb: PanLawDb = -4.5;
+    const expectedPanLawDb: PanLawDb = -6;
+    const nextPanLawDb: PanLawDb = 0;
+    let saved: typeof projectStore.value = null;
+    return {
+        title: 'setProjectPanLaw refuses when expectedPanLawDb diverges from live pan law',
+        actionType: 'setProjectPanLaw',
+        createDivergedAction: () => {
+            saved = structuredClone(projectStore.value);
+            projectStore.set({
+                ...defaultProjectStoreState,
+                createdAt: 100,
+                updatedAt: 100,
+                loading: false,
+                panLawDb: livePanLawDb,
+            });
+            return {
+                type: 'setProjectPanLaw',
+                payload: { panLawDb: nextPanLawDb, expectedPanLawDb },
+            };
+        },
+        verifyRefusalNonEffects: () => {
+            expect(projectStore.value?.panLawDb).toBe(livePanLawDb);
+            expect(projectStore.value?.updatedAt).toBe(100);
+        },
+        cleanup: () => {
+            projectStore.set(saved);
+            saved = null;
+        },
+    };
+}
+
 function createClapAuxReturnFixture(): Slice1DivergedFixture {
     const liveRoute = {
         sourceTrackId: 'track-a',
@@ -517,6 +550,7 @@ export const SLICE_1_CONFLICT_FIXTURES: readonly Slice1DivergedFixture[] = [
     createSetlistFixture(),
     createProductionBriefFixture(),
     createProjectTuningFixture(),
+    createProjectPanLawFixture(),
     createClapAuxReturnFixture(),
     ...DRUM_PREVIEW_BRANCH_CONFLICT_FIXTURES,
     createAudioRenderingFixture('renderProjectSections'),

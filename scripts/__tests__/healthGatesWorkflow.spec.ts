@@ -573,10 +573,12 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
                 code: 'true',
                 tooling: 'false',
                 wasm: 'false',
+                boundaries: 'true',
             },
         },
         static: { result: 'success' },
         lint: { result: 'success' },
+        boundaries: { result: 'success' },
         'affected-unit': { result: 'success', outputs: { outcome: 'affected' } },
         rust: { result: 'skipped' },
         'native-linux': { result: 'skipped' },
@@ -1657,6 +1659,7 @@ print('fixture passed')
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
+                        BOUNDARIES: 'false',
                         UNCLASSIFIED: 'false',
                         GITHUB_OUTPUT: output,
                     },
@@ -1677,6 +1680,7 @@ print('fixture passed')
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
+                        BOUNDARIES: 'false',
                         UNCLASSIFIED: 'false',
                         GITHUB_OUTPUT: output,
                     },
@@ -1866,6 +1870,7 @@ print('fixture passed')
                             E2E: 'false',
                             WEB: 'false',
                             WASM: 'false',
+                            BOUNDARIES: 'false',
                             UNCLASSIFIED: 'false',
                             GITHUB_OUTPUT: output,
                             ...extraEnv,
@@ -1891,6 +1896,209 @@ print('fixture passed')
                 expect(readFileSync(output, 'utf8')).toContain('native_linux=true\n');
 
                 const emptyVerdict = runScope({ NATIVE_LINUX: '' });
+                expect(emptyVerdict.status).not.toBe(0);
+            } finally {
+                rmSync(temporary, { recursive: true, force: true });
+            }
+        });
+
+        it('selects and requires the module boundaries job, and refuses failed or skipped results when it should run', () => {
+            const decide = getJob(workflows, 'validation.yml', 'decide');
+            const outputs = toObject(decide.outputs, 'decide outputs');
+            expect(outputs.boundaries).toBe('${{ steps.scope.outputs.boundaries }}');
+            const workflowCall = toObject(
+                toObject(workflows['validation.yml'], 'validation.yml').on,
+                'validation.yml on'
+            );
+            expect(
+                toObject(toObject(workflowCall.workflow_call, 'workflow_call').outputs, 'workflow_call outputs')
+                    .boundaries
+            ).toEqual({
+                description: 'Whether the head touches module-boundary inputs.',
+                value: '${{ jobs.decide.outputs.boundaries }}',
+            });
+
+            const boundaryTriggerPaths = [
+                'src/app/bootstrap.ts',
+                'tests/unit/example.spec.ts',
+                'scripts/__tests__/healthGatesWorkflow.spec.ts',
+                'scripts/prValidationScope.ts',
+                'scripts/check-dependency-boundaries.mjs',
+                'scripts/boundaries/dependency-cruiser.types.cjs',
+                'electron/channels.ts',
+                'public/wasm/daw-dsp/daw_dsp.js',
+                'public/wasm/daw-dsp/package.json',
+                'crates/daw-dsp/benches/wasm/server.mjs',
+                'crates/daw-dsp/benches/wasm/server.d.mts',
+                'crates/proof-chamber/tests/fixtures/infinite_space_patch.json',
+                '.agents/ui-scripts/utils.ts',
+                '.dependency-cruiser.cjs',
+                '.dependency-cruiser-known-violations-contract-reexports.json',
+                '.dependency-cruiser-warning-census.json',
+                'tsconfig.json',
+                'tsconfig.test.json',
+                'vite.config.ts',
+                'vite-env.d.ts',
+                'playwright.config.ts',
+                'eslint.config.mjs',
+                'package.json',
+                'pnpm-lock.yaml',
+                '.github/workflows/validation.yml',
+                '.github/workflows/health-gates.yml',
+            ] as const;
+            const boundaryNonTriggerPaths = [
+                'docs/architecture.md',
+                'README.md',
+                'crates/daw-dsp/src/lib.rs',
+                'release/open-source-inventory.json',
+            ] as const;
+
+            const decideSteps = toArray(decide.steps, 'decide steps').map((step) => toObject(step, 'decide step'));
+            const filterSteps = decideSteps.filter(
+                (step) =>
+                    step.name === 'Filter changed paths' ||
+                    step.name === 'Retry changed-paths filter after a transient API failure'
+            );
+            expect(filterSteps.map((step) => step.name)).toEqual([
+                'Filter changed paths',
+                'Retry changed-paths filter after a transient API failure',
+            ]);
+            for (const filterStep of filterSteps) {
+                const label = String(filterStep.name);
+                const scopes = parseValidationFilterScopes(
+                    String(toObject(filterStep.with, 'filter with').filters),
+                    label
+                );
+                for (const triggerPath of boundaryTriggerPaths) {
+                    assertValidationScopeExpectations(label, scopes, [triggerPath], { boundaries: true });
+                }
+                for (const nonTriggerPath of boundaryNonTriggerPaths) {
+                    assertValidationScopeExpectations(label, scopes, [nonTriggerPath], { boundaries: false });
+                }
+            }
+
+            const job = getJob(workflows, 'validation.yml', 'boundaries');
+            expect(job.name).toBe('Module boundaries');
+            expect(job.needs).toBe('decide');
+            expect(job.if).toBe("needs.decide.outputs.boundaries == 'true'");
+            expect(job['runs-on']).toBe('ubuntu-latest');
+            expect(job['timeout-minutes']).toBe(20);
+            expect(job['continue-on-error']).toBeUndefined();
+
+            const steps = toArray(job.steps, 'boundaries steps').map((step) => toObject(step, 'boundaries step'));
+            const checkout = steps.find((step) => step.name === 'Checkout');
+            expect(checkout?.uses).toBe('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+            expect(toObject(checkout?.with, 'boundaries checkout with')).toEqual({ 'persist-credentials': false });
+
+            const setupPnpm = steps.find((step) => step.name === 'Set up pnpm');
+            expect(setupPnpm?.uses).toBe('./.github/actions/setup-pnpm');
+            expect(toObject(setupPnpm?.with, 'boundaries setup-pnpm with')).toEqual({
+                package_json_file: 'package.json',
+            });
+
+            const setupNode = steps.find((step) => step.name === 'Set up Node');
+            expect(setupNode?.uses).toBe('actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1');
+            expect(setupNode?.['timeout-minutes']).toBe(3);
+            expect(setupNode?.['continue-on-error']).toBe(true);
+            expect(toObject(setupNode?.with, 'boundaries setup-node with')).toEqual({
+                'node-version': '${{ env.NODE_VERSION }}',
+                cache: 'pnpm',
+            });
+
+            const installStep = steps.find((step) => step.name === 'Install dependencies');
+            expect(installStep?.if).toBeUndefined();
+            expect(installStep?.run).toBe('pnpm install --frozen-lockfile');
+
+            const validateStep = steps.find((step) => step.name === 'Validate the dependency graph');
+            expect(validateStep?.if).toBeUndefined();
+            expect(validateStep?.run).toBe('pnpm deps:validate');
+
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('boundaries');
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).toContain('.boundaries.result == selected(.decide.outputs.boundaries)');
+
+            const runGate = (results: string): number | null =>
+                spawnSync('bash', ['-c', validationGateRun], {
+                    env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: results },
+                    encoding: 'utf8',
+                }).status;
+            const unselected = toObject(JSON.parse(makeValidationResults()), 'validation results');
+            const unselectedDecide = toObject(unselected.decide, 'unselected decide result');
+            const unselectedOutputs = toObject(unselectedDecide.outputs, 'unselected decide outputs');
+            unselectedOutputs.boundaries = 'false';
+            unselectedDecide.outputs = unselectedOutputs;
+            unselected.decide = unselectedDecide;
+            unselected.boundaries = { result: 'skipped' };
+            expect(runGate(JSON.stringify(unselected))).toBe(0);
+
+            const unselectedSuccess = structuredClone(unselected);
+            unselectedSuccess.boundaries = { result: 'success' };
+            expect(runGate(JSON.stringify(unselectedSuccess))).not.toBe(0);
+
+            const required = toObject(JSON.parse(makeValidationResults()), 'required validation results');
+            expect(runGate(JSON.stringify(required))).toBe(0);
+
+            for (const badResult of ['failure', 'cancelled', 'skipped'] as const) {
+                const rejected = structuredClone(required);
+                rejected.boundaries = { result: badResult };
+                expect(runGate(JSON.stringify(rejected)), `boundaries=true with ${badResult}`).not.toBe(0);
+            }
+
+            const resolveScope = decideSteps.find((step) => step.name === 'Resolve scope');
+            const run = resolveScope?.run;
+            expect(typeof run).toBe('string');
+            const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-boundaries-scope-'));
+            try {
+                const output = join(temporary, 'outputs');
+                const runScope = (extraEnv: Record<string, string>) => {
+                    writeFileSync(output, '');
+                    return spawnSync('bash', ['-c', String(run)], {
+                        env: {
+                            ...runnerEnvironment,
+                            EVENT: 'pull_request',
+                            PROFILE: 'broad',
+                            RUST: 'false',
+                            NATIVE_LINUX: 'false',
+                            E2E: 'false',
+                            WEB: 'false',
+                            WASM: 'false',
+                            BOUNDARIES: 'false',
+                            UNCLASSIFIED: 'false',
+                            GITHUB_OUTPUT: output,
+                            ...extraEnv,
+                        },
+                        encoding: 'utf8',
+                    });
+                };
+
+                const broadBoundaries = runScope({ PROFILE: 'broad', BOUNDARIES: 'true' });
+                expect(broadBoundaries.status, broadBoundaries.stderr).toBe(0);
+                const broadBoundariesOutput = readFileSync(output, 'utf8');
+                expect(broadBoundariesOutput).toContain('boundaries=true\n');
+                expect(broadBoundariesOutput).toContain('code=true\n');
+
+                const docsRun = runScope({ PROFILE: 'docs', BOUNDARIES: 'true' });
+                expect(docsRun.status, docsRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('boundaries=false\n');
+
+                const toolingSelectedRun = runScope({ PROFILE: 'tooling', BOUNDARIES: 'true' });
+                expect(toolingSelectedRun.status, toolingSelectedRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('boundaries=true\n');
+
+                const toolingUnselectedRun = runScope({
+                    PROFILE: 'tooling',
+                    BOUNDARIES: 'false',
+                    UNCLASSIFIED: 'true',
+                });
+                expect(toolingUnselectedRun.status, toolingUnselectedRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('boundaries=false\n');
+
+                const unclassifiedRun = runScope({ UNCLASSIFIED: 'true', BOUNDARIES: 'false' });
+                expect(unclassifiedRun.status, unclassifiedRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('boundaries=true\n');
+
+                const emptyVerdict = runScope({ BOUNDARIES: '' });
                 expect(emptyVerdict.status).not.toBe(0);
             } finally {
                 rmSync(temporary, { recursive: true, force: true });
@@ -2206,7 +2414,6 @@ print('fixture passed')
             const validation = toObject(workflows['validation.yml'], 'validation.yml');
             const validationJobs = toObject(validation.jobs, 'validation.yml jobs');
             const removedJobIds = [
-                'boundaries',
                 'native-macos',
                 'native-windows',
                 'native-windows-crate',
@@ -2255,6 +2462,7 @@ print('fixture passed')
                 'End-to-end types',
                 'Desktop shell types',
                 'Health gate infrastructure',
+                'Size baseline only shrinks',
                 'List surviving processes',
             ]);
 
@@ -2333,12 +2541,17 @@ print('fixture passed')
     describe('pull-request static selection and Gate accuracy', () => {
         const CODE_ONLY_STATIC_STEPS = ['App types', 'Test types', 'End-to-end types', 'Desktop shell types'] as const;
 
-        const STANDING_STATIC_STEPS = ['Script types', 'Health gate infrastructure'] as const;
+        const STANDING_STATIC_STEPS = [
+            'Script types',
+            'Health gate infrastructure',
+            'Size baseline only shrinks',
+        ] as const;
 
         const VALIDATION_RESULT_JOB_IDS = [
             'decide',
             'static',
             'lint',
+            'boundaries',
             'affected-unit',
             'rust',
             'native-linux',
@@ -2364,6 +2577,7 @@ print('fixture passed')
             E2E: 'false',
             WEB: 'false',
             WASM: 'false',
+            BOUNDARIES: 'false',
             UNCLASSIFIED: 'false',
         };
 
@@ -2376,6 +2590,7 @@ print('fixture passed')
             code: 'false',
             tooling: 'false',
             wasm: 'false',
+            boundaries: 'false',
         };
 
         const scenarios: readonly StaticScopeScenario[] = [
@@ -2412,6 +2627,18 @@ print('fixture passed')
                 selectedJobs: ['static', 'lint', 'affected-unit', 'dependency-review', 'pr-secrets'],
             },
             {
+                label: 'broad boundary-input pull request',
+                profile: 'broad',
+                filters: { ...allFalseFilters, BOUNDARIES: 'true' },
+                expectedOutputs: {
+                    ...allScopeOutputs,
+                    boundaries: 'true',
+                    code: 'true',
+                },
+                codeOnlyStaticSelected: true,
+                selectedJobs: ['static', 'lint', 'boundaries', 'dependency-review', 'pr-secrets'],
+            },
+            {
                 label: 'broad non-web code pull request',
                 profile: 'broad',
                 filters: allFalseFilters,
@@ -2435,11 +2662,13 @@ print('fixture passed')
                     code: 'true',
                     tooling: 'false',
                     wasm: 'true',
+                    boundaries: 'true',
                 },
                 codeOnlyStaticSelected: true,
                 selectedJobs: [
                     'static',
                     'lint',
+                    'boundaries',
                     'affected-unit',
                     'rust',
                     'native-linux',
@@ -2596,6 +2825,7 @@ print('fixture passed')
                         e2e: false,
                         web: false,
                         wasm: false,
+                        boundaries: false,
                         unclassified: true,
                     });
                 }
@@ -5224,5 +5454,290 @@ print('fixture passed')
                 )
             ).toThrow('persist-credentials');
         });
+    });
+
+    describe('PR size baseline shrink gate', () => {
+        const SIZE_BASELINE_STEP_NAME = 'Size baseline only shrinks';
+
+        const assertPrSizeBaselineShrinkStep = (targetWorkflows: WorkflowSnapshot): string => {
+            const staticJob = getJob(targetWorkflows, 'validation.yml', 'static');
+            const steps = toArray(staticJob.steps, 'validation.yml static steps').map((step) =>
+                toObject(step, 'validation.yml static step')
+            );
+            const matching = steps.filter((step) => step.name === SIZE_BASELINE_STEP_NAME);
+            const [step] = matching;
+            if (matching.length !== 1 || step === undefined) {
+                throw new Error(`validation.yml static must define exactly one ${SIZE_BASELINE_STEP_NAME} step`);
+            }
+
+            const installIndex = steps.findIndex((candidate) => candidate.name === 'Install dependencies');
+            const stepIndex = steps.findIndex((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+            const survivingIndex = steps.findIndex((candidate) => candidate.name === 'List surviving processes');
+            if (installIndex < 0 || survivingIndex < 0 || !(installIndex < stepIndex && stepIndex < survivingIndex)) {
+                throw new Error(
+                    `validation.yml static ${SIZE_BASELINE_STEP_NAME} must run after Install dependencies and before List surviving processes`
+                );
+            }
+
+            if (step.if !== undefined) {
+                throw new Error(`validation.yml static ${SIZE_BASELINE_STEP_NAME} must be unconditional`);
+            }
+            if (step['continue-on-error'] !== undefined) {
+                throw new Error(`validation.yml static ${SIZE_BASELINE_STEP_NAME} must be blocking`);
+            }
+
+            const env = toObject(step.env, `${SIZE_BASELINE_STEP_NAME} env`);
+            if (env.BASE_SHA !== '${{ github.event.pull_request.base.sha }}') {
+                throw new Error(
+                    `validation.yml static ${SIZE_BASELINE_STEP_NAME} must bind BASE_SHA to \${{ github.event.pull_request.base.sha }}`
+                );
+            }
+            if (env.HEAD_SHA !== '${{ github.event.pull_request.head.sha }}') {
+                throw new Error(
+                    `validation.yml static ${SIZE_BASELINE_STEP_NAME} must bind HEAD_SHA to \${{ github.event.pull_request.head.sha }}`
+                );
+            }
+
+            if (
+                typeof step.run !== 'string' ||
+                !step.run.includes('SOURDAW_SIZE_BASELINE_BASE') ||
+                !step.run.includes('node scripts/checkSizeBaselineShrinks.ts')
+            ) {
+                throw new Error(
+                    `validation.yml static ${SIZE_BASELINE_STEP_NAME} must invoke node scripts/checkSizeBaselineShrinks.ts with SOURDAW_SIZE_BASELINE_BASE`
+                );
+            }
+            return step.run;
+        };
+
+        const mutateStaticSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const staticJob = getJob(cloned, 'validation.yml', 'static');
+            const steps = toArray(staticJob.steps, 'static steps').map((step) => toObject(step, 'static step'));
+            mutate(steps);
+            staticJob.steps = steps;
+            setJob(cloned, 'validation.yml', 'static', staticJob);
+            return cloned;
+        };
+
+        it(
+            'pins the unconditional blocking step on validation.yml static and fails closed through validation-gate and Gate',
+            () => {
+                expect(() => assertPrSizeBaselineShrinkStep(workflows)).not.toThrow();
+
+                const removedStep = mutateStaticSteps((steps) => {
+                    const index = steps.findIndex((step) => step.name === SIZE_BASELINE_STEP_NAME);
+                    if (index < 0) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    steps.splice(index, 1);
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(removedStep)).toThrow(SIZE_BASELINE_STEP_NAME);
+
+                const softenedStep = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    step['continue-on-error'] = true;
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(softenedStep)).toThrow('blocking');
+
+                const conditionalStep = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    step.if = "needs.decide.outputs.code == 'true'";
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(conditionalStep)).toThrow('unconditional');
+
+                const droppedBaseSha = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    const env = toObject(step.env, 'env');
+                    delete env.BASE_SHA;
+                    step.env = env;
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(droppedBaseSha)).toThrow('BASE_SHA');
+
+                const droppedHeadSha = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    const env = toObject(step.env, 'env');
+                    delete env.HEAD_SHA;
+                    step.env = env;
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(droppedHeadSha)).toThrow('HEAD_SHA');
+
+                const removedCommand = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    step.run = 'SOURDAW_SIZE_BASELINE_BASE="$base" true';
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(removedCommand)).toThrow(
+                    'node scripts/checkSizeBaselineShrinks.ts'
+                );
+
+                const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+                const validationGateFailure = spawnSync('bash', ['-c', validationGateRun], {
+                    env: {
+                        ...runnerEnvironment,
+                        PULL_REQUEST: 'true',
+                        RESULTS: makeValidationResults({ static: { result: 'failure' } }),
+                    },
+                    encoding: 'utf8',
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(validationGateFailure.error).toBeUndefined();
+                expect(validationGateFailure.status).not.toBe(0);
+
+                const gateRun = assertHealthGatesWiring(workflows['health-gates.yml']);
+                const healthGateFailure = spawnSync('bash', ['-c', gateRun], {
+                    env: {
+                        ...runnerEnvironment,
+                        DRAFT: 'false',
+                        RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
+                    },
+                    encoding: 'utf8',
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(healthGateFailure.error).toBeUndefined();
+                expect(healthGateFailure.status).not.toBe(0);
+            },
+            2 * SPAWN_CEILING_MS + 5_000
+        );
+
+        it(
+            'resolves SOURDAW_SIZE_BASELINE_BASE for merge-commit and direct-head checkouts and propagates check failures',
+            () => {
+                const stepRun = assertPrSizeBaselineShrinkStep(workflows);
+                const tempRepo = mkdtempSync(join(tmpdir(), 'sourdaw-size-baseline-gate-'));
+
+                const cleanGitEnv: NodeJS.ProcessEnv = {
+                    ...Object.fromEntries(
+                        Object.entries(runnerEnvironment).filter(
+                            ([key]) => !key.startsWith('GIT_') && key !== 'SOURDAW_SIZE_BASELINE_BASE'
+                        )
+                    ),
+                    GIT_CONFIG_GLOBAL: '/dev/null',
+                    GIT_CONFIG_SYSTEM: '/dev/null',
+                    GIT_CONFIG_NOSYSTEM: '1',
+                    GIT_AUTHOR_NAME: 'Test Author',
+                    GIT_AUTHOR_EMAIL: 'test@example.com',
+                    GIT_COMMITTER_NAME: 'Test Committer',
+                    GIT_COMMITTER_EMAIL: 'test@example.com',
+                };
+
+                const runGit = (args: readonly string[]): string => {
+                    const result = spawnSync('git', [...args], {
+                        cwd: tempRepo,
+                        env: cleanGitEnv,
+                        encoding: 'utf8',
+                        timeout: SPAWN_CEILING_MS,
+                    });
+                    if (result.error !== undefined) {
+                        throw result.error;
+                    }
+                    if (result.status !== 0) {
+                        throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+                    }
+                    return result.stdout.trim();
+                };
+
+                try {
+                    runGit(['init']);
+                    runGit(['symbolic-ref', 'HEAD', 'refs/heads/main']);
+
+                    mkdirSync(join(tempRepo, 'scripts'), { recursive: true });
+                    writeFileSync(
+                        join(tempRepo, 'scripts', 'checkSizeBaselineShrinks.ts'),
+                        [
+                            "process.stdout.write(`${process.env.SOURDAW_SIZE_BASELINE_BASE ?? ''}\\n`);",
+                            "if (process.env.STUB_CHECK_FAIL === '1') {",
+                            '    process.exit(1);',
+                            '}',
+                            '',
+                        ].join('\n'),
+                        'utf8'
+                    );
+                    runGit(['add', 'scripts/checkSizeBaselineShrinks.ts']);
+                    runGit(['commit', '-m', 'base commit']);
+                    const baseSha = runGit(['rev-parse', 'HEAD']);
+
+                    runGit(['checkout', '-b', 'pr-head']);
+                    writeFileSync(join(tempRepo, 'feature.txt'), 'pr change\n', 'utf8');
+                    runGit(['add', 'feature.txt']);
+                    runGit(['commit', '-m', 'pr commit']);
+                    writeFileSync(join(tempRepo, 'feature2.txt'), 'pr change 2\n', 'utf8');
+                    runGit(['add', 'feature2.txt']);
+                    runGit(['commit', '-m', 'second pr commit']);
+                    const headSha = runGit(['rev-parse', 'HEAD']);
+
+                    runGit(['checkout', 'main']);
+                    writeFileSync(join(tempRepo, 'main.txt'), 'main advance\n', 'utf8');
+                    runGit(['add', 'main.txt']);
+                    runGit(['commit', '-m', 'main advance']);
+                    const mainAdvanceSha = runGit(['rev-parse', 'HEAD']);
+
+                    runGit(['checkout', '--detach', 'main']);
+                    runGit(['merge', '--no-ff', 'pr-head', '-m', 'merge pr']);
+                    const mergeSha = runGit(['rev-parse', 'HEAD']);
+                    expect(mergeSha).not.toBe(headSha);
+
+                    const mergeCheckoutResult = spawnSync('bash', ['-c', stepRun], {
+                        cwd: tempRepo,
+                        env: {
+                            ...cleanGitEnv,
+                            BASE_SHA: mainAdvanceSha,
+                            HEAD_SHA: headSha,
+                        },
+                        encoding: 'utf8',
+                        timeout: SPAWN_CEILING_MS,
+                    });
+                    expect(mergeCheckoutResult.error).toBeUndefined();
+                    expect(mergeCheckoutResult.status, mergeCheckoutResult.stderr).toBe(0);
+                    expect(mergeCheckoutResult.stdout.trim()).toBe(mainAdvanceSha);
+
+                    runGit(['checkout', '--detach', 'pr-head']);
+                    const headCheckoutResult = spawnSync('bash', ['-c', stepRun], {
+                        cwd: tempRepo,
+                        env: {
+                            ...cleanGitEnv,
+                            BASE_SHA: mainAdvanceSha,
+                            HEAD_SHA: headSha,
+                        },
+                        encoding: 'utf8',
+                        timeout: SPAWN_CEILING_MS,
+                    });
+                    expect(headCheckoutResult.error).toBeUndefined();
+                    expect(headCheckoutResult.status, headCheckoutResult.stderr).toBe(0);
+                    expect(headCheckoutResult.stdout.trim()).toBe(baseSha);
+
+                    const failureResult = spawnSync('bash', ['-c', stepRun], {
+                        cwd: tempRepo,
+                        env: {
+                            ...cleanGitEnv,
+                            BASE_SHA: mainAdvanceSha,
+                            HEAD_SHA: headSha,
+                            STUB_CHECK_FAIL: '1',
+                        },
+                        encoding: 'utf8',
+                        timeout: SPAWN_CEILING_MS,
+                    });
+                    expect(failureResult.error).toBeUndefined();
+                    expect(failureResult.status).toBe(1);
+                } finally {
+                    rmSync(tempRepo, { recursive: true, force: true });
+                }
+            },
+            22 * SPAWN_CEILING_MS + 5_000
+        );
     });
 });

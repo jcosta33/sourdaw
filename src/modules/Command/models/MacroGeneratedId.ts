@@ -363,6 +363,7 @@ export const macroGeneratedIdByActionType: {
     createProjectFromTemplate: noGeneratedId,
     setProductionBrief: noGeneratedId,
     repairProjectData: noGeneratedId,
+    setProjectPanLaw: noGeneratedId,
     setProjectTuning: noGeneratedId,
     setMidiOutput: noGeneratedId,
     setTrackVca: noGeneratedId,

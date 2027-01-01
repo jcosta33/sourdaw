@@ -10,18 +10,83 @@ panel opens on **Needle**.
 
 ## At a glance
 
-- **Needle** and **Strobe** displays for the main pitch read, plus **Poly** for six guitar strings.
-- **Concert A** sets the reference, 400 to 490 Hz.
-- Note, cents, detected pitch, and tracker confidence in the header.
-- A **Temperament** card for importing `.scl` and `.tun` tuning scales.
+- A single half-circle dial shared by **Needle**, **Strobe**, and **Poly**.
+- Center dome readouts for note and octave, signed cents offset, detected and target frequencies in
+  Hz, and tracker confidence.
+- **Concert A** knob (400 to 490 Hz) and **Guide** legend in the left corner.
+- **Temperament** control in the right corner for importing `.scl` and `.tun` scales.
 
 ## First moves
 
 1. Add Scoring to the track you are tuning and play a note through it.
-2. Leave the display mode on **Needle** unless you want **Strobe**.
-3. Watch the note and cents readout. Green is within ±2 cents of the note; yellow is within
-   ±10 cents; red is further out.
+2. Leave the display mode on **Needle**, or switch to **Strobe** or **Poly** from the header tabs.
+3. Watch the center dome and dial. Green is within ±2 cents of the note; amber is within ±10 cents;
+   red is further out.
 4. Turn **Concert A** only if you are not tuning to 440 Hz.
+
+## Header
+
+The header carries the **Scoring** title, the live status (**Tracking** when a reliable pitch is
+present, **Waiting for pitch** otherwise), the **Needle** / **Strobe** / **Poly** display mode tabs,
+and the Close button. Display mode applies to this session only — it is not saved with the project.
+
+## Dial and display modes
+
+| Mode       | What you see                                                                          |
+| ---------- | ------------------------------------------------------------------------------------- |
+| **Needle** | Real-time needle plus a 5-second pitch history line moving inward from rim to hub.    |
+| **Strobe** | Three concentric strobe rings (12, 24, and 48 bars) around the inner 5-second history. |
+| **Poly**   | Six concentric guitar-string rings (**E2** outside to **E4** inside), no history line. |
+
+All three modes share the **Flat** / **Sharp** scale (−50 to +50 cents) and the **Tight zone**
+(±2 ct) and **Usable zone** (±10 ct) wedges.
+
+- **Needle:** The needle angle shows the live offset. The history line travels inward over 5
+  seconds from the outer field toward the center hub, breaking cleanly across pauses instead of
+  bridging silence, with thickness reflecting tracker confidence.
+- **Strobe:** The outer bars drift right when sharp, drift left when flat, and turn green when
+  locked within ±2 cents. When **Reduce motion** is enabled in your system preferences, the bars
+  stand still and their colour indicates lock.
+- **Poly:** Each ring corresponds to an open guitar string (**E2**, **A2**, **D3**, **G3**, **B3**,
+  **E4** from outside to inside), with string names along the bottom-left and cents readouts along
+  the bottom-right. Unread or silent strings show an en dash (`–`). Active strings draw a radial
+  needle piece coloured by zone and scaled in thickness by confidence; offsets beyond ±50 cents clamp
+  the needle piece at the scale limit while the number shows the true offset. While waiting, the
+  center dome reads **Strum all open strings**.
+
+> [!WARNING]
+> **Limited coverage.** With the browser audio engine, **Poly** tracks all six strings live. The
+> desktop native engine publishes no per-string telemetry, so all six rings remain at `–` and the
+> center dome reads **No string readings from this engine** even while monophonic pitch is tracked;
+> **Needle** and **Strobe** still follow the main pitch.
+
+## Center dome readouts
+
+| State                  | Shows                                                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Tracking**           | Large note name and octave, signed cents offset (coloured by zone), detected Hz alongside `target` Hz, and Confidence %. |
+| **Waiting for pitch**  | **Waiting for pitch** (or **Strum all open strings** / **No string readings from this engine** in **Poly**) and Confidence %. |
+
+## Concert A and Guide
+
+| Control       | Range         | Default | What it does                                      |
+| ------------- | ------------- | ------- | ------------------------------------------------- |
+| **Concert A** | 400 to 490 Hz | 440 Hz  | The A the cents and note names are measured from. |
+
+The **Concert A** knob in the left corner snaps to whole hertz, with its value printed beside the
+knob and its arc anchored at 440 Hz. Below it sits the **Guide** legend:
+
+| Row             | Meaning                       |
+| --------------- | ----------------------------- |
+| **Tight zone**  | ±2 ct — green band            |
+| **Usable zone** | ±10 ct — amber band           |
+
+## Temperament
+
+The right corner displays the active scale name — **12-TET** by default — and an **Import scale**
+button that opens a file picker for Scala `.scl` or AnaMark `.tun` files. A successful import loads
+the scale into the scoring engine and updates the name; an unreadable or unrepresentable file shows
+an error message below the button in place of the `.scl or .tun` hint.
 
 ## Reference tone and output mute
 
@@ -40,64 +105,6 @@ In a fresh instance the tone starts at 440 Hz. It follows the nearest detected n
 detection. Turn **Reference Tone** off and **Mute Output** off before normal recording, playback
 or export to avoid adding the tone or removing the dry signal. The tone fades out over a short ramp.
 With connected silent input, the enabled tone keeps its last target after pitch tracking stops.
-
-## Display and pitch history
-
-The **Display mode** group in the header has three buttons: **Needle**, **Strobe**, and **Poly**.
-They change the tuner readout. **Needle** and **Strobe** draw the main pitch; **Poly** shows
-per-string cents. They do not bypass the tuner. The choice is this session only — it is not stored
-in the project.
-
-| Mode       | Detail              | What you get                                      |
-| ---------- | ------------------- | ------------------------------------------------- |
-| **Needle** | Classic center read | A needle around 0 cents. Default.                 |
-| **Strobe** | Motion lock         | Bars that drift until the pitch sits on the note. |
-| **Poly**   | String spread       | Six guitar-string rows. See the warning below.    |
-
-Below the pitch display is the **Pitch history** card, which plots cents over time.
-
-> [!WARNING]
-> **Native limitation.** With the browser audio engine, **Poly** lists **E2**, **A2**, **D3**, **G3**,
-> **B3**, and **E4**, and shows each sounding string's cents offset; a silent string stays a dash.
-> The native audio engine publishes no per-string telemetry, so all six rows remain dashes there.
-> **Needle** and **Strobe** still follow the note.
-
-## Concert A
-
-| Control       | Range         | Default | What it does                                      |
-| ------------- | ------------- | ------- | ------------------------------------------------- |
-| **Concert A** | 400 to 490 Hz | 440 Hz  | The A the cents and note names are measured from. |
-
-The knob snaps to whole hertz. The value is printed beside the knob.
-
-## Header readouts
-
-The header prints the pitch readout next to the display mode and **Concert A** controls. When the
-reading is inactive it reads **Waiting for pitch**; when input is active but the pitch is not
-reliable it reads **Pitch uncertain**. While the pitch is reliable it shows the detected note name
-and octave (for example **A4**) with the cents offset to one decimal. Note and cents turn green
-within ±2 cents, yellow within ±10 cents, and red beyond that, matching **Guide**.
-
-| Readout            | Shows                                                                                                                               |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Note and cents** | Detected name, large, with the octave and the offset to one decimal. Replaced by the status message when the pitch is not reliable. |
-| **Pitch**          | Detected frequency, to one decimal, in Hz. **—** when the pitch is not reliable.                                                    |
-| **Confidence**     | How sure the tracker is, 0 to 100%. Still reads a percentage when there is no pitch.                                                |
-
-## Temperament
-
-The **Temperament** card shows the active scale name — **12-TET (Standard)** until one is
-imported — and a badge that reads **Standard** or **Microtonal**. **Import Scale (.scl, .tun)**
-opens a file picker for a Scala `.scl` or AnaMark `.tun` file. A successful import loads the scale
-into the scoring engine and updates the name on the card; an unreadable or unrepresentable file
-shows an error under the button.
-
-## Guide
-
-| Row             | Meaning                      |
-| --------------- | ---------------------------- |
-| **Tight zone**  | ±2c — the green band         |
-| **Usable zone** | ±10c — still yellow, not red |
 
 ## Presets
 

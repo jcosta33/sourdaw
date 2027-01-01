@@ -1,0 +1,203 @@
+/* Undo history floating window: lifted sheet, vertical timeline rail, and playhead marker. */
+.undo-history-window {
+    border-radius: 6px;
+    background: linear-gradient(180deg, var(--color-lift-top), var(--color-lift-bottom));
+    box-shadow: var(--shadow-sheet-menu), inset 0 0 0 1px var(--color-border-soft);
+    color: var(--color-text-primary);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+
+:root.light .undo-history-window {
+    box-shadow: var(--shadow-sheet-menu);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .undo-history-window {
+        animation: undo-history-fade-in 120ms ease-out;
+    }
+}
+
+@keyframes undo-history-fade-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+.undo-tape {
+    position: relative;
+    padding: 0 16px 6px;
+}
+
+.undo-tape-item {
+    position: relative;
+    color: var(--color-text-secondary);
+}
+
+.undo-tape-item::before {
+    content: '';
+    position: absolute;
+    left: 11.25px;
+    top: 0;
+    bottom: 0;
+    width: 1.5px;
+    background: var(--color-choice-edge);
+    pointer-events: none;
+}
+
+.undo-tape-item::after {
+    content: '';
+    position: absolute;
+    left: 8.5px;
+    top: 10.5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-text-secondary);
+    pointer-events: none;
+}
+
+.undo-tape-did:first-child {
+    color: var(--color-text-primary);
+}
+
+.undo-tape-did:first-child::before {
+    top: -15px;
+}
+
+.undo-tape-did:last-child::before {
+    bottom: 14px;
+}
+
+.undo-tape-un {
+    color: var(--color-text-tertiary);
+}
+
+.undo-tape-un::before {
+    background: repeating-linear-gradient(180deg, var(--color-choice-edge) 0 3px, transparent 3px 6px);
+}
+
+.undo-tape-un:first-child::before {
+    top: 14px;
+}
+
+.undo-tape-un:last-child::before {
+    bottom: -14px;
+}
+
+.undo-tape-un::after {
+    background: color-mix(in srgb, var(--color-lift-top) 50%, var(--color-lift-bottom));
+    box-shadow: inset 0 0 0 1px var(--color-text-tertiary);
+}
+
+.undo-tape-un:has(> .undo-tape-row:hover)::after,
+.undo-tape-un:has(> .undo-tape-row:focus-visible)::after {
+    background: color-mix(in srgb, var(--color-text-primary) 6%, var(--color-lift-top));
+}
+
+.undo-tape-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 28px;
+    padding: 0 8px 0 30px;
+    border-radius: 4px;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.undo-tape-row:hover,
+.undo-tape-row:focus-visible {
+    background: var(--color-choice-fill-hover);
+    color: var(--color-text-primary);
+}
+
+.undo-tape-row:focus-visible {
+    outline: 1px solid var(--color-border-focus);
+    outline-offset: 2px;
+}
+
+.undo-tape-now {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 16px 0 46px;
+    color: var(--color-playhead);
+}
+
+.undo-tape-now::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 14.5px;
+    width: 39px;
+    height: 1px;
+    background: var(--color-playhead);
+}
+
+.undo-tape-now::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    margin: 0 -16px 0 10px;
+    background: var(--color-playhead);
+}
+
+.undo-tape-now > i {
+    position: absolute;
+    left: 0;
+    top: 10.5px;
+    border: 4.5px solid transparent;
+    border-left: 6px solid var(--color-playhead);
+}
+
+@media (forced-colors: active) {
+    .undo-history-window {
+        border: 1px solid CanvasText;
+    }
+
+    .undo-tape-item::before,
+    .undo-tape-item::after {
+        background: CanvasText;
+    }
+
+    .undo-tape-un::before {
+        background: repeating-linear-gradient(180deg, GrayText 0 3px, transparent 3px 6px);
+    }
+
+    .undo-tape-un::after,
+    .undo-tape-un:has(> .undo-tape-row:hover)::after,
+    .undo-tape-un:has(> .undo-tape-row:focus-visible)::after {
+        background: Canvas;
+        box-shadow: none;
+        border: 1px solid GrayText;
+    }
+
+    .undo-tape-row:hover {
+        outline: 1px solid CanvasText;
+    }
+
+    .undo-tape-row:focus-visible {
+        outline: 2px solid Highlight;
+    }
+
+    .undo-tape-now {
+        color: CanvasText;
+    }
+
+    .undo-tape-now::before,
+    .undo-tape-now::after {
+        background: CanvasText;
+    }
+
+    .undo-tape-now > i {
+        border-left-color: CanvasText;
+    }
+}

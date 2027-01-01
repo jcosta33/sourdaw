@@ -612,6 +612,11 @@ describe('Scoring Scala import through the production panel and shipped WASM', (
     });
 });
 
+function formatExpectedPolyCents(cents: number): string {
+    const sign = cents >= 0 ? '+' : '\u2212';
+    return `${sign}${Math.abs(cents).toFixed(1)}`;
+}
+
 describe('Scoring Poly through the production panel and shipped WASM', () => {
     it('reports the played guitar strings and clears readings when Poly is disabled and reenabled', () => {
         const { TunerPanel } = runtime.tuner;
@@ -635,7 +640,7 @@ describe('Scoring Poly through the production panel and shipped WASM', () => {
         if (!lowRow) {
             throw new Error('E2 row is missing');
         }
-        const lowReadout = `${low[0]!.cents >= 0 ? '+' : ''}${low[0]!.cents.toFixed(1)}c`;
+        const lowReadout = formatExpectedPolyCents(low[0]!.cents);
         expect(within(lowRow).getByText(lowReadout)).toBeVisible();
 
         const highCents = -12;
@@ -649,7 +654,7 @@ describe('Scoring Poly through the production panel and shipped WASM', () => {
         if (!highRow) {
             throw new Error('E4 row is missing');
         }
-        const highReadout = `${high[5]!.cents >= 0 ? '+' : ''}${high[5]!.cents.toFixed(1)}c`;
+        const highReadout = formatExpectedPolyCents(high[5]!.cents);
         expect(within(highRow).getByText(highReadout)).toBeVisible();
 
         fireEvent.click(needle);
@@ -660,7 +665,7 @@ describe('Scoring Poly through the production panel and shipped WASM', () => {
         const fresh = feedPolyTone(0, 0.5).polyStrings;
         expect(fresh).toHaveLength(6);
         expect(fresh.every((reading) => !reading.active)).toBe(true);
-        expect(within(freshDisplay).getAllByText('—')).toHaveLength(6);
+        expect(within(freshDisplay).getAllByText('–')).toHaveLength(6);
         const restored = feedPolyTone(82.41, 3).polyStrings;
         expect(restored[0]?.active).toBe(true);
         expect(restored[0]!.confidence).toBeGreaterThan(0.4);

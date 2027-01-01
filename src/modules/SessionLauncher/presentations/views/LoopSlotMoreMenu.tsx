@@ -196,6 +196,11 @@ function MoreKey({ ref, slotId, label, loweredFeedback, onPress }: MoreKeyProps)
                 title={isLowered ? `Overdub feedback ${loweredFeedback}%` : undefined}
                 data-loop-menu={slotId}
                 onClick={onPress}
+                onKeyDown={(event) => {
+                    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+                        event.preventDefault();
+                    }
+                }}
             >
                 {isLowered ? (
                     <span
@@ -251,9 +256,9 @@ export const LoopSlotMoreMenu = ({
                 data-row={slot.row}
                 onOpenAutoFocus={onOpenAutoFocus}
                 onCloseAutoFocus={onCloseAutoFocus}
-                // A held Enter would repeat into a click on whichever row took focus when the menu opened.
+                // A held Enter or Space would repeat into a click on whichever row took focus when the menu opened.
                 onKeyDown={(event) => {
-                    if (event.repeat && event.key === 'Enter') {
+                    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault();
                     }
                 }}

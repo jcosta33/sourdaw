@@ -24,6 +24,7 @@ import {
     lintThreads,
     parseArgs,
     parseLintedFileCount,
+    PR_LINT_SCOPE_ENV,
     publicPluginTargets,
     unignoredSourceFiles,
 } from '../runLint.ts';
@@ -98,6 +99,13 @@ describe('public plugin pass coverage', () => {
             'src/a.ts',
             'scripts/b.ts',
         ]);
+    });
+
+    it('adds --no-error-on-unmatched-pattern only for PR-focused lint runs', () => {
+        expect(buildPublicPluginsArgv(['src/a.ts'], {})).not.toContain('--no-error-on-unmatched-pattern');
+        expect(buildPublicPluginsArgv(['src/a.ts'], { [PR_LINT_SCOPE_ENV]: '1' })).toContain(
+            '--no-error-on-unmatched-pattern'
+        );
     });
 
     it('reads the linted file count from the oxlint summary', () => {
@@ -188,6 +196,7 @@ describe('full run through the entrypoint', () => {
         qualityFiles?: number;
         pluginsExit?: string;
         gitExit?: string;
+        extraEnv?: NodeJS.ProcessEnv;
     }) {
         const directory = mkdtempSync(join(tmpdir(), 'run-lint-full-'));
         try {
@@ -228,7 +237,7 @@ esac
             const result = spawnSync(process.execPath, [resolve('scripts/runLint.ts'), '--full'], {
                 cwd: directory,
                 encoding: 'utf8',
-                env: { ...process.env, PATH: directory },
+                env: { ...process.env, ...options.extraEnv, PATH: directory },
             });
             const gitArgs = existsSync(argsFile) ? readFileSync(argsFile, 'utf8').trim() : '';
             return { result, gitArgs };
@@ -325,6 +334,16 @@ esac
         expect(result.status).toBe(1);
         expect(result.stdout).toContain('lint: eslint e2e passed');
         expect(result.stderr).toContain('oxlint-quality linted 4 files but 5 tracked source files');
+    });
+
+    it('omits --no-error-on-unmatched-pattern in full runs even when PR lint scope is set', () => {
+        const { result } = runFull({ lintedFiles: 5, trackedFiles, extraEnv: { [PR_LINT_SCOPE_ENV]: '1' } });
+
+        expect(result.status, result.stderr).toBe(0);
+        const pluginsArgs = result.stdout.split('\n').find((line) => line.startsWith('plugins-args='));
+
+        expect(pluginsArgs).toContain('--config=.oxlint-plugins.json');
+        expect(pluginsArgs).not.toContain('--no-error-on-unmatched-pattern');
     });
 });
 

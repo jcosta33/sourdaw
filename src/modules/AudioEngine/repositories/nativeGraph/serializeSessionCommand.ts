@@ -1,6 +1,9 @@
+import { type PanLawDb } from '#/utils/audioLevelLaw';
+
 import {
     type AudioGraphSetMasterGainCommand,
     type AudioGraphSetMonitorShadowCommand,
+    type AudioGraphSetPanLawCommand,
     type AudioGraphSetTransportCommand,
     type AudioGraphSetTransportMapsCommand,
 } from '../../models/AudioGraphBackend';
@@ -20,15 +23,17 @@ export type SetTransportMapsWire = Readonly<{
 }>;
 export type SetMonitorShadowWire = Readonly<{ kind: 'set-monitor-shadow'; shadowed: boolean }>;
 export type SetMasterGainWire = Readonly<{ kind: 'set-master-gain'; gain: number }>;
+export type SetPanLawWire = Readonly<{ kind: 'set-pan-law'; panLawDb: PanLawDb; smoothed?: boolean }>;
 
 export type NativeSessionWireCommand =
-    SetTransportWire | SetTransportMapsWire | SetMonitorShadowWire | SetMasterGainWire;
+    SetTransportWire | SetTransportMapsWire | SetMonitorShadowWire | SetMasterGainWire | SetPanLawWire;
 
 export type AudioGraphSessionCommand =
     | AudioGraphSetTransportCommand
     | AudioGraphSetTransportMapsCommand
     | AudioGraphSetMonitorShadowCommand
-    | AudioGraphSetMasterGainCommand;
+    | AudioGraphSetMasterGainCommand
+    | AudioGraphSetPanLawCommand;
 
 export function serializeSessionCommand(command: AudioGraphSessionCommand): NativeSessionWireCommand {
     switch (command.kind) {
@@ -87,6 +92,16 @@ export function serializeSessionCommand(command: AudioGraphSessionCommand): Nati
             return { kind: 'set-monitor-shadow', shadowed: command.shadowed };
         case 'set-master-gain':
             return { kind: 'set-master-gain', gain: command.gain };
+        case 'set-pan-law': {
+            const wire: { kind: 'set-pan-law'; panLawDb: PanLawDb; smoothed?: boolean } = {
+                kind: 'set-pan-law',
+                panLawDb: command.panLawDb,
+            };
+            if (command.smoothed !== undefined) {
+                wire.smoothed = command.smoothed;
+            }
+            return wire;
+        }
     }
     const unhandled: never = command;
     throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);

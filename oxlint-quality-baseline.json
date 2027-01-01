@@ -1433,11 +1433,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/models/SemanticCommandList.ts": {
-        "eslint/complexity": {
-            "count": 3
-        }
-    },
     "src/modules/AiRuntime/models/__tests__/WorkflowCapability.spec.ts": {
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
@@ -7133,7 +7128,7 @@
     },
     "src/modules/AudioEngine/useCases/livePlayback/projectLiveGraphTopology.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/livePlayback/projectLiveMidiProgramme.ts": {
@@ -8781,11 +8776,6 @@
             "count": 4
         }
     },
-    "src/modules/Command/presentations/views/UndoHistoryPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Command/repositories/createLocalStorageCommandBatchIdempotencyRepository.ts": {
         "eslint/complexity": {
             "count": 1
@@ -9418,11 +9408,6 @@
     },
     "src/modules/Command/useCases/versionedCommandArgumentKeys.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/CommandInterface/presentations/views/CommandPalette.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -12726,11 +12711,6 @@
             "count": 1
         }
     },
-    "src/modules/SessionLauncher/useCases/sessionLaunch/toggleSessionSlot.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Setlist/useCases/setlist/applySetlistItemTransport.ts": {
         "eslint/complexity": {
             "count": 1
@@ -13878,12 +13858,6 @@
         }
     },
     "src/modules/Transport/useCases/transportControls/toggleRecording.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
         "eslint/max-params": {
             "count": 1
         }
@@ -14532,11 +14506,6 @@
     },
     "src/utils/UI/applyDocumentTheme.ts": {
         "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
-    "src/utils/__tests__/audioLevelLaw.spec.ts": {
-        "vitest/no-conditional-expect": {
             "count": 1
         }
     },

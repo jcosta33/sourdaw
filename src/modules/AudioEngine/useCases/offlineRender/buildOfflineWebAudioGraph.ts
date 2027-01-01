@@ -5,6 +5,7 @@ import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { createExportError } from '../../errors/ExportError';
 import { type AudioGraphApplyResult, type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { connectOfflineSidechainRoutes } from '../../repositories/offlineRouting/connectOfflineSidechainRoutes';
+import { panLawState } from '../engineAccess/panLawState';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSidechainKeyDelay';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
@@ -266,6 +267,8 @@ function scheduleMovingAdjustmentCurves({
             composition,
             trackGainNode: strip.faderNode,
             trackPanNode: strip.panNode,
+            trackPanLawGain: track.kind === 'master' ? undefined : strip.panLawGain,
+            panLawDb: panLawState.panLawDb,
             baseGain: track.gain,
             basePan: track.pan,
             vcaMultiplier: 1,
@@ -344,6 +347,7 @@ function buildRenderableStripCommand(input: {
         pan: number;
         muted: boolean;
         soloGated: boolean;
+        soloGateAuthoritative?: boolean;
         vcaMultiplier: number;
         soloed?: boolean;
         soloSafe?: boolean;
@@ -353,6 +357,7 @@ function buildRenderableStripCommand(input: {
         pan: level.pan,
         muted: track.muted,
         soloGated: soloGatedByTrackId.get(track.id) ?? false,
+        soloGateAuthoritative: true,
         vcaMultiplier,
     };
     if (track.soloed) {
@@ -373,6 +378,9 @@ function buildRenderableStripCommand(input: {
     };
     if (track.kind === 'bus') {
         return { ...common, kind: 'create-bus-strip', busId: track.id };
+    }
+    if (track.kind === 'master') {
+        return { ...common, kind: 'create-track-strip', trackId: track.id, bypassPanLaw: true };
     }
     return { ...common, kind: 'create-track-strip', trackId: track.id };
 }

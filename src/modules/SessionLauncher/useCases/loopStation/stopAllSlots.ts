@@ -18,7 +18,7 @@ export function stopAllSlots(): void {
                 return slot;
             }
             if (slot.layers.length === 0) {
-                const { overdubFeedback: _overdubFeedback, ...rest } = slot;
+                const { overdubFeedback: _overdubFeedback, recordedBeatsPerBar: _recordedBeatsPerBar, ...rest } = slot;
                 return { ...rest, state: 'empty' as const, lengthBeats: 0 };
             }
             const owner = loopSlotAudio.get(slot.id);

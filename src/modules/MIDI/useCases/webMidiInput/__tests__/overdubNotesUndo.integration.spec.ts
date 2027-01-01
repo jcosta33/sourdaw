@@ -228,6 +228,7 @@ describe('overdub notes and controller undo integration', () => {
             postFaderSendGate: gainNode,
             preFaderSendGate: gainNode,
             panNode: {} as StereoPannerNode,
+            panLawGain: gainNode,
             analyserNode: {} as AnalyserNode,
             meterNode: null,
             muted: false,

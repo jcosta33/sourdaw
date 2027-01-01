@@ -30,6 +30,20 @@ import type { RecordingAcquireDiagnostic } from '../models/RecordingRingChunk';
  */
 
 const POLL_MS = 50; // drain interval — plenty of margin ahead of worklet writes
+const SYNC_FLUSH_INTERVAL_MS = 1_000;
+
+type SyncAccessHandle = {
+    write: (buffer: ArrayBufferView | ArrayBuffer, options?: { at?: number }) => number;
+    flush: () => void;
+    close: () => void;
+    truncate?: (newSize: number) => void;
+};
+
+type PartialReason = 'storage-write-failed' | 'ring-overrun' | 'worker-error';
+
+type MaybeSyncFileHandle = {
+    createSyncAccessHandle?: () => Promise<SyncAccessHandle>;
+};
 
 /**
  * Sample rate the WAV header assumes until the `init` message supplies the
@@ -108,6 +122,9 @@ let ringDiagnostics = false;
 let expectedStopCount: number | null = null;
 
 let opfsWritable: FileSystemWritableFileStream | null = null;
+let syncHandle: SyncAccessHandle | null = null;
+let writeOffset = 0;
+let lastFlushAtMs = 0;
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let active = false;
@@ -143,23 +160,22 @@ async function initWorker(
     stopRequested = false;
     workerSampleRate = sampleRate;
     sampleZeroContextFrame = null;
+    opfsWritable = null;
+    syncHandle = null;
+    writeOffset = 0;
+    lastFlushAtMs = 0;
 
     const root = await navigator.storage.getDirectory();
     const handle = await root.getFileHandle(tempFile, { create: true });
-    opfsWritable = await handle.createWritable();
+    const maybeSyncHandle: MaybeSyncFileHandle = handle;
+    if (typeof maybeSyncHandle.createSyncAccessHandle === 'function') {
+        syncHandle = await maybeSyncHandle.createSyncAccessHandle();
+    } else {
+        opfsWritable = await handle.createWritable();
+    }
 }
 
 type DrainResult = 'drained' | 'empty' | 'retry' | 'failed';
-
-function getPcmChunkError(chunkSamples: number, totalSamples: number, channelCount: 1 | 2): string | null {
-    if (chunkSamples % channelCount !== 0) {
-        return 'Recording ring contained an incomplete PCM frame; take abandoned';
-    }
-    if (!canAppendWavSamples(totalSamples, chunkSamples)) {
-        return `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`;
-    }
-    return null;
-}
 
 function createAcquireDiagnostic(ringSize: number): RecordingAcquireDiagnostic | undefined {
     if (!ringDiagnostics) {
@@ -193,8 +209,90 @@ function acquireWorkerRing(
     return acquired;
 }
 
+function nowMs(): number {
+    const perf: Partial<Performance> | undefined = typeof performance === 'undefined' ? undefined : performance;
+    if (perf && typeof perf.now === 'function') {
+        return perf.now();
+    }
+    return Date.now();
+}
+
+async function reserveWavHeaderSlot(): Promise<void> {
+    if (syncHandle) {
+        const reservedHeader = buildWavHeader(0, workerSampleRate, workerChannelCount);
+        const written = syncHandle.write(reservedHeader, { at: 0 });
+        if (written !== WAV_HEADER_BYTES) {
+            throw new Error(
+                `Recording storage short header write: wrote ${String(written)} of ${String(WAV_HEADER_BYTES)} bytes`
+            );
+        }
+        syncHandle.flush();
+        writeOffset = WAV_HEADER_BYTES;
+        lastFlushAtMs = nowMs();
+        return;
+    }
+    if (opfsWritable) {
+        await opfsWritable.write(new ArrayBuffer(WAV_HEADER_BYTES));
+    }
+}
+
+async function writePcmChunk(chunk: Uint8Array<ArrayBuffer>): Promise<void> {
+    if (syncHandle) {
+        const written = syncHandle.write(chunk, { at: writeOffset });
+        if (written !== chunk.byteLength) {
+            throw new Error(
+                `Recording storage short write: wrote ${String(written)} of ${String(chunk.byteLength)} bytes`
+            );
+        }
+        writeOffset += written;
+        const currentMs = nowMs();
+        if (currentMs - lastFlushAtMs >= SYNC_FLUSH_INTERVAL_MS) {
+            syncHandle.flush();
+            lastFlushAtMs = currentMs;
+        }
+        return;
+    }
+    if (opfsWritable) {
+        await opfsWritable.write(chunk);
+    }
+}
+
+function validateDrainedSampleZero(acquiredSampleZeroContextFrame: number | null, chunkLength: number): boolean {
+    if (acquiredSampleZeroContextFrame === null) {
+        if (chunkLength > 0 || totalSamplesWritten > 0) {
+            abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
+            return false;
+        }
+        return true;
+    }
+    if (sampleZeroContextFrame === null) {
+        sampleZeroContextFrame = acquiredSampleZeroContextFrame;
+        return true;
+    }
+    if (sampleZeroContextFrame !== acquiredSampleZeroContextFrame) {
+        abandonTake('Recording sample-zero frame receipt changed during capture; take abandoned');
+        return false;
+    }
+    return true;
+}
+
+async function validateDrainedChunkSize(chunkSamples: number): Promise<boolean> {
+    if (chunkSamples % workerChannelCount !== 0) {
+        abandonTake('Recording ring contained an incomplete PCM frame; take abandoned');
+        return false;
+    }
+    if (!canAppendWavSamples(totalSamplesWritten, chunkSamples)) {
+        await finalizePartialTake(
+            'worker-error',
+            `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`
+        );
+        return false;
+    }
+    return true;
+}
+
 async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
-    if (!ring || !control || !opfsWritable || takeAbandoned) {
+    if (!ring || !control || (!opfsWritable && !syncHandle) || takeAbandoned) {
         return 'failed';
     }
 
@@ -202,7 +300,7 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     // payload starts at byte WAV_HEADER_BYTES. The header is patched in place on
     // stop; without this reservation it would overwrite the first ~15 samples.
     if (!headerReserved) {
-        await opfsWritable.write(new ArrayBuffer(WAV_HEADER_BYTES));
+        await reserveWavHeaderSlot();
         headerReserved = true;
     }
 
@@ -212,7 +310,8 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
         return 'retry';
     }
     if (acquired.status === 'overrun') {
-        abandonTake(
+        await finalizePartialTake(
+            'ring-overrun',
             `Recording ring overrun: ${String(acquired.currentWrite - localReadHead)} samples from ${String(localReadHead)} were overwritten before they could be drained; take abandoned`
         );
         return 'failed';
@@ -221,15 +320,7 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
         return 'failed';
     }
     const { chunk, nextReadHead, sampleZeroContextFrame: acquiredSampleZeroContextFrame } = acquired;
-    if (acquiredSampleZeroContextFrame === null) {
-        if (chunk.length > 0 || totalSamplesWritten > 0) {
-            abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
-            return 'failed';
-        }
-    } else if (sampleZeroContextFrame === null) {
-        sampleZeroContextFrame = acquiredSampleZeroContextFrame;
-    } else if (sampleZeroContextFrame !== acquiredSampleZeroContextFrame) {
-        abandonTake('Recording sample-zero frame receipt changed during capture; take abandoned');
+    if (!validateDrainedSampleZero(acquiredSampleZeroContextFrame, chunk.length)) {
         return 'failed';
     }
     if (chunk.length === 0) {
@@ -237,13 +328,11 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     }
 
     const chunkSamples = chunk.byteLength / Float32Array.BYTES_PER_ELEMENT;
-    const chunkError = getPcmChunkError(chunkSamples, totalSamplesWritten, workerChannelCount);
-    if (chunkError !== null) {
-        abandonTake(chunkError);
+    if (!(await validateDrainedChunkSize(chunkSamples))) {
         return 'failed';
     }
     const nextTotalSamples = totalSamplesWritten + chunkSamples;
-    await opfsWritable.write(chunk);
+    await writePcmChunk(chunk);
     localReadHead = nextReadHead;
     totalSamplesWritten = nextTotalSamples;
     return 'drained';
@@ -253,8 +342,11 @@ async function runDrain(phase: 'poll' | 'final'): Promise<DrainResult> {
     if (drainInFlight) {
         return drainInFlight;
     }
-    const running = drain(phase).catch((error: unknown) => {
-        abandonTake(`Recording storage write failed: ${error instanceof Error ? error.message : String(error)}`);
+    const running = drain(phase).catch(async (error: unknown) => {
+        await finalizePartialTake(
+            'storage-write-failed',
+            `Recording storage write failed: ${error instanceof Error ? error.message : String(error)}`
+        );
         return 'failed' as const;
     });
     drainInFlight = running;
@@ -263,6 +355,100 @@ async function runDrain(phase: 'poll' | 'final'): Promise<DrainResult> {
         drainInFlight = null;
     }
     return result;
+}
+
+function closeSyncHandleSafely(handle: SyncAccessHandle, context: string): void {
+    try {
+        handle.close();
+    } catch (error: unknown) {
+        console.debug(context, error);
+    }
+}
+
+function patchSyncHandlePartialHeader(
+    activeSyncHandle: SyncAccessHandle,
+    header: ArrayBuffer,
+    samplesWritten: number
+): boolean {
+    let headerPatched = false;
+    try {
+        const expectedBytes = WAV_HEADER_BYTES + samplesWritten * Float32Array.BYTES_PER_ELEMENT;
+        try {
+            activeSyncHandle.truncate?.(expectedBytes);
+        } catch (truncateError: unknown) {
+            console.debug('Recording sync handle truncate failed during partial finalization', truncateError);
+        }
+        const written = activeSyncHandle.write(header, { at: 0 });
+        if (written === WAV_HEADER_BYTES) {
+            activeSyncHandle.flush();
+            headerPatched = true;
+        }
+    } catch (error: unknown) {
+        console.debug('Recording sync handle header patch failed during partial finalization', error);
+    } finally {
+        closeSyncHandleSafely(activeSyncHandle, 'Recording sync handle close failed during partial finalization');
+    }
+    return headerPatched;
+}
+
+async function finalizePartialTake(reason: PartialReason, message: string): Promise<void> {
+    if (takeAbandoned) {
+        return;
+    }
+    takeAbandoned = true;
+    active = false;
+    if (pollTimer !== null) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+    }
+    if (totalSamplesWritten <= 0 || sampleZeroContextFrame === null || totalSamplesWritten % workerChannelCount !== 0) {
+        if (syncHandle) {
+            closeSyncHandleSafely(syncHandle, 'Recording sync handle close failed during partial cleanup');
+            syncHandle = null;
+        }
+        self.postMessage({ type: 'error', message });
+        return;
+    }
+    const frameCount = totalSamplesWritten / workerChannelCount;
+    const header = buildWavHeader(totalSamplesWritten, workerSampleRate);
+    if (syncHandle) {
+        const activeSyncHandle = syncHandle;
+        syncHandle = null;
+        const headerPatched = patchSyncHandlePartialHeader(activeSyncHandle, header, totalSamplesWritten);
+        self.postMessage({
+            type: 'partial',
+            frameCount,
+            channelCount: workerChannelCount,
+            sampleZeroContextFrame,
+            sampleRate: workerSampleRate,
+            reason,
+            message,
+            headerPatched,
+        });
+        return;
+    }
+    if (opfsWritable) {
+        const activeWritable = opfsWritable;
+        opfsWritable = null;
+        try {
+            await activeWritable.write({ type: 'write', position: 0, data: header });
+            await activeWritable.close();
+            self.postMessage({
+                type: 'partial',
+                frameCount,
+                channelCount: workerChannelCount,
+                sampleZeroContextFrame,
+                sampleRate: workerSampleRate,
+                reason,
+                message,
+                headerPatched: true,
+            });
+        } catch {
+            self.postMessage({ type: 'error', message });
+        }
+        return;
+    }
+    self.postMessage({ type: 'error', message });
 }
 
 /**
@@ -282,6 +468,14 @@ function abandonTake(message: string, ringReceipt?: object): void {
     if (pollTimer !== null) {
         clearTimeout(pollTimer);
         pollTimer = null;
+    }
+    if (syncHandle) {
+        try {
+            syncHandle.close();
+        } catch (error: unknown) {
+            console.debug('Recording sync handle close failed during abandon', error);
+        }
+        syncHandle = null;
     }
     if (ringReceipt) {
         self.postMessage({ type: 'error', message, ringReceipt });
@@ -311,6 +505,51 @@ function startPolling(): void {
     void tick();
 }
 
+function validateStoppedCapture(expectedFinalSampleCount: number, finalDrain: DrainResult): boolean {
+    if (takeAbandoned) {
+        return false;
+    }
+    if (finalDrain === 'retry') {
+        abandonTake('Recording ring publication was unstable after the producer stopped; take abandoned');
+        return false;
+    }
+    if (!isRecordingSampleCount(expectedFinalSampleCount) || localReadHead !== expectedFinalSampleCount) {
+        abandonTake(
+            `Recording stopped at ${String(expectedFinalSampleCount)} published samples but drained ${String(localReadHead)}; take abandoned`
+        );
+        return false;
+    }
+    if (totalSamplesWritten > 0 && sampleZeroContextFrame === null) {
+        abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
+        return false;
+    }
+    return !takeAbandoned;
+}
+
+async function finalizeWavHandle(
+    activeSyncHandle: SyncAccessHandle | null,
+    activeWritable: FileSystemWritableFileStream | null,
+    header: ArrayBuffer
+): Promise<void> {
+    if (activeSyncHandle) {
+        const written = activeSyncHandle.write(header, { at: 0 });
+        if (written !== WAV_HEADER_BYTES) {
+            throw new Error(
+                `Recording storage short header write: wrote ${String(written)} of ${String(WAV_HEADER_BYTES)} bytes`
+            );
+        }
+        activeSyncHandle.flush();
+        activeSyncHandle.close();
+        syncHandle = null;
+        return;
+    }
+    if (activeWritable) {
+        await activeWritable.write({ type: 'write', position: 0, data: header });
+        await activeWritable.close();
+        opfsWritable = null;
+    }
+}
+
 async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
     if (stopRequested) {
         return;
@@ -324,39 +563,39 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
     }
 
     await initializationPromise;
-    const pendingDrain = drainInFlight;
-    if (pendingDrain) {
-        await pendingDrain;
-    }
-    const finalDrain = await runDrain('final');
-    if (finalDrain === 'retry') {
-        abandonTake('Recording ring publication was unstable after the producer stopped; take abandoned');
-    }
-    if (!isRecordingSampleCount(expectedFinalSampleCount) || localReadHead !== expectedFinalSampleCount) {
-        abandonTake(
-            `Recording stopped at ${String(expectedFinalSampleCount)} published samples but drained ${String(localReadHead)}; take abandoned`
-        );
-    }
-
-    const writable = opfsWritable;
-    if (!writable) {
-        abandonTake('OPFS writable missing on stop');
-        return;
-    }
-
-    if (totalSamplesWritten > 0 && sampleZeroContextFrame === null) {
-        abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
+    if (drainInFlight) {
+        await drainInFlight;
     }
     if (takeAbandoned) {
         return;
     }
+    const finalDrain = await runDrain('final');
+    if (!validateStoppedCapture(expectedFinalSampleCount, finalDrain)) {
+        return;
+    }
 
-    // Patch the reserved header in the original stream. Opening a preserving
+    const activeSyncHandle = syncHandle;
+    const activeWritable = opfsWritable;
+    if (!activeSyncHandle && !activeWritable) {
+        abandonTake('OPFS writable missing on stop');
+        return;
+    }
+
+    // Patch the reserved header in the original handle/stream. Opening a preserving
     // writer would copy all existing PCM into a second file.
     const header = buildWavHeader(totalSamplesWritten, workerSampleRate);
-    await writable.write({ type: 'write', position: 0, data: header });
-    await writable.close();
-    opfsWritable = null;
+    try {
+        await finalizeWavHandle(activeSyncHandle, activeWritable, header);
+    } catch (error: unknown) {
+        if (activeSyncHandle) {
+            await finalizePartialTake(
+                'storage-write-failed',
+                `Recording storage finalization failed: ${error instanceof Error ? error.message : String(error)}`
+            );
+            return;
+        }
+        throw error;
+    }
 
     self.postMessage({
         type: 'finalized',

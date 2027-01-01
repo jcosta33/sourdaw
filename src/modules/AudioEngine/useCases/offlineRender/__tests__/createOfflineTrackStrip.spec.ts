@@ -1,5 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { dbToGain, panLawCompensationGain } from '#/utils/audioLevelLaw';
+
 import { createOfflineTrackStrip } from '../createOfflineTrackStrip';
 
 const mocks = vi.hoisted(() => ({
@@ -27,7 +29,7 @@ describe('createOfflineTrackStrip', () => {
         const track = { id: 'track', name: 'Track', gain: 1, muted: false, pan: 0, devices: [] };
         const failedContext = makeOfflineCtx();
         const createGain = vi.mocked(failedContext.createGain);
-        const nodes = Array.from({ length: 6 }, () => ({ gain: { value: 0 }, connect: vi.fn() }));
+        const nodes = Array.from({ length: 7 }, () => ({ gain: { value: 0 }, connect: vi.fn() }));
         nodes[1]!.connect.mockImplementationOnce(() => {
             throw new Error('mixer connection failed');
         });
@@ -44,7 +46,8 @@ describe('createOfflineTrackStrip', () => {
         expect(strip.faderNode.connect).toHaveBeenCalledWith(strip.vcaGainNode);
         expect(strip.vcaGainNode.connect).toHaveBeenCalledWith(strip.postFaderGain);
         expect(strip.postFaderGain.connect).toHaveBeenCalledWith(strip.panNode);
-        expect(strip.panNode.connect).toHaveBeenCalledWith(strip.outputNode);
+        expect(strip.panNode.connect).toHaveBeenCalledWith(strip.panLawGain);
+        expect(strip.panLawGain.connect).toHaveBeenCalledWith(strip.outputNode);
     });
 
     /// Regression (M-037): the post-fader mute gain zeroed the strip for
@@ -143,5 +146,42 @@ describe('createOfflineTrackStrip', () => {
 
         expect(strip.postFaderGain.gain.value).toBe(1);
         expect(strip.faderNode.gain.value).toBe(0.8);
+    });
+
+    it('applies panLawDb compensation on panLawGain and honors bypassPanLaw for freeze keepLive strips', async () => {
+        const centeredMinus6 = await createOfflineTrackStrip(
+            makeOfflineCtx(),
+            { id: 't1', name: 'T1', gain: 1, muted: false, pan: 0, devices: [] },
+            { panLawDb: -6 }
+        );
+        expect(centeredMinus6.panLawGain.gain.value).toBeCloseTo(dbToGain(-3), 12);
+
+        const centeredZeroDb = await createOfflineTrackStrip(
+            makeOfflineCtx(),
+            { id: 't2', name: 'T2', gain: 1, muted: false, pan: 0, devices: [] },
+            { panLawDb: 0 }
+        );
+        expect(centeredZeroDb.panLawGain.gain.value).toBeCloseTo(dbToGain(3), 12);
+
+        const midLeftMinus45 = await createOfflineTrackStrip(
+            makeOfflineCtx(),
+            { id: 't3', name: 'T3', gain: 1, muted: false, pan: -25, devices: [] },
+            { panLawDb: -4.5 }
+        );
+        expect(midLeftMinus45.panLawGain.gain.value).toBeCloseTo(panLawCompensationGain(-0.5, -4.5), 12);
+
+        const hardRightMinus6 = await createOfflineTrackStrip(
+            makeOfflineCtx(),
+            { id: 't4', name: 'T4', gain: 1, muted: false, pan: 50, devices: [] },
+            { panLawDb: -6 }
+        );
+        expect(hardRightMinus6.panLawGain.gain.value).toBe(1);
+
+        const freezeKeepLive = await createOfflineTrackStrip(
+            makeOfflineCtx(),
+            { id: 't5', name: 'T5', gain: 1, muted: false, pan: 0, devices: [] },
+            { panLawDb: -6, bypassPanLaw: true }
+        );
+        expect(freezeKeepLive.panLawGain.gain.value).toBe(1);
     });
 });

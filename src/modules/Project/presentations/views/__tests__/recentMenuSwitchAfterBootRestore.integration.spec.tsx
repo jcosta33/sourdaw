@@ -220,6 +220,7 @@ function makeProjectState(input: {
             name: 'Equal Temperament',
             frequencies: Array.from({ length: 128 }, (_, index) => 440 * 2 ** ((index - 69) / 12)),
         },
+        panLawDb: -3,
         productionBrief: structuredClone(defaultProjectStoreState.productionBrief),
         initialized: input.initialized,
     };

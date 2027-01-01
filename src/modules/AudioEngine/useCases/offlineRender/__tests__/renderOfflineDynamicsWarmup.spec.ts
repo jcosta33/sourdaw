@@ -267,6 +267,7 @@ function makeStrip(trackId: string, deviceEntries: DeviceNodeEntry[] = []): Offl
             disconnect: vi.fn(),
             pan: makeParam(0),
         } as unknown as StereoPannerNode,
+        panLawGain: makeNode() as unknown as GainNode,
         outputNode: makeNode() as unknown as GainNode,
         deviceEntries,
     };

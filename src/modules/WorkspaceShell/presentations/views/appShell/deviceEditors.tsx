@@ -97,7 +97,12 @@ const DEVICE_EDITORS = {
         accent: DEVICE_ACCENTS.copper,
         render: (id: string) => <GrinderPanel deviceId={id} />,
     },
-    proof: { label: 'Proof', accent: DEVICE_ACCENTS.mint, render: (id: string) => <ProofPanel deviceId={id} /> },
+    proof: {
+        label: 'Proof',
+        accent: DEVICE_ACCENTS.mint,
+        deviceColor: 'var(--color-device-proof)',
+        render: (id: string) => <ProofPanel deviceId={id} />,
+    },
     scoring: {
         label: 'Scoring',
         accent: DEVICE_ACCENTS.mint,

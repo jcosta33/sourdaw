@@ -30,7 +30,7 @@ export const UndoRedoButtons = ({ canUndo, canRedo }: UndoRedoButtonsProps): Rea
 
     return (
         // The history opens beside the keys' group, not inside it, so a press or a menu key in it is not the keys'.
-        <div className="relative ml-1.5 shrink-0">
+        <div className="ml-1.5 shrink-0">
             {/* The whole group leaves the window's drag region: a key that turns unavailable lets a second click through to it. */}
             <Row shrink={false} gap={1} role="group" aria-label="Undo/Redo" data-titlebar-no-drag {...keyHandlers}>
                 <Tooltip>

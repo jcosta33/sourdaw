@@ -9,10 +9,18 @@ import {
     startLoopStationCapture,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-import { captureGestureClock, DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { getSettledProjectId } from '#/modules/Project/stores';
+import {
+    captureGestureClock,
+    DEFAULT_TEMPO_BPM,
+    tempoMapStore,
+    timeSignatureMapStore,
+    transportStore,
+} from '#/modules/Transport/stores';
 import {
     beatAtSecondsFromAnchor,
     createMusicalPositionProjector,
+    scanRecoverableRecordings,
     secondsBetweenBeats,
 } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -22,12 +30,15 @@ import { loopStationStore } from '../../stores/loopStationStore';
 
 import { createLoopRecordClock } from './createLoopRecordClock';
 import { describeCommittedLoopSlot } from './describeCommittedLoopSlot';
+import { formatLoopPartialNotice } from './formatLoopPartialNotice';
 import { loopSlotAudio, type LoopSlotCapture } from './loopSlotAudio';
 import { prepareCapturedLoop } from './prepareCapturedLoop';
 import { publishCommittedLoopTake } from './publishCommittedLoopTake';
+import { resolveFreePassRecordedBeatsPerBar } from './resolveFreePassRecordedBeatsPerBar';
 import { stopSlot } from './stopSlot';
 import { triggerSlot } from './triggerSlot';
 import { updateLoopSlot } from './updateLoopSlot';
+import { verifyLoopBufferDurable } from './verifyLoopBufferDurable';
 
 import type { LoopSlot } from '../../stores/loopStationStore';
 
@@ -35,11 +46,14 @@ type CaptureHandle = ReturnType<typeof startLoopStationCapture>;
 type FirstFrame = Awaited<CaptureHandle['firstFrame']>;
 type CaptureTerminal = Awaited<CaptureHandle['terminal']>;
 type CompletedCapture = Extract<CaptureTerminal, { kind: 'completed' }>;
+type PartialCapture = Extract<CaptureTerminal, { kind: 'partial' }>;
 type RecordClock = ReturnType<typeof createLoopRecordClock>;
 type Boundary = ReturnType<RecordClock['nextBoundary']>;
 type QuantizedPass = { clock: RecordClock; start: Boundary };
-type CaptureEnd = { frame: number; lengthBeats: number };
-type FixedEnd = { kind: 'absolute'; end: CaptureEnd } | { kind: 'relative'; frames: number; lengthBeats: number };
+type CaptureEnd = { frame: number; lengthBeats: number; recordedBeatsPerBar: number | null };
+type FixedEnd =
+    | { kind: 'absolute'; end: CaptureEnd }
+    | { kind: 'relative'; frames: number; lengthBeats: number; recordedBeatsPerBar: number | null };
 type RecordPlan = { quantized: QuantizedPass | null; fixed: FixedEnd | null };
 type FirstPassTiming = {
     context: AudioContext;
@@ -47,7 +61,29 @@ type FirstPassTiming = {
     anchorBeat: number;
     tempo: number;
     tempoChanges: Parameters<typeof beatAtSecondsFromAnchor>[0];
+    defaultNumerator: number;
+    defaultDenominator: number;
+    timeSignatureChanges: Parameters<typeof resolveFreePassRecordedBeatsPerBar>[0]['timing']['timeSignatureChanges'];
+    isPlaying: boolean;
+    isLooping: boolean;
+    loopStart: number;
+    loopEnd: number;
 } & RecordPlan;
+
+const DEFAULT_TRANSPORT_SNAPSHOT = {
+    playheadPosition: 0,
+    tempo: DEFAULT_TEMPO_BPM,
+    timeSignatureNumerator: 4,
+    timeSignatureDenominator: 4,
+    isPlaying: false,
+    isLooping: false,
+    loopStart: 0,
+    loopEnd: 0,
+};
+
+function normalizeRecoveryTrackName(trackName: string | null | undefined): string | null {
+    return trackName ?? null;
+}
 
 export const beginLoopStationFirstPass = inject({ startCapture: startLoopStationCapture })(
     ({ startCapture }) =>
@@ -68,6 +104,12 @@ export const beginLoopStationFirstPass = inject({ startCapture: startLoopStation
                     slotId: slot.id,
                     trackId: slot.trackId,
                     inputId: track.inputId,
+                    recoveryMetadata: {
+                        projectId: getSettledProjectId() ?? null,
+                        trackName: normalizeRecoveryTrackName(track.name),
+                        startBeat: timing.anchorBeat,
+                        latencySeconds: timing.playbackDelay,
+                    },
                 };
                 if (quantized) {
                     input.startFrame = quantized.start.frame;
@@ -82,14 +124,45 @@ export const beginLoopStationFirstPass = inject({ startCapture: startLoopStation
 
 function readFirstPassTiming(slot: LoopSlot, root: ReturnType<typeof captureProjectRootIdentity>): FirstPassTiming {
     const transport = transportStore.value;
-    const anchorBeat = transport?.playheadPosition ?? 0;
-    const tempo = transport?.tempo ?? DEFAULT_TEMPO_BPM;
-    const tempoChanges = tempoMapStore.value?.changes ?? [];
     const context = getAudioContext();
+    const plan = readRecordPlan(slot, context, root);
+    const snapshot = readTransportSnapshot(transport);
+    const anchorBeat = resolveFirstPassAnchorBeat(snapshot, plan);
     const playbackDelay =
         (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
-    const plan = readRecordPlan(slot, context, root);
-    return { context, playbackDelay, anchorBeat, tempo, tempoChanges, ...plan };
+    return {
+        context,
+        playbackDelay,
+        anchorBeat,
+        ...snapshot,
+        ...plan,
+    };
+}
+
+function readTransportSnapshot(transport: typeof transportStore.value) {
+    const base = transport ?? DEFAULT_TRANSPORT_SNAPSHOT;
+    return {
+        playheadPosition: base.playheadPosition,
+        tempo: base.tempo,
+        defaultNumerator: base.timeSignatureNumerator,
+        defaultDenominator: base.timeSignatureDenominator,
+        tempoChanges: tempoMapStore.value?.changes ?? [],
+        timeSignatureChanges: timeSignatureMapStore.value?.changes ?? [],
+        isPlaying: base.isPlaying,
+        isLooping: base.isLooping,
+        loopStart: base.loopStart,
+        loopEnd: base.loopEnd,
+    };
+}
+
+function resolveFirstPassAnchorBeat(
+    snapshot: { isPlaying: boolean; playheadPosition: number },
+    plan: RecordPlan
+): number {
+    if (snapshot.isPlaying && plan.quantized === null && plan.fixed === null) {
+        return captureGestureClock().beat;
+    }
+    return snapshot.playheadPosition;
 }
 
 function readRecordPlan(
@@ -117,7 +190,14 @@ function planQuantizedPass(clock: RecordClock, bars: number): RecordPlan {
     const { start, end } = clock.fixedBoundaries(bars);
     return {
         quantized: { clock, start },
-        fixed: { kind: 'absolute', end: { frame: end.frame, lengthBeats: clock.lengthBeats(start, end) } },
+        fixed: {
+            kind: 'absolute',
+            end: {
+                frame: end.frame,
+                lengthBeats: clock.lengthBeats(start, end),
+                recordedBeatsPerBar: clock.recordedBeatsPerBar(start, end),
+            },
+        },
     };
 }
 
@@ -125,12 +205,18 @@ function planImmediateFixedPass(sampleRate: number, bars: number): FixedEnd {
     const { beat } = captureGestureClock();
     const { bpm, timeSigNum, timeSigDen } = createMusicalPositionProjector()(beat);
     // A free pass measures full bars in the tempo and meter in force at Record.
-    const lengthBeats = bars * timeSigNum * (4 / timeSigDen);
+    const beatsPerBar = timeSigNum * (4 / timeSigDen);
+    const lengthBeats = bars * beatsPerBar;
     const frames = Math.round(secondsBetweenBeats([], 0, lengthBeats, bpm) * sampleRate);
     if (!Number.isSafeInteger(frames) || frames <= 0) {
         throw new Error('The selected loop length is outside the capture clock.');
     }
-    return { kind: 'relative', frames, lengthBeats };
+    return {
+        kind: 'relative',
+        frames,
+        lengthBeats,
+        recordedBeatsPerBar: Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : null,
+    };
 }
 
 function findArmedAudioTrack(trackId: string) {
@@ -220,7 +306,11 @@ function finishFirstPass(pass: FirstPass): void {
 
 function nextManualEnd({ clock, start }: QuantizedPass): CaptureEnd {
     const end = clock.nextBoundary(start);
-    return { frame: end.frame, lengthBeats: clock.lengthBeats(start, end) };
+    return {
+        frame: end.frame,
+        lengthBeats: clock.lengthBeats(start, end),
+        recordedBeatsPerBar: clock.recordedBeatsPerBar(start, end),
+    };
 }
 
 function requestFinish(pass: FirstPass, end: CaptureEnd | undefined): void {
@@ -238,7 +328,11 @@ function resolveFixedEnd(fixed: FixedEnd, sampleZeroContextFrame: number): Captu
     if (fixed.kind === 'absolute') {
         return fixed.end;
     }
-    return { frame: sampleZeroContextFrame + fixed.frames, lengthBeats: fixed.lengthBeats };
+    return {
+        frame: sampleZeroContextFrame + fixed.frames,
+        lengthBeats: fixed.lengthBeats,
+        recordedBeatsPerBar: fixed.recordedBeatsPerBar,
+    };
 }
 
 function finishAtFixedEnd(pass: FirstPass, fixed: FixedEnd, firstFrame: FirstFrame): void {
@@ -285,10 +379,100 @@ async function publishFirstFrame(pass: FirstPass): Promise<void> {
     }
 }
 
+async function preserveLoopFirstPassForRecovery(
+    pass: FirstPass,
+    terminal: PartialCapture,
+    messageMode: 'preserved-temp' | 'branch-switch' = 'preserved-temp'
+): Promise<void> {
+    await terminal.finalizeTempFile('preserve-for-recovery');
+    if (messageMode === 'branch-switch' || captureProjectRootIdentity() !== pass.root) {
+        notifyUser(
+            'Loop recording stopped — the project switched branches while the take was finishing, ' +
+                'so it was not kept.',
+            'warning'
+        );
+        return;
+    }
+    void scanRecoverableRecordings(getSettledProjectId() ?? null, { silent: true });
+    notifyUser(
+        formatLoopPartialNotice({
+            reason: terminal.reason,
+            durationSeconds: terminal.buffer.duration,
+            mode: 'loop-first-pass',
+            storageOutcome: 'preserved-temp',
+        }),
+        'error'
+    );
+}
+
+async function publishPartialFirstPass(pass: FirstPass, terminal: PartialCapture): Promise<void> {
+    const { timing, firstFrame, trackId, slotId } = pass;
+    if (
+        terminal.sampleZeroContextFrame === null ||
+        !matchesAdmittedCapture(
+            { ...terminal, sampleZeroContextFrame: terminal.sampleZeroContextFrame },
+            firstFrame,
+            timing.context,
+            trackId
+        )
+    ) {
+        stopSlot(slotId);
+        await preserveLoopFirstPassForRecovery(pass, terminal);
+        return;
+    }
+    const buffer = prepareCapturedLoop({
+        buffer: terminal.buffer,
+        compensationSeconds: timing.playbackDelay + (terminal.inputLatencySeconds ?? 0),
+        createBuffer: timing.context.createBuffer.bind(timing.context),
+    });
+    if (!buffer) {
+        await terminal.finalizeTempFile('committed');
+        throw new Error('Loop Station captured no audio after latency compensation.');
+    }
+    pass.unsubscribeClock?.();
+    try {
+        const layerId = await installCapturedLoop(pass, buffer, null);
+        if (layerId === null) {
+            await preserveLoopFirstPassForRecovery(
+                pass,
+                terminal,
+                captureProjectRootIdentity() === pass.root ? 'preserved-temp' : 'branch-switch'
+            );
+            return;
+        }
+        const durable = await verifyLoopBufferDurable(layerId, 'Loop Station partial first-pass');
+        if (!durable) {
+            await preserveLoopFirstPassForRecovery(pass, terminal);
+            return;
+        }
+        await terminal.finalizeTempFile('committed');
+        notifyUser(
+            formatLoopPartialNotice({
+                reason: terminal.reason,
+                durationSeconds: buffer.duration,
+                mode: 'loop-first-pass',
+                storageOutcome: 'saved',
+            }),
+            'warning'
+        );
+    } catch (error) {
+        stopSlot(slotId);
+        logger.error(new Error('Loop Station partial first-pass install failed', { cause: error }));
+        await preserveLoopFirstPassForRecovery(pass, terminal);
+    }
+}
+
 async function publishTerminal(pass: FirstPass): Promise<void> {
     const { capture, timing } = pass;
     const terminal = await capture.terminal;
     if (!ownsCurrentPass(pass)) {
+        if (terminal.kind === 'partial') {
+            void terminal.finalizeTempFile('preserve-for-recovery');
+        }
+        return;
+    }
+    if (terminal.kind === 'partial') {
+        await publishPartialFirstPass(pass, terminal);
         return;
     }
     const result = validateTerminalCapture(pass, terminal);
@@ -302,7 +486,7 @@ async function publishTerminal(pass: FirstPass): Promise<void> {
         throw new Error('Loop Station captured no audio after latency compensation.');
     }
     pass.unsubscribeClock?.();
-    await installCapturedLoop(pass, buffer, end?.lengthBeats ?? null);
+    await installCapturedLoop(pass, buffer, end ?? null);
 }
 
 function validateTerminalCapture(pass: FirstPass, result: CaptureTerminal): CompletedCapture {
@@ -322,7 +506,7 @@ function validateTerminalCapture(pass: FirstPass, result: CaptureTerminal): Comp
 }
 
 function matchesAdmittedCapture(
-    result: CompletedCapture,
+    result: Pick<CompletedCapture, 'sampleRate' | 'buffer' | 'sampleZeroContextFrame'>,
     firstFrame: FirstFrame | null,
     context: AudioContext,
     trackId: string
@@ -340,22 +524,27 @@ function matchesAdmittedCapture(
     );
 }
 
-async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selectedBeats: number | null): Promise<void> {
-    const {
-        slotId,
-        timing: { tempoChanges, anchorBeat, tempo, quantized, fixed },
-    } = pass;
+async function installCapturedLoop(
+    pass: FirstPass,
+    buffer: AudioBuffer,
+    selectedEnd: Pick<CaptureEnd, 'lengthBeats' | 'recordedBeatsPerBar'> | null
+): Promise<string | null> {
+    const { slotId, timing } = pass;
+    const { tempoChanges, anchorBeat, tempo, quantized, fixed } = timing;
     const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
     if (!slot) {
-        return;
+        return null;
     }
     const layerId = getNextLayerId();
     const lengthBeats =
-        selectedBeats ?? beatAtSecondsFromAnchor(tempoChanges, anchorBeat, buffer.duration, tempo) - anchorBeat;
+        selectedEnd?.lengthBeats ??
+        beatAtSecondsFromAnchor(tempoChanges, anchorBeat, buffer.duration, tempo) - anchorBeat;
+    const recordedBeatsPerBar = resolveFreePassRecordedBeatsPerBar({ selectedEnd, timing, lengthBeats });
     const committed = describeCommittedLoopSlot({
         ...slot,
         audioBufferId: layerId,
         lengthBeats,
+        recordedBeatsPerBar,
         layers: [{ id: layerId, layerIndex: 0, recordedAt: new Date().toISOString(), muted: false, volume: 1 }],
     });
     if (!committed) {
@@ -377,7 +566,7 @@ async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selecte
                 updateLoopSlot(slotId, (current) => ({
                     ...current,
                     ...committed,
-                    state: selectedBeats === null ? 'stopped' : 'ready',
+                    state: selectedEnd === null ? 'stopped' : 'ready',
                 }));
                 if (!quantized || fixed) {
                     triggerSlot(slotId);
@@ -387,6 +576,7 @@ async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selecte
         if (!publication.holdTransferred && ownsCurrentPass(pass)) {
             throw new Error('The captured loop did not commit.');
         }
+        return publication.holdTransferred ? layerId : null;
     } finally {
         if (!publication.holdTransferred) {
             cacheHold.release();

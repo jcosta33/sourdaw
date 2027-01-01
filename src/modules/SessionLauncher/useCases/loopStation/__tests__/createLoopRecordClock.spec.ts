@@ -18,9 +18,13 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
     captureGestureClock: vi.fn(),
 }));
-vi.mock('#/modules/Transport/useCases', () => ({
-    secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
-}));
+vi.mock('#/modules/Transport/useCases', async () => {
+    const { mockGetConstantMeterInRange } = await import('../../../__tests__/constantMeterInRangeMock');
+    return {
+        getConstantMeterInRange: mockGetConstantMeterInRange,
+        secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
+    };
+});
 
 describe('createLoopRecordClock', () => {
     beforeEach(() => {
@@ -102,5 +106,66 @@ describe('createLoopRecordClock', () => {
         const clock = createLoopRecordClock({ sampleRate: 1_000, currentTime: 20 } as AudioContext, 'project');
 
         expect(() => clock.fixedBoundaries(1)).toThrow('The transport has no reachable bar line for this recording.');
+    });
+
+    it('resolves recordedBeatsPerBar in quarter-note beats for 3/4 and compound 6/8 sections', () => {
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'ts-3-4', beat: 4, numerator: 3, denominator: 4 },
+                { id: 'ts-6-8', beat: 10, numerator: 6, denominator: 8 },
+            ],
+        });
+        const clock = createLoopRecordClock({ sampleRate: 1_000, currentTime: 20 } as AudioContext, 'project');
+
+        expect(clock.recordedBeatsPerBar({ beat: 4, pass: 0, frame: 20_500 }, { beat: 7, pass: 0 })).toBe(3);
+        expect(clock.recordedBeatsPerBar({ beat: 10, pass: 0, frame: 26_500 }, { beat: 13, pass: 0 })).toBe(3);
+    });
+
+    it('returns null when a meter change falls inside the recorded span and uses outgoing meter at end boundary', () => {
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-3-4', beat: 6, numerator: 3, denominator: 4 }],
+        });
+        const clock = createLoopRecordClock({ sampleRate: 1_000, currentTime: 20 } as AudioContext, 'project');
+
+        expect(clock.recordedBeatsPerBar({ beat: 4, pass: 0, frame: 20_500 }, { beat: 8, pass: 0 })).toBeNull();
+        expect(clock.recordedBeatsPerBar({ beat: 4, pass: 0, frame: 20_500 }, { beat: 6, pass: 0 })).toBe(4);
+    });
+
+    it('evaluates wrapped spans for constant, mixed, loop-end-aligned, and multi-wrap passes', () => {
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-3-4', beat: 4, numerator: 3, denominator: 4 }],
+        });
+        transportStore.update((state) => (state ? { ...state, loopStart: 4, loopEnd: 8 } : state));
+        setRollingPosition(5);
+        const constantClock = createLoopRecordClock({ sampleRate: 1_000, currentTime: 20 } as AudioContext, 'project');
+        expect(constantClock.recordedBeatsPerBar({ beat: 5, pass: 0, frame: 20_000 }, { beat: 5, pass: 1 })).toBe(3);
+
+        // A change inside the loop makes the wrapped span mixed.
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-3-4', beat: 6, numerator: 3, denominator: 4 }],
+        });
+        const mixedClock = createLoopRecordClock({ sampleRate: 1_000, currentTime: 20 } as AudioContext, 'project');
+        expect(mixedClock.recordedBeatsPerBar({ beat: 5, pass: 0, frame: 20_000 }, { beat: 5, pass: 1 })).toBeNull();
+
+        // A change sitting at or after loopEnd is outside the recorded loop cycle.
+        timeSignatureMapStore.set({
+            changes: [{ id: 'ts-3-4', beat: 8, numerator: 3, denominator: 4 }],
+        });
+        const boundaryClock = createLoopRecordClock({ sampleRate: 1_000, currentTime: 20 } as AudioContext, 'project');
+        expect(boundaryClock.recordedBeatsPerBar({ beat: 4, pass: 0, frame: 20_000 }, { beat: 4, pass: 1 })).toBe(4);
+
+        // A 2-wrap cycle covers [loopStart, loopEnd] in the middle pass even when start/end skip part of it.
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'ts-3-4', beat: 4.5, numerator: 3, denominator: 4 },
+                { id: 'ts-4-4', beat: 7.5, numerator: 4, denominator: 4 },
+            ],
+        });
+        transportStore.update((state) => (state ? { ...state, loopStart: 4, loopEnd: 8 } : state));
+        setRollingPosition(7.5);
+        const twoWrapClock = createLoopRecordClock({ sampleRate: 1_000, currentTime: 20 } as AudioContext, 'project');
+        expect(
+            twoWrapClock.recordedBeatsPerBar({ beat: 7.5, pass: 0, frame: 20_000 }, { beat: 7.5, pass: 2 })
+        ).toBeNull();
     });
 });

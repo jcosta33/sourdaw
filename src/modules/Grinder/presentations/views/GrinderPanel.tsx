@@ -109,34 +109,25 @@ function SectionTabs({
 function GrinderActiveSection({
     deviceId,
     patch,
-    replacePatch,
     section,
     neuralLibrary,
 }: {
     deviceId: string;
     patch: GrinderPatch;
-    replacePatch: (next: GrinderPatch) => void;
     section: GrinderUiSection;
     neuralLibrary: GrinderNeuralLibrary;
 }): ReactElement | null {
     if (section === 'amp') {
-        return <GrinderAmpSection deviceId={deviceId} patch={patch} replacePatch={replacePatch} />;
+        return <GrinderAmpSection deviceId={deviceId} patch={patch} />;
     }
     if (section === 'drive') {
         return <GrinderDriveSection deviceId={deviceId} patch={patch} />;
     }
     if (section === 'cab') {
-        return <GrinderCabSection deviceId={deviceId} patch={patch} replacePatch={replacePatch} />;
+        return <GrinderCabSection deviceId={deviceId} patch={patch} />;
     }
     if (section === 'neural') {
-        return (
-            <GrinderNeuralSection
-                deviceId={deviceId}
-                patch={patch}
-                replacePatch={replacePatch}
-                neuralLibrary={neuralLibrary}
-            />
-        );
+        return <GrinderNeuralSection deviceId={deviceId} patch={patch} neuralLibrary={neuralLibrary} />;
     }
     if (section === 'lab') {
         return <GrinderLabSection deviceId={deviceId} patch={patch} />;
@@ -183,7 +174,6 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                     <GrinderBrowserSection
                         deviceId={deviceId}
                         state={panel.state}
-                        replacePatch={panel.replacePatch}
                         query={panel.query}
                         category={panel.category}
                         setCategory={panel.setCategory}
@@ -192,7 +182,6 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                 <GrinderActiveSection
                     deviceId={deviceId}
                     patch={panel.patch}
-                    replacePatch={panel.replacePatch}
                     section={panel.section}
                     neuralLibrary={panel.neuralLibrary}
                 />

@@ -21,15 +21,20 @@ function toOneDecimal(value: number): number {
 }
 
 /** A loop's own length: in bars when it is a whole number of them, else in beats, and nothing while unset. */
-export function formatLoopLength(lengthBeats: number, beatsPerBar: number): string {
+export function formatLoopLength(lengthBeats: number, beatsPerBar: number | null): string {
     if (lengthBeats <= 0) {
         return '';
     }
     const beats = toOneDecimal(lengthBeats);
-    // Rounded alike, since a bar of five sixteenths is itself 1.25 beats.
-    const bars = Math.round(beats / beatsPerBar);
-    if (toOneDecimal(bars * beatsPerBar) === beats) {
-        return bars === 1 ? '1 bar' : `${bars} bars`;
+    if (beats === 0) {
+        return '< 0.1 beats';
+    }
+    if (beatsPerBar !== null && Number.isFinite(beatsPerBar) && beatsPerBar > 0) {
+        // Rounded alike, since a bar of five sixteenths is itself 1.25 beats.
+        const bars = Math.round(beats / beatsPerBar);
+        if (bars > 0 && toOneDecimal(bars * beatsPerBar) === beats) {
+            return bars === 1 ? '1 bar' : `${bars} bars`;
+        }
     }
     return beats === 1 ? '1 beat' : `${beats} beats`;
 }
