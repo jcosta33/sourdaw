@@ -1299,4 +1299,293 @@ describe('advanceSetlistItemEnd', () => {
 
         expect(setlistItemEndStore.value).toEqual({ itemId: 'b', endPassed: false, blockedByLoop: false });
     });
+
+    it('cancels a pending gap when autoAdvance is turned off so extending duration re-arms and toggling back on does not fire a stale advance', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 2, estimatedDuration: 4 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 4 }),
+            ],
+        });
+        armAtBeat(0);
+        playheadPositionRef.current = 8;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        const offState = setlistStore.value;
+        if (offState === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...offState, autoAdvance: false });
+        advanceSetlistItemEnd();
+
+        updateSetlistItem('a', { estimatedDuration: 10 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(false);
+
+        const onAgainState = setlistStore.value;
+        if (onAgainState === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...onAgainState, autoAdvance: true });
+        vi.advanceTimersByTime(2000);
+
+        expect(setlistStore.value?.currentIndex).toBe(0);
+    });
+
+    it('cancels frozenGap when paused during a gap with autoAdvance turned off, clears endPassed on duration extend, and stops at new end', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 2, estimatedDuration: 4 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 4 }),
+            ],
+        });
+        armAtBeat(0);
+        playheadPositionRef.current = 8;
+        advanceSetlistItemEnd();
+
+        setPlaying(false);
+        advanceSetlistItemEnd();
+
+        const offState = setlistStore.value;
+        if (offState === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...offState, autoAdvance: false });
+        updateSetlistItem('a', { autoStop: true, estimatedDuration: 10 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(false);
+
+        setPlaying(true);
+        advanceSetlistItemEnd();
+        vi.advanceTimersByTime(2000);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        expect(stopPlayback).not.toHaveBeenCalled();
+
+        playheadPositionRef.current = 20;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not stop or advance on resume when autoStop or autoAdvance is turned on while paused after an ignored end', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 0, estimatedDuration: 4 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 4 }),
+            ],
+        });
+        armAtBeat(0);
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+
+        setPlaying(false);
+        advanceSetlistItemEnd();
+        updateSetlistItem('a', { autoStop: true });
+        const latest = setlistStore.value;
+        if (latest === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...latest, autoAdvance: true });
+
+        setPlaying(true);
+        advanceSetlistItemEnd();
+        playheadPositionRef.current = 12;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(stopPlayback).not.toHaveBeenCalled();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+    });
+
+    it('clears arm when switching items while paused after an ignored end or during a frozen gap', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 2, estimatedDuration: 4 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 4 }),
+            ],
+        });
+        armAtBeat(0);
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+
+        setPlaying(false);
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        const s1 = setlistStore.value;
+        if (s1 === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...s1, currentIndex: 1 });
+        advanceSetlistItemEnd();
+
+        const s2 = setlistStore.value;
+        if (s2 === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...s2, currentIndex: 0 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(false);
+
+        // Now pause during a's gap, switch to b, and resume without an intervening paused tick.
+        const s3 = setlistStore.value;
+        if (s3 === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...s3, autoAdvance: true, currentIndex: 0 });
+        armAtBeat(0);
+        playheadPositionRef.current = 8;
+        advanceSetlistItemEnd();
+        setPlaying(false);
+        advanceSetlistItemEnd();
+
+        const s4 = setlistStore.value;
+        if (s4 === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...s4, currentIndex: 1 });
+        setPlaying(true);
+        advanceSetlistItemEnd();
+        vi.advanceTimersByTime(2000);
+
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'b', endPassed: false, blockedByLoop: false });
+    });
+
+    it('starts fresh when the sole item is removed while playing after its end was consumed and then restored', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: false, estimatedDuration: 4 })],
+        });
+        armAtBeat(0);
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        removeSetlistItem('a');
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: null, endPassed: false, blockedByLoop: false });
+
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: false, estimatedDuration: 4 })],
+        });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: false, blockedByLoop: false });
+    });
+
+    it('re-arms on frame 1 when resuming with a backward playhead jump inside a shorter loop', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: true, estimatedDuration: 10 })],
+        });
+        transportRuntime.isLooping = true;
+        transportRuntime.loopStart = 0;
+        transportRuntime.loopEnd = 8;
+
+        armAtBeat(10);
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        setPlaying(false);
+        advanceSetlistItemEnd();
+
+        playheadPositionRef.current = 6;
+        setPlaying(true);
+        advanceSetlistItemEnd();
+
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: false, blockedByLoop: true });
+    });
+
+    it('handles loop wrap, pre-loop run-up, past-loopEnd, degenerate bounds, negative duration, and paused loop toggles', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: true, estimatedDuration: 4 })],
+        });
+
+        // startBeat = 4, loop = [0, 8] (4s): duration 4 keeps blockedByLoop true across wrap to 0.05.
+        transportRuntime.isLooping = true;
+        transportRuntime.loopStart = 0;
+        transportRuntime.loopEnd = 8;
+        armAtBeat(4);
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(true);
+        playheadPositionRef.current = 0.05;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(true);
+
+        // With duration 3 (6 beats), blockedByLoop stays false and stops at 6.05 after wrap/re-arm.
+        updateSetlistItem('a', { estimatedDuration: 3 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+        playheadPositionRef.current = 6.05;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+
+        // Pre-loop run-up: startBeat = 0, loop = [4, 12], duration = 10 -> wrap to 4 (>= startBeat) keeps blockedByLoop true.
+        setPlaying(false);
+        advanceSetlistItemEnd();
+        transportRuntime.loopStart = 4;
+        transportRuntime.loopEnd = 12;
+        updateSetlistItem('a', { estimatedDuration: 10 });
+        armAtBeat(0);
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(true);
+        playheadPositionRef.current = 4;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: false, blockedByLoop: true });
+
+        // effectiveStartBeat < loopEnd && currentBeat >= loopEnd -> false.
+        transportRuntime.isLooping = false;
+        setPlaying(false);
+        playheadPositionRef.current = 99;
+        advanceSetlistItemEnd();
+        armAtBeat(0);
+        playheadPositionRef.current = 12;
+        transportRuntime.isLooping = true;
+        transportRuntime.loopStart = 0;
+        transportRuntime.loopEnd = 8;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        // Degenerate bounds (loopStart === loopEnd and loopEnd < loopStart) and negative duration -> false.
+        playheadPositionRef.current = 0;
+        transportRuntime.loopStart = 4;
+        transportRuntime.loopEnd = 4;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        transportRuntime.loopStart = 8;
+        transportRuntime.loopEnd = 4;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        transportRuntime.loopStart = 0;
+        transportRuntime.loopEnd = 8;
+        updateSetlistItem('a', { estimatedDuration: -1 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        // Paused (startBeat !== null, isPlaying: false) loop toggle updates blockedByLoop.
+        updateSetlistItem('a', { estimatedDuration: 10 });
+        transportRuntime.isLooping = false;
+        armAtBeat(0);
+        setPlaying(false);
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        transportRuntime.isLooping = true;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(true);
+    });
 });

@@ -57,15 +57,19 @@ function clearPendingAdvanceTimer(): void {
     pendingAdvanceTimer = null;
 }
 
+function cancelActiveGap(): void {
+    pendingGap = null;
+    frozenGap = null;
+    clearPendingAdvanceTimer();
+}
+
 function clearArm(): void {
     startBeat = null;
     armedItemId = null;
     itemEndConsumed = false;
     stopDispatched = false;
     lastPlayingBeat = null;
-    pendingGap = null;
-    frozenGap = null;
-    clearPendingAdvanceTimer();
+    cancelActiveGap();
 }
 
 function armItemStart(currentBeat: number, itemId: string): void {
@@ -73,9 +77,7 @@ function armItemStart(currentBeat: number, itemId: string): void {
     armedItemId = itemId;
     itemEndConsumed = false;
     stopDispatched = false;
-    pendingGap = null;
-    frozenGap = null;
-    clearPendingAdvanceTimer();
+    cancelActiveGap();
 }
 
 function publishItemEndState(next: SetlistItemEndState): void {
@@ -203,6 +205,23 @@ function scheduleAdvanceAfterGap(gap: PendingGap): void {
     }, gap.delayMs);
 }
 
+function shouldClearParkedArm(currentItem: SetlistItem | undefined, currentBeat: number): boolean {
+    if (stopDispatched) {
+        return true;
+    }
+    if (lastPlayingBeat !== null && currentBeat !== lastPlayingBeat) {
+        return true;
+    }
+    return armedItemId !== null && currentItem?.id !== armedItemId;
+}
+
+function shouldReArmAtBeat(currentBeat: number, currentItemId: string): boolean {
+    if (startBeat === null || armedItemId !== currentItemId) {
+        return true;
+    }
+    return currentBeat < startBeat && (!itemEndConsumed || (!hasActiveGap() && !stopDispatched));
+}
+
 function handleParkedTransport(transport: TransportSnapshot, currentBeat: number): void {
     wasPlaying = false;
     // Stop/pause during a gap must not advance after the delay.
@@ -213,12 +232,14 @@ function handleParkedTransport(transport: TransportSnapshot, currentBeat: number
     } else {
         clearPendingAdvanceTimer();
     }
-    // Stop relocates the playhead or completes a dispatched stop; pause keeps it.
-    if (stopDispatched || (lastPlayingBeat !== null && currentBeat !== lastPlayingBeat)) {
-        clearArm();
-    }
     const setlist = setlistStore.value;
     const currentItem = setlist?.items[setlist.currentIndex];
+    if (setlist !== null && !setlist.autoAdvance) {
+        cancelActiveGap();
+    }
+    if (shouldClearParkedArm(currentItem, currentBeat)) {
+        clearArm();
+    }
     if (currentItem !== undefined && armedItemId === currentItem.id) {
         releaseConsumedEndIfReopened(transport, currentItem, currentBeat);
     }
@@ -227,22 +248,33 @@ function handleParkedTransport(transport: TransportSnapshot, currentBeat: number
 
 function handlePlayingResume(
     transport: TransportSnapshot,
+    setlist: SetlistState,
     currentItem: SetlistItem | undefined,
     currentBeat: number
 ): void {
     wasPlaying = true;
     lastPlayingBeat = currentBeat;
-    if (frozenGap !== null) {
-        const gap = frozenGap;
-        frozenGap = null;
-        scheduleAdvanceAfterGap(gap);
-        syncItemEndState(transport, currentItem, currentBeat);
+    if (currentItem === undefined) {
+        clearArm();
+        publishItemEndState(DEFAULT_SETLIST_ITEM_END_STATE);
         return;
     }
-    // Re-arm only when unset (pause kept the arm) or after a stop wiped it.
-    if (currentItem !== undefined && (startBeat === null || armedItemId === null)) {
+    if (!setlist.autoAdvance) {
+        cancelActiveGap();
+    }
+    if (frozenGap !== null) {
+        if (frozenGap.endedItemId === currentItem.id && armedItemId === currentItem.id) {
+            const gap = frozenGap;
+            frozenGap = null;
+            scheduleAdvanceAfterGap(gap);
+            syncItemEndState(transport, currentItem, currentBeat);
+            return;
+        }
+        cancelActiveGap();
+    }
+    if (shouldReArmAtBeat(currentBeat, currentItem.id)) {
         armItemStart(currentBeat, currentItem.id);
-    } else if (currentItem !== undefined && armedItemId === currentItem.id) {
+    } else {
         releaseConsumedEndIfReopened(transport, currentItem, currentBeat);
     }
     syncItemEndState(transport, currentItem, currentBeat);
@@ -284,18 +316,18 @@ function handlePlayingTick(
     currentItem: SetlistItem,
     currentBeat: number
 ): void {
-    if (armedItemId !== currentItem.id || startBeat === null) {
+    if (!setlist.autoAdvance) {
+        cancelActiveGap();
+    }
+
+    if (shouldReArmAtBeat(currentBeat, currentItem.id)) {
         armItemStart(currentBeat, currentItem.id);
         syncItemEndState(transport, currentItem, currentBeat);
         return;
     }
 
-    // Seek-back and loop wrap both drop the playhead behind the arm point.
-    // Re-arm unless a gap is pending or a stop has already been dispatched.
-    if (currentBeat < startBeat) {
-        if (!itemEndConsumed || (!hasActiveGap() && !stopDispatched)) {
-            armItemStart(currentBeat, currentItem.id);
-        }
+    // Wrap-during-gap or wrap after a dispatched stop keeps the consumed arm intact.
+    if (startBeat !== null && currentBeat < startBeat) {
         syncItemEndState(transport, currentItem, currentBeat);
         return;
     }
@@ -306,7 +338,7 @@ function handlePlayingTick(
         return;
     }
 
-    if (currentItem.estimatedDuration <= 0) {
+    if (startBeat === null || currentItem.estimatedDuration <= 0) {
         syncItemEndState(transport, currentItem, currentBeat);
         return;
     }
@@ -342,6 +374,7 @@ export function advanceSetlistItemEnd(): void {
 
     const setlist = setlistStore.value;
     if (!setlist) {
+        clearArm();
         publishItemEndState(DEFAULT_SETLIST_ITEM_END_STATE);
         return;
     }
@@ -349,13 +382,14 @@ export function advanceSetlistItemEnd(): void {
     const currentItem = setlist.items[setlist.currentIndex];
 
     if (!wasPlaying) {
-        handlePlayingResume(transport, currentItem, currentBeat);
+        handlePlayingResume(transport, setlist, currentItem, currentBeat);
         return;
     }
 
     lastPlayingBeat = currentBeat;
 
     if (currentItem === undefined) {
+        clearArm();
         publishItemEndState(DEFAULT_SETLIST_ITEM_END_STATE);
         return;
     }

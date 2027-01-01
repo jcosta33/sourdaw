@@ -389,6 +389,28 @@ describe('SetlistPanel', () => {
 
             act(() => seed({ items: loopItems, currentIndex: 1, autoAdvance: true }));
             expect(now.getByText('Stops at the end')).toBeTruthy();
+
+            // Returning to item 'a' and clearing blockedByLoop restores 'Stops at the end'.
+            act(() => seed({ items: loopItems, currentIndex: 0, autoAdvance: true }));
+            expect(now.getByText('Loops')).toBeTruthy();
+            act(() => setlistItemEndStore.set({ itemId: 'a', endPassed: false, blockedByLoop: false }));
+            expect(now.getByText('Stops at the end')).toBeTruthy();
+        });
+
+        it('keys endPassed by item id even when consecutive songs share the same name', () => {
+            const duplicateNamedItems = [
+                makeItem({ id: 'dup-1', name: 'Chorus', estimatedDuration: 120, autoStop: true }),
+                makeItem({ id: 'dup-2', name: 'Chorus', estimatedDuration: 120, autoStop: true }),
+            ];
+            seed({ items: duplicateNamedItems, currentIndex: 0, autoAdvance: false });
+            render(<SetlistPanel />);
+            const now = within(screen.getByTestId('setlist-now'));
+
+            act(() => setlistItemEndStore.set({ itemId: 'dup-1', endPassed: true, blockedByLoop: false }));
+            expect(now.getByText('Past its end')).toBeTruthy();
+
+            act(() => seed({ items: duplicateNamedItems, currentIndex: 1, autoAdvance: false }));
+            expect(now.getByText('Stops at the end')).toBeTruthy();
         });
     });
 
