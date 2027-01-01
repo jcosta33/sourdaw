@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
 import { type CapabilityReport, type InferenceThroughput } from '../../models/CapabilityReport';
-import { type WebGpuProbeObservation, type WebGpuProbeResult } from '../../models/WebGpuProbe';
+import { type WebGpuProbeObservation, type WebGpuProbeResult, WebGpuProbeTimeoutError } from '../../models/WebGpuProbe';
 import { detectCapabilities } from '../capabilityDetector';
 
 const storage_key = 'sourdaw-browser-ai-capability';
@@ -712,7 +712,6 @@ describe('detectCapabilities', () => {
         ['constructor throw', 'WebGPU probe worker construction failed'],
         ['postMessage throw', 'postMessage refused'],
         ['worker error', 'WebGPU probe worker failed'],
-        ['worker timeout', 'WebGPU probe worker timed out'],
     ])('should report Worker unavailable when the probe bridge has a %s', async (_label, message) => {
         install_supported_browser();
         const measure = vi.fn<MeasureThroughput>().mockResolvedValue(measured(3));
@@ -735,6 +734,29 @@ describe('detectCapabilities', () => {
             '[BrowserAi] WebGPU usability probe failed — browser AI disabled'
         );
         expect(logger.info).toHaveBeenCalledWith('[BrowserAi] Web Workers unavailable — browser AI disabled');
+    });
+
+    it('should rethrow WebGpuProbeTimeoutError without overwriting cached localStorage throughput', async () => {
+        install_supported_browser();
+        const serializedCachedReport = JSON.stringify(valid_cached_report);
+        window.localStorage.setItem(storage_key, serializedCachedReport);
+        const measure = vi.fn<MeasureThroughput>().mockResolvedValue(measured(3));
+        const logger = create_logger_mock();
+        injectDependencies(detectCapabilities, {
+            logger,
+            measureInferenceThroughput: measure,
+            probeWebGpuUsability: vi.fn<ProbeWebGpu>().mockRejectedValue(new WebGpuProbeTimeoutError()),
+        });
+
+        await expect(detectCapabilities({ forceRefresh: true, measureInference: true })).rejects.toBeInstanceOf(
+            WebGpuProbeTimeoutError
+        );
+
+        expect(measure).not.toHaveBeenCalled();
+        expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+            '[BrowserAi] WebGPU usability probe timed out — capability unknown'
+        );
+        expect(window.localStorage.getItem(storage_key)).toBe(serializedCachedReport);
     });
 
     /**
