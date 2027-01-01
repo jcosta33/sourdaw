@@ -16,13 +16,12 @@ const RETIRED_MACRO_ACTION_TYPES = new Set(['restoreDsoSnapshot', 'stemSeparate'
 
 /** Trim the macro list for persistence: keep the most recent macros and cap each one's action count. */
 function trimMacrosForPersist(macros: Macro[]): Macro[] {
-    return macros
-        .slice(-MAX_MACROS)
-        .map((macro) =>
-            macro.actions.length > MAX_MACRO_ACTIONS
-                ? { ...macro, actions: macro.actions.slice(-MAX_MACRO_ACTIONS) }
-                : macro
-        );
+    return macros.slice(-MAX_MACROS).map((macro) => {
+        if (macro.actions.length > MAX_MACRO_ACTIONS) {
+            return { ...macro, actions: macro.actions.slice(-MAX_MACRO_ACTIONS) };
+        }
+        return macro;
+    });
 }
 
 export type MacroStoreState = {
@@ -80,10 +79,12 @@ function decodeMacro(value: unknown): Macro | null {
 
 const macroStorage = createPlainJsonLocalStorage<Macro[]>({
     key: STORAGE_KEY,
-    decode: (value) =>
-        Array.isArray(value)
-            ? value.map(decodeMacro).filter((macro): macro is Macro => macro !== null)
-            : null,
+    decode: (value) => {
+        if (!Array.isArray(value)) {
+            return null;
+        }
+        return value.map(decodeMacro).filter((macro): macro is Macro => macro !== null);
+    },
 });
 
 export const macroStore = createStore<MacroStoreState>({

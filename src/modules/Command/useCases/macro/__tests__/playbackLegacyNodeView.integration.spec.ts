@@ -159,9 +159,9 @@ describe('stored node view macros', () => {
         clearUndoHistory();
         transportStore.set(defaultTransportState);
 
-        const actions = JSON.parse(
+        const actions: Macro['actions'] = JSON.parse(
             '[{"type":"toggleCountIn"},{"type":"toggleNodeView"},{"type":"togglePreRoll"}]'
-        ) as Macro['actions'];
+        );
 
         macroStore.set({
             macros: [{ id: 'in-memory-legacy-view', name: 'In-memory legacy view', createdAt: 0, actions }],
