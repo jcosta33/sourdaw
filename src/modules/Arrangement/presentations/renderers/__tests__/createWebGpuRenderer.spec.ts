@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
-import { parseCssColor, type Rgba } from '#/utils/UI/signalInk';
+import { clampRgba, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
 
 import {
     applyShippedTheme,
@@ -5607,8 +5607,8 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
             quads.push({
                 x1: Math.round(((data[offset]! + 1) / 2) * canvas.width),
                 y1: Math.round(((1 - data[offset + 1]!) / 2) * canvas.height),
-                x2: Math.round(((data[offset + 6]! + 1) / 2) * canvas.width),
-                y2: Math.round(((1 - data[offset + 13]!) / 2) * canvas.height),
+                x2: Math.round(((data[offset + 4]! + 1) / 2) * canvas.width),
+                y2: Math.round(((1 - data[offset + 9]!) / 2) * canvas.height),
             });
         }
         return quads;
@@ -5619,6 +5619,12 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
         canvas.width = 400;
         canvas.height = 120;
         const handles = install_webgpu_mocks(canvas);
+        const renderedLabelInks: string[] = [];
+        handles.labelFillText.mockImplementation(function (this: { fillStyle: string }, text: string) {
+            if (text === 'Take 0') {
+                renderedLabelInks.push(this.fillStyle);
+            }
+        });
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -5642,7 +5648,7 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
                     {
                         id: 'lane',
                         trackId: 'row-0',
-                        takes: [{ id: 'take-0', name: 'Take 0', startBeat, endBeat, selected: true }],
+                        takes: [{ id: 'take-0', clipId: 'midi-1', name: 'Take 0', startBeat, endBeat, selected: true }],
                         activeCompRegions: comp ? [{ startBeat: 0, endBeat: 12, takeId: 'take-0' }] : [],
                     },
                 ],
@@ -5683,9 +5689,7 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
         const compIndices = rects.flatMap((rect, index) =>
             rect.rgb.join() === compRgb && Math.abs(rect.alpha - COMP_REGION_ALPHA) < 1e-6 ? [index] : []
         );
-        if (comp) {
-            expect(compIndices.length).toBeGreaterThan(0);
-        }
+        expect(compIndices.length > 0).toBe(comp);
 
         const laneRgb = channels_of(palette.lane.rgba).join();
         const backingIndices = rects.flatMap((rect, index) =>
@@ -5702,9 +5706,7 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
         const backing = rects[backingIndex]!;
 
         expect(backingIndex).toBeGreaterThan(lastNoteIndex);
-        if (comp) {
-            expect(backingIndex).toBeGreaterThan(Math.max(...compIndices));
-        }
+        expect(compIndices.every((index) => backingIndex > index)).toBe(true);
 
         // Verify the backing quad's rect draw executes before the take label's text draw in passLog.
         let pipeline = '';
@@ -5731,9 +5733,17 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
         expect(backing.x2).toBeGreaterThanOrEqual(label.x2);
         expect(backing.y1).toBe(box.top + line);
         expect(backing.y2).toBe(box.bottom - line);
-        expect(contrast(palette[TAKE_NAME_INK].rgba, palette.lane.rgba)).toBeGreaterThanOrEqual(4.5);
+        expect(renderedLabelInks).toHaveLength(1);
+        const labelRgba = clampRgba(parseCssColor(renderedLabelInks[0]!)!);
+        const backingRgba: Rgba = [
+            backing.rgb[0]! / 255,
+            backing.rgb[1]! / 255,
+            backing.rgb[2]! / 255,
+            backing.alpha,
+        ];
+        expect(contrast(labelRgba, backingRgba)).toBeGreaterThanOrEqual(4.5);
 
-        // Disjoint control: moving the take to beats [12, 16] draws no backing plate while notes remain full-strength.
+        // Disjoint control: moving the take to beats [12, 16] draws no backing plate while notes stay full-strength.
         renderWithTake(12, 16);
         const disjointRects = decode_rects(handles, canvas);
         const disjointBackings = disjointRects.filter(
@@ -5777,8 +5787,8 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
                     id: 'lane',
                     trackId: 'row-0',
                     takes: [
-                        { id: 'take-0', name: 'Take 0', startBeat: 1, endBeat: 5, selected: false },
-                        { id: 'take-1', name: 'Take 1', startBeat: 1, endBeat: 5, selected: true },
+                        { id: 'take-0', clipId: 'midi-1', name: 'Take 0', startBeat: 1, endBeat: 5, selected: false },
+                        { id: 'take-1', clipId: 'midi-1', name: 'Take 1', startBeat: 1, endBeat: 5, selected: true },
                     ],
                     activeCompRegions: [],
                 },
@@ -5807,6 +5817,10 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
             [box0.top + line0, box0.bottom - line0],
             [box1.top + line1, box1.bottom - line1],
         ]);
+        expect(backings[0]!.x1).toBeGreaterThanOrEqual(box0.left + line0);
+        expect(backings[0]!.x2).toBeLessThanOrEqual(box0.right - line0);
+        expect(backings[1]!.x1).toBeGreaterThanOrEqual(box1.left + line1);
+        expect(backings[1]!.x2).toBeLessThanOrEqual(box1.right - line1);
         expect(backings[1]!.y2).toBeLessThan(box0.top);
 
         const textQuads = decodeTextQuads(handles, canvas);

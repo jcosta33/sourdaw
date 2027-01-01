@@ -1854,9 +1854,7 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
                 ? [index]
                 : []
         );
-        if (comp) {
-            expect(compIndices.length).toBeGreaterThan(0);
-        }
+        expect(compIndices.length > 0).toBe(comp);
 
         const backingIndices = events.flatMap((event, index) =>
             event.kind === 'fillRect' &&
@@ -1873,9 +1871,7 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
         const backing = events[backingIndex] as Extract<DrawEvent, { kind: 'fillRect' }>;
 
         expect(backingIndex).toBeGreaterThan(lastNoteIndex);
-        if (comp) {
-            expect(backingIndex).toBeGreaterThan(Math.max(...compIndices));
-        }
+        expect(compIndices.every((index) => backingIndex > index)).toBe(true);
         expect(backingIndex).toBeLessThan(labelIndex);
         expect(backing.x).toBeLessThanOrEqual(label.x);
         expect(backing.x + backing.w).toBeGreaterThanOrEqual(label.x + 10);

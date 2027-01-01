@@ -313,7 +313,11 @@ describe('takeLabelInkSpan and takeLabelBackingBox', () => {
         ).toEqual({ left: 109, right: 151 });
 
         expect(
-            takeLabelInkSpan(56, { width: 18, actualBoundingBoxLeft: Number.NaN, actualBoundingBoxRight: Number.NaN }, 2)
+            takeLabelInkSpan(
+                56,
+                { width: 18, actualBoundingBoxLeft: Number.NaN, actualBoundingBoxRight: Number.NaN },
+                2
+            )
         ).toEqual({ left: 112, right: 148 });
     });
 
@@ -350,7 +354,10 @@ describe('takeLabelInkSpan and takeLabelBackingBox', () => {
         expect(backing.bottom).toBe(box.bottom - line);
     });
 
-    it('returns null when the box has no interior or the label lies outside it', () => {
+    it('clamps partial overhang and returns null when the box has no interior or the label lies outside it', () => {
+        expect(
+            takeLabelBackingBox({ left: 50, right: 80, top: 20, bottom: 35 }, 1, { left: 45, right: 85 }, 1)
+        ).toEqual({ left: 51, right: 79, top: 21, bottom: 34 });
         expect(
             takeLabelBackingBox({ left: 10, right: 12, top: 20, bottom: 30 }, 1, { left: 10, right: 20 }, 1)
         ).toBeNull();
@@ -409,8 +416,8 @@ describe('hasInlineMidiContent and inlineMidiUnderTakeLabel', () => {
             inlineMidiUnderTakeLabel(trackWith([{ ...clipOf('a', 0, 8), isInlineEditing: true }]), label, 0, view)
         ).toBe(false);
         // Track height 6 leaves 2 px of content (< MIN_MIDI_CONTENT_HEIGHT = 4), so frame is not drawable.
-        expect(inlineMidiUnderTakeLabel(trackWith([inlineMidi()], 6), { left: 53, right: 75, top: 2, bottom: 5 }, 0, view)).toBe(
-            false
-        );
+        expect(
+            inlineMidiUnderTakeLabel(trackWith([inlineMidi()], 6), { left: 53, right: 75, top: 2, bottom: 5 }, 0, view)
+        ).toBe(false);
     });
 });

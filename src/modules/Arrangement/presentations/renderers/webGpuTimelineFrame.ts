@@ -364,6 +364,32 @@ function drawTimelineBackdrop(input: TimelineBackdropInput) {
     return automation;
 }
 
+function drawTakeOverlay(pass: TimelineFramePass): number {
+    const { batch, labels, model, palette, dpr, size, surface, takeLanes, takeBackings } = pass;
+    batch.limitTo(surface.ceiling);
+    labels.setLimit(MAX_LABELS);
+    drawTakeLanes(
+        {
+            batch,
+            palette,
+            queueName: (name) => {
+                const queued = labels.queueLabel(name.texture, name.label);
+                const backing = takeBackings.get(name);
+                if (backing) {
+                    backing.queued = queued;
+                }
+            },
+        },
+        model,
+        dpr,
+        takeLanes
+    );
+    drawTakeLabelBackings(batch, palette, takeBackings);
+    const overlayQuads = batch.count;
+    drawPlayhead(batch, model, palette, size);
+    return overlayQuads;
+}
+
 export function renderWebGpuTimelineFrame(surface: WebGpuTimelineFrameSurface, model: TimelineRenderModel): void {
     const { width, height } = surface.canvasSize;
     if (width <= 0 || height <= 0) {
@@ -430,27 +456,7 @@ export function renderWebGpuTimelineFrame(surface: WebGpuTimelineFrameSurface, m
 
     const { clipQuads, clipLabels, reservedQuads } = drawClipContentWithBudget(pass);
     automation.drawEnvelopes(surface.ceiling - reservedQuads - clipQuads);
-    batch.limitTo(surface.ceiling);
-    labels.setLimit(MAX_LABELS);
-    drawTakeLanes(
-        {
-            batch,
-            palette,
-            queueName: (name) => {
-                const queued = labels.queueLabel(name.texture, name.label);
-                const backing = takeBackings.get(name);
-                if (backing) {
-                    backing.queued = queued;
-                }
-            },
-        },
-        model,
-        dpr,
-        takeLanes
-    );
-    drawTakeLabelBackings(batch, palette, takeBackings);
-    const overlayQuads = batch.count;
-    drawPlayhead(batch, model, palette, size);
+    const overlayQuads = drawTakeOverlay(pass);
 
     submitTimelineFrame(surface, {
         palette,
