@@ -756,3 +756,118 @@ fn transitioning_from_full_solo_gate_to_send_audition_produces_zero_dry_or_sibli
     assert_eq!(left, vec![0.5; 512]);
     assert_eq!(right, vec![0.5; 512]);
 }
+
+#[test]
+fn transitioning_from_send_audition_to_full_solo_gate_produces_zero_dry_or_sibling_burst() {
+    let mut graph = TimelineGraph::new();
+    assert!(graph
+        .add_track(TimelineTrack::new_with_initial_gates(
+            1,
+            InitialStripGates {
+                direct_output_muted: true,
+                ..Default::default()
+            },
+        ))
+        .is_none());
+    assert!(graph
+        .add_clip(
+            1,
+            TimelineClip::new(
+                9,
+                vec![1.0; GATE_PROBE_FRAMES as usize].into(),
+                [].into(),
+                placement(0, 0, GATE_PROBE_FRAMES),
+                ClipPlayback::at_gain(1.0),
+            )
+        )
+        .is_none());
+    assert!(graph.add_bus(TimelineBus::new(50)).is_none());
+    assert!(graph.add_bus(TimelineBus::new(51)).is_none());
+    assert!(graph
+        .add_send(1, 50, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+    assert!(graph
+        .add_send(1, 51, SendTap::PostFader, 0.25, uncompensated())
+        .is_none());
+    graph.set_send_solo_gate(1, 51, true, true);
+
+    let mut left = vec![0.0; 512];
+    let mut right = vec![0.0; 512];
+    graph.render(0, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(left, vec![0.5; 512], "track starts settled in send-audition");
+
+    // Transition in one block from send-audition to full solo-gate:
+    // solo gate closes while direct output and sibling send un-mute/un-gate.
+    // Closed gates must stay held at 0.0 until solo_gate finishes settling.
+    graph.set_track_solo_gate(1, true);
+    graph.set_track_direct_output_muted(1, false);
+    graph.set_send_solo_gate(1, 51, false, false);
+
+    for block in 0..2 {
+        left.fill(0.0);
+        right.fill(0.0);
+        let block_start = 512 + block as u64 * 512;
+        graph.render(block_start, 512, true, &mut NoDevices, &mut left, &mut right);
+        for (index, sample) in left.iter().enumerate() {
+            let expected = 0.5 * gate_closed_after(block * 512 + index);
+            assert!(
+                (sample - expected).abs() < 1e-4,
+                "block {block} frame {index}: expected pure allowed-send fade-out {expected}, got {sample}"
+            );
+        }
+    }
+
+    render_blocks(&mut graph, 1_536, 512, 16, &mut left, &mut right);
+    assert_eq!(left, vec![0.0; 512]);
+    assert_eq!(right, vec![0.0; 512]);
+}
+
+#[test]
+fn bus_feeder_transitioning_from_full_solo_gate_to_send_audition_produces_zero_dry_or_sibling_burst()
+{
+    let mut graph = graph_with_constant_clip(1, 1.0, GATE_PROBE_FRAMES);
+    assert!(graph
+        .add_bus(TimelineBus::new_with_initial_gates(
+            50,
+            InitialStripGates {
+                solo_gated: true,
+                solo_gate_authoritative: true,
+                ..Default::default()
+            },
+        ))
+        .is_none());
+    assert!(graph.add_bus(TimelineBus::new(51)).is_none());
+    assert!(graph.add_bus(TimelineBus::new(52)).is_none());
+    graph.set_track_output(1, RouteTarget::Bus(50));
+    assert!(graph
+        .add_bus_send(50, 51, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+    assert!(graph
+        .add_bus_send(50, 52, SendTap::PostFader, 0.25, uncompensated())
+        .is_none());
+
+    let mut left = vec![0.0; 512];
+    let mut right = vec![0.0; 512];
+    graph.render(0, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(left, vec![0.0; 512], "bus starts settled solo-gated");
+
+    graph.set_bus_solo_gate(50, false);
+    graph.set_bus_direct_output_muted(50, true);
+    graph.set_bus_send_solo_gate(50, 52, true, false);
+
+    left.fill(0.0);
+    right.fill(0.0);
+    graph.render(512, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(left[0], 0.0);
+    for (index, sample) in left.iter().enumerate() {
+        let expected = 0.5 * (1.0 - gate_closed_after(index));
+        assert!(
+            (sample - expected).abs() < 1e-4,
+            "frame {index}: expected pure allowed bus-send fade-in {expected}, got {sample}"
+        );
+    }
+
+    render_blocks(&mut graph, 1_024, 512, 16, &mut left, &mut right);
+    assert_eq!(left, vec![0.5; 512]);
+    assert_eq!(right, vec![0.5; 512]);
+}

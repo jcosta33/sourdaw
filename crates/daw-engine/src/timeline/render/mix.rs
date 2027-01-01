@@ -286,6 +286,7 @@ pub(super) fn run_sends(
     right: &[f32],
     send_left: &mut [f32],
     send_right: &mut [f32],
+    hold_closed_gates: bool,
     diagnostics: &mut TimelineRtDiagnostics,
 ) {
     for send in sends.iter_mut() {
@@ -308,8 +309,13 @@ pub(super) fn run_sends(
         send_left.copy_from_slice(&left[..frames]);
         send_right.copy_from_slice(&right[..frames]);
         send.delay.run(send_left, send_right, frames);
-        send.solo_gate
-            .run(send.solo_gated, &mut send_left[..frames], &mut send_right[..frames]);
+        let effective_send_gated =
+            send.solo_gated || (hold_closed_gates && send.solo_gate.level == 0.0);
+        send.solo_gate.run(
+            effective_send_gated,
+            &mut send_left[..frames],
+            &mut send_right[..frames],
+        );
         let (left, right) = (&send_left[..frames], &send_right[..frames]);
 
         let Some(bus) = buses.iter_mut().find(|bus| bus.id == send.bus_id) else {

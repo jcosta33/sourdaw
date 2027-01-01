@@ -244,7 +244,10 @@ impl TimelineGraph {
                         // `TimelineTrack`. The gate declicks rather than stepping:
                         // the send sees the glide, exactly as the web engine's
                         // `preFaderTap` does.
+                        let solo_was_open = track.solo_gate.level > 0.0;
                         track.solo_gate.run(solo_engaged, left, right);
+                        let hold_closed_gates =
+                            solo_engaged && (solo_was_open || track.solo_gate.level > 0.0);
                         run_sends(
                             &mut track.sends,
                             SendTap::PreFader,
@@ -255,6 +258,7 @@ impl TimelineGraph {
                             right,
                             &mut send_left[..frames],
                             &mut send_right[..frames],
+                            hold_closed_gates,
                             diagnostics,
                         );
                         apply_gain(
@@ -289,6 +293,7 @@ impl TimelineGraph {
                             right,
                             &mut send_left[..frames],
                             &mut send_right[..frames],
+                            hold_closed_gates,
                             diagnostics,
                         );
                         // Last on the strip, after the post-fader tap: the
@@ -310,9 +315,11 @@ impl TimelineGraph {
                         // replacing it, because a callback can render this track
                         // over several chunks.
                         track.callback_peak = track.callback_peak.max(pair_peak(left, right));
+                        let effective_direct_output_muted = track.direct_output_muted
+                            || (hold_closed_gates && track.direct_output_gate.level == 0.0);
                         track
                             .direct_output_gate
-                            .run(track.direct_output_muted, left, right);
+                            .run(effective_direct_output_muted, left, right);
                         track.output_delay.run(left, right, frames);
                     }
 
@@ -371,7 +378,10 @@ impl TimelineGraph {
                         vcas,
                     );
                     let vca_state = vca_render_state(buses[index].vca_id, vcas);
+                    let solo_was_open = buses[index].solo_gate.level > 0.0;
                     buses[index].solo_gate.run(solo_engaged, left, right);
+                    let hold_closed_gates =
+                        solo_engaged && (solo_was_open || buses[index].solo_gate.level > 0.0);
 
                     // The sends land on other buses in this same slice, so
                     // they are held apart from it while they run. Taking a
@@ -389,6 +399,7 @@ impl TimelineGraph {
                         right,
                         &mut send_left[..frames],
                         &mut send_right[..frames],
+                        hold_closed_gates,
                         diagnostics,
                     );
                     {
@@ -412,6 +423,7 @@ impl TimelineGraph {
                         right,
                         &mut send_left[..frames],
                         &mut send_right[..frames],
+                        hold_closed_gates,
                         diagnostics,
                     );
                     buses[index].sends = sends;
@@ -423,10 +435,14 @@ impl TimelineGraph {
                     if let Some(route) = detector_route.filter(|route| route.source == target) {
                         route.tap(left, right, detector_scratch);
                     }
-                    buses[index]
-                        .direct_output_gate
-                        .run(buses[index].direct_output_muted, left, right);
-                    buses[index].output_delay.run(left, right, frames);
+                    {
+                        let bus = &mut buses[index];
+                        let effective_direct_output_muted = bus.direct_output_muted
+                            || (hold_closed_gates && bus.direct_output_gate.level == 0.0);
+                        bus.direct_output_gate
+                            .run(effective_direct_output_muted, left, right);
+                        bus.output_delay.run(left, right, frames);
+                    }
 
                     route_sum(
                         buses[index].output,

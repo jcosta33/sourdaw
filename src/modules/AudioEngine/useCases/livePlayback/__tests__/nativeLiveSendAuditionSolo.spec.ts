@@ -354,7 +354,7 @@ describe('native live send-audition solo wiring', () => {
             notifyApplySent = resolve;
         });
 
-        const { backend, batches } = makeRecordingBackend(async (batch) => {
+        const { backend, batches } = makeRecordingBackend(async () => {
             if (holdApply) {
                 notifyApplySent();
                 return new Promise((resolve) => {
