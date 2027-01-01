@@ -62,7 +62,7 @@ const WaveformWarpControls = ({ clipId, warpState }: WaveformWarpControlsProps):
                             ))}
                         </Row>
                     ) : null}
-                    <span className="text-[10px] text-[var(--color-accent-peach)]/70">
+                    <span className="text-[10px] text-[var(--color-accent-peach)]/(--label-soft-share)">
                         {warpState.markers.length} marker{warpState.markers.length !== 1 ? 's' : ''}
                     </span>
                 </>

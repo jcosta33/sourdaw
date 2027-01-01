@@ -10,6 +10,7 @@ export type CapabilityState =
     | { phase: 'idle' }
     | { phase: 'detecting' }
     | { phase: 'done'; report: CapabilityReport }
+    | { phase: 'timed-out' }
     | { phase: 'error'; message: string };
 
 export type CapabilityProbeAttempt = { readonly id: number };
@@ -43,4 +44,11 @@ export function settleCapabilityError(attempt: CapabilityProbeAttempt, message: 
         return;
     }
     capabilityStore.set({ phase: 'error', message });
+}
+
+export function settleCapabilityTimedOut(attempt: CapabilityProbeAttempt): void {
+    if (attempt.id !== latestCapabilityProbeId) {
+        return;
+    }
+    capabilityStore.set({ phase: 'timed-out' });
 }

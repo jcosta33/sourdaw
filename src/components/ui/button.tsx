@@ -182,7 +182,7 @@ function selectionClassName(
     return undefined;
 }
 
-const cancelClick = (event: MouseEvent<HTMLButtonElement>): void => {
+const cancelDefault = (event: MouseEvent<HTMLButtonElement>): void => {
     event.preventDefault();
 };
 
@@ -203,12 +203,13 @@ function Button({
     lamp,
     unavailable = false,
     onClick,
+    onMouseDown,
     ...props
 }: ComponentProps<'button'> &
     ButtonLook &
     Pick<ButtonStyle, 'fullWidth' | 'grow' | 'lamp'> & {
         asChild?: boolean;
-        /** Can't be used yet, but stays in the Tab order: drawn like a disabled key, and takes no click. */
+        /** Can't be used yet, but stays in the Tab order: drawn like a disabled key, with no click or press focus. */
         unavailable?: boolean;
     }) {
     const Comp = asChild ? Slot.Root : 'button';
@@ -229,7 +230,9 @@ function Button({
             )}
             {...props}
             // A click also submits a form or follows a link, so an unavailable key cancels it.
-            onClick={unavailable ? cancelClick : onClick}
+            onClick={unavailable ? cancelDefault : onClick}
+            // A press on a disabled key gives it no focus, so one on an unavailable key gives none either.
+            onMouseDown={unavailable ? cancelDefault : onMouseDown}
         />
     );
 }

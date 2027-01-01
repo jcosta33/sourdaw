@@ -23,3 +23,11 @@ export type WebGpuProbeResponse = {
     result: WebGpuProbeResult;
     workerCrossOriginIsolated: boolean;
 };
+
+export class WebGpuProbeTimeoutError extends Error {
+    override readonly name = 'WebGpuProbeTimeoutError';
+
+    constructor(message = 'WebGPU probe worker timed out') {
+        super(message);
+    }
+}

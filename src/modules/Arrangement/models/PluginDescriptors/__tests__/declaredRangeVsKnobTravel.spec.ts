@@ -2227,6 +2227,30 @@ const KNOWN_CLAMP_DISAGREEMENTS: readonly ClampDisagreement[] = [
         direction: 'engine-wider',
         reason: '`"damping" => self.damping = value.clamp(0.0, 0.9999)` (`proof_chamber.rs:471`). As above.',
     },
+    {
+        deviceId: 'crust',
+        paramId: 'gain',
+        engineId: null,
+        declared: [0, 18],
+        clamp: [0, 24],
+        direction: 'engine-wider',
+        reason:
+            '`self.input_gain_db = value.clamp(0.0, 24.0)` (`crates/daw-dsp/src/crust/engine/crust_engine.rs`). ' +
+            'Not a defect: the engine accepts 6 dB more push than the fader offers. Every position of the fader ' +
+            'reaches the engine unchanged, so no travel is inert.',
+    },
+    {
+        deviceId: 'crust',
+        paramId: 'ceiling',
+        engineId: null,
+        declared: [-6, 0],
+        clamp: [-24, 0],
+        direction: 'engine-wider',
+        reason:
+            '`self.ceiling_db = value.clamp(-24.0, 0.0)` (`crust/engine/crust_engine.rs`). Not a defect: the engine ' +
+            'accepts a lower ceiling than the fader offers. Every position of the fader reaches the engine ' +
+            'unchanged, so no travel is inert.',
+    },
 ];
 
 describe('declared parameter range agrees with the knob that drives it', () => {
@@ -2284,25 +2308,23 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         expect(BUILTIN_PLUGINS.some((descriptor) => descriptor.id === 'builtin-synth')).toBe(true);
     });
 
-    it('the Decay EQ overlay’s own travel matches the range the descriptor declares', () => {
+    it('the Decay EQ point’s own travel matches the range the descriptor declares', () => {
         // Leg 2 by hand, for the six parameters the generic scanner cannot
-        // reach. `DecayEqOverlay` is a canvas: it has no `min={…}`/`max={…}`
-        // attributes, it clamps in `handlePointerMove` against two module
-        // constants, and those constants are the control's real travel. Without
-        // this the six sit in `noKnob` and the census says nothing about them —
-        // which is exactly the silent coverage hole the per-device pin above
-        // exists to make visible.
+        // reach. `DecayEqPoint` serves all six bands from one slider whose
+        // writes name no parameter, and it clamps a drag against the same two
+        // constants as the slider's `min`/`max`, so those constants are the
+        // control's real travel. Without this the six sit in `noKnob` and the
+        // census says nothing about them — which is exactly the silent coverage
+        // hole the per-device pin above exists to make visible.
         //
-        // Read out of the source for the same reason the Rust arms are: the
-        // component is not importable here without pulling in a canvas, and the
-        // constants are module-private by design.
-        const overlay = readFileSync(
-            join(REPO_ROOT, 'src/modules/ProofChamber/presentations/components/DecayEqOverlay.tsx'),
+        // Read out of the source for the same reason the Rust arms are.
+        const point = readFileSync(
+            join(REPO_ROOT, 'src/modules/ProofChamber/presentations/components/DecayEqPoint.tsx'),
             'utf8'
         );
         const travel = (name: string): number => {
-            const hit = new RegExp(String.raw`const ${name} = (${NUMBER});`).exec(overlay);
-            expect(hit, `${name} is no longer a numeric literal in DecayEqOverlay.tsx`).not.toBeNull();
+            const hit = new RegExp(String.raw`const ${name} = (${NUMBER});`).exec(point);
+            expect(hit, `${name} is no longer a numeric literal in DecayEqPoint.tsx`).not.toBeNull();
             return Number(hit![1]);
         };
 
@@ -2319,7 +2341,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         ]);
 
         for (const param of bands) {
-            expect([param.minValue, param.maxValue], `${param.id} declared range against the overlay`).toStrictEqual([
+            expect([param.minValue, param.maxValue], `${param.id} declared range against the point`).toStrictEqual([
                 travel('MIN_MULT'),
                 travel('MAX_MULT'),
             ]);
@@ -2376,15 +2398,17 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // Fermenter's Modulation tab adds four knobs: chaos amount and speed, drift and glide time.
         // Its Karplus controls add two: brightness and damping. Its Layers tab names two that were
         // already there: level and pan. Its Effects tab adds one: voice drive.
-        // Crust's two Link controls are knobs that name their parameters, adding two.
+        // Dutch Oven's vintage mode and shimmer pitch are keys rather than knobs, which removes two.
+        // Crust's two Link controls are knobs that name their parameters, adding two. Its push and
+        // ceiling faders name theirs too, adding two more.
         expect(CENSUS.compared.length).toBe(201);
         expect(CENSUS.agree.length).toBe(200);
         expect(CENSUS.disagree.length).toBe(1);
         expect(CENSUS.ambiguous).toStrictEqual([]);
 
         // threeWay = the subset of `compared` that ALSO has a derivable engine
-        // clamp. 123 of 201 is the honest size of the three-way census; the
-        // other 78 are two-way only, for the shapes named in
+        // clamp. 125 of 201 is the honest size of the three-way census; the
+        // other 76 are two-way only, for the shapes named in
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
         //
@@ -2393,7 +2417,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // (`(value as u32).clamp(1, MAX_SR_DIVIDER)`, `MAX_SR_DIVIDER = 64`
         // authored in both `distortion.rs` and `lofi.rs`). The Gluten
         // second-stage amount is no longer a knob, removing one row.
-        expect(CENSUS.threeWay.length).toBe(123);
+        expect(CENSUS.threeWay.length).toBe(125);
 
         // The findings themselves, **by identity**. This was a bare count, which
         // is the wrong shape for a list of named defects: one row leaving while
@@ -2418,6 +2442,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             'bacteria.phaserFeedback@shared',
             'bacteria.grainSize@shared',
             'bacteria.grainDensity@shared',
+            'crust.gain@shared',
+            'crust.ceiling@shared',
         ]);
 
         // `legalSet` selectors: oversampling factors and the like. A set of legal
@@ -2436,7 +2462,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
 
     it('pins compared coverage per device, so a device at zero is stated not implied', () => {
         // **The most important assertion in this file**, and the one it shipped
-        // without. A total of 201 says nothing about distribution: the first
+        // without. A total of 199 says nothing about distribution: the first
         // revision reported "184 across 13 devices" while six of the thirteen
         // were at zero, and #1474's exact defect could be re-created on
         // `masterGain` in Toaster, Levain and GrandBoule simultaneously — three
@@ -2445,14 +2471,14 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // prevent, applied to itself.
         expect(Object.fromEntries(CENSUS.comparedPerDevice)).toStrictEqual({
             'builtin-crumbs': 13,
-            'dutch-oven': 17,
+            'dutch-oven': 15,
             fermenter: 66,
             gluten: 23,
             // Two fewer since #2076: the XY morph position is UI-resolved and
             // no longer a descriptor parameter with a knob.
             bacteria: 39,
             grinder: 25,
-            crust: 8,
+            crust: 10,
             // Reached only because `readBoundParamId` takes the id from any
             // argument position: `setToasterKitParam(deviceId, 'swing', value)`.
             toaster: 4,
@@ -2504,7 +2530,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // (`grinder/pedals.rs:36-38`), deliberately unreadable.
             grinder: 4,
             toaster: 3,
-            crust: 2,
+            crust: 4,
             levain: 1,
             // `lim_ceiling` calls `clamped_param(value, MIN_CEILING_DB,
             // MAX_CEILING_DB, …)`, a helper/named-constant shape this scanner
@@ -2784,18 +2810,18 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // — it is the device #1474's three defects were on, so the mutation
             // that re-creates one of them cannot slip through a coverage hole.
             'builtin-crumbs': [],
-            // The booleans, the `saturation_type` selector and the six Decay EQ
-            // bands. Everything else on Dutch Oven resolves through the
-            // PARAM_MAP translation.
+            // The booleans, the `saturation_type`, `shimmer_pitch` and `vintage`
+            // selectors and the six Decay EQ bands. Everything else on Dutch Oven
+            // resolves through the PARAM_MAP translation.
             //
             // The `decay_eq_*` six are the one entry here that *does* have
-            // travel — they are not booleans or selectors. Their control is a
-            // canvas (`DecayEqOverlay`), so there is no `min={…}`/`max={…}`
-            // literal on an element for leg 2 to read; the travel lives in the
-            // overlay's own `MIN_MULT`/`MAX_MULT` constants. Listing them here
-            // and stopping would be the silent coverage hole this file exists
-            // to prevent, so `the decay eq overlay's own travel matches the
-            // declared range` below closes the leg by hand.
+            // travel — they are not booleans or selectors. One slider
+            // (`DecayEqPoint`) serves all six and names no parameter, so there
+            // is nothing for leg 2 to pair; the travel lives in that file's
+            // `MIN_MULT`/`MAX_MULT` constants. Listing them here and stopping
+            // would be the silent coverage hole this file exists to prevent, so
+            // `the Decay EQ point's own travel matches the range the descriptor
+            // declares` above closes the leg by hand.
             'dutch-oven': [
                 'decay_eq_0',
                 'decay_eq_1',
@@ -2807,6 +2833,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'saturation',
                 'saturation_type',
                 'shimmer',
+                'shimmer_pitch',
+                'vintage',
             ],
             // The Tuner panel drives `a4_hz` through a numeric field rather than
             // a knob, and `mute`/`tone` are toggles.
@@ -2944,7 +2972,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // the descriptor now declares nothing and the empty list is the
             // honest pin rather than a cleared debt.
             yeast: [],
-            crust: ['attackAuto', 'ceiling', 'deltaListen', 'gain', 'releaseAuto', 'satEnabled', 'truePeak'],
+            crust: ['attackAuto', 'deltaListen', 'releaseAuto', 'satEnabled', 'truePeak'],
             // Including a `masterGain` on a shipped `max={2}` knob — #1474's
             // exact shape, uncovered, because the id is only in the action name.
             'grand-boule': ['masterGain', 'micPosition', 'soundboardSend', 'sympatheticSend'],

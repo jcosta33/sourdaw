@@ -1,7 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TrackMidiOutputSection } from '../TrackMidiOutputSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
@@ -107,7 +109,7 @@ describe('TrackMidiOutputSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
-        expect(screen.getByText('MIDI Output')).toBeInTheDocument();
+        expect(screen.getByTestId('header-band')).toHaveTextContent('MIDI Output');
     });
 
     it('should render output destination select', () => {

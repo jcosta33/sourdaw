@@ -130,6 +130,17 @@ export type AudioGraphClipEnvelopeAnchor = Readonly<{
  * previous one must not re-fade at the seam — which is what `fadeIn` and
  * `fadeOut` being absent means.
  */
+export type AudioGraphFadeInterval = Readonly<{
+    startTime: number;
+    endTime: number;
+    startGain: number;
+    endGain: number;
+}>;
+
+export type AudioGraphFractionalFadeIntervals =
+    | Readonly<{ fadeIn: AudioGraphFadeInterval; fadeOut?: AudioGraphFadeInterval }>
+    | Readonly<{ fadeIn?: AudioGraphFadeInterval; fadeOut: AudioGraphFadeInterval }>;
+
 export type AudioGraphClipFade = Readonly<{
     /**
      * Absent when this playback continues an unbroken sound. Present with no
@@ -146,6 +157,7 @@ export type AudioGraphClipFade = Readonly<{
     fadeOut?: Readonly<{ beginsAt?: number }>;
     /** The anti-click floor, applied whether or not the user asked for a fade. */
     microFadeSeconds: number;
+    fractionalIntervals?: AudioGraphFractionalFadeIntervals;
 }>;
 
 export type AudioGraphScheduleClipCommand = Readonly<{

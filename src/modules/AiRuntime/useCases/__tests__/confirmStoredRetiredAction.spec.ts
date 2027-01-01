@@ -2364,9 +2364,12 @@ describe('confirming stored proposals with retired runtime actions', () => {
                 context,
                 prompt: 'Edit the named rack',
             });
-            expect(description.actionLabels[0]).toContain('track-b');
-            expect(description.actionLabels[0]).toContain('device-b');
-            expect(description.actionLabels[0]).toContain(name === 'addYeastProcessor' ? 'Scale' : 'same-id');
+            expect(description.actionLabels[0]).toContain('track "b"');
+            expect(description.actionLabels[0]).toContain('rack "Yeast"');
+            expect(description.actionLabels[0]).toContain(name === 'addYeastProcessor' ? 'Scale' : 'Processor');
+            expect(description.actionLabels[0]).not.toContain('track-b');
+            expect(description.actionLabels[0]).not.toContain('device-b');
+            expect(description.actionLabels[0]).not.toContain('same-id');
             const expectedDetail = {
                 addYeastProcessor: 'Add Yeast processor',
                 removeYeastProcessor: 'Remove Yeast processor',

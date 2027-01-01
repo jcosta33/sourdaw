@@ -34,6 +34,7 @@ describe('KarplusSection', () => {
             const dampingSlider = screen.getAllByRole('slider')[0]!;
             dampingSlider.focus();
             fireEvent.keyDown(dampingSlider, { key: 'ArrowUp' });
+            fireEvent.keyUp(dampingSlider, { key: 'ArrowUp' });
             // RotaryKnob forwards (value, isTransient); the section passes the
             // callback straight through, so both args are present.
             expect(onDampingChange).toHaveBeenCalledWith(0.51, false);
@@ -45,6 +46,7 @@ describe('KarplusSection', () => {
             const brightnessSlider = screen.getAllByRole('slider')[1]!;
             brightnessSlider.focus();
             fireEvent.keyDown(brightnessSlider, { key: 'ArrowUp' });
+            fireEvent.keyUp(brightnessSlider, { key: 'ArrowUp' });
             // 0.7 + step 0.01 = 0.71
             expect(onBrightnessChange).toHaveBeenCalledWith(0.71, false);
         });

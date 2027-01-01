@@ -61,6 +61,7 @@ const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn(), updateDevice
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioSampleRate: () => 48_000,
     updateDeviceParam: audioEngine.updateDeviceParam,
     updateDeviceBypass: audioEngine.updateDeviceBypass,
 }));
@@ -268,7 +269,7 @@ describe('Crust rendered project controls', () => {
         selectView('Routing');
         expect(choice('Limiter style', 'Transparent')).toBeVisible();
         expect(choice('Bands', '3 bands')).toBeVisible();
-        expect(screen.getByRole('combobox', { name: 'Dither mode' })).toBeVisible();
+        expect(screen.getByRole('group', { name: 'Dither mode' })).toBeVisible();
         selectView('Limiter');
         expect(limiterWitness()).toBeVisible();
 
@@ -302,7 +303,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'attackAuto', 0);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'attackAuto', 0)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'attackAuto',
+                0,
+                expect.any(Symbol)
+            )
         );
         expect(getCrustState('crust-b').patch).toMatchObject({ attackAuto: true, releaseAuto: true });
 
@@ -316,7 +323,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'attackAuto', 1);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'attackAuto', 1)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'attackAuto',
+                1,
+                expect.any(Symbol)
+            )
         );
 
         fireEvent.click(release);
@@ -329,7 +342,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'releaseAuto', 0);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'releaseAuto', 0)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'releaseAuto',
+                0,
+                expect.any(Symbol)
+            )
         );
         expect(getCrustState('crust-b').patch).toMatchObject({ attackAuto: true, releaseAuto: true });
 
@@ -343,7 +362,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'releaseAuto', 1);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'releaseAuto', 1)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'releaseAuto',
+                1,
+                expect.any(Symbol)
+            )
         );
     });
 
@@ -359,6 +384,7 @@ describe('Crust rendered project controls', () => {
 
         expect(release).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(release, { key: 'ArrowUp' });
+        fireEvent.keyUp(release, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(release).toHaveAttribute('aria-valuenow', '5');
             expect(getCrustState('crust-a').patch.release).toBe(5);
@@ -379,6 +405,7 @@ describe('Crust rendered project controls', () => {
         const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
         expect(lookahead).toHaveAttribute('aria-valuenow', '2');
         fireEvent.keyDown(lookahead, { key: 'ArrowUp' });
+        fireEvent.keyUp(lookahead, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(lookahead).toHaveAttribute('aria-valuenow', '2.1');
             expect(getCrustState('crust-a').patch.lookahead).toBe(2.1);
@@ -440,6 +467,7 @@ describe('Crust rendered project controls', () => {
         expect(link).toHaveAttribute('aria-valuenow', '100');
 
         fireEvent.keyDown(link, { key: 'Home' });
+        fireEvent.keyUp(link, { key: 'Home' });
         await waitFor(() => {
             expect(link).toHaveAttribute('aria-valuenow', '0');
             expect(getCrustState('crust-a').patch.channelLinkTransient).toBe(0);
@@ -456,6 +484,7 @@ describe('Crust rendered project controls', () => {
         );
 
         fireEvent.keyDown(link, { key: 'End' });
+        fireEvent.keyUp(link, { key: 'End' });
         await waitFor(() => {
             expect(link).toHaveAttribute('aria-valuenow', '100');
             expect(getCrustState('crust-a').patch.channelLinkTransient).toBe(100);
@@ -538,7 +567,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'truePeak', 0);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'truePeak', 0)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'truePeak',
+                0,
+                expect.any(Symbol)
+            )
         );
 
         fireEvent.click(truePeak);
@@ -548,7 +583,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'truePeak', 1);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'truePeak', 1)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'truePeak',
+                1,
+                expect.any(Symbol)
+            )
         );
         expect(getCrustState('crust-a').patch.oversampling).toBe(4);
         expect(getCrustState('crust-b').patch.truePeak).toBe(true);
@@ -569,7 +610,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'unityGain', 1);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'unityGain', 1)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'unityGain',
+                1,
+                expect.any(Symbol)
+            )
         );
         expect(getCrustState('crust-a').patch.deltaListen).toBe(false);
 
@@ -587,7 +634,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'deltaListen', 1);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'deltaListen', 1)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'deltaListen',
+                1,
+                expect.any(Symbol)
+            )
         );
         expect(getCrustState('crust-a').patch.unityGain).toBe(false);
 
@@ -651,7 +704,13 @@ describe('Crust rendered project controls', () => {
         await expectCrustParameter('crust-a', 'style', 1);
         await expectCrustParameter('crust-a', 'algorithm', 1);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'style', 1)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'style',
+                1,
+                expect.any(Symbol)
+            )
         );
 
         selectView('Limiter');
@@ -664,7 +723,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'algorithm', 2);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'algorithm', 2)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'algorithm',
+                2,
+                expect.any(Symbol)
+            )
         );
         expect(projectParameter('crust-b', 'style')).toBeUndefined();
         expect(projectParameter('crust-b', 'algorithm')).toBeUndefined();
@@ -686,7 +751,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'satEnabled', 1);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'satEnabled', 1)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'satEnabled',
+                1,
+                expect.any(Symbol)
+            )
         );
 
         fireEvent.click(tape);
@@ -700,7 +771,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'satAlgorithm', 2);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'satAlgorithm', 2)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'satAlgorithm',
+                2,
+                expect.any(Symbol)
+            )
         );
 
         expect(projectParameter('crust-b', 'satAlgorithm')).toBeUndefined();
@@ -716,6 +793,7 @@ describe('Crust rendered project controls', () => {
         const drive = screen.getByRole('slider', { name: 'Drive' });
         expect(drive).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(drive, { key: 'ArrowUp' });
+        fireEvent.keyUp(drive, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(drive).toHaveAttribute('aria-valuenow', '0.1');
             expect(getCrustState('crust-a').patch.satDrive).toBe(0.1);
@@ -734,6 +812,7 @@ describe('Crust rendered project controls', () => {
         const mix = screen.getByRole('slider', { name: 'Mix' });
         expect(mix).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(mix, { key: 'ArrowUp' });
+        fireEvent.keyUp(mix, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(mix).toHaveAttribute('aria-valuenow', '1');
             expect(getCrustState('crust-a').patch.satMix).toBe(1);
@@ -767,7 +846,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'multiBand', 1);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'multiBand', 1)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'multiBand',
+                1,
+                expect.any(Symbol)
+            )
         );
 
         const stereo = choice('Stereo mode', 'Stereo');
@@ -780,7 +865,13 @@ describe('Crust rendered project controls', () => {
         });
         await expectCrustParameter('crust-a', 'stereoMode', 1);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'stereoMode', 1)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'stereoMode',
+                1,
+                expect.any(Symbol)
+            )
         );
 
         selectView('Limiter');
@@ -793,6 +884,7 @@ describe('Crust rendered project controls', () => {
         expect(hpf).not.toHaveAttribute('aria-disabled', 'true');
         expect(hpf).toHaveAttribute('aria-valuenow', '60');
         fireEvent.keyDown(hpf, { key: 'ArrowUp' });
+        fireEvent.keyUp(hpf, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(hpf).toHaveAttribute('aria-valuenow', '61');
             expect(getCrustState('crust-a').patch.scHpfFreq).toBe(61);
@@ -811,16 +903,24 @@ describe('Crust rendered project controls', () => {
         );
 
         selectView('Routing');
-        const dither = screen.getByRole('combobox', { name: 'Dither mode' });
-        expect(dither).toHaveValue('off');
-        fireEvent.change(dither, { target: { value: 'powr2' } });
+        const ditherOff = choice('Dither mode', 'Off');
+        const powr2 = choice('Dither mode', 'POW-R 2');
+        expect(ditherOff).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(powr2);
         await waitFor(() => {
-            expect(dither).toHaveValue('powr2');
+            expect(powr2).toHaveAttribute('aria-pressed', 'true');
+            expect(ditherOff).toHaveAttribute('aria-pressed', 'false');
             expect(getCrustState('crust-a').patch.dither).toBe('powr2');
         });
         await expectCrustParameter('crust-a', 'dither', 4);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'dither', 4)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
+                'master',
+                'crust-a',
+                'dither',
+                4,
+                expect.any(Symbol)
+            )
         );
 
         const depth24 = screen.getByRole('button', { name: '24-bit' });
@@ -868,6 +968,7 @@ describe('Crust rendered project controls', () => {
         expect(integrated).toHaveTextContent('−9.0');
         expect(peakMeter).toHaveAttribute('aria-valuenow', '-10');
         const patch = getCrustState('crust-a').patch;
+        audioEngine.updateDeviceParam.mockClear();
 
         fireEvent.click(reset);
 
@@ -881,8 +982,9 @@ describe('Crust rendered project controls', () => {
         });
         expect(getCrustState('crust-a').patch).toBe(patch);
         expect(getCrustMeters('crust-b')).toMatchObject({ outputDb: -6, lufsIntegrated: -15, truepeakMax: -2 });
-        // The engine's true-peak hold is the one reading it can be told to clear.
-        expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith('master', 'crust-a', 'resetTruePeak', 1);
+        expect(audioEngine.updateDeviceParam).toHaveBeenCalledTimes(2);
+        expect(audioEngine.updateDeviceParam).toHaveBeenNthCalledWith(1, 'master', 'crust-a', 'resetLoudness', 1);
+        expect(audioEngine.updateDeviceParam).toHaveBeenNthCalledWith(2, 'master', 'crust-a', 'resetTruePeak', 1);
     });
 
     it('clears the true-peak hold and its amber, and pushes the reset to the eligible engine target', async () => {

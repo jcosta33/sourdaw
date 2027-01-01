@@ -32,7 +32,7 @@ export const SearchInstrumentCard = ({
     theme,
 }: SearchInstrumentCardProps): ReactElement => (
     <DawChooserCard
-        className={`group relative overflow-hidden cursor-pointer ${theme.button}`}
+        className={`group relative overflow-hidden cursor-pointer bg-surface-tray hover:bg-[color-mix(in_srgb,var(--color-surface-raised)_60%,var(--color-surface-tray))] ${theme.button}`}
         title={label}
         description={description}
         badge={

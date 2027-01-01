@@ -323,6 +323,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     completeMidiLearn: true,
     removeMidiMapping: true,
     restoreMidiLearnMappings: true,
+    setSetlist: true,
     toggleScratchPad: true,
     captureScratchPad: true,
     commitScratchPad: true,

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { offerBackupRecoveryForFailedOpen } from '../../../useCases/projectBackups/offerBackupRecoveryForFailedOpen';
 import { listStoredProjects, type StoredProjectEntry } from '../../../useCases/recentProjects/listStoredProjects';
 import { openStoredProject } from '../../../useCases/recentProjects/openStoredProject';
 import { removeFromRecentProjects } from '../../../useCases/recentProjects/removeFromRecentProjects';
@@ -22,6 +23,10 @@ vi.mock('#/infra/store/useStore', () => ({
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: vi.fn(),
+}));
+
+vi.mock('../../../useCases/projectBackups/offerBackupRecoveryForFailedOpen', () => ({
+    offerBackupRecoveryForFailedOpen: vi.fn(),
 }));
 
 vi.mock('../../../useCases/recentProjects/listStoredProjects', () => ({
@@ -59,6 +64,7 @@ describe('AllProjectsDialog', () => {
         };
         vi.mocked(listStoredProjects).mockResolvedValue([]);
         vi.mocked(openStoredProject).mockResolvedValue('committed');
+        vi.mocked(offerBackupRecoveryForFailedOpen).mockResolvedValue('unavailable');
     });
 
     it('lists readable and unreadable stored projects without hiding others', async () => {
@@ -357,5 +363,56 @@ describe('AllProjectsDialog', () => {
         expect(onClose).not.toHaveBeenCalled();
         expect(row).toHaveAttribute('aria-disabled', 'false');
         expect(row).not.toBeDisabled();
+    });
+
+    it('offers verified backup recovery and closes when opening a failed project with a projectId', async () => {
+        const entry = readableEntry(1, {
+            name: 'Damaged Song',
+            projectId: '33333333-3333-4333-8333-333333333333',
+        });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([entry]);
+        vi.mocked(openStoredProject).mockResolvedValue('failed');
+        vi.mocked(offerBackupRecoveryForFailedOpen).mockResolvedValue('recovered');
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+        fireEvent.click(await screen.findByRole('button', { name: /Damaged Song/ }));
+
+        await waitFor(() =>
+            expect(offerBackupRecoveryForFailedOpen).toHaveBeenCalledWith({
+                projectId: '33333333-3333-4333-8333-333333333333',
+                projectName: 'Damaged Song',
+                shouldContinue: expect.any(Function),
+            })
+        );
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(notifyUser).toHaveBeenCalledWith('Opened a backup copy of "Damaged Song".', 'info');
+    });
+
+    it('renders newer-version entries with "Requires newer Sourdaw" and skips backup recovery on newer-version outcome', async () => {
+        const entry = readableEntry(1, {
+            name: 'Future Open Attempt',
+            projectId: '44444444-4444-4444-8444-444444444444',
+        });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            entry,
+            { status: 'newer-version', key: 'sourdaw:project:888', label: 'Future Project' },
+        ]);
+        vi.mocked(openStoredProject).mockResolvedValue('newer-version');
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+
+        const futureRow = await screen.findByText('Future Project');
+        expect(futureRow.closest('li')?.textContent).toBe('Future ProjectRequires newer Sourdaw');
+        expect(screen.queryByText('Unreadable')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Future Project/ })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Future Open Attempt/ }));
+
+        await waitFor(() => expect(openStoredProject).toHaveBeenCalledWith(entry));
+        expect(offerBackupRecoveryForFailedOpen).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(onClose).not.toHaveBeenCalled();
     });
 });

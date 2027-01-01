@@ -17,7 +17,7 @@ import { clamp } from '#/utils/Math/clamp';
 import { browserTabRequestStore } from '../../../stores/browserTabRequestStore';
 import { clearBrowserTabRequest } from '../../../useCases/togglePanel/panelToggles/clearBrowserTabRequest';
 import { updateWorkspaceState } from '../../../useCases/workspaceState';
-import { ConnectedLlmStatusBadge } from '../Prompt/ConnectedLlmStatusBadge';
+import { ModelSlot } from '../Prompt/ModelSlot';
 
 import { SIDEBAR_PANEL_ACTIONS } from './deviceEditors';
 import { SHELL_COLUMN_HANDLE_CLASS_NAME } from './shellResizeHandle';
@@ -228,10 +228,7 @@ const ChatSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlotPr
             current: workspaceState.chatPanelWidth,
         })}
     >
-        <ChatPanel
-            style={shellSlotStyle(widths.chat, workspaceState.chatPanelWidth, 200)}
-            routeBadge={<ConnectedLlmStatusBadge />}
-        />
+        <ChatPanel style={shellSlotStyle(widths.chat, workspaceState.chatPanelWidth, 200)} modelSlot={<ModelSlot />} />
     </SidePanelSlot>
 );
 
@@ -257,7 +254,7 @@ const AiSlot = ({
             })}
         >
             <div
-                className="flex flex-col bg-surface-tray overflow-hidden"
+                className="flex flex-col overflow-hidden"
                 style={shellSlotStyle(widths.ai, workspaceState.aiPanelWidth, 200)}
             >
                 <GenerativeAiPanel />

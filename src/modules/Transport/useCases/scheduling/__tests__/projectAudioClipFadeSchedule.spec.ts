@@ -15,6 +15,164 @@ const programme = {
 };
 
 describe('projectAudioClipFadeSchedule', () => {
+    it('combines two crossing slopes without resetting the attack', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            microFadeIn: false,
+            microFadeOut: false,
+            crossingFades: {
+                fadeIn: { startTime: 4, endTime: 5, startGain: 0, endGain: 0.8 },
+                fadeOut: { startTime: 5.5, endTime: 7, startGain: 0.8, endGain: 0 },
+            },
+        });
+        expect(result.events).toEqual([
+            { kind: 'set', gain: 0, time: 4 },
+            { kind: 'linear', gain: 0.8, time: 5 },
+            { kind: 'set', gain: 0.8, time: 5.5 },
+            { kind: 'linear', gain: expect.closeTo(0.8 / 1.5, 10), time: 6 },
+        ]);
+    });
+
+    it('starts a late seek at the held crossing release gain', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            now: 5.25,
+            crossingFades: { fadeOut: { startTime: 4.5, endTime: 5.7, startGain: 1, endGain: 0 } },
+        });
+        expect(result.initialGain).toBeCloseTo(0.375, 10);
+        expect(result.events[0]?.gain).toBeCloseTo(0.375, 10);
+        expect(result.events[0]?.time).toBe(5.25);
+    });
+
+    it('keeps a contained release after a crossing attack', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            fadeOut: { endTime: 6, duration: 0.5 },
+            crossingFades: { fadeIn: { startTime: 3, endTime: 5, startGain: 0, endGain: 1 } },
+        });
+        expect(result.events).toEqual([
+            { kind: 'set', gain: 0.5, time: 4 },
+            { kind: 'linear', gain: 1, time: 5 },
+            { kind: 'set', gain: 1, time: 5.5 },
+            { kind: 'linear', gain: 0, time: 6 },
+        ]);
+    });
+
+    it('keeps a partial release behind a crossing attack on the whole prepared pass', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            first: { ...first, playDuration: 0.5 },
+            last: { ...first, soundStartTime: 4.5, playDuration: 1.5 },
+            fadeInEndTime: null,
+            fadeOut: { endTime: 6, duration: 1.5, startGain: 0.9, endGain: 0.1 },
+            crossingFades: { fadeIn: { startTime: 3, endTime: 5, startGain: 0.2, endGain: 0.8 } },
+            microFadeIn: false,
+            microFadeOut: false,
+        });
+        expect(result.events).toEqual([
+            { kind: 'set', gain: expect.closeTo(0.5, 10), time: 4 },
+            { kind: 'linear', gain: 0.8, time: 5 },
+            { kind: 'set', gain: expect.closeTo(0.9 - 0.8 / 3, 10), time: 5 },
+            { kind: 'linear', gain: 0.1, time: 6 },
+        ]);
+    });
+
+    it('retains a partial attack plateau once when its true tail micro-fades', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            fadeInEndTime: null,
+            fadeOut: null,
+            crossingHasPartialFade: true,
+            crossingFades: { fadeIn: { startTime: 3, endTime: 5, startGain: 0, endGain: 0.5 } },
+            microFadeIn: false,
+            microFadeOut: true,
+        });
+        expect(result.events).toEqual([
+            { kind: 'set', gain: 0.25, time: 4 },
+            { kind: 'linear', gain: 0.5, time: 5 },
+            { kind: 'set', gain: 0.5, time: 5.997 },
+            { kind: 'linear', gain: 0, time: 6 },
+        ]);
+    });
+
+    it('keeps crossing attack precedence when a partial release starts before the pass', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            fadeInEndTime: null,
+            fadeOut: { endTime: 6, duration: 2.5, startGain: 0.9, endGain: 0.1 },
+            crossingHasPartialFade: true,
+            crossingFades: { fadeIn: { startTime: 3, endTime: 5, startGain: 0.2, endGain: 0.8 } },
+            microFadeIn: false,
+            microFadeOut: false,
+        });
+        expect(result.events).toEqual([
+            { kind: 'set', gain: expect.closeTo(0.5, 10), time: 4 },
+            { kind: 'linear', gain: 0.8, time: 5 },
+            { kind: 'set', gain: expect.closeTo(0.42, 10), time: 5 },
+            { kind: 'linear', gain: 0.1, time: 6 },
+        ]);
+    });
+
+    it('does not cut off a partial crossing attack at the true tail', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            fadeInEndTime: null,
+            fadeOut: null,
+            crossingHasPartialFade: true,
+            crossingFades: { fadeIn: { startTime: 3, endTime: 6, startGain: 0.2, endGain: 0.8 } },
+            microFadeIn: false,
+            microFadeOut: true,
+        });
+        expect(result.events).toEqual([
+            { kind: 'set', gain: expect.closeTo(0.4, 10), time: 4 },
+            { kind: 'linear', gain: 0.8, time: 6 },
+        ]);
+    });
+
+    it('reaches the exact release endpoint only at the true final pass', () => {
+        const crossingFades = {
+            fadeOut: { startTime: 4, endTime: 6, startGain: 1, endGain: 0 },
+        };
+        const roundedEnd = 6 - 5e-10;
+        const last = { ...first, playDuration: roundedEnd - first.soundStartTime };
+        const final = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            last,
+            crossingFades,
+            isLastIteration: true,
+        });
+        expect(final.events.at(-1)).toEqual({ kind: 'linear', gain: 0, time: 6 });
+
+        const earlierPass = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            last,
+            crossingFades,
+            isLastIteration: false,
+        });
+        expect(earlierPass.events.at(-1)?.time).toBe(roundedEnd);
+        expect(earlierPass.events.at(-1)!.gain).toBeGreaterThan(0);
+
+        const cut = { ...first, playDuration: 1.9 };
+        const cropped = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            last: cut,
+            crossingFades,
+            isLastIteration: true,
+        });
+        expect(cropped.events.at(-1)?.time).toBe(5.9);
+        expect(cropped.events.at(-1)!.gain).toBeGreaterThan(0);
+    });
+
     it('uses one ordered programme for the zero attack and its gained release', () => {
         expect(projectAudioClipFadeSchedule(programme)).toEqual({
             initialGain: 0,

@@ -31,6 +31,7 @@ import {
     isCanonicalProjectId,
     type ProjectData,
 } from '../../../models/ProjectData';
+import { setlistProjection } from '../../../ports/setlistProjection';
 import {
     arrangementStore,
     type ArrangementSnapshot,
@@ -319,6 +320,19 @@ function readMidiLearn(): ProjectData['midiLearn'] {
     };
 }
 
+function readSetlist(): ProjectData['setlist'] {
+    const liveSetlist = setlistProjection.read('buildProjectData').readSetlist();
+    if (!liveSetlist) {
+        return undefined;
+    }
+    return {
+        name: liveSetlist.name,
+        items: structuredClone(liveSetlist.items),
+        autoAdvance: liveSetlist.autoAdvance,
+        countInBars: liveSetlist.countInBars,
+    };
+}
+
 function readGainEnvelopes(): ProjectData['gainEnvelopes'] {
     return Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) => structuredClone(envelope));
 }
@@ -464,6 +478,7 @@ function serializeProjectData(
         timeSignatureMap: readTimeSignatureMap(),
         markers: readMarkers(),
         midiLearn: readMidiLearn(),
+        setlist: readSetlist(),
         ...readCommittedLoopMedia(loopStation),
         takeLanes: readTakeLanes(),
         ...routing,

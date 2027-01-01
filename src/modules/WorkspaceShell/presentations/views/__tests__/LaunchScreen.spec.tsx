@@ -23,6 +23,7 @@ type StoredProjectFixture =
           readonly updatedAt: number;
           readonly projectId?: string;
       }
+    | { readonly status: 'newer-version'; readonly key: string; readonly label: string }
     | { readonly status: 'unreadable'; readonly key: string; readonly label: string };
 const mocks = vi.hoisted(() => ({
     createFromTemplate: vi.fn(),
@@ -35,6 +36,7 @@ const mocks = vi.hoisted(() => ({
     loadRecentProject: vi.fn(),
     newProject: vi.fn(),
     notifyUser: vi.fn(),
+    offerBackupRecoveryForFailedOpen: vi.fn(),
     pickAndImportDawProject: vi.fn(),
 }));
 
@@ -73,6 +75,7 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     listStoredProjects: mocks.listStoredProjects,
     loadRecentProject: mocks.loadRecentProject,
     newProject: mocks.newProject,
+    offerBackupRecoveryForFailedOpen: mocks.offerBackupRecoveryForFailedOpen,
 }));
 
 vi.mock('../../../useCases/importDroppedLaunchFiles', () => ({
@@ -132,6 +135,7 @@ describe('LaunchScreen', () => {
         mocks.listStoredProjects.mockResolvedValue([]);
         mocks.loadRecentProject.mockResolvedValue(true);
         mocks.newProject.mockResolvedValue(true);
+        mocks.offerBackupRecoveryForFailedOpen.mockResolvedValue('unavailable');
         mocks.pickAndImportDawProject.mockResolvedValue(true);
         // jsdom has no scrollIntoView of its own.
         Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
@@ -1272,5 +1276,66 @@ describe('LaunchScreen', () => {
         });
         expect(mocks.notifyUser).not.toHaveBeenCalled();
         expect(screen.queryByRole('button', { name: /New Project/ })).not.toBeInTheDocument();
+    });
+
+    it('offers backup recovery in recovery mode when opening a stored project fails', async () => {
+        mocks.getRecentProjects.mockReturnValue([]);
+        mocks.listStoredProjects.mockResolvedValue([
+            {
+                status: 'readable',
+                key: 'sourdaw:project:801',
+                name: 'Damaged Launch Song',
+                createdAt: 801,
+                updatedAt: Date.now() - 5_000,
+                projectId: '33333333-3333-4333-8333-333333333333',
+            },
+        ]);
+        mocks.loadRecentProject.mockResolvedValue('failed');
+        mocks.offerBackupRecoveryForFailedOpen.mockResolvedValue('recovered');
+
+        render(<LaunchScreen exiting={false} />);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'All projects…' }));
+        fireEvent.click(await screen.findByRole('button', { name: /Damaged Launch Song/ }));
+
+        await waitFor(() =>
+            expect(mocks.offerBackupRecoveryForFailedOpen).toHaveBeenCalledWith({
+                projectId: '33333333-3333-4333-8333-333333333333',
+                projectName: 'Damaged Launch Song',
+                mode: 'recovery',
+                shouldContinue: expect.any(Function),
+            })
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Opened a backup copy of "Damaged Launch Song".', 'info');
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Failed to open "Damaged Launch Song"', 'error');
+    });
+
+    it('renders newer-version stored projects with "Requires newer Sourdaw" and returns home without backup recovery on newer-version', async () => {
+        mocks.getRecentProjects.mockReturnValue([]);
+        mocks.listStoredProjects.mockResolvedValue([
+            {
+                status: 'readable',
+                key: 'sourdaw:project:802',
+                name: 'Recent Entry In Newer Format',
+                createdAt: 802,
+                updatedAt: Date.now() - 5_000,
+                projectId: '55555555-5555-4555-8555-555555555555',
+            },
+            { status: 'newer-version', key: 'sourdaw:project:803', label: 'Future Launch Song' },
+        ]);
+        mocks.loadRecentProject.mockResolvedValue('newer-version');
+
+        render(<LaunchScreen exiting={false} />);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'All projects…' }));
+        expect(await screen.findByText('Requires newer Sourdaw')).toBeInTheDocument();
+        expect(screen.getByText('Future Launch Song')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Recent Entry In Newer Format/ }));
+
+        await waitFor(() => expect(mocks.loadRecentProject).toHaveBeenCalledWith('sourdaw:project:802'));
+        expect(await screen.findByRole('button', { name: /New Project/ })).toBeInTheDocument();
+        expect(mocks.offerBackupRecoveryForFailedOpen).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Failed to open "Recent Entry In Newer Format"', 'error');
     });
 });

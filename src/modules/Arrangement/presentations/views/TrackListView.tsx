@@ -27,7 +27,12 @@ import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { getTabStopTrackId } from '../helpers/getTabStopTrackId';
 import { isFromOutsideElement } from '../helpers/isFromOutsideElement';
-import { getDrawnRow, useTrackListFocusRestore } from '../hooks/useTrackListFocusRestore';
+import {
+    getDrawnRow,
+    getDrawnRowIds,
+    restoreFocusAfterKeyboardRemoval,
+    useTrackListFocusRestore,
+} from '../hooks/useTrackListFocusRestore';
 import { useTracks } from '../hooks/useTracks';
 
 import { focusTrackRow } from './TrackHeader/openTrackMenu';
@@ -325,16 +330,26 @@ export const TrackListView = ({
                 event.stopPropagation();
                 const track = visibleTracks.find((time) => time.id === selectedTrackId);
                 if (track) {
+                    const originalGrid = gridRef.current;
+                    const trackId = selectedTrackId;
                     void (async () => {
                         const ok = await confirmUser(describeTrackRemoval(track));
                         if (ok) {
+                            const previousRowIds = originalGrid ? getDrawnRowIds(originalGrid) : [];
                             // Same gesture as the context menu's Delete Track,
                             // so it takes the same undoable route: the bare
                             // `removeTrack` use case captures nothing for undo.
-                            void executeUserAppAction({
-                                type: 'removeTrack',
-                                payload: { trackId: selectedTrackId },
-                            });
+                            void executeUserAppAction(
+                                {
+                                    type: 'removeTrack',
+                                    payload: { trackId },
+                                },
+                                {
+                                    onCommitted: () => {
+                                        restoreFocusAfterKeyboardRemoval(originalGrid, trackId, previousRowIds);
+                                    },
+                                }
+                            );
                         }
                     })();
                 }

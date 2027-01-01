@@ -3,13 +3,17 @@ import { logger } from '#/infra/logger/appLogger';
 import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { checkProjectDataVersion } from '../../../models/ProjectData';
+import { createProjectVersionTooNewError } from '../../../models/ProjectVersionError';
 import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { readPortableProjectBundle } from '../../../repositories/project/portableProjectBundleReader';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { pickFiles } from '../../fileDialog';
 import { collectProjectAllBufferIds } from '../helpers/collectProjectAllBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
+import { getNewerProjectVersionMessage } from '../helpers/getNewerProjectVersionMessage';
 import { isHydratableProjectData, type HydratableProjectData } from '../helpers/isHydratableProjectData';
+import { isNewerProjectVersionError } from '../helpers/isNewerProjectVersionError';
 import { normalizeLegacyProjectData } from '../helpers/normalizeLegacyProjectData';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { pendingProjectReplacements } from '../pendingProjectReplacements';
@@ -38,6 +42,12 @@ function validatePortableSnapshot(
     expectedBufferIds: readonly string[];
     expectedOriginalHashes: readonly string[];
 } {
+    const versionCheck = checkProjectDataVersion(raw);
+    if (versionCheck.status === 'too-new') {
+        throw createProjectVersionTooNewError(
+            `Project version ${versionCheck.version} requires a newer version of Sourdaw`
+        );
+    }
     if (!isHydratableProjectData(raw) || !raw.meta.projectId || raw.meta.projectId !== manifestProjectId) {
         throw new Error('Portable project snapshot identity does not match its manifest');
     }
@@ -148,6 +158,12 @@ async function readLegacyImport(
         return null;
     }
     const parsed: unknown = JSON.parse(content);
+    const versionCheck = checkProjectDataVersion(parsed);
+    if (versionCheck.status === 'too-new') {
+        throw createProjectVersionTooNewError(
+            `Project version ${versionCheck.version} requires a newer version of Sourdaw`
+        );
+    }
     const archive = readProjectOriginalMediaArchive(parsed);
     // Normalize once before matching the archive: a version-1 file mints its project identity
     // here, and restore, apply and activate must all own originals under that same identity.
@@ -237,6 +253,11 @@ async function executeProjectImport(input: {
             input.transaction.abandon();
         }
         if (!input.isStillChosen()) {
+            return false;
+        }
+        if (isNewerProjectVersionError(error)) {
+            notifyUser(getNewerProjectVersionMessage(), 'error');
+            logger.warn('Refused newer project version import', error);
             return false;
         }
         notifyUser('Failed to read project file', 'error');

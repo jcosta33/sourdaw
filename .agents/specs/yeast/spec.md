@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-yeast
 title: Yeast MIDI FX rack — preview and groove capture
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - self

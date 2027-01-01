@@ -28,8 +28,6 @@ import {
     TRACK_FADER_LAW,
     sendPositionToLevel,
     toStereoPan,
-    VCA_LEVEL_LAW,
-    VCA_MAX_GAIN,
 } from '../audioLevelLaw';
 
 describe('dbToGain', () => {
@@ -393,12 +391,6 @@ describe('describeLinearCeilingRefusal', () => {
             linear: nextUp(CLIP_MAX_GAIN),
             law: CLIP_GAIN_LAW,
             maxGain: CLIP_MAX_GAIN,
-        },
-        {
-            name: 'one ulp above the VCA maximum',
-            linear: nextUp(VCA_MAX_GAIN),
-            law: VCA_LEVEL_LAW,
-            maxGain: VCA_MAX_GAIN,
         },
     ])(
         'names a ceiling that is not a whole tenth rounded toward the admitted side for $name',

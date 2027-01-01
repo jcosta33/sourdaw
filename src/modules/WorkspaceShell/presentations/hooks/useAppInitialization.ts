@@ -14,14 +14,21 @@ import { syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
 import { syncKneadToEngine } from '#/modules/Knead/useCases';
 import { initWebMidi } from '#/modules/MIDI/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
-import { projectStore } from '#/modules/Project/stores';
+import { projectLoadFailureStore, projectStore, type ProjectLoadFailureState } from '#/modules/Project/stores';
 import {
+    createProjectBackup,
+    finishProjectLoading,
+    getNewerProjectVersionMessage,
+    getRecentProjects,
+    isNewerProjectVersionError,
     loadProject,
     reportProjectLoadFailure,
     saveProject,
     whenProjectIdentityTransitionDependenciesConfigured,
 } from '#/modules/Project/useCases';
+import { punchRecordingStore } from '#/modules/PunchRecording/stores';
 import { restoreLibrary, seedFactoryLibrary } from '#/modules/SampleLibrary/useCases';
+import { readLoopStationNativeLoopBusy } from '#/modules/SessionLauncher/stores';
 import { registerProSynthInstruments } from '#/modules/Synth/useCases';
 import {
     ensureTrackStrips,
@@ -36,6 +43,31 @@ import { initProjectWorkingViewPersistence } from '../../useCases/initProjectWor
 import { markFirstLoadHintShown } from '../../useCases/markFirstLoadHintShown';
 
 const FIRST_LOAD_HINT_DELAY_MS = 3000;
+
+function canPrepareNativeTempoLoop(): boolean {
+    return !punchRecordingStore.value?.enabled && !readLoopStationNativeLoopBusy();
+}
+
+function reportInitLoadFailure(message: string): void {
+    if (projectLoadFailureStore.value !== null) {
+        return;
+    }
+    const project = projectStore.value;
+    let failedProjectId: string | undefined;
+    if (project?.initialized) {
+        failedProjectId = project.projectId;
+    } else {
+        failedProjectId = getRecentProjects()[0]?.projectId;
+    }
+    const failure: ProjectLoadFailureState = {
+        message,
+        projectName: project?.name ?? 'Untitled Project',
+    };
+    if (failedProjectId) {
+        failure.projectId = failedProjectId;
+    }
+    reportProjectLoadFailure(failure);
+}
 
 export const useAppInitialization = (): void => {
     useEffect(() => syncSoloModePreference(), []);
@@ -62,7 +94,7 @@ export const useAppInitialization = (): void => {
             try {
                 await initializeAudioEngine();
                 unsubscribeKnead = syncKneadToEngine();
-                unsubscribeTransportMaps = syncTransportMapsToNativeSession();
+                unsubscribeTransportMaps = syncTransportMapsToNativeSession(canPrepareNativeTempoLoop);
                 unsubscribeNativeRearm = rearmNativeSessionAfterEngineRetire();
                 // Subscribed before `loadProject`, so the project's material
                 // reaches the native sample pool as it lands rather than at
@@ -106,13 +138,16 @@ export const useAppInitialization = (): void => {
                 if (disposed) {
                     return;
                 }
+                if (isNewerProjectVersionError(error)) {
+                    logger.warn('Refused newer project version during app initialization', error);
+                    finishProjectLoading();
+                    notifyUser(getNewerProjectVersionMessage(), 'error');
+                    return;
+                }
                 logger.error(new Error('App initialization failed', { cause: error }));
                 const message = 'App failed to load — please reload the page.';
                 notifyUser(message, 'error');
-                reportProjectLoadFailure({
-                    message,
-                    projectName: projectStore.value?.name ?? 'Untitled Project',
-                });
+                reportInitLoadFailure(message);
             }
         })();
 
@@ -261,6 +296,84 @@ export const useAppInitialization = (): void => {
 
         applyAutosaveSchedule();
         const unsubscribe = preferencesStore.subscribe(applyAutosaveSchedule);
+        return () => {
+            disposed = true;
+            if (interval !== null) {
+                clearInterval(interval);
+            }
+            unsubscribe();
+        };
+    }, []);
+
+    useEffect(() => {
+        let interval: ReturnType<typeof setInterval> | null = null;
+        let backupInFlight = false;
+        let disposed = false;
+        let activeEnabled: boolean | null = null;
+        let activeIntervalMs: number | null = null;
+
+        const canRunAutoBackup = (
+            prefs: typeof preferencesStore.value,
+            project: typeof projectStore.value
+        ): boolean => {
+            const enabled = prefs?.autoBackupEnabled ?? true;
+            if (!enabled || !project?.projectId) {
+                return false;
+            }
+            if (
+                project.loading === true ||
+                project.identityMigrationPending === true ||
+                project.initialized === false
+            ) {
+                return false;
+            }
+            return getTransportState()?.isRecording !== true;
+        };
+
+        const runAutoBackup = async (): Promise<void> => {
+            if (backupInFlight || disposed) {
+                return;
+            }
+
+            const prefs = preferencesStore.value;
+            if (!canRunAutoBackup(prefs, projectStore.value)) {
+                return;
+            }
+
+            backupInFlight = true;
+            try {
+                await createProjectBackup({ maxCount: prefs?.autoBackupMaxCount ?? 10 });
+            } catch (error) {
+                logger.warn('[useAppInitialization] Automatic project backup tick failed:', error);
+            } finally {
+                backupInFlight = false;
+            }
+        };
+
+        const applyAutoBackupSchedule = (): void => {
+            const prefs = preferencesStore.value;
+            const enabled = prefs?.autoBackupEnabled ?? true;
+            const intervalMs = prefs?.autoBackupIntervalMs ?? 300_000;
+            if (enabled === activeEnabled && intervalMs === activeIntervalMs) {
+                return;
+            }
+
+            activeEnabled = enabled;
+            activeIntervalMs = intervalMs;
+            if (interval !== null) {
+                clearInterval(interval);
+                interval = null;
+            }
+            if (!enabled) {
+                return;
+            }
+            interval = setInterval(() => {
+                void runAutoBackup();
+            }, intervalMs);
+        };
+
+        applyAutoBackupSchedule();
+        const unsubscribe = preferencesStore.subscribe(applyAutoBackupSchedule);
         return () => {
             disposed = true;
             if (interval !== null) {

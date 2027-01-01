@@ -9,6 +9,7 @@ import { addPitchBend, removePitchBend, movePitchBend, restorePitchBend } from '
 import { clampPitchBend, PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { type MidiPitchBend } from '../../../models/MidiNoteViewTypes';
+import { beatToPianoRollX, pianoRollXToBeat } from '../../helpers/audibleNoteWindow';
 import { handleClipLaneInsertKeyDown, readLaneValueAtBeat } from '../../helpers/clipLaneKeyboardInsert';
 import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
 import { POINT_LANE_LEAD } from '../../helpers/pianoRollConstants';
@@ -65,7 +66,7 @@ function addPitchBendPointWithUndo(clipId: string, beat: number, value: number):
 }
 
 export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLaneProps): ReactElement => {
-    const { canvasRef, containerRef, height, color } = usePointLane({
+    const { canvasRef, containerRef, height, color, originBeat } = usePointLane({
         clipId,
         scrollRef,
         beatWidth,
@@ -84,7 +85,7 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
     const points = [...allPb].sort((alpha: MidiPitchBend, b: MidiPitchBend) => alpha.beat - b.beat);
 
     const curve = points.map((point: MidiPitchBend) => ({
-        x: point.beat * beatWidth,
+        x: beatToPianoRollX(point.beat, beatWidth, originBeat),
         y: bendToY(point.value, height),
     }));
 
@@ -105,7 +106,7 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
         const x = event.clientX - rect.left;
         const y = event.clientY - rect.top;
 
-        const beat = Math.max(0, x / beatWidth);
+        const beat = Math.max(originBeat, pianoRollXToBeat(x, beatWidth, originBeat));
         const value = bendFromY(y, rect.height);
         addPitchBendPointWithUndo(clipId, beat, value);
     };
@@ -144,7 +145,7 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
 
         // The drag is relative to the press, so a press off the handle's centre moves nothing.
         const onMove = ({ clientX, clientY }: LanePointerPosition) => {
-            const beat = beatDraggedBy(origBeat, clientX - pressX, beatWidth);
+            const beat = beatDraggedBy(origBeat, clientX - pressX, beatWidth, originBeat);
 
             let value = origValue;
             if (clientY !== pressY) {
@@ -249,7 +250,7 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
                 <PointLaneHandle
                     key={point.id}
                     kind="pb"
-                    x={point.beat * beatWidth}
+                    x={beatToPianoRollX(point.beat, beatWidth, originBeat)}
                     y={bendToY(point.value, height)}
                     color={color}
                     isDragging={dragId === point.id}

@@ -388,6 +388,7 @@ export const trackNameProjectionByActionType: {
     completeMidiLearn: keepTrackNames,
     removeMidiMapping: keepTrackNames,
     restoreMidiLearnMappings: keepTrackNames,
+    setSetlist: keepTrackNames,
     toggleScratchPad: keepTrackNames,
     captureScratchPad: keepTrackNames,
     commitScratchPad: keepTrackNames,

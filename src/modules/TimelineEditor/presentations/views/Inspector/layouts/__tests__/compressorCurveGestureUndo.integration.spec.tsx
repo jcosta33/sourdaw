@@ -490,7 +490,9 @@ describe('actual registered Compressor curve through real project and history', 
         move(-15);
         end();
         await committed(type, -15, 2);
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Ratio' }), { key: 'End' });
+        const ratio = screen.getByRole('slider', { name: 'Ratio' });
+        fireEvent.keyDown(ratio, { key: 'End' });
+        fireEvent.keyUp(ratio, { key: 'End' });
         await waitFor(() => expect(depth()).toBe(3));
         expect(rawValues()[`${prefix(type)}-ratio`]).toBe(20);
         await act(() => undo());

@@ -61,6 +61,7 @@ pub struct GraphRegistry {
     pub(in crate::commands::graph::registry) batches_sent: u64,
     pub(in crate::commands::graph::registry) automation_pending:
         HashMap<AutomationTarget, Vec<PendingStamp>>,
+    pub(in crate::commands::graph::registry) has_admitted_ramp: bool,
     pub(in crate::commands::graph::registry) device_param_pending:
         HashMap<usize, Vec<DeviceParamStamp>>,
     pub(in crate::commands::graph::registry) grinder_models: HashMap<String, NativeGrinderEntry>,
@@ -86,6 +87,7 @@ impl Default for GraphRegistry {
             engine_lifetime: uuid::Uuid::new_v4(),
             batches_sent: 0,
             automation_pending: HashMap::new(),
+            has_admitted_ramp: false,
             device_param_pending: HashMap::new(),
             grinder_models: HashMap::new(),
             hosted_touch_pending: Vec::new(),

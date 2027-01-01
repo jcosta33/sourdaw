@@ -104,20 +104,17 @@ export const NotePropertyLane = ({
     ...writer
 }: NotePropertyLaneProps & NotePropertyWriter): ReactElement => {
     const { hasActiveDrag, beginDrag, dragHandlers } = useLaneDragSession();
-    const { laneNotes, selectedEntries, sortedSelected, colorForClip } = useNotePropertyLaneNotes({
+    const { laneNotes, selectedEntries, sortedSelected, colorForClip, originBeat } = useNotePropertyLaneNotes({
         clipId,
         primaryClipNotes,
         openedClipNotes,
         selectedNoteIds,
     });
-
+    const laneShared = { laneNotes, selectedNoteIds, beatWidth, originBeat, getValue };
     const { canvasRef, containerRef, height, width } = useNotePropertyLaneRenderer({
         scrollRef,
-        laneNotes,
-        selectedNoteIds,
-        beatWidth,
+        ...laneShared,
         colorForClip,
-        getValue,
         getCurve,
         label,
     });
@@ -126,24 +123,24 @@ export const NotePropertyLane = ({
         canvasRef,
         containerRef,
         scrollRef,
-        laneNotes,
-        selectedNoteIds,
+        ...laneShared,
         selectedEntries,
         sortedSelected,
-        beatWidth,
         hasActiveDrag,
         beginDrag,
-        getValue,
         ...writer,
         undoLabel,
         takeProjections,
         setFrozenValue,
     });
-    const ramp = buildRampHandleGeometry(sortedSelected, getValue, beatWidth);
+    const ramp = buildRampHandleGeometry(sortedSelected, getValue, beatWidth, originBeat);
 
     // The move/end handlers live on the container, not on the pressed element: the ramp handles
     // unmount as soon as the selection drops below two notes, and a gesture must not die with them.
     // `touchAction: 'none'` keeps the browser's own pan/zoom from claiming the stroke on touch.
+    // The backing store covers only the visible slice, so the canvas stays pinned to the left edge
+    // of the scrollport while the container around it (which carries the clip's full width)
+    // scrolls past; the ramp overlay below is plain DOM in content coordinates.
     return (
         <div
             ref={containerRef}
@@ -153,13 +150,6 @@ export const NotePropertyLane = ({
             aria-label={`${label} lane`}
             {...dragHandlers}
         >
-            {/*
-             * The backing store covers only the visible slice, so the canvas
-             * stays pinned to the left edge of the scrollport while the
-             * container around it — which carries the clip's full width —
-             * scrolls past. The ramp overlay below is plain DOM in content
-             * coordinates and keeps scrolling natively.
-             */}
             <canvas
                 ref={canvasRef}
                 className="sticky left-0 block cursor-ns-resize"

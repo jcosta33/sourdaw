@@ -25,20 +25,37 @@ type LocalModelSource = {
     onSelectModel: (modelId: string) => void;
 };
 
-export type ModelMenuSource = LocalModelSource | { backend: 'cloud'; hostedName: string };
+type ModelMenuRetryCheck = {
+    disabled: boolean;
+    disabledTitle: string;
+    onRetry: () => void;
+};
 
-type LoadFailure = { message: string; retryModelId?: string };
+export type ModelMenuSource =
+    | LocalModelSource
+    | { backend: 'cloud'; hostedName: string }
+    | { backend: 'none'; reason: string; retryCheck?: ModelMenuRetryCheck };
 
-type ModelMenuEngine = { state: 'loaded'; modelId: string } | { state: 'unloaded'; failure?: LoadFailure };
+export type LoadFailure = { message: string; retryModelId?: string };
+
+export type ModelMenuEngine =
+    | { state: 'loaded'; modelId: string }
+    | { state: 'loading'; percent: number }
+    | { state: 'unloaded'; failure?: LoadFailure };
 
 type ModelMenuContentProps = {
     source: ModelMenuSource;
     engine: ModelMenuEngine;
-    onLoad: (modelId: string) => void;
+    /** Called with no model id to try the hosted provider again. */
+    onLoad: (modelId?: string) => void;
     onClose: () => void;
 };
 
-type ModelMenuProps = ModelMenuContentProps & { label: string };
+type ModelMenuProps = ModelMenuContentProps & {
+    label: string;
+    /** Moves the panel along the trigger's edge; a negative value moves it past the trigger's right edge. */
+    alignOffset?: number;
+};
 
 export function describeNoFittingModel(machineMemory: MachineMemoryReading): string {
     if (machineMemory.state !== 'known') {
@@ -72,9 +89,10 @@ function describeLoadedModel(modelId: string): string {
     return `${model.displayName} is loaded, ${model.ramUsage}`;
 }
 
-export const ModelMenu = ({ label, ...content }: ModelMenuProps): ReactElement => (
+export const ModelMenu = ({ label, alignOffset, ...content }: ModelMenuProps): ReactElement => (
     <PopoverContent
         align="end"
+        alignOffset={alignOffset}
         sideOffset={8}
         aria-label={label}
         data-command-field-popup
@@ -151,16 +169,37 @@ const ModelRow = ({ model, isSelected, onSelect }: ModelRowProps): ReactElement 
 );
 
 const ModelMenuFoot = ({ source, engine, onLoad, onClose }: ModelMenuContentProps): ReactElement => {
-    if (source.backend === 'cloud') {
+    if (engine.state === 'loading') {
         return (
             <FootLine>
-                <p className="min-w-0 flex-1">
-                    <span className="block wrap-anywhere text-text-secondary">{source.hostedName}</span>
-                    Configured credentials are verified on the first request.
-                </p>
-                {engine.state === 'loaded' ? <UnloadKey onClose={onClose} /> : null}
+                <p className="min-w-0 flex-1">Loading, {engine.percent}%</p>
             </FootLine>
         );
+    }
+    if (source.backend === 'none') {
+        return (
+            <FootLine>
+                <p className="min-w-0 flex-1">{source.reason}</p>
+                {source.retryCheck === undefined ? null : (
+                    <Button
+                        type="button"
+                        size="bar"
+                        disabled={source.retryCheck.disabled}
+                        title={
+                            source.retryCheck.disabled
+                                ? source.retryCheck.disabledTitle
+                                : 'Check graphics card availability again'
+                        }
+                        onClick={source.retryCheck.onRetry}
+                    >
+                        Check again
+                    </Button>
+                )}
+            </FootLine>
+        );
+    }
+    if (source.backend === 'cloud') {
+        return <HostedFoot hostedName={source.hostedName} engine={engine} onLoad={onLoad} onClose={onClose} />;
     }
     if (engine.state === 'loaded') {
         return (
@@ -173,6 +212,39 @@ const ModelMenuFoot = ({ source, engine, onLoad, onClose }: ModelMenuContentProp
     return <DownloadOffer source={source} failure={engine.failure} onLoad={onLoad} />;
 };
 
+type HostedFootProps = {
+    hostedName: string;
+    engine: Exclude<ModelMenuEngine, { state: 'loading' }>;
+    onLoad: () => void;
+    onClose: () => void;
+};
+
+const HostedFoot = ({ hostedName, engine, onLoad, onClose }: HostedFootProps): ReactElement => {
+    const failure = engine.state === 'unloaded' ? engine.failure : undefined;
+
+    return (
+        <FootLine>
+            {failure === undefined ? null : <FailureReason message={failure.message} />}
+            <p className="min-w-0 flex-1">
+                <span className="block wrap-anywhere text-text-secondary">{hostedName}</span>
+                Configured credentials are verified on the first request.
+            </p>
+            {failure === undefined ? null : (
+                <Button type="button" size="bar" onClick={() => onLoad()}>
+                    Retry
+                </Button>
+            )}
+            {engine.state === 'loaded' ? <UnloadKey onClose={onClose} /> : null}
+        </FootLine>
+    );
+};
+
+const FailureReason = ({ message }: { message: string }): ReactElement => (
+    <p role="alert" className="basis-full text-destructive">
+        {message}
+    </p>
+);
+
 type DownloadOfferProps = {
     source: LocalModelSource;
     failure: LoadFailure | undefined;
@@ -181,12 +253,7 @@ type DownloadOfferProps = {
 
 const DownloadOffer = ({ source, failure, onLoad }: DownloadOfferProps): ReactElement => {
     const { offeredModels, machineMemory, selectedModelId } = source;
-    const reason =
-        failure === undefined ? null : (
-            <p role="alert" className="basis-full text-destructive">
-                {failure.message}
-            </p>
-        );
+    const reason = failure === undefined ? null : <FailureReason message={failure.message} />;
     if (offeredModels.length === 0) {
         return (
             <FootLine>

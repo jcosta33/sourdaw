@@ -131,9 +131,9 @@ const LATENCY_READING_STEP_TIMEOUT_MS = STEP_TIMEOUT_MS + 5_000;
 
 /**
  * `openEffectsTab` performs up to five operations in sequence, each
- * individually bounded at `STEP_TIMEOUT_MS`: a click, an "External Plugins"
+ * individually bounded at `STEP_TIMEOUT_MS`: a click, a "Plugins" group
  * wait, a full `dismissOnboardingTour` call, a second click, and a second
- * "External Plugins" wait. Sized to that worst case — not a smaller
+ * "Plugins" group wait. Sized to that worst case — not a smaller
  * multiple — so the outer `step()` timer here never fires before
  * `openEffectsTab`'s own internal logic has had the full budget its retry
  * needs, which would otherwise throw a bare timeout instead of the
@@ -456,11 +456,11 @@ async function runLeg({ page, name, load, seconds, consoleLog }: LegInput): Prom
 }
 
 /**
- * `PluginBrowser`'s scan trigger has two shapes: its empty-state branch shows
- * a plain "Scan Plugins" button (no `aria-label`), and only once
- * `supportedPlugins.length > 0` does it switch to the icon-only
- * `[aria-label="Rescan plugins"]` button instead. The scan store is not
- * persisted, so a cold app always shows the empty-state button first.
+ * `PluginBrowser`'s scan trigger has two shapes: with no plugin known it shows
+ * a plain "Scan Plugins" button (no `aria-label`), and once one is known it
+ * shows the "Rescan" key, `[aria-label="Rescan plugins"]`, in the group's
+ * title row instead. The scan store is not persisted, so a cold app always
+ * shows the "Scan Plugins" button first.
  */
 async function clickPluginScanTrigger(page: Page): Promise<void> {
     const scanPluginsButton = page.getByRole('button', { name: 'Scan Plugins', exact: true });
@@ -475,12 +475,12 @@ async function clickPluginScanTrigger(page: Page): Promise<void> {
  * The scanner walks every platform plugin root out of process and the product
  * allows it up to the scanner's `SCAN_TIMEOUT_MS`, so this polls
  * rather than assuming a short, fixed wait. `PluginBrowser` renders the
- * "Scanning for plugins..." `DawInlineHint` only while `state.isScanning`; the
- * first poll waits for that hint to appear, or 2 s, whichever comes first, so
- * a click that never started a scan is not read as an instant completion.
+ * "Scanning for plugins…" line only while `state.isScanning`; the first poll
+ * waits for that line to appear, or 2 s, whichever comes first, so a click
+ * that never started a scan is not read as an instant completion.
  */
 async function waitForScanToFinish(page: Page): Promise<number> {
-    const hint = page.getByText('Scanning for plugins...', { exact: true });
+    const hint = page.getByText('Scanning for plugins…', { exact: true });
     await hint.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => {
         // Not seen within 2 s: either the scan already finished, or the click
         // never started one. Either way the poll below decides, not this wait.

@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_from_template, launch_new_project, open_browser_project_settings, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -70,6 +71,7 @@ test.describe('Inspector deep interactions', () => {
 
     test('Adding an automation lane creates a removable Gain lane', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'Automation');
 
         await expect(inspector.getByText('No automation lanes yet')).toBeVisible();
         await inspector.getByRole('button', { name: /Add automation lane/i }).click();
@@ -84,6 +86,7 @@ test.describe('Inspector deep interactions', () => {
 
     test('Track notes accept and display typed text', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'Notes');
         const notes = inspector.getByRole('textbox', { name: /Notes/i });
         await notes.fill('My production notes');
         await expect(notes).toHaveValue('My production notes');

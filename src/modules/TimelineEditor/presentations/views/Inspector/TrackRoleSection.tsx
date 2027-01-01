@@ -2,6 +2,7 @@ import { type ReactElement, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import {
@@ -13,7 +14,11 @@ import {
 import { getCanonicalTrackRole, getCanonicalTrackRoleOptions, setTrackCanonicalRole } from '#/modules/Project/useCases';
 
 import { type Track } from '../../../models/TrackViewTypes';
+import { MetaText } from '../../components/Inspector/MetaText';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
+
+import { InspectorFoldRow } from './InspectorFoldRow';
+import { TrackColorSwatches } from './TrackColorSection';
 
 const SOURCE_LABELS = {
     authored: 'Production brief',
@@ -58,8 +63,19 @@ const TrackRoleControl = ({ track, project, notesByClipId }: TrackRoleControlPro
         }
     };
 
+    // The master's colour is fixed, so its row holds the role alone.
+    const hasColor = track.kind !== 'master';
+    let rowValue: string = role.role;
+    if (!authored && role.role === 'unknown') {
+        rowValue = 'Automatic';
+    }
+
     return (
-        <div>
+        <InspectorFoldRow
+            name={hasColor ? 'Role and Color' : 'Role'}
+            value={rowValue}
+            needsAttention={errorMessage !== null}
+        >
             <DawHeaderBand compact placement="inPanel" title="Track Role" />
             <SurfaceCard>
                 <DawCompactSelect
@@ -89,7 +105,13 @@ const TrackRoleControl = ({ track, project, notesByClipId }: TrackRoleControlPro
                     </p>
                 ) : null}
             </SurfaceCard>
-        </div>
+            {hasColor ? (
+                <Stack gap={1.5} className="mt-3">
+                    <MetaText>Color</MetaText>
+                    <TrackColorSwatches track={track} />
+                </Stack>
+            ) : null}
+        </InspectorFoldRow>
     );
 };
 

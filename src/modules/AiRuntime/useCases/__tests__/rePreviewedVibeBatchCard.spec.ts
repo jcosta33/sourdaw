@@ -183,8 +183,9 @@ describe('a re-previewed vibe batch card (#6551, #6629)', () => {
         const all = cardContent(card)
             .split('\n')
             .filter((line) => line.trim() !== '');
+        const afterActions = all.reduce((last, line, index) => (line.startsWith('- **') ? index + 1 : last), 0);
         return all.slice(
-            all.findIndex((line) => line.startsWith('Affected IDs: ')) + 1,
+            afterActions,
             all.findIndex((line) => line.startsWith('Approval risk: '))
         );
     }
@@ -318,7 +319,7 @@ describe('a re-previewed vibe batch card (#6551, #6629)', () => {
     it('re-previews a subset as an ordinary card with its own fresh measurement', async () => {
         const card = await proposeDrumsCard(() => drumsChoice());
         const lowGain = getAgentApprovalView({ confirmationId: card.id })?.intentGroups.find((group) =>
-            group.summary.includes('(eq-low-gain)')
+            group.summary.includes('"Low Gain"')
         );
         if (lowGain === undefined) {
             throw new TypeError('Expected the card to offer its low-gain write as an intent group');

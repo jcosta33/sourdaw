@@ -92,4 +92,15 @@ describe('linkedDeviceParameterValues', () => {
         expect(linkedDeviceParameterValues('gluten', 'threshold', -12)).toEqual({});
         expect(linkedDeviceParameterValues('crust', 'amount', 50)).toEqual({});
     });
+
+    it.each([
+        { style: 0, algorithm: 0 },
+        { style: 1, algorithm: 1 },
+        { style: 2, algorithm: 7 },
+        { style: 1.9, algorithm: 1 },
+        { style: 99, algorithm: 0 },
+        { style: -1, algorithm: 0 },
+    ])('gives Crust algorithm $algorithm from style $style', ({ style, algorithm }) => {
+        expect(linkedDeviceParameterValues('crust', 'style', style)).toEqual({ algorithm });
+    });
 });

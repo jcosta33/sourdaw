@@ -1,6 +1,8 @@
 use super::super::ledger::QueueBudgets;
 use super::units::{fader_max_gain, finite, master_gain_smoothing, seconds_to_frames};
-use crate::commands::engine_transport::{transport_maps_commands, TransportMapsPayload};
+use crate::commands::engine_transport::{
+    transport_maps_commands, TransportMapsApplied, TransportMapsPayload,
+};
 use crate::commands::graph_refusals::GraphRefusal;
 use daw_engine::scheduler::GraphCommand;
 
@@ -79,9 +81,9 @@ pub(in crate::commands::graph) fn set_transport_maps(
     sample_rate: f32,
     ops: &mut Vec<GraphCommand>,
     maps: &TransportMapsPayload,
-) -> Result<(), GraphRefusal> {
-    let (map_ops, _) =
+) -> Result<TransportMapsApplied, GraphRefusal> {
+    let (map_ops, applied) =
         transport_maps_commands(maps, sample_rate).map_err(GraphRefusal::TransportMaps)?;
     ops.extend(map_ops);
-    Ok(())
+    Ok(applied)
 }

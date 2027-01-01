@@ -1,18 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { desktopInvoke, readFileBytes } from '#/utils/desktopBridge';
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
 import { createSound, type DecodedSound, installPeaksPlatform } from '../../../__tests__/waveformPlatform';
 import { type SampleRecord } from '../../../models/LibraryTypes';
 import { ROW_PEAK_COUNT } from '../../../models/SamplePeaks';
+import { readNativeDirectory } from '../../../repositories/readNativeDirectory';
 import { defaultLibraryState, libraryStore } from '../../../stores/libraryStore';
 import { waveformStore } from '../../../stores/waveformStore';
+import { readNativeLibrarySampleFile } from '../../readNativeLibrarySampleFile';
 import { requestSampleWaveform } from '../requestSampleWaveform';
 
-vi.mock('#/utils/desktopBridge', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/utils/desktopBridge')>()),
-    desktopInvoke: vi.fn(),
-    readFileBytes: vi.fn(),
+vi.mock('../../../repositories/readNativeDirectory', () => ({
+    readNativeDirectory: vi.fn(),
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
@@ -24,6 +25,7 @@ const ROOT_PATH = '/Users/jose/Samples';
 const MEBIBYTE = 1024 * 1024;
 
 const decode = vi.fn<(bytes: ArrayBuffer) => Promise<DecodedSound>>();
+const readNativeAudioFileBytes = vi.fn<(input: { path: string }) => Promise<Uint8Array>>();
 
 function createSample(relativePath: string): SampleRecord {
     return {
@@ -40,11 +42,20 @@ function createSample(relativePath: string): SampleRecord {
     };
 }
 
-function listed(name: string, sizeBytes?: number): Record<string, unknown> {
-    return { name, is_directory: false, size_bytes: sizeBytes };
+type NativeDirectoryEntryFixture = {
+    name: string;
+    isDirectory: boolean;
+    sizeBytes?: number;
+};
+
+function listed(name: string, sizeBytes?: number): NativeDirectoryEntryFixture {
+    if (sizeBytes === undefined) {
+        return { name, isDirectory: false };
+    }
+    return { name, isDirectory: false, sizeBytes };
 }
 
-/** What `list_directory` answers for each folder; a wav may take 32 MiB and no more. */
+/** What `readNativeDirectory` answers for each folder; a wav may take 32 MiB and no more. */
 const listings = new Map([
     [ROOT_PATH, [listed('loop.wav', 2048)]],
     [
@@ -58,10 +69,9 @@ beforeEach(() => {
     installPeaksPlatform(decode);
     vi.stubGlobal('sourdaw', {});
     decode.mockResolvedValue(createSound(0.5));
-    vi.mocked(desktopInvoke).mockImplementation((_command, args) =>
-        Promise.resolve(listings.get(String(args?.path)) ?? [])
-    );
-    vi.mocked(readFileBytes).mockResolvedValue(new Uint8Array(16));
+    vi.mocked(readNativeDirectory).mockImplementation(async ({ path }) => listings.get(path) ?? []);
+    readNativeAudioFileBytes.mockResolvedValue(new Uint8Array(16));
+    injectDependencies(readNativeLibrarySampleFile, { readNativeAudioFileBytes });
     libraryStore.set({
         ...defaultLibraryState,
         roots: [
@@ -81,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    Container.clear();
     libraryStore.set(defaultLibraryState);
     vi.unstubAllGlobals();
 });
@@ -93,7 +104,7 @@ describe('requestSampleWaveform in a desktop folder', () => {
     ])('reads none of a file that $reason', async ({ relativePath }) => {
         await requestSampleWaveform(createSample(relativePath));
 
-        expect(readFileBytes).not.toHaveBeenCalled();
+        expect(readNativeAudioFileBytes).not.toHaveBeenCalled();
         expect(waveformStore.value?.bySampleId.get(relativePath)?.status).toBe('none');
     });
 
@@ -103,8 +114,8 @@ describe('requestSampleWaveform in a desktop folder', () => {
     ])('reads $relativePath once its folder lists it within the limit', async ({ relativePath, folderPath }) => {
         await requestSampleWaveform(createSample(relativePath));
 
-        expect(desktopInvoke).toHaveBeenCalledWith('list_directory', { path: folderPath });
-        expect(readFileBytes).toHaveBeenCalledWith({ path: `${ROOT_PATH}/${relativePath}` });
+        expect(readNativeDirectory).toHaveBeenCalledWith({ path: folderPath });
+        expect(readNativeAudioFileBytes).toHaveBeenCalledWith({ path: `${ROOT_PATH}/${relativePath}` });
         expect(waveformStore.value?.bySampleId.get(relativePath)).toMatchObject({
             status: 'drawn',
             peaks: Array.from({ length: ROW_PEAK_COUNT }, () => 0.5),

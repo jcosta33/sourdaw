@@ -2,6 +2,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
+import { formatContextTrackName } from './formatContextTrackName';
+
 /** The loop length change, or `null` when no track holds the clip. */
 export function describeClipLoopLength(
     action: Extract<AppAction, { type: 'setClipLoopLength' }>,
@@ -12,6 +14,7 @@ export function describeClipLoopLength(
         if (!clip) {
             continue;
         }
+        const trackName = formatContextTrackName(track.id, context) ?? track.name;
         const previous =
             clip.loopLength === undefined
                 ? `the implicit clip duration of ${String(clip.endBeat - clip.startBeat)} beats`
@@ -19,7 +22,7 @@ export function describeClipLoopLength(
         const loopState = clip.loopEnabled
             ? 'clip looping remains enabled'
             : 'clip looping remains disabled, so this stored length is dormant until looping is enabled';
-        return `Set clip "${clip.name}" (${clip.id}) on track "${track.name}" (${track.id}) loop length from ${previous} to ${String(action.payload.loopLength)} beats; ${loopState}; clip range remains beats ${String(clip.startBeat)}–${String(clip.endBeat)}`;
+        return `Set clip "${clip.name}" on track "${trackName}" loop length from ${previous} to ${String(action.payload.loopLength)} beats; ${loopState}; clip range remains beats ${String(clip.startBeat)}–${String(clip.endBeat)}`;
     }
     return null;
 }

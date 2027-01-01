@@ -1321,23 +1321,21 @@ const DEVICE_DATA_COUNTS = {
         // Both are pure planning, not project publication.
         'src/modules/Arrangement/handlers/preset/toPresetProjectDevices.ts': 1,
         'src/modules/Arrangement/handlers/preset/handleSavePreset.ts': 2,
-        // Count provenance: was 1 in `static`, measured 2 — the row moves buckets
-        // rather than just incrementing. #2347 rewrote the template validator's
-        // `parameterValues,` shorthand — which this census's `\s*:` pattern
-        // cannot see — into
-        // `parameterValues: migrateStoredDeviceParameterValues(value.type, …)`,
-        // so the file now holds one executable device-data construction
-        // alongside the pre-existing static `const devices: Device[] = [];`
-        // accumulator. A path may carry only one classification, and recording a
-        // runtime construction under `static` would understate it, so it sits
-        // here with its twin `hydrateArrangementTracks.ts`.
+        // Count provenance: was 1 in `static`, then 2, now measured 4 — two
+        // `devices: Device[]` parameter annotations in `readSidecarEntry` and
+        // `readSidecars` sit alongside the static `const devices: Device[] = [];`
+        // accumulator and `parameterValues: migrateStoredDeviceParameterValues(...)`
+        // executable device-data construction. A path may carry only one
+        // classification, and recording a runtime construction under `static`
+        // would understate it, so it sits here with its twin
+        // `hydrateArrangementTracks.ts`.
         //
         // Read direction only. This is the repository half of template load:
         // `validateStoredDevice` validates untrusted JSON off disk and returns a
         // `Device`. It reaches no store, no Automerge document, and no
         // `executeAppAction` — the migration it calls is a pure function that
         // returns its input untouched when nothing applies.
-        'src/modules/Arrangement/repositories/trackTemplate/loadTrackTemplates.ts': 2,
+        'src/modules/Arrangement/repositories/trackTemplate/loadTrackTemplates.ts': 4,
         'src/modules/Arrangement/services/createTrackFreezeSourceSignature.ts': 2,
         // The explicit parameter map and shorthand returned device chain are both
         // part of the owning store write.
@@ -1579,6 +1577,10 @@ const DEVICE_DATA_COUNTS = {
         'src/modules/Arrangement/repositories/presets/presetHelpers/synth.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/tremolo.ts': 1,
         'src/modules/Arrangement/repositories/presets/stringsPresets.ts': 6,
+        // Count provenance: measured 1 — read-only `devices: readonly Device[]`
+        // parameter annotation on `captureTemplateDeviceStates`. Pure reader
+        // delegating to registered sidecar adapters; reaches no store or CRDT write.
+        'src/modules/Arrangement/useCases/device/captureTemplateDeviceStates.ts': 1,
         // Count provenance: measured 1 — parameter type `devices:` on a catalog
         // equality predicate. No write.
         'src/modules/Arrangement/useCases/preset/matchesMaterializedPresetDevices.ts': 1,

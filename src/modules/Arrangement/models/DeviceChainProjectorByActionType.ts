@@ -356,6 +356,7 @@ export const deviceChainProjectorByActionType: {
     completeMidiLearn: null,
     removeMidiMapping: null,
     restoreMidiLearnMappings: null,
+    setSetlist: null,
     toggleScratchPad: null,
     captureScratchPad: null,
     commitScratchPad: null,

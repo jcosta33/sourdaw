@@ -26,6 +26,7 @@ import {
 } from '../errors/AppActionExecutionError';
 import { type VersionedCommandEnvelope } from '../models/VersionedCommandEnvelope';
 import { runActionHistoryStaging } from '../stores/actionReplayCapabilities';
+import { beginPendingForwardAction } from '../stores/pendingForwardActions';
 
 import { actionHistoryMetadataPort, type ActionHistoryMetadata } from './actionHistoryMetadataPort';
 import { admitAppAction } from './admitAppAction';
@@ -568,4 +569,23 @@ const executeAppActionImpl: ExecuteAppAction = inject({ logger })(
         }
 );
 
-export const executeAppAction: ExecuteAppAction = withHistoryReplayNavigation(executeAppActionImpl);
+const executeTrackedAppAction = withHistoryReplayNavigation(executeAppActionImpl);
+
+export function executeAppAction(action: AppAction, options?: ExecuteAppActionOptions): Promise<void> {
+    if (options?.replaysRecordedAction === true || action.type === 'undo' || action.type === 'redo') {
+        return executeTrackedAppAction(action, options);
+    }
+    const releaseForwardCommit = beginPendingForwardAction();
+    const onCommitted = options?.onCommitted;
+    const trackedOptions: ExecuteAppActionOptions = {
+        ...options,
+        onCommitted: () => {
+            try {
+                onCommitted?.();
+            } finally {
+                releaseForwardCommit();
+            }
+        },
+    };
+    return executeTrackedAppAction(action, trackedOptions).finally(releaseForwardCommit);
+}

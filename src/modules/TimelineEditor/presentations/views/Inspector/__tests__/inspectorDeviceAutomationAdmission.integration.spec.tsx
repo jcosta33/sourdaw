@@ -1,5 +1,5 @@
 import * as Automerge from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -40,6 +40,8 @@ import {
 import { AutomationBottomPanel } from '../../AutomationBottomPanel';
 import { TrackAutomationSection as AutomationTrackSection } from '../../AutomationView/TrackAutomationSection';
 import { TrackAutomationSection } from '../TrackAutomationSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

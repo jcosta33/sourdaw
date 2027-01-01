@@ -10,8 +10,10 @@ import {
     rowsEqual,
     toBacteriaModAssignmentsState,
 } from '../../models/BacteriaModAssignmentsState';
+import { isSupportedBacteriaDeviceState } from '../../models/SupportedBacteriaDeviceState';
 import { getBacteriaState, setBacteriaParam } from '../../stores/bacteriaStore';
 import { BACTERIA_PRESETS } from '../bacteriaPresets';
+import { findProjectDeviceState } from '../findProjectDeviceState';
 
 import { bacteriaFactoryParameters } from './bacteriaFactoryParameters';
 import { readBacteriaFactoryPatchTarget } from './readBacteriaFactoryPatchTarget';
@@ -30,6 +32,9 @@ function prepareFactoryPreset(deviceId: string, preset: (typeof BACTERIA_PRESETS
         return null;
     }
     const chunk = target.state.deviceState;
+    if (!isSupportedBacteriaDeviceState(chunk)) {
+        return null;
+    }
     const session = getBacteriaState(deviceId).patch;
     const { before, after } = bacteriaFactoryParameters.captureValues(
         target.state.parameterValues,
@@ -67,6 +72,10 @@ function sameProjectPatch(before: BacteriaFactoryPatchSnapshot, after: BacteriaF
 export async function selectBacteriaFactoryPreset(deviceId: string, presetId: string): Promise<void> {
     const preset = BACTERIA_PRESETS.find(({ id }) => id === presetId);
     if (!preset) {
+        return;
+    }
+    if (!isSupportedBacteriaDeviceState(findProjectDeviceState(deviceId))) {
+        notifyUser('This Bacteria device state version is unsupported. The preset was not loaded.', 'warning');
         return;
     }
     const selection = prepareFactoryPreset(deviceId, preset);

@@ -1,5 +1,6 @@
 import { resolveToken } from '#/utils/UI/resolveToken';
 
+import { beatToPianoRollX } from '../../helpers/audibleNoteWindow';
 import { BEATS_PER_BAR, resolveTimeLineWidth } from '../pianoRoll/gridRenderer';
 
 /** What a lane paints into: its canvas, the box that sets its height and the viewport it shows. */
@@ -57,6 +58,7 @@ type LaneGroundInput = LaneCanvas & {
     beatWidth: number;
     /** Lane-local y of the reference line. */
     midY: number;
+    originBeat?: number;
 };
 
 /** The ground of every lane: its colour, the bar and beat lines of the grid and one reference line. */
@@ -68,6 +70,7 @@ export const drawLaneGround = ({
     scrollPx,
     beatWidth,
     midY,
+    originBeat = 0,
 }: LaneGroundInput): void => {
     const barLine = resolveToken('--color-piano-roll-line-bar', 'rgba(255, 240, 218, 0.24)');
     const beatLine = resolveToken('--color-piano-roll-line-beat', 'rgba(255, 240, 218, 0.09)');
@@ -76,10 +79,12 @@ export const drawLaneGround = ({
     ctx.fillStyle = resolveToken('--color-piano-roll-lane', '#0a0908');
     ctx.fillRect(scrollPx, 0, viewportWidth, height);
 
-    const lastBeat = Math.ceil((scrollPx + viewportWidth) / beatWidth);
-    for (let beat = Math.floor(scrollPx / beatWidth); beat <= lastBeat; beat++) {
-        ctx.fillStyle = beat % BEATS_PER_BAR === 0 ? barLine : beatLine;
-        ctx.fillRect(Math.round(beat * beatWidth), 0, lineWidth, height);
+    const firstBeat = Math.floor(scrollPx / beatWidth + originBeat);
+    const lastBeat = Math.ceil((scrollPx + viewportWidth) / beatWidth + originBeat);
+    for (let beat = firstBeat; beat <= lastBeat; beat++) {
+        const isBar = ((beat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR === 0;
+        ctx.fillStyle = isBar ? barLine : beatLine;
+        ctx.fillRect(Math.round(beatToPianoRollX(beat, beatWidth, originBeat)), 0, lineWidth, height);
     }
 
     ctx.fillStyle = beatLine;

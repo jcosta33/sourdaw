@@ -3,12 +3,14 @@ import { batchStoreUpdates } from '#/infra/store/createStore';
 import { migrateTrimmedClipPassTakes } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
+    ensureAudioEngineInitialized,
     getAudioContext,
     prepareCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory, executeAppAction, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
 import {
     captureDurableDocumentWitness,
+    captureProjectRootIdentity,
     compactProject,
     DOC_PREFIX_ROOT,
     getCrdtDoc,
@@ -17,6 +19,7 @@ import {
     startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
 import { migrateAbsoluteMidiNotes, readLegacyChordTrackMigration } from '#/modules/MIDI/useCases';
+import { ensureTrackStrips, isTransportIdle } from '#/modules/Transport/useCases';
 import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
@@ -25,7 +28,7 @@ import {
     type ProjectDirectoryBinding,
 } from '../../repositories/project/projectDirectoryBinding';
 import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
-import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
+import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
@@ -69,14 +72,67 @@ type LoadProjectInput = {
 type PreparedBuffers =
     PreparedDirectoryAudio | NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>;
 
+async function restoreIncomingAudioGraph(
+    directory: PreparedProjectDirectoryRead | undefined,
+    explicit: boolean,
+    incomingRootIdentity: string,
+    isTransactionCurrent: () => boolean
+): Promise<void> {
+    if (!directory || !explicit || directory.audioArrivesFromSession) {
+        return;
+    }
+    const stillOwnsProject = () => isTransactionCurrent() && captureProjectRootIdentity() === incomingRootIdentity;
+
+    try {
+        await ensureAudioEngineInitialized();
+        if (!stillOwnsProject() || !isTransportIdle()) {
+            return;
+        }
+        const result = ensureTrackStrips();
+        if (result.status === 'failed') {
+            logger.warn('[loadProject] Incoming audio graph restoration failed:', result.reason);
+        }
+    } catch (error) {
+        if (stillOwnsProject()) {
+            logger.warn('[loadProject] Incoming audio graph restoration failed:', error);
+        }
+    }
+}
+
+function resolveFailedProjectId(directory: PreparedProjectDirectoryRead | undefined): string | undefined {
+    if (directory?.projectId) {
+        return directory.projectId;
+    }
+    const project = projectStore.value;
+    if (project?.initialized) {
+        return project.projectId;
+    }
+    return undefined;
+}
+
+function buildPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined): ProjectLoadFailureState {
+    const projectId = resolveFailedProjectId(directory);
+    let projectName = 'Untitled Project';
+    if (directory?.projectName) {
+        projectName = directory.projectName;
+    } else if (projectStore.value?.name) {
+        projectName = projectStore.value.name;
+    }
+    const failure: ProjectLoadFailureState = {
+        message: 'Your previous session was closed to open this project, and the project failed to open.',
+        projectName,
+    };
+    if (projectId) {
+        failure.projectId = projectId;
+    }
+    return failure;
+}
+
 function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
     if (!directory && !loadingSet && !projectStore.value?.loading) {
         return;
     }
-    reportProjectLoadFailure({
-        message: 'Your previous session was closed to open this project, and the project failed to open.',
-        projectName: directory?.projectName ?? projectStore.value?.name ?? 'Untitled Project',
-    });
+    reportProjectLoadFailure(buildPostSwitchFailure(directory));
 }
 
 async function resolveBootDirectory(
@@ -109,8 +165,8 @@ async function hydrateLoadedProject({
     onLoadingSet,
 }: HydrateLoadedProjectInput): Promise<boolean> {
     try {
-        // A shared project's cache was cleared before its audio was read from storage.
-        if (directory && !directory.audioArrivesFromSession) {
+        // A shared project or backup copy clears its cache before reading stored audio.
+        if (directory && !directory.audioArrivesFromSession && !directory.audioFromBrowserStorage) {
             await clearRuntimeCachedAudioBuffers({
                 retainedIds: new Set([
                     ...Object.keys(directory.decodedAudioBuffers),
@@ -176,7 +232,7 @@ async function prepareStoredProjectAudio(
     bufferIds: string[],
     shouldContinue: () => boolean
 ) {
-    if (directory?.audioArrivesFromSession) {
+    if (directory?.audioArrivesFromSession || directory?.audioFromBrowserStorage) {
         await clearRuntimeCachedAudioBuffers({ retainedIds: bufferIds });
     }
     return prepareCachedAudioBuffersFromIdb({ audioContext: getAudioContext(), bufferIds, shouldContinue });
@@ -313,6 +369,7 @@ export async function loadProject({
         return false;
     }
 
+    const incomingRootIdentity = captureProjectRootIdentity();
     const preparedDirectoryAudio: PreparedDirectoryAudio | null = sourceOutcome.preparedDirectoryAudio;
     const replacedDirectory: ReplacedProject | null = sourceOutcome.replacedDirectory;
     let directoryResetFinalized = false;
@@ -440,6 +497,8 @@ export async function loadProject({
             // instead of asking for the folder again.
             rememberProjectDirectoryRoot(bootBinding.projectId, bootBinding.root);
         }
+
+        void restoreIncomingAudioGraph(directory, explicit, incomingRootIdentity, isTransactionCurrent);
 
         return true;
     } catch (error) {

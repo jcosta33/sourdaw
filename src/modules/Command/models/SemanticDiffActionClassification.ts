@@ -341,6 +341,7 @@ export const semanticDiffClassificationByActionType: {
     completeMidiLearn: NONE,
     removeMidiMapping: NONE,
     restoreMidiLearnMappings: NONE,
+    setSetlist: NONE,
     toggleScratchPad: NONE,
     captureScratchPad: NONE,
     commitScratchPad: { overwrite: true },

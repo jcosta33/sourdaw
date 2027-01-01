@@ -1,8 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { createRef } from 'react';
+
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
-import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
+import { dbToGain, FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
 
+import { type DrivenValueHandle } from '../drivenValueHandle';
 import { Fader } from '../Fader';
 
 describe('Fader', () => {
@@ -372,31 +375,41 @@ describe('Fader', () => {
 
         it('should raise the value by one step on ArrowUp', () => {
             const onChange = renderFader(-10);
-            fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowUp' });
+            const slider = screen.getByRole('slider');
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
             expect(onChange).toHaveBeenCalledWith(-9.5, false);
         });
 
         it('should raise the value by one step on ArrowRight', () => {
             const onChange = renderFader(-10);
-            fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
+            const slider = screen.getByRole('slider');
+            fireEvent.keyDown(slider, { key: 'ArrowRight' });
+            fireEvent.keyUp(slider, { key: 'ArrowRight' });
             expect(onChange).toHaveBeenCalledWith(-9.5, false);
         });
 
         it('should lower the value by one step on ArrowDown', () => {
             const onChange = renderFader(-10);
-            fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowDown' });
+            const slider = screen.getByRole('slider');
+            fireEvent.keyDown(slider, { key: 'ArrowDown' });
+            fireEvent.keyUp(slider, { key: 'ArrowDown' });
             expect(onChange).toHaveBeenCalledWith(-10.5, false);
         });
 
         it('should lower the value by one step on ArrowLeft', () => {
             const onChange = renderFader(-10);
-            fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowLeft' });
+            const slider = screen.getByRole('slider');
+            fireEvent.keyDown(slider, { key: 'ArrowLeft' });
+            fireEvent.keyUp(slider, { key: 'ArrowLeft' });
             expect(onChange).toHaveBeenCalledWith(-10.5, false);
         });
 
         it('should use the fine step while shift is held', () => {
             const onChange = renderFader(-10);
-            fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowUp', shiftKey: true });
+            const slider = screen.getByRole('slider');
+            fireEvent.keyDown(slider, { key: 'ArrowUp', shiftKey: true });
+            fireEvent.keyUp(slider, { key: 'ArrowUp', shiftKey: true });
             expect(onChange).toHaveBeenCalledWith(-9.9, false);
         });
 
@@ -404,18 +417,26 @@ describe('Fader', () => {
             const onChange = renderFader(-10);
             const slider = screen.getByRole('slider');
             fireEvent.keyDown(slider, { key: 'Home' });
+            fireEvent.keyUp(slider, { key: 'Home' });
             expect(onChange).toHaveBeenCalledWith(-70, false);
             fireEvent.keyDown(slider, { key: 'End' });
+            fireEvent.keyUp(slider, { key: 'End' });
             expect(onChange).toHaveBeenCalledWith(6, false);
         });
 
         it('should move a coarse step on PageUp and PageDown', () => {
-            const onChange = renderFader(-10);
-            const slider = screen.getByRole('slider');
-            fireEvent.keyDown(slider, { key: 'PageUp' });
-            expect(onChange).toHaveBeenCalledWith(-5, false);
-            fireEvent.keyDown(slider, { key: 'PageDown' });
-            expect(onChange).toHaveBeenCalledWith(-15, false);
+            const onUp = renderFader(-10);
+            const sliderUp = screen.getByRole('slider');
+            fireEvent.keyDown(sliderUp, { key: 'PageUp' });
+            fireEvent.keyUp(sliderUp, { key: 'PageUp' });
+            expect(onUp).toHaveBeenCalledWith(-5, false);
+
+            cleanup();
+            const onDown = renderFader(-10);
+            const sliderDown = screen.getByRole('slider');
+            fireEvent.keyDown(sliderDown, { key: 'PageDown' });
+            fireEvent.keyUp(sliderDown, { key: 'PageDown' });
+            expect(onDown).toHaveBeenCalledWith(-15, false);
         });
 
         it('should quantise a keyboard step onto the step grid without float residue', () => {
@@ -423,13 +444,17 @@ describe('Fader', () => {
             // `Math.round(5.1 / 0.1) * 0.1` is 5.1000000000000005 — invisible in the
             // readout, permanent in the project. The emitted value must be exactly 5.1.
             render(<Fader value={5} onChange={onChange} min={0} max={10} step={0.1} />);
-            fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowUp' });
+            const slider = screen.getByRole('slider');
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
             expect(onChange).toHaveBeenCalledWith(5.1, false);
         });
 
         it('should not emit a change when already at the bound', () => {
             const onChange = renderFader(6);
-            fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowUp' });
+            const slider = screen.getByRole('slider');
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
             expect(onChange).not.toHaveBeenCalled();
         });
 
@@ -437,6 +462,470 @@ describe('Fader', () => {
             const onChange = renderFader(-10);
             fireEvent.keyDown(screen.getByRole('slider'), { key: 'a' });
             expect(onChange).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('motorized driven automation', () => {
+        it('moves the cap rail via translate3d, marks the set value, and keeps aria on the set value', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const { container } = render(
+                <Fader value={20} onChange={vi.fn()} min={0} max={100} height={100} drivenValueRef={drivenRef} />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            drivenRef.current?.show(80);
+
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(baseMark).toBeVisible();
+            expect(baseMark.style.bottom).toBe('20%');
+            expect(slider).toHaveAttribute('aria-valuenow', '20');
+
+            drivenRef.current?.show(null);
+
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+        });
+
+        it('starts cap drags from the live driven value, follows the hand, and springs back on release', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader
+                    value={20}
+                    onChange={onChange}
+                    min={0}
+                    max={100}
+                    step={1}
+                    height={100}
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(80);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+
+            // Grabbing the cap keeps it at the driven value before any drag movement.
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+
+            // Moving 10px up on a 100px track adds 10 from the live driven value 80 -> 90.
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 40 });
+            expect(onChange).toHaveBeenCalledWith(90, true);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+            expect(onChange).toHaveBeenLastCalledWith(90, false);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(baseMark).toBeVisible();
+        });
+
+        it('ignores sub-step pointer jitter on a driven cap without dropping the transform or emitting', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader
+                    value={0.2}
+                    onChange={onChange}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    height={100}
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(0.7);
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 49.8 });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -50%, 0)');
+            expect(baseMark).toBeVisible();
+
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -50%, 0)');
+            expect(baseMark).toBeVisible();
+        });
+
+        it('ignores sub-step jitter on an off-grid driven gain without snapping or emitting', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader
+                    value={1}
+                    onChange={onChange}
+                    min={0}
+                    max={FADER_MAX_GAIN}
+                    valueScale="gain"
+                    step={0.01}
+                    height={100}
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(dbToGain(-3));
+            const initialTransform = capRail.style.getPropertyValue('--fader-driven-transform');
+
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 49.9 });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe(initialTransform);
+            expect(baseMark).toBeVisible();
+
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe(initialTransform);
+            expect(baseMark).toBeVisible();
+        });
+
+        it('keeps the driven override cleared across pointer takeover mid-key-hold until pointerUp', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader
+                    value={20}
+                    onChange={onChange}
+                    min={0}
+                    max={100}
+                    step={1}
+                    height={100}
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(80);
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            expect(onChange).toHaveBeenCalledWith(21, true);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            expect(onChange).toHaveBeenLastCalledWith(21, false);
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(baseMark).toBeVisible();
+        });
+
+        it('keeps the cap at the driven value and emits nothing on a bare cap click', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader value={20} onChange={onChange} min={0} max={100} height={100} drivenValueRef={drivenRef} />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(80);
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(baseMark).toBeVisible();
+        });
+
+        it('continues moving the cap rail under prefers-reduced-motion: reduce', () => {
+            const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+                matches: query === '(prefers-reduced-motion: reduce)',
+                media: query,
+                onchange: null,
+                addListener: vi.fn(),
+                removeListener: vi.fn(),
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+                dispatchEvent: vi.fn(),
+            }));
+            try {
+                const drivenRef = createRef<DrivenValueHandle>();
+                const { container } = render(
+                    <Fader value={20} onChange={vi.fn()} min={0} max={100} height={100} drivenValueRef={drivenRef} />
+                );
+                const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+
+                drivenRef.current?.show(80);
+
+                expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+                expect(capRail.className).not.toContain('motion-reduce');
+                expect(capRail.className).not.toContain('transition');
+            } finally {
+                matchMediaSpy.mockRestore();
+            }
+        });
+    });
+
+    describe('keyboard gesture lifecycle', () => {
+        it('emits one transient and one commit for a single tap', () => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={0.5} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            expect(onChange.mock.calls).toEqual([[0.5, true]]);
+
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+            expect(onChange.mock.calls).toEqual([
+                [0.5, true],
+                [0.5, false],
+            ]);
+        });
+
+        it('commits two separate taps as two separate settles', () => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={0.5} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+
+            expect(onChange.mock.calls).toEqual([
+                [0.5, true],
+                [0.5, false],
+                [1, true],
+                [1, false],
+            ]);
+        });
+
+        it('coalesces an initial press and 10 repeats into 11 transients and 1 commit on release', () => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={0.5} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowDown' });
+            for (let i = 0; i < 10; i++) {
+                fireEvent.keyDown(slider, { key: 'ArrowDown', repeat: true });
+            }
+
+            expect(onChange.mock.calls.filter(([, isTransient]) => isTransient === true)).toHaveLength(11);
+            expect(onChange.mock.calls.filter(([, isTransient]) => isTransient === false)).toHaveLength(0);
+
+            fireEvent.keyUp(slider, { key: 'ArrowDown' });
+
+            expect(onChange.mock.calls.filter(([, isTransient]) => isTransient === true)).toHaveLength(11);
+            expect(onChange.mock.calls.filter(([, isTransient]) => isTransient === false)).toEqual([[-5.5, false]]);
+        });
+
+        it('keeps one gesture open across overlapping direction keys until all held keys release', () => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={0.5} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyDown(slider, { key: 'ArrowDown' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+
+            expect(onChange.mock.calls.filter(([, isTransient]) => isTransient === false)).toHaveLength(0);
+
+            fireEvent.keyUp(slider, { key: 'ArrowDown' });
+
+            expect(onChange.mock.calls).toEqual([
+                [0.5, true],
+                [0, true],
+                [0, false],
+            ]);
+        });
+
+        it('does not finalize when Shift is pressed or released mid-hold', () => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={0.5} fineStep={0.1} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyDown(slider, { key: 'Shift' });
+            fireEvent.keyDown(slider, { key: 'ArrowUp', shiftKey: true, repeat: true });
+            fireEvent.keyUp(slider, { key: 'Shift' });
+            fireEvent.keyDown(slider, { key: 'ArrowUp', repeat: true });
+
+            expect(onChange.mock.calls.filter(([, isTransient]) => isTransient === false)).toHaveLength(0);
+
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+
+            expect(onChange.mock.calls).toEqual([
+                [0.5, true],
+                [0.6, true],
+                [1, true],
+                [1, false],
+            ]);
+        });
+
+        it.each([
+            ['blur', (slider: HTMLElement) => fireEvent.blur(slider)],
+            ['window blur', () => fireEvent(window, new Event('blur'))],
+            [
+                'visibilitychange hidden',
+                () => {
+                    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+                    fireEvent(document, new Event('visibilitychange'));
+                    visibility.mockRestore();
+                },
+            ],
+        ])('finalizes a held keyboard gesture once on %s', (_source, interrupt) => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={0.5} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyDown(slider, { key: 'ArrowUp', repeat: true });
+            interrupt(slider);
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+
+            expect(onChange.mock.calls).toEqual([
+                [0.5, true],
+                [1, true],
+                [1, false],
+            ]);
+        });
+
+        it('finalizes a held keyboard gesture once on unmount', () => {
+            const onChange = vi.fn();
+            const { unmount } = render(<Fader value={0} onChange={onChange} min={-70} max={6} step={0.5} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyDown(slider, { key: 'ArrowUp', repeat: true });
+            unmount();
+
+            expect(onChange.mock.calls).toEqual([
+                [0.5, true],
+                [1, true],
+                [1, false],
+            ]);
+        });
+
+        it.each([
+            ['Cmd+Z', { key: 'z', metaKey: true }],
+            ['Tab', { key: 'Tab' }],
+            ['Escape', { key: 'Escape' }],
+        ])('finalizes synchronously on %s and ignores any stray repeat afterwards', (_label, keyInit) => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={0.5} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyDown(slider, { key: 'ArrowUp', repeat: true });
+            fireEvent.keyDown(slider, keyInit);
+
+            expect(onChange.mock.calls).toEqual([
+                [0.5, true],
+                [1, true],
+                [1, false],
+            ]);
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp', repeat: true });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+
+            expect(onChange).toHaveBeenCalledTimes(3);
+        });
+
+        it('finalizes an un-released same key when a second non-repeat press arrives', () => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={0.5} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyDown(slider, { key: 'ArrowUp', repeat: false });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+
+            expect(onChange.mock.calls).toEqual([
+                [0.5, true],
+                [0.5, false],
+                [1, true],
+                [1, false],
+            ]);
+        });
+
+        it('re-seeds from the prop when an idle render follows a clamped edit', () => {
+            const onChange = vi.fn();
+            const { rerender } = render(<Fader value={-6} onChange={onChange} min={-60} max={0} step={0.5} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+            expect(onChange).toHaveBeenNthCalledWith(1, -5.5, true);
+            expect(onChange).toHaveBeenNthCalledWith(2, -5.5, false);
+
+            rerender(<Fader value={-6} onChange={onChange} min={-60} max={0} step={0.5} unit="dB" />);
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
+            expect(onChange).toHaveBeenNthCalledWith(3, -5.5, true);
+            expect(onChange).toHaveBeenNthCalledWith(4, -5.5, false);
+        });
+
+        it('starts a pointer drag from the settled keyboard value when started before a re-render', () => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} min={-70} max={6} step={1} height={76} />);
+            const slider = screen.getByRole('slider');
+            const cap = slider.querySelector('[data-role="fader-cap"]') as HTMLElement;
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 45 });
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+
+            expect(onChange.mock.calls).toEqual([
+                [1, true],
+                [1, false],
+                [6, true],
+                [6, false],
+            ]);
+        });
+
+        it.each([
+            ['double-click', (slider: HTMLElement) => fireEvent.doubleClick(slider)],
+            [
+                'alt-click',
+                (slider: HTMLElement) =>
+                    fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientY: 50, altKey: true }),
+            ],
+        ])('resets currentValueRef on %s immediately after a keyboard step before re-render', (_label, reset) => {
+            const onChange = vi.fn();
+            render(<Fader value={0} onChange={onChange} defaultValue={0} min={-70} max={6} step={1} />);
+            const slider = screen.getByRole('slider');
+
+            fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            reset(slider);
+            fireEvent.keyDown(slider, { key: 'ArrowDown' });
+            fireEvent.keyUp(slider, { key: 'ArrowDown' });
+
+            expect(onChange.mock.calls).toEqual([
+                [1, true],
+                [1, false],
+                [0, false],
+                [-1, true],
+                [-1, false],
+            ]);
         });
     });
 

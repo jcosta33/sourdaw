@@ -21,11 +21,11 @@ import { captureClipSplitSource } from '../../useCases/clipEditing/captureClipSp
 import { prepareClipSplit } from '../../useCases/clipEditing/prepareClipSplit';
 import { preparedClipSplits } from '../../useCases/clipEditing/preparedClipSplit';
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
+import { resolveSplitPosition } from '../../useCases/clipEditing/resolveSplitPosition';
 import { splitClip } from '../../useCases/clipEditing/splitClip';
 import { projectTakeLaneSnapshots } from '../../useCases/comping/projectTakeLaneSnapshots';
 import { reKeyedTakeLaneOwnersMatchStore } from '../../useCases/comping/reKeyedTakeLaneOwnersMatchStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { resolveZeroCrossingPosition } from '../../useCases/timelineInteractions/snapToZeroCrossing';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isSplitClipSessionEntry } from './validateClipEditSessionEntries';
@@ -77,7 +77,7 @@ function prepareAction(action: SplitClipAction, context?: HandlerMaterialization
         if (!admission || !clip) {
             return null;
         }
-        const position = resolveZeroCrossingPosition(clip, action.payload.beat, admission.timeline);
+        const position = resolveSplitPosition(clip, action.payload.beat, admission.timeline);
         // A preceding tempo write changes source placement, not the admitted split geometry.
         admittedSplitPosition = valuesEqual(admission.clock, prefix.clock) ? position : { beat: position.beat };
     }

@@ -2,13 +2,20 @@ use super::super::*;
 use super::support::calls::*;
 use super::support::params::*;
 use super::support::runtime::*;
-use crate::host::native_bridge::SharedHostedPlugin;
+use crate::host::native_bridge::{HostedPluginSlot, SharedHostedPlugin};
+use crate::host::plugin_host_requests::registered_ui_thread_guard;
+use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+use crate::host::ui_thread::{call_on_ui_thread, UiThread};
 use crate::state::AppState;
 use crate::state::EnginePluginInstanceData;
 use crate::state::PluginInstanceData;
 use daw_core::PluginInstanceId;
-use daw_plugin_host::ClapWrapper;
+use daw_engine::plugin_slot::NativePlugin;
+use daw_engine::timeline::DeviceKind;
+use daw_plugin_host::{AudioPlugin, ClapWrapper};
+use sourdaw_harness_fx::{GAIN_DEFAULT, GAIN_PARAM_ID};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -714,4 +721,277 @@ fn get_plugin_parameters_does_not_revert_a_write_accepted_during_the_poll() {
         vec![0.75],
         "the cache must keep the newer write, not the older poll"
     );
+}
+
+fn built_harness_cdylib() -> PathBuf {
+    let file_name = if cfg!(target_os = "macos") {
+        "libsourdaw_harness_fx.dylib"
+    } else if cfg!(target_os = "windows") {
+        "sourdaw_harness_fx.dll"
+    } else {
+        "libsourdaw_harness_fx.so"
+    };
+    let test_binary = std::env::current_exe().expect("the test binary path resolves");
+    let deps_dir = test_binary
+        .parent()
+        .expect("the test binary lives in a deps directory");
+    let in_deps = deps_dir.join(file_name);
+    if in_deps.exists() {
+        return in_deps;
+    }
+    deps_dir
+        .parent()
+        .expect("the deps directory lives in a profile directory")
+        .join(file_name)
+}
+
+struct InstalledClap {
+    root: PathBuf,
+    path: PathBuf,
+}
+
+impl InstalledClap {
+    fn create() -> Self {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock is after the epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "sourdaw-parameter-locking-clap-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("the fixture directory is created");
+        let installed = Self {
+            path: root.join("HarnessFx.clap"),
+            root,
+        };
+        std::fs::copy(built_harness_cdylib(), &installed.path)
+            .expect("the built CLAP harness is installed");
+        installed
+    }
+}
+
+impl Drop for InstalledClap {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.root).expect("the fixture directory is removed");
+    }
+}
+
+struct LiveClap {
+    state: Arc<AppState>,
+    ui: Arc<DedicatedUiWindowHost>,
+    _installed: InstalledClap,
+}
+
+impl LiveClap {
+    fn create(ui: Arc<DedicatedUiWindowHost>) -> Self {
+        let installed = InstalledClap::create();
+        let path = installed.path.clone();
+        let (runtime, parameters) = call_on_ui_thread(ui.as_ref(), move || {
+            let wrapper = ClapWrapper::new(
+                path.to_str().expect("the test path is UTF-8"),
+                sourdaw_harness_fx::CLAP_PLUGIN_ID,
+                48_000.0,
+            )
+            .expect("the real CLAP harness loads");
+            let parameters = wrapper.get_parameters();
+            (
+                Arc::new(SharedHostedPlugin::new(wrapper.into())),
+                parameters,
+            )
+        })
+        .expect("construction runs on the registered UI thread");
+        let state = Arc::new(AppState::default());
+        state.engine_plugins.lock().expect("plugins").insert(
+            "inst-1".to_string(),
+            EnginePluginInstanceData {
+                engine_plugin_id: 11,
+                runtime,
+                name: "Sourdaw Harness Fx".to_string(),
+                parameters,
+                has_gui: false,
+                chain_kind: DeviceKind::Effect,
+                parameter_events: None,
+                load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+            },
+        );
+        Self {
+            state,
+            ui,
+            _installed: installed,
+        }
+    }
+
+    fn runtime(&self) -> Arc<SharedHostedPlugin> {
+        Arc::clone(&self.state.engine_plugins.lock().expect("plugins")["inst-1"].runtime)
+    }
+
+    fn vendor_gain(&self) -> Option<f64> {
+        clap_vendor_gain(&self.runtime(), self.ui.as_ref())
+    }
+}
+
+impl Drop for LiveClap {
+    fn drop(&mut self) {
+        let instances = std::mem::take(&mut *self.state.engine_plugins.lock().expect("plugins"));
+        for instance in instances.values() {
+            instance.runtime.leave_processing_after_last_block();
+        }
+        call_on_ui_thread(self.ui.as_ref(), move || drop(instances))
+            .expect("the real CLAP instance is destroyed on its UI thread");
+    }
+}
+
+fn clap_vendor_gain(runtime: &SharedHostedPlugin, ui: &DedicatedUiWindowHost) -> Option<f64> {
+    let visit = runtime
+        .control_visit()
+        .expect("the vendor read acquires the control gate");
+    visit
+        .on_ui_thread(ui, Duration::from_secs(2), |plugin| {
+            plugin
+                .get_parameters()
+                .into_iter()
+                .find(|parameter| parameter.id == GAIN_PARAM_ID)
+                .map(|parameter| parameter.value)
+        })
+        .expect("the vendor answers on its registered UI thread")
+}
+
+fn gain_value(parameters: &[PluginParameter]) -> Option<f64> {
+    parameters
+        .iter()
+        .find(|parameter| parameter.id == GAIN_PARAM_ID)
+        .map(|parameter| parameter.value)
+}
+
+#[test]
+fn get_plugin_parameters_does_not_revert_a_write_that_drains_before_cache_publication() {
+    let ui = Arc::new(DedicatedUiWindowHost::start());
+    let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+    let live = LiveClap::create(Arc::clone(&ui));
+    let runtime = live.runtime();
+    let mut slot = HostedPluginSlot::new(Arc::clone(&runtime));
+    let instance_id = PluginInstanceId("inst-1".to_string());
+
+    let initial_cache = {
+        let engine_plugins = live
+            .state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock");
+        gain_value(&engine_plugins["inst-1"].parameters)
+    };
+    assert_eq!(initial_cache, Some(GAIN_DEFAULT));
+    assert_eq!(live.vendor_gain(), Some(GAIN_DEFAULT));
+
+    let hook_state = Arc::clone(&live.state);
+    let hook_runtime = Arc::clone(&runtime);
+    let hook_ui = Arc::clone(&ui);
+    let hook_id = instance_id.clone();
+    let _hook = AfterPollHookGuard::install(move || {
+        let state_for_write = Arc::clone(&hook_state);
+        let write_result = std::thread::scope(|scope| {
+            scope
+                .spawn(move || {
+                    crate::block_on_test(set_plugin_parameter(
+                        hook_id,
+                        GAIN_PARAM_ID,
+                        0.75,
+                        &state_for_write,
+                    ))
+                })
+                .join()
+                .expect("parameter write thread should not panic")
+        });
+        assert_eq!(write_result, Ok(()));
+        assert!(hook_runtime.has_pending_parameter_writes());
+        let cached_after_write = {
+            let engine_plugins = hook_state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock");
+            gain_value(&engine_plugins["inst-1"].parameters)
+        };
+        assert_eq!(cached_after_write, Some(0.75));
+
+        let mut left = [0.0; 64];
+        let mut right = [0.0; 64];
+        slot.process_audio(&mut left, &mut right, 64);
+        assert!(
+            !hook_runtime.has_pending_parameter_writes(),
+            "the audio thread must drain the queued write before cache publication"
+        );
+        assert_eq!(
+            clap_vendor_gain(&hook_runtime, hook_ui.as_ref()),
+            Some(0.75),
+            "the CLAP plugin itself must have applied the drained write"
+        );
+    });
+
+    let polled = crate::block_on_test(get_plugin_parameters(instance_id.clone(), &live.state))
+        .expect("parameters should resolve");
+
+    assert_eq!(
+        gain_value(&polled),
+        Some(0.75),
+        "get_plugin_parameters must return the newer accepted write, not the stale poll"
+    );
+    let cached_after_poll = {
+        let engine_plugins = live
+            .state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock");
+        gain_value(&engine_plugins["inst-1"].parameters)
+    };
+    assert_eq!(
+        cached_after_poll,
+        Some(0.75),
+        "instance.parameters must keep the newer accepted write"
+    );
+    assert_eq!(live.vendor_gain(), Some(0.75));
+    assert!(!runtime.has_pending_parameter_writes());
+
+    let subsequent = crate::block_on_test(get_plugin_parameters(instance_id, &live.state))
+        .expect("subsequent parameters poll should succeed");
+    assert_eq!(gain_value(&subsequent), Some(0.75));
+}
+
+#[test]
+fn get_plugin_parameters_still_observes_plugin_changes_after_a_drained_write() {
+    let state = AppState::default();
+    insert_engine_owned_fixture(&state, "instance-post-drain-poll", Vec::new());
+    let runtime = engine_fixture_runtime(&state, "instance-post-drain-poll");
+    let mut slot = HostedPluginSlot::new(Arc::clone(&runtime));
+    let instance_id = PluginInstanceId("instance-post-drain-poll".to_string());
+
+    crate::block_on_test(set_plugin_parameter(instance_id.clone(), 7, 0.75, &state))
+        .expect("the host accepts the parameter write");
+    assert!(runtime.has_pending_parameter_writes());
+
+    let mut left = [0.0; 64];
+    let mut right = [0.0; 64];
+    slot.process_audio(&mut left, &mut right, 64);
+    assert!(!runtime.has_pending_parameter_writes());
+
+    runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            plugin
+                .set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.35)])
+                .map_err(|error| error.to_string())
+        })
+        .expect("fixture control access should succeed");
+
+    let polled = crate::block_on_test(get_plugin_parameters(instance_id, &state))
+        .expect("parameters should resolve");
+    assert_eq!(
+        parameter_values(&polled),
+        vec![0.35],
+        "a poll after a drained write must still observe later plugin-side changes"
+    );
+    let cached = {
+        let engine_plugins = state.engine_plugins.lock().expect("engine_plugins lock");
+        parameter_values(&engine_plugins["instance-post-drain-poll"].parameters)
+    };
+    assert_eq!(cached, vec![0.35]);
 }

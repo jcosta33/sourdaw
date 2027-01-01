@@ -8,6 +8,12 @@ import { DawUtilitySection } from '#/components/daw/DawUtilitySection';
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
+import {
+    defaultTransportState,
+    readRecordingEngaged,
+    recordingStartStore,
+    transportStore,
+} from '#/modules/Transport/stores';
 
 import { type InferenceThroughput } from '../../models/CapabilityReport';
 import { type WebGpuUnavailableReason } from '../../models/WebGpuProbe';
@@ -36,9 +42,19 @@ const WEBGPU_UNAVAILABLE_LABELS: Record<WebGpuUnavailableReason, string> = {
 
 export function CapabilityReportPanel(): ReactElement {
     const state = useStore(capabilityStore, { phase: 'idle' });
+    const transportState = useStore(transportStore, defaultTransportState);
+    const isRecordingStarting = useStore(recordingStartStore, false);
+    const isTransportBusy = transportState.isPlaying || transportState.isRecording || isRecordingStarting;
 
     const handleRefresh = (): void => {
         void detectCapabilities({ forceRefresh: true, measureInference: true });
+    };
+
+    const handleRetryCheck = (): void => {
+        if (transportStore.value?.isPlaying === true || readRecordingEngaged()) {
+            return;
+        }
+        void detectCapabilities({ forceRefresh: true, measureInference: false });
     };
 
     if (!state || state.phase === 'idle') {
@@ -69,6 +85,33 @@ export function CapabilityReportPanel(): ReactElement {
                 action={
                     <Button size="xs" variant="destructive" type="button" onClick={handleRefresh}>
                         Retry
+                    </Button>
+                }
+            />
+        );
+    }
+
+    if (state.phase === 'timed-out') {
+        return (
+            <DawBlockedState
+                compact
+                eyebrow="Browser AI"
+                title="Graphics Card Check Timed Out"
+                description="Couldn't check the graphics card yet."
+                action={
+                    <Button
+                        size="xs"
+                        variant="default"
+                        type="button"
+                        disabled={isTransportBusy}
+                        title={
+                            isTransportBusy
+                                ? 'Stop playback or recording before checking the graphics card'
+                                : 'Check graphics card availability again'
+                        }
+                        onClick={handleRetryCheck}
+                    >
+                        Check again
                     </Button>
                 }
             />

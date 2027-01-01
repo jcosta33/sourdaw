@@ -37,7 +37,6 @@
  */
 
 import {
-    type AudioGraphClipFade,
     type AudioGraphClipPassScope,
     type AudioGraphClipPlayback,
     type AudioGraphClipWindow,
@@ -72,7 +71,7 @@ import {
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
 
-import { serializeFade } from './serializeFade';
+import { type NativeGraphWireClipFade, serializeFade } from './serializeFade';
 import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
 import {
     ROUTE_COMMAND_SET,
@@ -122,7 +121,7 @@ export type NativeGraphWireClipPlayback = Readonly<{
     durationSeconds: number;
     playbackRate: number;
     gain: number;
-    fade: AudioGraphClipFade;
+    fade: NativeGraphWireClipFade;
     /** Absent means every pass, the mirror's default. */
     passScope?: AudioGraphClipPassScope;
     /** Absent means the whole playback, the mirror's default. */

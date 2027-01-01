@@ -87,7 +87,7 @@ describe('ControlGallery', () => {
         }
         // Keep one fixed expectation outside the source-derived oracle so a
         // shared source/parser regression cannot move both sides together.
-        expect(rowFor('--color-accent-pink').querySelector('[data-theme-value="light"]')?.textContent).toBe('#8a4257');
+        expect(rowFor('--color-accent-pink').querySelector('[data-theme-value="light"]')?.textContent).toBe('#743c54');
     });
 
     it('renders the six real shared control categories in supported states', () => {
@@ -267,12 +267,14 @@ describe('ControlGallery', () => {
         const knobReadout = screen.getByLabelText('Knob value');
         const initialKnobValue = knobReadout.textContent;
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
         expect(knobReadout.textContent).not.toBe(initialKnobValue);
 
         const fader = screen.getByRole('slider', { name: 'Gallery gain fader' });
         const faderReadout = screen.getByLabelText('Fader value');
         const initialFaderValue = faderReadout.textContent;
         fireEvent.keyDown(fader, { key: 'ArrowUp' });
+        fireEvent.keyUp(fader, { key: 'ArrowUp' });
         expect(faderReadout.textContent).not.toBe(initialFaderValue);
 
         const meter = screen.getByRole('meter', { name: 'Gallery level meter' });

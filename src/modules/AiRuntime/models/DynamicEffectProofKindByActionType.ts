@@ -322,6 +322,7 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     completeMidiLearn: 'none',
     removeMidiMapping: 'none',
     restoreMidiLearnMappings: 'none',
+    setSetlist: 'none',
     toggleScratchPad: 'none',
     captureScratchPad: 'none',
     commitScratchPad: 'none',

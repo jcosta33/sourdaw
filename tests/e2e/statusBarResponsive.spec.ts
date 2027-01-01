@@ -13,17 +13,16 @@ const READOUT_FLOORS = { latency: 900, rate: 830, meterDrawing: 770 } as const;
 const TRANSPORT_METER_MIN_WIDTH = 1296;
 /** From this footer width up, everything in the bar fits one line. */
 const ONE_LINE_WIDTH = 683;
-const LINE_HEIGHT = 16;
+/** One text line: a 16px item with 2px above and below. */
+const LINE_HEIGHT = 20;
 /** The output meter's drawn width. */
 const METER_WIDTH = 72;
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 type StatusGeometry = {
     footer: Rect | null;
-    /** The inner row that carries the text lines; the plate border sits outside it. */
+    /** The inner row that carries the text lines. */
     row: Rect;
-    /** The plate frame's drawn border, outside the 16px text line. */
-    plateBorder: { top: number; right: number; bottom: number; left: number };
     windowWidth: number;
     /** The transport meter's dB figure is on screen, inside the window. */
     transportLevel: boolean;
@@ -183,12 +182,6 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
                 spacerBeyondGap: spacer ? pixels(spacer, 'margin-left') + pixels(row, 'column-gap') : null,
             },
             row: copy(rowRect),
-            plateBorder: {
-                top: pixels(footer, 'border-top-width'),
-                right: pixels(footer, 'border-right-width'),
-                bottom: pixels(footer, 'border-bottom-width'),
-                left: pixels(footer, 'border-left-width'),
-            },
             footer: copy(footer.getBoundingClientRect()),
             windowWidth: window.innerWidth,
             transportLevel:
@@ -261,15 +254,9 @@ function expectPlacement(geometry: StatusGeometry): void {
     const footer = requireValue(geometry.footer, 'status footer');
     const { insetLeft, insetRight, lineStarts, collaborationEnd, spacerBeyondGap } = geometry.placement;
 
-    // The sheet's border frames the content rows; the text line keeps its own 16px height.
-    expect(footer.height, 'plate frame height').toBeCloseTo(
-        geometry.row.height + geometry.plateBorder.top + geometry.plateBorder.bottom,
-        0
-    );
-    expect(footer.width, 'plate frame width').toBeCloseTo(
-        geometry.row.width + geometry.plateBorder.left + geometry.plateBorder.right,
-        0
-    );
+    // The footer is flat on the backdrop, so its box is exactly the row's.
+    expect(footer.height, 'footer height').toBeCloseTo(geometry.row.height, 0);
+    expect(footer.width, 'footer width').toBeCloseTo(geometry.row.width, 0);
     const drawn = geometry.windowWidth < TRANSPORT_METER_MIN_WIDTH && footer.width >= READOUT_FLOORS.meterDrawing;
     expect(geometry.meterWidth, 'drawn meter').toBeCloseTo(drawn ? METER_WIDTH : 0, 0);
     // The spacer would otherwise start a line by itself and push that line's words off the left inset.
@@ -476,10 +463,7 @@ test('keeps an idle footer on one line from the width that holds it', async ({ p
         const geometry = await statusGeometry(frame);
         const footer = requireValue(geometry.footer, 'status footer');
         expect(geometry.row.height, 'idle text line').toBeCloseTo(LINE_HEIGHT, 0);
-        expect(footer.height, 'idle plate frame').toBeCloseTo(
-            LINE_HEIGHT + geometry.plateBorder.top + geometry.plateBorder.bottom,
-            0
-        );
+        expect(footer.height, 'idle footer height').toBeCloseTo(LINE_HEIGHT, 0);
         expect(footer.width, 'idle footer width').toBeCloseTo(width - 12, 0);
         expect(geometry.cutOff, 'status cut off').toEqual([]);
         expectPlacement(geometry);

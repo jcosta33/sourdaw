@@ -249,6 +249,71 @@ afterEach(() => {
 });
 
 describe('updateNativeLiveGraphSessionTransportMaps single engine batch (#7741)', () => {
+    it('retains exact authored proof for an unchanged flat-clock programme', async () => {
+        const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
+        installAudioAndMidiSession(async () => ({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 1,
+            reports: [],
+            loopEnabled: true,
+            admittedBatch: 9,
+            engineIncarnation: identity,
+            authoredLoopFramesMatch: true,
+        }));
+        const region = { ...LOOP, authoredBounds: { startBeat: 4, endBeat: 8 } };
+        nativeLiveGraphSession.loopRegion = region;
+        nativeLiveGraphSession.loopEnabled = true;
+        nativeLiveGraphSession.loopProjection = 'unqualified';
+        const reading = nativeEnginePlayheadFeed.reading;
+        if (!reading) {
+            throw new Error('the session fixture must publish a native reading');
+        }
+        nativeEnginePlayheadFeed.reading = { ...reading, engineIncarnation: identity };
+        const source = nativeLiveGraphSession.clipProgrammeSource;
+        expect((await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(region) })).outcome).toBe(
+            'updated'
+        );
+        expect(nativeLiveGraphSession.clipProgrammeSource).toBe(source);
+        expect(nativeLiveGraphSession.loopProjection).toBe('exact');
+        expect(nativeLiveGraphSession.loopFence).toBe(9);
+    });
+
+    it.each([undefined, false])(
+        'keeps an unchanged programme unqualified without a true authored receipt (%s)',
+        async (proof) => {
+            const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
+            installAudioAndMidiSession(async () => {
+                const result = {
+                    acceptance: 'accepted' as const,
+                    application: 'applied' as const,
+                    runtimeRevision: 1,
+                    reports: [],
+                    loopEnabled: true,
+                    admittedBatch: 9,
+                    engineIncarnation: identity,
+                };
+                if (proof === false) {
+                    return { ...result, authoredLoopFramesMatch: false };
+                }
+                return result;
+            });
+            const region = { ...LOOP, authoredBounds: { startBeat: 4, endBeat: 8 } };
+            nativeLiveGraphSession.loopRegion = region;
+            nativeLiveGraphSession.loopEnabled = true;
+            nativeLiveGraphSession.loopProjection = 'exact';
+            const reading = nativeEnginePlayheadFeed.reading;
+            if (!reading) {
+                throw new Error('the session fixture must publish a native reading');
+            }
+            nativeEnginePlayheadFeed.reading = { ...reading, engineIncarnation: identity };
+            expect((await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(region) })).outcome).toBe(
+                'updated'
+            );
+            expect(nativeLiveGraphSession.loopProjection).toBe('unqualified');
+        }
+    );
+
     it('sends set-transport-maps, clip re-cut, and MIDI re-arm in one backend.apply batch', async () => {
         const batches: AudioGraphCommandBatch[] = [];
         installAudioAndMidiSession((batch) => {

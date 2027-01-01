@@ -6,11 +6,13 @@ import { envelopeGainDbToLinear } from '#/utils/clipGainEnvelopeSchedule';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
+import { attachOfflineCrossingFades } from './attachOfflineCrossingFades';
 import { resolveOfflineTrimmedClipFades } from './resolveOfflineTrimmedClipFades';
 import {
     type OfflineClipEnvelopeAnchor,
     type OfflineClipFadeIn,
     type OfflineClipFadeOut,
+    type OfflineCrossingFades,
 } from './scheduleOfflineClipSource';
 
 /**
@@ -71,6 +73,7 @@ export type ProjectOfflineAudioClipPlaybacksInput = Readonly<{
      * at, so a tempo change inside the offset span must not move it.
      */
     resolveTempoAtBeat: (beat: number) => number;
+    projectWebAudioFades?: boolean;
     /**
      * Reads a clip's enabled gain-envelope series over an iteration's beat
      * span. Supplied by the Web Audio scheduler, whose render applies
@@ -117,6 +120,7 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
     envelope?: readonly OfflineClipEnvelopeAnchor[];
     fadeIn?: OfflineClipFadeIn;
     fadeOut?: OfflineClipFadeOut;
+    webAudioFades?: OfflineCrossingFades;
     /**
      * This playback's uncropped end on the raw (region-unshifted) timeline —
      * the boundary the schedule tally compares against. One loop pass may
@@ -536,6 +540,7 @@ export function projectOfflineAudioClipPlaybacks(
         configuredLoopLengthBeats: clip.loopLength,
         loopEnabled: clip.loopEnabled ?? false,
     });
+    let finalCandidate: OfflineAudioClipPlaybackProjection | undefined;
     const safeStretchRatio =
         clip.stretchMode && clip.stretchMode !== 'off' ? boundStretchRatio(clip.stretchRatio ?? 1) : 1;
     const clipTempo = resolveTempoAtBeat(clip.startBeat);
@@ -543,6 +548,7 @@ export function projectOfflineAudioClipPlaybacks(
     let emittedPlayback = false;
     let finalPlaybackWithoutEndMicroFade: OfflineAudioClipPlaybackProjection | undefined;
     for (let iter = 0; iter < loopProjection.iterationCount; iter++) {
+        const previousCount = playbacks.length;
         const result = projectIterationPlaybacks({
             base: input,
             loopLen: loopProjection.loopLengthBeats,
@@ -556,12 +562,25 @@ export function projectOfflineAudioClipPlaybacks(
             emittedPlayback,
         });
         if (result.stopped) {
-            return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
+            break;
         }
         emittedPlayback = result.emittedPlayback;
+        if (iter === loopProjection.iterationCount - 1 && playbacks.length > previousCount) {
+            finalCandidate = playbacks.at(-1);
+        }
         if (result.skippedEndPlayback) {
             finalPlaybackWithoutEndMicroFade = result.skippedEndPlayback;
         }
     }
-    return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds, finalPlaybackWithoutEndMicroFade);
+    return attachOfflineCrossingFades({
+        input,
+        loop: loopProjection,
+        bounded: boundPlaybacks(
+            playbacks,
+            startBoundSeconds,
+            delayedRegionEndSeconds,
+            finalPlaybackWithoutEndMicroFade
+        ),
+        finalCandidate,
+    });
 }

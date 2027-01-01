@@ -25,9 +25,6 @@ target/
 
 .agents/review-worktrees/
 
-# Semantic-review sidecars can contain private assessment material; keep them ignored.
-.agents/semantic-review/
-
 # Native dependent-lane descriptors; kept in the protected primary checkout
 .agents/lane-stacks/
 
@@ -51,8 +48,6 @@ test-results/
 
 # Local command captures
 /*.out
-/cw.txt
-/fmt-files.txt
 
 # Native addon build artifact
 /crates/sourdaw-native/*.node

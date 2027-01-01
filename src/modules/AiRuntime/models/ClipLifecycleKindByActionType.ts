@@ -323,6 +323,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     completeMidiLearn: 'none',
     removeMidiMapping: 'none',
     restoreMidiLearnMappings: 'none',
+    setSetlist: 'none',
     toggleScratchPad: 'none',
     captureScratchPad: 'none',
     commitScratchPad: 'none',

@@ -7,6 +7,7 @@ import {
     toBacteriaModAssignmentsState,
 } from '../../models/BacteriaModAssignmentsState';
 import { type BacteriaModAssignment } from '../../models/BacteriaPatch';
+import { isSupportedBacteriaDeviceState } from '../../models/SupportedBacteriaDeviceState';
 import { getBacteriaState } from '../../stores/bacteriaStore';
 
 import { readBacteriaFactoryPatchTarget } from './readBacteriaFactoryPatchTarget';
@@ -24,6 +25,10 @@ async function writeStep(deviceId: string, label: string, edit: RouteEdit): Prom
         return;
     }
     const { deviceState } = project.state;
+    if (!isSupportedBacteriaDeviceState(deviceState)) {
+        notifyUser('This Bacteria device state version is unsupported. Routing was not saved.', 'warning');
+        return;
+    }
     const routes = edit(fromBacteriaModAssignmentsState(deviceState) ?? []);
     if (!routes) {
         return;

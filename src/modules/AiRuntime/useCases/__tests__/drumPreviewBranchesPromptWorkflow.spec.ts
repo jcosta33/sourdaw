@@ -533,12 +533,9 @@ function replaceNotes(doc: Record<string, unknown>, clipId: string, notes: unkno
 
 function expectedLabel(action: CreatePreviewAction): string {
     const candidates = action.payload.candidates
-        .map(
-            (candidate) =>
-                `"${candidate.branchName}" (${candidate.branchId}, ${candidate.rootDocId}, ${candidate.recipe})`
-        )
+        .map((candidate) => `"${candidate.branchName}" (${candidate.recipe})`)
         .join(', ');
-    return `Create exactly three preview branches for "${action.payload.sectionName}" (${action.payload.sectionId}, beats ${String(action.payload.sectionStartBeat)}–${String(action.payload.sectionEndBeat)}): ${candidates}; preserve Kick track "${action.payload.kick.trackName}" (${action.payload.kick.trackId}) clip "${action.payload.kick.clipName}" (${action.payload.kick.clipId}) exactly; vary only Snare clip "${action.payload.snare.clipName}" (${action.payload.snare.clipId}) and Hi-Hat clip "${action.payload.hiHat.clipName}" (${action.payload.hiHat.clipId}); keep the source branch active and unchanged`;
+    return `Create exactly three preview branches for "${action.payload.sectionName}" (beats ${String(action.payload.sectionStartBeat)}–${String(action.payload.sectionEndBeat)}): ${candidates}; preserve Kick track "${action.payload.kick.trackName}" clip "${action.payload.kick.clipName}" exactly; vary only Snare clip "${action.payload.snare.clipName}" and Hi-Hat clip "${action.payload.hiHat.clipName}"; keep the source branch active and unchanged`;
 }
 
 function expectedAffectedIds(action: CreatePreviewAction): string[] {
@@ -818,7 +815,7 @@ describe('EX-05 drum preview-branch prompt workflow', () => {
                 (message) => message.pendingActionConfirmationId === confirmationId
             );
             expect(receipt?.content).toContain(label);
-            expect(receipt?.content).toContain(`Affected IDs: ${affectedIds.join(', ')}`);
+            expect(receipt?.content).not.toContain('Affected IDs:');
             expect(receipt?.content).toContain('Protected unchanged:');
             expect(undoStore.value?.past).toHaveLength(1);
 

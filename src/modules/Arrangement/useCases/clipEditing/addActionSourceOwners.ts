@@ -494,6 +494,7 @@ const addActionSourceOwnersByActionType: {
     completeMidiLearn: addNoOwners,
     removeMidiMapping: addNoOwners,
     restoreMidiLearnMappings: addNoOwners,
+    setSetlist: addNoOwners,
     toggleScratchPad: addNoOwners,
     captureScratchPad: addNoOwners,
     commitScratchPad: addNoOwners,

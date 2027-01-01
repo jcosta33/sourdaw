@@ -1,7 +1,7 @@
 import { type ComponentProps, type ReactNode, useState } from 'react';
 
 import { act, fireEvent, render, screen, type RenderResult } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { utilityBody } from '#/styles/testing/controlSurfaces';
 
@@ -178,6 +178,78 @@ describe('Slider', () => {
         expect(onValueChange).toHaveBeenCalledWith([25]);
     });
 
+    it.each([
+        { press: 'Cmd on a Mac', platform: 'MacIntel', init: { button: 0, metaKey: true } },
+        { press: 'Ctrl off a Mac', platform: 'Win32', init: { button: 0, ctrlKey: true } },
+    ])('resets on a thumb press with $press', ({ platform, init }) => {
+        const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+        onTestFinished(() => platformSpy.mockRestore());
+        const onValueChange = vi.fn();
+        render(
+            <Slider value={[50]} defaultValue={[25]} min={0} max={100} onValueChange={onValueChange} aria-label="Pan" />
+        );
+
+        fireEvent.pointerDown(screen.getByRole('slider', { name: 'Pan' }), { pointerId: 1, ...init });
+
+        expect(onValueChange).toHaveBeenCalledExactlyOnceWith([25]);
+    });
+
+    it.each([
+        { press: 'a Ctrl press on a Mac', platform: 'MacIntel', init: { button: 0, ctrlKey: true } },
+        { press: 'a secondary press with Cmd', platform: 'MacIntel', init: { button: 2, metaKey: true } },
+        { press: 'a secondary press with Ctrl', platform: 'Win32', init: { button: 2, ctrlKey: true } },
+    ])('leaves the level alone on $press on the thumb', ({ platform, init }) => {
+        const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+        onTestFinished(() => platformSpy.mockRestore());
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <Slider
+                value={[50]}
+                defaultValue={[25]}
+                min={0}
+                max={100}
+                onValueChange={onValueChange}
+                onValueCommit={onValueCommit}
+                aria-label="Pan"
+            />
+        );
+        const thumb = screen.getByRole('slider', { name: 'Pan' });
+
+        expect(fireEvent.pointerDown(thumb, { pointerId: 1, ...init })).toBe(false);
+        fireEvent.pointerUp(thumb, { pointerId: 1 });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+    });
+
+    it('neither moves nor commits a level on a Ctrl press on its track on a Mac', () => {
+        const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+        onTestFinished(() => platformSpy.mockRestore());
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        const { container } = render(
+            <Slider value={[50]} onValueChange={onValueChange} onValueCommit={onValueCommit} aria-label="Level" />
+        );
+        const root = container.querySelector('[data-slot="slider"]');
+        const track = container.querySelector('[data-slot="slider-track"]');
+        if (!(root instanceof HTMLElement) || track === null) {
+            throw new TypeError('Missing slider');
+        }
+        vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
+        Object.assign(root, {
+            setPointerCapture: () => undefined,
+            releasePointerCapture: () => undefined,
+            hasPointerCapture: () => true,
+        });
+
+        fireEvent.pointerDown(track, { pointerId: 1, button: 0, ctrlKey: true, clientX: 80, clientY: 10 });
+        fireEvent.pointerUp(track, { pointerId: 1, clientX: 80, clientY: 10 });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+    });
+
     it('commits a typed value when numeric editing accepts it', () => {
         const onValueChange = vi.fn();
         const onValueCommit = vi.fn();
@@ -198,6 +270,15 @@ describe('Slider', () => {
 
         expect(onValueChange).toHaveBeenCalledWith([150]);
         expect(onValueCommit).toHaveBeenCalledWith([150]);
+    });
+
+    it('opens the value field with its text selected, so typing replaces it', () => {
+        render(<Slider value={[40]} onValueChange={vi.fn()} aria-label="Level" />);
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+
+        const field = screen.getByRole<HTMLInputElement>('textbox');
+        expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
     });
 
     it('commits a true minus sign in a typed value as the minus', () => {
@@ -260,6 +341,62 @@ describe('Slider', () => {
         vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 26));
         return root;
     };
+
+    it('refuses a press, keys, a double click and a modified click when disabled', () => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        const { container } = render(
+            <Slider
+                disabled
+                value={[30]}
+                defaultValue={[25]}
+                onValueChange={onValueChange}
+                onValueCommit={onValueCommit}
+                aria-label="Level"
+            />
+        );
+        const root = layOut(container);
+        const thumb = screen.getByRole('slider', { name: 'Level' });
+
+        fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 80, clientY: 2 });
+        fireEvent.pointerMove(root, { pointerId: 1, clientX: 90, clientY: 2 });
+        fireEvent.pointerUp(root, { pointerId: 1 });
+        fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+        fireEvent.keyDown(thumb, { key: 'End' });
+        fireEvent.doubleClick(thumb);
+        expect(screen.queryByRole('textbox')).toBeNull();
+        fireEvent.pointerDown(thumb, { pointerId: 2, metaKey: true });
+        fireEvent.pointerDown(thumb, { pointerId: 3, ctrlKey: true });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+    });
+
+    it('refuses a double click and a modified press inside a disabled fieldset', () => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <fieldset disabled>
+                <Slider
+                    value={[30]}
+                    defaultValue={[25]}
+                    onValueChange={onValueChange}
+                    onValueCommit={onValueCommit}
+                    aria-label="Level"
+                />
+            </fieldset>
+        );
+        const thumb = screen.getByRole('slider', { name: 'Level' });
+
+        fireEvent.doubleClick(thumb);
+        expect(screen.queryByRole('textbox')).toBeNull();
+        fireEvent.pointerDown(thumb, { pointerId: 1, metaKey: true });
+        fireEvent.pointerDown(thumb, { pointerId: 2, ctrlKey: true });
+
+        expect(thumb).toHaveAttribute('data-disabled');
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+    });
 
     describe('the bar form', () => {
         it('is a named slider with no cap, on a thumb 24px high and 16px wide', () => {
@@ -359,9 +496,9 @@ describe('Slider', () => {
             fireEvent.keyDown(thumb, { key: 'ArrowRight' });
             fireEvent.keyDown(thumb, { key: 'End' });
             fireEvent.doubleClick(thumb);
+            expect(screen.queryByRole('textbox')).toBeNull();
             fireEvent.pointerDown(thumb, { pointerId: 2, metaKey: true });
 
-            expect(screen.queryByRole('textbox')).toBeNull();
             expect(onValueChange).not.toHaveBeenCalled();
             expect(onValueCommit).not.toHaveBeenCalled();
             expect(root).not.toHaveClass('data-[disabled]:opacity-50');
@@ -391,12 +528,12 @@ describe('Slider', () => {
             const thumb = screen.getByRole('slider', { name: 'Send' });
 
             fireEvent.doubleClick(thumb);
+            expect(screen.queryByRole('textbox')).toBeNull();
             fireEvent.pointerDown(thumb, { pointerId: 1, metaKey: true });
             fireEvent.pointerDown(partOf(container, 'slider'), { pointerId: 2, ctrlKey: true });
 
             expect(thumb).toHaveAttribute('data-disabled');
             expect(partOf(container, 'slider-range')).toHaveAttribute('data-disabled');
-            expect(screen.queryByRole('textbox')).toBeNull();
             expect(onValueChange).not.toHaveBeenCalled();
             expect(onValueCommit).not.toHaveBeenCalled();
         });
@@ -747,9 +884,9 @@ describe('Slider', () => {
             fireEvent.keyDown(thumb, { key: 'ArrowRight' });
             fireEvent.keyDown(thumb, { key: 'End' });
             fireEvent.doubleClick(thumb);
+            expect(screen.queryByRole('textbox')).toBeNull();
             fireEvent.pointerDown(thumb, { pointerId: 2, metaKey: true });
 
-            expect(screen.queryByRole('textbox')).toBeNull();
             expect(onValueChange).not.toHaveBeenCalled();
             expect(onValueCommit).not.toHaveBeenCalled();
         });
@@ -772,23 +909,24 @@ describe('Slider', () => {
             const thumb = screen.getByRole('slider', { name: 'Level' });
 
             fireEvent.doubleClick(thumb);
+            expect(screen.queryByRole('textbox')).toBeNull();
             fireEvent.pointerDown(thumb, { pointerId: 1, metaKey: true });
             fireEvent.pointerDown(partOf(container, 'slider'), { pointerId: 2, ctrlKey: true });
 
             expect(thumb).toHaveAttribute('data-disabled');
-            expect(screen.queryByRole('textbox')).toBeNull();
             expect(onValueChange).not.toHaveBeenCalled();
             expect(onValueCommit).not.toHaveBeenCalled();
         });
 
         it('takes no value from a box left open when the fader is disabled', () => {
+            const onValueChange = vi.fn();
             const onValueCommit = vi.fn();
             const fader = (disabled: boolean) => (
                 <Slider
                     look="fader"
                     disabled={disabled}
                     value={[30]}
-                    onValueChange={vi.fn()}
+                    onValueChange={onValueChange}
                     onValueCommit={onValueCommit}
                     aria-label="Level"
                 />
@@ -798,8 +936,8 @@ describe('Slider', () => {
             fireEvent.change(screen.getByRole('textbox'), { target: { value: '80' } });
 
             view.rerender(fader(true));
-            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-
+            expect(screen.queryByRole('textbox')).toBeNull();
+            expect(onValueChange).not.toHaveBeenCalled();
             expect(onValueCommit).not.toHaveBeenCalled();
         });
 

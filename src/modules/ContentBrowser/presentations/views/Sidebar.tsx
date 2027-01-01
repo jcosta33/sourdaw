@@ -1,8 +1,8 @@
 import { type AriaAttributes, type CSSProperties, type ReactElement, useState, useRef, useEffect } from 'react';
 
+import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
-import { Stack } from '#/components/layout';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { useStore } from '#/infra/store/useStore';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
@@ -133,7 +133,7 @@ function describeScrollAreaClassName({
     if (fillsHeight) {
         return '-mr-1.5 flex-1 [&>[data-slot=scroll-area-viewport]>div]:h-full';
     }
-    return usesInsetLayout ? '-mr-1.5 flex-1' : '-mx-2.5 flex-1';
+    return usesInsetLayout ? '-mr-1.5 flex-1' : '-mx-[9px] flex-1';
 }
 
 /** A shown view has no tab of its own to name the panel, so its title does. */
@@ -424,7 +424,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
-                    className="shrink-0 pb-2"
+                    className="shrink-0 pb-2 [--daw-tab-strip-arrow-ground:var(--surface-plate-top)]"
                     size="browser"
                     equalWidth
                     placement="nested"
@@ -439,6 +439,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
             role="tabpanel"
             id={browserPanelId}
             {...describeBrowserPanelName({ shownView, viewTitle: currentRoute.title, activeTab })}
+            data-block-selection-delete={section === 'effects' ? '' : undefined}
             className={libraryFillsPanel ? 'flex h-full min-h-0 flex-col pr-1.5' : nonFillTabPanelClassName}
         >
             {renderLibraryTab()}
@@ -461,11 +462,10 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
     const scrollAreaClassName = describeScrollAreaClassName({ fillsHeight: libraryFillsPanel, usesInsetLayout });
 
     return (
-        <Stack
+        <DawPanelSurface
             as="aside"
-            shrink={false}
-            gap={3}
-            className="contain-strict border-r border-border-hairline bg-surface-tray p-2.5 shadow-[inset_-1px_0_0_rgba(255,255,255,0.02)]"
+            tone="dock"
+            className="contain-strict gap-3 p-[9px]"
             style={style}
             aria-label="Browser panel"
         >
@@ -480,7 +480,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                     setShownView(null);
                     setActiveTab(tab);
                 }}
-                className="shrink-0"
+                className="shrink-0 [--daw-tab-strip-arrow-ground:var(--surface-plate-top)]"
                 scrollerClassName="w-full py-[3px]"
                 size="browser"
                 tabClassName="mx-0 my-0 px-0"
@@ -505,7 +505,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                 />
             ) : null}
             <ScrollArea className={scrollAreaClassName}>{browserPanel}</ScrollArea>
-        </Stack>
+        </DawPanelSurface>
     );
 };
 

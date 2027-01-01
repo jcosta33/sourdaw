@@ -536,12 +536,13 @@ describe('mix prompt workflow', () => {
         const proposal = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(proposal?.content).toContain('Set track "Lead Vocal" (track-lead-vocal) gain to 0.7');
-        expect(proposal?.content).toContain('Set track "Guitar Left" (track-guitar-left) pan to -20');
-        expect(proposal?.content).toContain('Set track "Guitar Right" (track-guitar-right) pan to +20');
-        expect(proposal?.content).toContain('Mute track "Room Mic" (track-room-mic) (muted=true)');
+        expect(proposal?.content).toContain('Set track "Lead Vocal" gain to 0.7');
+        expect(proposal?.content).toContain('Set track "Guitar Left" pan to -20');
+        expect(proposal?.content).toContain('Set track "Guitar Right" pan to +20');
+        expect(proposal?.content).toContain('Mute track "Room Mic" (muted=true)');
         expect(proposal?.content).toContain('Approval risk: broad-reversible');
-        expect(proposal?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
+        expect(proposal?.content).toContain('Protected unchanged: "Drum Bus"');
+        expect(proposal?.content).not.toContain('Affected IDs:');
         const revisionBefore = captureProjectRevision();
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
@@ -555,12 +556,13 @@ describe('mix prompt workflow', () => {
         const receipt = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(receipt?.content).toContain('Set track "Lead Vocal" (track-lead-vocal) gain to 0.7');
-        expect(receipt?.content).toContain('Set track "Guitar Left" (track-guitar-left) pan to -20');
-        expect(receipt?.content).toContain('Set track "Guitar Right" (track-guitar-right) pan to +20');
-        expect(receipt?.content).toContain('Mute track "Room Mic" (track-room-mic) (muted=true)');
+        expect(receipt?.content).toContain('Set track "Lead Vocal" gain to 0.7');
+        expect(receipt?.content).toContain('Set track "Guitar Left" pan to -20');
+        expect(receipt?.content).toContain('Set track "Guitar Right" pan to +20');
+        expect(receipt?.content).toContain('Mute track "Room Mic" (muted=true)');
         expect(receipt?.content).toContain('Outcome: committed');
-        expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
+        expect(receipt?.content).toContain('Protected unchanged: "Drum Bus"');
+        expect(receipt?.content).not.toContain('Affected IDs:');
         expect(getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions).toHaveLength(4);
         const undoEntries = undoStore.value?.past ?? [];
         expect(undoEntries).toHaveLength(4);
@@ -861,7 +863,7 @@ describe('mix prompt workflow', () => {
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
         expect(receipt?.content).toContain('Outcome: committed');
-        expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
+        expect(receipt?.content).toContain('Protected unchanged: "Drum Bus"');
     });
 
     it.each([{ label: 'declares the Drum Bus protected', protectedTargetIds: ['track-drum-bus'] }])(
@@ -888,7 +890,7 @@ describe('mix prompt workflow', () => {
             const receipt = chatStore.value?.messages.find(
                 (message) => message.pendingActionConfirmationId === confirmation?.id
             );
-            expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
+            expect(receipt?.content).toContain('Protected unchanged: "Drum Bus"');
         }
     );
 

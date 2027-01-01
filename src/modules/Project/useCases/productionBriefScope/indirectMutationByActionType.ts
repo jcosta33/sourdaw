@@ -327,6 +327,7 @@ export const indirectMutationByActionType: {
     completeMidiLearn: indirectMutationRules.none,
     removeMidiMapping: indirectMutationRules.none,
     restoreMidiLearnMappings: indirectMutationRules.none,
+    setSetlist: indirectMutationRules.none,
     toggleScratchPad: indirectMutationRules.none,
     captureScratchPad: indirectMutationRules.none,
     commitScratchPad: indirectMutationRules.none,

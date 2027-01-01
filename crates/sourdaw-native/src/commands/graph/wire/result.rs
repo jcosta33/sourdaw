@@ -33,6 +33,8 @@ pub struct GrandBoulePreviewTargetPayload {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphApplyResultPayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graph_capabilities: Option<GraphCapabilitiesPayload>,
     pub acceptance: &'static str,
     pub application: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,6 +126,14 @@ pub struct GraphApplyResultPayload {
     /// batch carried no `set-transport-maps`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loop_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authored_loop_frames_match: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_fallback: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_fallback_fence: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_continuity_qualified: Option<bool>,
 }
 
 /// One instance an engine start took over, as the caller reads it.
@@ -152,9 +162,16 @@ pub struct AttachedCrumbsPayload {
     pub instance_id: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphCapabilitiesPayload {
+    pub fractional_clip_fade_intervals: bool,
+}
+
 impl GraphApplyResultPayload {
     pub(in crate::commands::graph) fn rejected(reason: String) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "rejected",
             application: "not-applied",
             reason: Some(reason),
@@ -170,6 +187,10 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 
@@ -210,6 +231,7 @@ impl GraphApplyResultPayload {
         attached_plugins: Vec<AttachedPluginPayload>,
     ) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "accepted",
             application: "applied",
             reason: None,
@@ -225,6 +247,10 @@ impl GraphApplyResultPayload {
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 
@@ -239,6 +265,7 @@ impl GraphApplyResultPayload {
         reports: Vec<StripReportPayload>,
     ) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "accepted",
             application: "applied",
             reason: None,
@@ -254,6 +281,10 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 
@@ -264,6 +295,7 @@ impl GraphApplyResultPayload {
         reports: Vec<StripReportPayload>,
     ) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "accepted",
             application: "needs-reconcile",
             reason: Some(reason),
@@ -279,6 +311,10 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 }

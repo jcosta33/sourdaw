@@ -28,6 +28,7 @@ vi.mock('../ClipMidiAiSection', () => ({ ClipMidiAiSection: () => null }));
 
 /** One of the clip swatches, which are named by their colour. */
 const SWATCH_COLOR = 'oklch(0.42 0.07 250)';
+const SWATCH_NAME = 'Set color steel blue';
 
 beforeEach(() => {
     fillAudioEngineToken();
@@ -219,7 +220,7 @@ describe('ClipInspector clip name and colour through the real actions and histor
 
     it('records one named undo step for a new colour, which Undo and Redo reverse', async () => {
         render(<Inspector />);
-        fireEvent.click(screen.getByRole('button', { name: SWATCH_COLOR }));
+        fireEvent.click(screen.getByRole('button', { name: SWATCH_NAME }));
 
         await waitFor(() => expect(undoStore.value?.past).toHaveLength(1));
         expect(undoStore.value?.past[0]?.label).toBe('Set clip color');
@@ -237,7 +238,7 @@ describe('ClipInspector clip name and colour through the real actions and histor
     it('records no second undo step when the clip already has the colour', async () => {
         const dispatch = vi.spyOn(command, 'executeUserAppAction');
         render(<Inspector />);
-        const swatch = screen.getByRole('button', { name: SWATCH_COLOR });
+        const swatch = screen.getByRole('button', { name: SWATCH_NAME });
         fireEvent.click(swatch);
         await waitFor(() => expect(undoStore.value?.past).toHaveLength(1));
 

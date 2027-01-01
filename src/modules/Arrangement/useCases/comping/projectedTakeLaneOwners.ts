@@ -449,6 +449,7 @@ const projectTakeLaneOwnersByActionType: {
     completeMidiLearn: keepOwners,
     removeMidiMapping: keepOwners,
     restoreMidiLearnMappings: keepOwners,
+    setSetlist: keepOwners,
     toggleScratchPad: keepOwners,
     captureScratchPad: keepOwners,
     commitScratchPad: keepOwners,

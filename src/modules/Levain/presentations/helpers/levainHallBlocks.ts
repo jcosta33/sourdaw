@@ -39,6 +39,8 @@ export type LevainHallBlockSpec = {
     name: string;
     chosen: boolean;
     layerCount: number;
+    /** The most takes any one layer alternates between. */
+    takeCount: number;
     recordingCount: number;
     /** Front to back: soft layers before loud ones, takes of one layer side by side. */
     rows: LevainHallRowSpec[];
@@ -74,7 +76,7 @@ function recordedArticulations(
 }
 
 // The engine's equal-power crossfade of two layers, on its S-curved CC 1.
-function crossfadeWeights(dynamics: number): LightWeights {
+export function crossfadeWeights(dynamics: number): LightWeights {
     const shaped = dynamics * dynamics * (3 - 2 * dynamics);
     return { soft: Math.cos((shaped * Math.PI) / 2), loud: Math.sin((shaped * Math.PI) / 2) };
 }
@@ -197,13 +199,16 @@ export function buildLevainHallBlocks({ bank, articulations, currentArticulation
         const recordings = bank.recordings.filter(
             (recording) => recording.articulationId === ARTICULATION_ID_BY_TYPE[type]
         );
+        const rows = blockRows(name, recordings, weights);
+        const takesByLayer = rows.map((row) => rows.filter((peer) => peer.layer === row.layer).length);
         return {
             type,
             name,
             chosen: type === chosen?.type,
             layerCount: layersSoftToLoud(recordings).length,
+            takeCount: Math.max(...takesByLayer),
             recordingCount: recordings.length,
-            rows: blockRows(name, recordings, weights),
+            rows,
         };
     });
 

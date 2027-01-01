@@ -5,44 +5,21 @@ import { Stack } from '#/components/layout';
 
 import { ProofChamberPanelHeader } from './ProofChamberPanelHeader';
 import {
-    ProofChamberAdvancedSection,
     ProofChamberAlgorithmKeys,
-    ProofChamberCoreSection,
-    ProofChamberDecayEqSection,
-    ProofChamberMotionSection,
-    ProofChamberSectionsNav,
-    ProofChamberShimmerSection,
+    ProofChamberControlGroups,
     ProofChamberSignalFlow,
-    ProofChamberToneSection,
 } from './ProofChamberPanelSections';
-import { ProofChamberTailSection } from './ProofChamberPanelTailSections';
+import { ProofChamberDecayTimes, ProofChamberTailSection } from './ProofChamberPanelTailSections';
 import { useProofChamberPanel, type ProofChamberPanelModel } from './useProofChamberPanel';
 
 const ProofChamberReverbView = ({ panel }: { panel: ProofChamberPanelModel }): ReactElement => (
-    <Stack gap={3} className="min-w-0">
-        <ProofChamberAlgorithmKeys panel={panel} />
-        <div className="grid min-w-0 gap-2 @[56rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="min-w-0 space-y-2">
-                <ProofChamberCoreSection panel={panel} />
-                <ProofChamberSectionsNav panel={panel} />
-                <div
-                    id={panel.sectionId}
-                    role="region"
-                    aria-label={`${panel.section} controls`}
-                    aria-describedby={
-                        panel.decayEqVisible && panel.decayEqGate.explanation ? panel.eqExplanationId : undefined
-                    }
-                    className="min-w-0"
-                >
-                    <ProofChamberToneSection panel={panel} />
-                    <ProofChamberDecayEqSection panel={panel} />
-                    <ProofChamberShimmerSection panel={panel} />
-                    <ProofChamberMotionSection panel={panel} />
-                    <ProofChamberAdvancedSection panel={panel} />
-                </div>
-            </div>
-            <ProofChamberTailSection panel={panel} />
+    <Stack className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <ProofChamberAlgorithmKeys panel={panel} />
+            <ProofChamberDecayTimes panel={panel} />
         </div>
+        <ProofChamberTailSection panel={panel} />
+        <ProofChamberControlGroups panel={panel} />
     </Stack>
 );
 

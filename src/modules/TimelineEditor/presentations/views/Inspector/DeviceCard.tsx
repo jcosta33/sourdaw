@@ -18,7 +18,6 @@ import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { compileReorderDevicesAction, getPluginById, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { closePluginGui, openPluginGui } from '#/modules/PluginHost/useCases';
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
@@ -26,8 +25,9 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { type Device } from '../../../models/TrackViewTypes';
 
 import { claimRemoveKey } from './claimRemoveKey';
-import { type DeviceEditor, type DeviceSlot } from './deriveDeviceSlot';
+import { type DeviceSlot } from './deriveDeviceSlot';
 import { DeviceCardMenu } from './DeviceCardMenu';
+import { toggleDeviceEditor } from './toggleDeviceEditor';
 
 type DeviceCategory = NonNullable<ReturnType<typeof getPluginById>>['category'];
 
@@ -101,17 +101,17 @@ function reorderDevice(event: DragEvent, trackId: string, targetDeviceId: string
     }
 }
 
-function toggleEditor(editor: DeviceEditor): void {
-    if (editor.isOpen) {
-        void closePluginGui(editor.instanceId);
-        return;
-    }
-    void openPluginGui(editor.instanceId);
-}
-
-const DevicePowerKey = ({ device, unavailable }: { device: Device; unavailable: boolean }): ReactElement => {
+const DevicePowerKey = ({
+    device,
+    accessibleName,
+    unavailable,
+}: {
+    device: Device;
+    accessibleName: string;
+    unavailable: boolean;
+}): ReactElement => {
     const lit = !device.bypassed && !unavailable;
-    const switchLabel = `${device.bypassed ? 'Enable' : 'Bypass'} ${device.name}`;
+    const switchLabel = `${device.bypassed ? 'Enable' : 'Bypass'} ${accessibleName}`;
 
     return (
         <Button
@@ -119,7 +119,7 @@ const DevicePowerKey = ({ device, unavailable }: { device: Device; unavailable: 
             size="bare"
             // The drawn key is 20px wide; the pseudo element keeps 24px to hit.
             className="relative h-[26px] w-5 rounded-micro disabled:opacity-100 after:absolute after:-inset-x-0.5 after:inset-y-0 after:content-['']"
-            aria-label={unavailable ? `${device.name} unavailable` : switchLabel}
+            aria-label={unavailable ? `${accessibleName} unavailable` : switchLabel}
             aria-pressed={device.bypassed}
             disabled={unavailable}
             data-testid={`device-bypass-${device.id}`}
@@ -146,11 +146,12 @@ const DevicePowerKey = ({ device, unavailable }: { device: Device; unavailable: 
 
 type DeviceOpenKeyProps = {
     device: Device;
+    accessibleName: string;
     slot: DeviceSlot;
     onSelectDevice: SelectDevice;
 };
 
-const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): ReactElement => {
+const DeviceOpenKey = ({ device, accessibleName, slot, onSelectDevice }: DeviceOpenKeyProps): ReactElement => {
     const { Icon, label } = describeDeviceKind(device, slot.pluginFormat);
     const quiet = device.bypassed || slot.unavailable;
     const editorOpen = slot.editor?.isOpen === true;
@@ -161,7 +162,7 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
             variant="bare"
             size="bare"
             className="h-full min-w-0 flex-1 cursor-grab justify-start gap-2 rounded-sm text-left active:cursor-grabbing"
-            aria-label={`Open ${device.name}`}
+            aria-label={`Open ${accessibleName}`}
             aria-describedby={kindId}
             data-device-head={device.id}
             onClick={(event) => openDevice(event, device, onSelectDevice)}
@@ -202,11 +203,12 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
 
 type DeviceHeadKeysProps = {
     device: Device;
+    accessibleName: string;
     slot: DeviceSlot;
     onRemove: (handsFocusOn: boolean) => void;
 };
 
-const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactElement => {
+const DeviceHeadKeys = ({ device, accessibleName, slot, onRemove }: DeviceHeadKeysProps): ReactElement => {
     const { editor } = slot;
     // An open editor's key stays in view, so the keys stand beside the head where nothing lies under them.
     const beside = editor?.isOpen === true;
@@ -219,9 +221,9 @@ const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactE
                         <Button
                             variant="ghost"
                             size="icon-sm"
-                            aria-label={`${editor.isOpen ? 'Close' : 'Open'} editor for ${device.name}`}
+                            aria-label={`${editor.isOpen ? 'Close' : 'Open'} editor for ${accessibleName}`}
                             aria-pressed={editor.isOpen}
-                            onClick={() => toggleEditor(editor)}
+                            onClick={() => toggleDeviceEditor(editor)}
                         >
                             <LayoutGrid className="size-3.5" />
                         </Button>
@@ -234,7 +236,7 @@ const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactE
             <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Remove ${device.name}`}
+                aria-label={`Remove ${accessibleName}`}
                 data-testid={`device-remove-${device.id}`}
                 className={cn(beside && REVEALED_CLASS_NAME)}
                 // Only a key press hands focus on: after a click, Space belongs to transport.
@@ -249,12 +251,19 @@ const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactE
 type DeviceCardStatusProps = {
     trackId: string;
     device: Device;
+    accessibleName: string;
     slot: DeviceSlot;
     onReplaceState: (deviceId: string) => void;
 };
 
 /** What the slot has to say, and the ways out of it. It never hides behind the pointer. */
-const DeviceCardStatus = ({ trackId, device, slot, onReplaceState }: DeviceCardStatusProps): ReactElement | null => {
+const DeviceCardStatus = ({
+    trackId,
+    device,
+    accessibleName,
+    slot,
+    onReplaceState,
+}: DeviceCardStatusProps): ReactElement | null => {
     const { unavailable, activationMessage, canReplaceState } = slot;
     if (!unavailable && !activationMessage && !canReplaceState) {
         return null;
@@ -283,7 +292,7 @@ const DeviceCardStatus = ({ trackId, device, slot, onReplaceState }: DeviceCardS
                         <Button
                             variant="ghost"
                             size="icon-sm"
-                            aria-label={`Retry ${device.name}`}
+                            aria-label={`Retry ${accessibleName}`}
                             aria-describedby={activationMessage ? messageId : undefined}
                             onClick={() => {
                                 projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
@@ -301,7 +310,7 @@ const DeviceCardStatus = ({ trackId, device, slot, onReplaceState }: DeviceCardS
                         <Button
                             variant="ghost"
                             size="icon-sm"
-                            aria-label={`Replace saved state for ${device.name}`}
+                            aria-label={`Replace saved state for ${accessibleName}`}
                             data-testid={`device-replace-state-${device.id}`}
                             onClick={() => onReplaceState(device.id)}
                         >
@@ -320,6 +329,7 @@ const DeviceCardStatus = ({ trackId, device, slot, onReplaceState }: DeviceCardS
 type DeviceCardProps = {
     trackId: string;
     device: Device;
+    accessibleName: string;
     slot: DeviceSlot;
     onSelectDevice: SelectDevice;
     onReplaceState: (deviceId: string) => void;
@@ -355,6 +365,7 @@ function useCardMenu() {
 export const DeviceCard = ({
     trackId,
     device,
+    accessibleName,
     slot,
     onSelectDevice,
     onReplaceState,
@@ -367,7 +378,7 @@ export const DeviceCard = ({
         <>
             <div
                 role="group"
-                aria-label={`${device.name} device`}
+                aria-label={`${accessibleName} device`}
                 data-testid={`device-card-${device.id}`}
                 data-device-card=""
                 title={slot.editorFailure ?? slot.activationMessage}
@@ -393,22 +404,33 @@ export const DeviceCard = ({
                 }}
             >
                 <div className="flex h-[38px] items-center gap-2 pr-2.5 pl-1.5">
-                    <DevicePowerKey device={device} unavailable={slot.unavailable} />
+                    <DevicePowerKey device={device} accessibleName={accessibleName} unavailable={slot.unavailable} />
                     <div className="relative flex h-full min-w-0 flex-1 items-center">
-                        <DeviceOpenKey device={device} slot={slot} onSelectDevice={onSelectDevice} />
-                        <DeviceHeadKeys device={device} slot={slot} onRemove={remove} />
+                        <DeviceOpenKey
+                            device={device}
+                            accessibleName={accessibleName}
+                            slot={slot}
+                            onSelectDevice={onSelectDevice}
+                        />
+                        <DeviceHeadKeys device={device} accessibleName={accessibleName} slot={slot} onRemove={remove} />
                     </div>
                 </div>
-                <DeviceCardStatus trackId={trackId} device={device} slot={slot} onReplaceState={onReplaceState} />
+                <DeviceCardStatus
+                    trackId={trackId}
+                    device={device}
+                    accessibleName={accessibleName}
+                    slot={slot}
+                    onReplaceState={onReplaceState}
+                />
             </div>
             {menuAnchor ? (
                 <DeviceCardMenu
-                    deviceName={device.name}
+                    deviceName={accessibleName}
                     anchor={menuAnchor}
                     editor={slot.editor}
                     onToggleEditor={() => {
                         if (slot.editor) {
-                            toggleEditor(slot.editor);
+                            toggleDeviceEditor(slot.editor);
                         }
                     }}
                     onRemove={remove}

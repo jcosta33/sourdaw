@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
+import { isNewerDocumentVersionError } from '../../isNewerDocumentVersionError';
 import { decodeSdawFile } from '../decodeSdawFile';
 import { encodeSdawFile } from '../encodeSdawFile';
 import { SDAW_MAGIC, FORMAT_VERSION } from '../helpers';
@@ -82,5 +83,42 @@ describe('SDAW file format encode/decode', () => {
     it('decode throws on wrong magic', () => {
         const bad = new Uint8Array([0x57, 0x41, 0x56, 0x45, 0, 0, 0, 0]);
         expect(() => decodeSdawFile(bad)).toThrow();
+    });
+
+    it('throws NewerDocumentVersionError when header version exceeds FORMAT_VERSION', () => {
+        const newer = encodeSdawFile(new Map() as DocumentBundle);
+        new DataView(newer.buffer, newer.byteOffset, newer.byteLength).setUint16(4, FORMAT_VERSION + 1, true);
+
+        let thrown: unknown;
+        try {
+            decodeSdawFile(newer);
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(isNewerDocumentVersionError(thrown)).toBe(true);
+    });
+
+    it('throws SdawFormatError (not NewerDocumentVersionError) for version 0 and truncated bytes', () => {
+        const zeroVersion = encodeSdawFile(new Map() as DocumentBundle);
+        new DataView(zeroVersion.buffer, zeroVersion.byteOffset, zeroVersion.byteLength).setUint16(4, 0, true);
+
+        let zeroError: unknown;
+        try {
+            decodeSdawFile(zeroVersion);
+        } catch (error) {
+            zeroError = error;
+        }
+        expect(zeroError).toMatchObject({ _tag: 'SdawFormat' });
+        expect(isNewerDocumentVersionError(zeroError)).toBe(false);
+
+        let truncatedError: unknown;
+        try {
+            decodeSdawFile(new Uint8Array(4));
+        } catch (error) {
+            truncatedError = error;
+        }
+        expect(truncatedError).toMatchObject({ _tag: 'SdawFormat' });
+        expect(isNewerDocumentVersionError(truncatedError)).toBe(false);
     });
 });

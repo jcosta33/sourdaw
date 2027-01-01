@@ -5,8 +5,6 @@ import { Plus } from 'lucide-react';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { Button } from '#/components/ui/button';
 
-import { SETLIST_SESSION_ONLY_NOTICE } from './SetlistNowDisplay';
-
 type SetlistEmptyStateProps = {
     addRef: Ref<HTMLButtonElement>;
     addFocusHandlers: Pick<ComponentProps<'button'>, 'onFocus' | 'onBlur' | 'onPointerDown'>;
@@ -19,12 +17,7 @@ export const SetlistEmptyState = ({ addRef, addFocusHandlers, onAdd }: SetlistEm
             <DawEmptyState
                 plain
                 title="No songs yet"
-                description={
-                    <span title={SETLIST_SESSION_ONLY_NOTICE}>
-                        <span aria-hidden="true">Not saved with the project: lost on reload</span>
-                        <span className="sr-only">{SETLIST_SESSION_ONLY_NOTICE}</span>
-                    </span>
-                }
+                description="Add songs to build a live set for this project."
                 action={
                     <Button
                         ref={addRef}

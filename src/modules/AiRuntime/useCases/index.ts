@@ -44,6 +44,7 @@ export { assertCanonicalLlmActionStrategies } from './assertCanonicalLlmActionSt
 export { resolveBackend } from './llmOrchestration/backendResolution/helpers';
 export { isLlmAvailable } from './llmOrchestration/backendResolution/isLlmAvailable';
 export { setAiBackendPreference } from './llmOrchestration/backendResolution/setAiBackendPreference';
+export { retryBrowserAiCapabilityCheck } from './retryBrowserAiCapabilityCheck';
 
 export { generateToolCalls } from './llmOrchestration/generateToolCalls';
 export { getMidiNoteGenerationToolSchemas } from './getMidiNoteGenerationToolSchemas';
@@ -112,4 +113,5 @@ export { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 export { getMeasuredPreviewAuditionView } from './getMeasuredPreviewAuditionView';
 
 export { getPendingMidiClipPreviewSource } from './getPendingMidiClipPreviewSource';
+export { getPendingAudioClipPreviewSource } from './getPendingAudioClipPreviewSource';
 export { getPendingGainAutomationPreviewSource } from './getPendingGainAutomationPreviewSource';

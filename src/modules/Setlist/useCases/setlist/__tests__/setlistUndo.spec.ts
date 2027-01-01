@@ -1,31 +1,38 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import {
+    configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
+import {
+    captureProjectRevision,
+    createCrdtDoc,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+
+import { setlistProjectRevisionStore } from '../../../stores/setlistProjectRevisionStore';
+import { defaultSetlistState, setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { getSetlistHandlers } from '../../getSetlistHandlers';
 import { addSetlistItem } from '../addSetlistItem';
+import { goToItem } from '../goToItem';
+import { nextItem } from '../nextItem';
+import { previousItem } from '../previousItem';
 import { removeSetlistItem } from '../removeSetlistItem';
 import { renameSetlist } from '../renameSetlist';
 import { reorderSetlistItems } from '../reorderSetlistItems';
 import { setCountIn } from '../setCountIn';
 import { toggleAutoAdvance } from '../toggleAutoAdvance';
 import { updateSetlistItem } from '../updateSetlistItem';
-
-const { pushUndoEntryMock } = vi.hoisted(() => ({
-    pushUndoEntryMock: vi.fn(),
-}));
-
-vi.mock('#/modules/Command/useCases', () => ({
-    executeUserAppAction: vi.fn(),
-    pushUndoEntry: pushUndoEntryMock,
-}));
-
-const mockSetlistStore = vi.hoisted(() => ({
-    value: null as SetlistState | null,
-    set: vi.fn(),
-}));
-
-vi.mock('../../../stores/setlistStore', () => ({
-    setlistStore: mockSetlistStore,
-}));
 
 vi.mock('../../../repositories/setlistItemIdCounter', async (importOriginal) => {
     const mod = await importOriginal<typeof import('../../../repositories/setlistItemIdCounter')>();
@@ -52,131 +59,230 @@ function baseItem(id: string): SetlistItem {
     };
 }
 
-function baseState(overrides: Partial<SetlistState> = {}): SetlistState {
-    return {
+function seed(overrides: Partial<SetlistState> = {}): void {
+    setlistStore.set({
+        ...defaultSetlistState,
         name: 'Set',
         items: [],
-        currentIndex: 0,
-        autoAdvance: false,
-        countInBars: 1,
         ...overrides,
-    };
+    });
+    flushAutomergeStorageWrites();
 }
 
-describe('setlist undo entries', () => {
+describe('setlist command undo/redo and CRDT persistence', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
-        mockSetlistStore.value = null;
+        fillActionDispatchRegisteredPorts();
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('setlist undo spec');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        registerProjectSlotProjections();
+        clearHandlerRegistry();
+        clearUndoHistory();
+        registerHandlerMap(getSetlistHandlers());
+        injectDependencies(goToItem, {
+            eventBus: { emit: vi.fn().mockResolvedValue(undefined) },
+        });
+        setlistProjectRevisionStore.set(0);
+        seed();
     });
 
-    it('addSetlistItem pushes a labeled undo entry', () => {
-        mockSetlistStore.value = baseState();
+    afterEach(() => {
+        clearUndoHistory();
+        clearHandlerRegistry();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+        Container.clear();
+    });
+
+    it('addSetlistItem commits through CRDT, records labeled undo history, and undoes/redoes cleanly', async () => {
         addSetlistItem('Opener', 60);
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Add setlist item: Opener');
+
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(undoHistoryStore.value?.past[0]?.label).toBe('Add setlist item: Opener');
+        expect(setlistStore.value?.items.map((item) => item.name)).toEqual(['Opener']);
+        expect(getCrdtDoc<{ setlist?: { items: SetlistItem[] } }>('root')?.setlist?.items.map((i) => i.name)).toEqual([
+            'Opener',
+        ]);
+
+        await undo();
+        expect(setlistStore.value?.items).toEqual([]);
+        expect(getCrdtDoc<{ setlist?: { items: SetlistItem[] } }>('root')?.setlist?.items).toEqual([]);
+
+        await redo();
+        expect(setlistStore.value?.items.map((item) => item.name)).toEqual(['Opener']);
     });
 
-    it('removeSetlistItem only pushes undo when the id exists', () => {
-        mockSetlistStore.value = baseState();
+    it('removeSetlistItem only records history when the id exists and restores on undo', async () => {
         removeSetlistItem('missing');
-        expect(pushUndoEntryMock).not.toHaveBeenCalled();
+        await Promise.resolve();
+        expect(undoHistoryStore.value?.past).toEqual([]);
 
-        mockSetlistStore.value = baseState({ items: [baseItem('x')] });
+        seed({ items: [baseItem('x')] });
         removeSetlistItem('x');
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Remove setlist item: x');
+
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(undoHistoryStore.value?.past[0]?.label).toBe('Remove setlist item: x');
+        expect(setlistStore.value?.items).toEqual([]);
+
+        await undo();
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['x']);
+
+        await redo();
+        expect(setlistStore.value?.items).toEqual([]);
     });
 
-    it('reorderSetlistItems pushes undo when order changes', () => {
-        mockSetlistStore.value = baseState({ items: [baseItem('a'), baseItem('b')] });
+    it('reorderSetlistItems records history and restores original order on undo', async () => {
+        seed({ items: [baseItem('a'), baseItem('b')] });
         reorderSetlistItems(0, 1);
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Reorder setlist');
+
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(undoHistoryStore.value?.past[0]?.label).toBe('Reorder setlist');
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['b', 'a']);
+
+        await undo();
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b']);
+
+        await redo();
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['b', 'a']);
     });
 
-    it('renameSetlist skips undo when name is unchanged', () => {
-        mockSetlistStore.value = baseState({ name: 'Set' });
+    it('renameSetlist skips unchanged names and records undo for real changes', async () => {
         renameSetlist('Set');
-        expect(pushUndoEntryMock).not.toHaveBeenCalled();
+        await Promise.resolve();
+        expect(undoHistoryStore.value?.past).toEqual([]);
 
         renameSetlist('Fresh');
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Rename setlist: Fresh');
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(undoHistoryStore.value?.past[0]?.label).toBe('Rename setlist: Fresh');
+        expect(setlistStore.value?.name).toBe('Fresh');
+
+        await undo();
+        expect(setlistStore.value?.name).toBe('Set');
     });
 
-    it('updateSetlistItem pushes undo with the item name', () => {
-        mockSetlistStore.value = baseState({ items: [baseItem('x')] });
-        updateSetlistItem('x', { name: 'Renamed' });
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Update setlist item: x');
+    it('updateSetlistItem records undo with the item name and reverts on undo', async () => {
+        seed({ items: [baseItem('x')] });
+        updateSetlistItem('x', { name: 'Renamed', estimatedDuration: 240 });
+
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(undoHistoryStore.value?.past[0]?.label).toBe('Update setlist item: x');
+        expect(setlistStore.value?.items[0]).toMatchObject({ name: 'Renamed', estimatedDuration: 240 });
+
+        await undo();
+        expect(setlistStore.value?.items[0]).toMatchObject({ name: 'x', estimatedDuration: 10 });
     });
 
-    it('setCountIn pushes undo only when the value changes', () => {
-        mockSetlistStore.value = baseState({ countInBars: 1 });
+    it('setCountIn records undo only when the value changes', async () => {
         setCountIn(1);
-        expect(pushUndoEntryMock).not.toHaveBeenCalled();
+        await Promise.resolve();
+        expect(undoHistoryStore.value?.past).toEqual([]);
 
         setCountIn(4);
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Set count-in bars');
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(undoHistoryStore.value?.past[0]?.label).toBe('Set count-in bars');
+        expect(setlistStore.value?.countInBars).toBe(4);
+
+        await undo();
+        expect(setlistStore.value?.countInBars).toBe(1);
     });
 
-    it('toggleAutoAdvance uses the target direction in the label', () => {
-        mockSetlistStore.value = baseState({ autoAdvance: false });
+    it('toggleAutoAdvance uses the target direction in the label and toggles on undo', async () => {
         toggleAutoAdvance();
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Enable auto-advance');
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(undoHistoryStore.value?.past[0]?.label).toBe('Enable auto-advance');
+        expect(setlistStore.value?.autoAdvance).toBe(true);
 
-        pushUndoEntryMock.mockClear();
-        mockSetlistStore.value = baseState({ autoAdvance: true });
         toggleAutoAdvance();
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Disable auto-advance');
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(2));
+        expect(undoHistoryStore.value?.past[1]?.label).toBe('Disable auto-advance');
+        expect(setlistStore.value?.autoAdvance).toBe(false);
+
+        await undo();
+        expect(setlistStore.value?.autoAdvance).toBe(true);
     });
 
-    it('addSetlistItem undo callback reverts store to the previous snapshot', () => {
-        const initial = baseState();
-        mockSetlistStore.value = initial;
-        addSetlistItem('Opener', 60);
-        const [, undoFn] = pushUndoEntryMock.mock.calls[0]!;
-        (undoFn as () => void)();
-        expect(mockSetlistStore.set).toHaveBeenLastCalledWith(initial);
+    it('cursor stepping via goToItem, nextItem, and previousItem stays local runtime state without staging CRDT writes or undo entries', async () => {
+        seed({
+            items: [baseItem('a'), baseItem('b'), baseItem('c')],
+            currentIndex: 0,
+        });
+        const baselineRevision = captureProjectRevision();
+        const baselineDirtyRevision = setlistProjectRevisionStore.value;
+
+        await goToItem(2);
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).toBe(baselineRevision);
+        expect(setlistProjectRevisionStore.value).toBe(baselineDirtyRevision);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+
+        await goToItem(2);
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).toBe(baselineRevision);
+        expect(setlistProjectRevisionStore.value).toBe(baselineDirtyRevision);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+
+        await previousItem();
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).toBe(baselineRevision);
+        expect(setlistProjectRevisionStore.value).toBe(baselineDirtyRevision);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+
+        await nextItem();
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).toBe(baselineRevision);
+        expect(setlistProjectRevisionStore.value).toBe(baselineDirtyRevision);
+        expect(undoHistoryStore.value?.past).toEqual([]);
     });
 
-    it('addSetlistItem redo callback reapplies the item after an undo', () => {
-        const initial = baseState();
-        mockSetlistStore.value = initial;
-        addSetlistItem('Opener', 60);
-        const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
-        (undoFn as () => void)();
-        (redoFn as () => void)();
-        const applied = mockSetlistStore.set.mock.calls.at(-1)![0] as SetlistState;
-        expect(applied.items.map((entry) => entry.name)).toEqual(['Opener']);
-    });
+    it('preserves the stepped cursor across undo and redo after durable addSetlistItem and reorderSetlistItems edits', async () => {
+        seed({
+            items: [baseItem('a'), baseItem('b')],
+            currentIndex: 0,
+        });
 
-    it('removeSetlistItem undo callback restores the removed item, redo re-removes it', () => {
-        const withItem = baseState({ items: [baseItem('x')] });
-        mockSetlistStore.value = withItem;
-        removeSetlistItem('x');
-        const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
+        addSetlistItem('c', 120);
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
 
-        (undoFn as () => void)();
-        expect(mockSetlistStore.set).toHaveBeenLastCalledWith(withItem);
+        await goToItem(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('b');
 
-        (redoFn as () => void)();
-        const afterRedo = mockSetlistStore.set.mock.calls.at(-1)![0] as SetlistState;
-        expect(afterRedo.items).toEqual([]);
-    });
+        expect((await undo()).headConsumed).toBe(true);
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b']);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('b');
 
-    it('reorderSetlistItems undo callback restores original order, redo re-applies the move', () => {
-        const original = baseState({ items: [baseItem('a'), baseItem('b')] });
-        mockSetlistStore.value = original;
-        reorderSetlistItems(0, 1);
-        const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
+        await redo();
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b', 'setlist-new']);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('b');
 
-        (undoFn as () => void)();
-        expect(mockSetlistStore.set).toHaveBeenLastCalledWith(original);
+        reorderSetlistItems(0, 2);
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(2));
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['b', 'setlist-new', 'a']);
+        expect(setlistStore.value?.currentIndex).toBe(0);
 
-        (redoFn as () => void)();
-        const afterRedo = mockSetlistStore.set.mock.calls.at(-1)![0] as SetlistState;
-        expect(afterRedo.items.map((entry) => entry.id)).toEqual(['b', 'a']);
+        await goToItem(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('setlist-new');
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b', 'setlist-new']);
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('setlist-new');
+
+        await redo();
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['b', 'setlist-new', 'a']);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('setlist-new');
     });
 });

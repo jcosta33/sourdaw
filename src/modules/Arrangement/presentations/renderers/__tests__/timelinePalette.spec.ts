@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
@@ -30,9 +30,13 @@ function luminance([red, green, blue]: Rgba): number {
     return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 }
 
+function contrastFromLuminance(first: number, second: number): number {
+    const [low, high] = first <= second ? [first, second] : [second, first];
+    return (high + 0.05) / (low + 0.05);
+}
+
 function contrast(first: Rgba, second: Rgba): number {
-    const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
-    return (high! + 0.05) / (low! + 0.05);
+    return contrastFromLuminance(luminance(first), luminance(second));
 }
 
 /** Distance in OKLab, scaled by 100; about 2 is barely visible. */
@@ -60,12 +64,11 @@ const EXTREME_COLOURS = ['#ffffff', '#000000', '#ffff00', '#0000ff'];
 /** Every hue at a strength partly outside sRGB, as a saved project may hold. */
 const HUE_SWEEP = Array.from({ length: 72 }, (_unused, index) => `oklch(0.6 0.15 ${index * 5})`);
 
-afterEach(() => {
-    removeShippedTheme();
-    removeTimelineTestTokens();
-});
-
 describe('readTimelinePalette', () => {
+    afterEach(() => {
+        removeShippedTheme();
+        removeTimelineTestTokens();
+    });
     it('returns the same palette and clip ink until a token changes, then drops both', () => {
         applyTimelineTestTokens();
         const first = readTimelinePalette();
@@ -135,7 +138,8 @@ describe('liftSignalColor on the stock palettes', () => {
 const channels = (color: Rgba) => color.slice(0, 3).map((channel) => Math.round(channel * 255));
 
 describe('clip ink in the dark theme', () => {
-    beforeEach(() => applyTheme('dark'));
+    beforeAll(() => applyTheme('dark'));
+    afterAll(removeShippedTheme);
 
     // The mockup's color-mix of the stored colour, at 40% and 27% on the body, 58% on the top edge
     // and 52% on the notes, each over its own ground.
@@ -177,7 +181,8 @@ describe('clip ink in the dark theme', () => {
 });
 
 describe('clip notes on near-black clips in the dark theme', () => {
-    beforeEach(() => applyTheme('dark'));
+    beforeAll(() => applyTheme('dark'));
+    afterAll(removeShippedTheme);
 
     const PLAYING = ['rest', 'selected'] as const;
     // A muted clip's chroma is cut to 0.4; its body and edge are mixed, and its notes are then faded.
@@ -228,7 +233,8 @@ describe('clip notes on near-black clips in the dark theme', () => {
 });
 
 describe('clip ink in the light theme', () => {
-    beforeEach(() => applyTheme('light'));
+    beforeAll(() => applyTheme('light'));
+    afterAll(removeShippedTheme);
 
     // At 25% this olive's plain mix would be lost in the lane, so its source is moved first.
     const NEAR_LANE = 'oklch(0.39 0.07 110)';
@@ -259,6 +265,8 @@ describe('clip ink in the light theme', () => {
 });
 
 describe('the body shares of each theme', () => {
+    afterEach(removeShippedTheme);
+
     const COLOUR = 'oklch(0.62 0.14 28)';
     const LOOKS = {
         light: {
@@ -299,6 +307,8 @@ describe('the body shares of each theme', () => {
 });
 
 describe('the chroma each theme shows', () => {
+    afterEach(removeShippedTheme);
+
     const restingBody = (color: string) => {
         const ink = readTimelinePalette().clipInk(color, 'rest');
         return [channels(ink.bodyTop.rgba), channels(ink.bodyBottom.rgba)];
@@ -328,6 +338,8 @@ describe('the chroma each theme shows', () => {
 });
 
 describe('the playhead glow on light paper', () => {
+    afterEach(removeShippedTheme);
+
     it('is too faint on the lane to read as a tint of its own', () => {
         applyTheme('light');
         const { lane, playheadGlow } = readTimelinePalette();
@@ -342,11 +354,13 @@ describe('the playhead glow on light paper', () => {
 });
 
 describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (theme) => {
+    beforeAll(() => applyTheme(theme));
+    afterAll(removeShippedTheme);
+
     const ALL_COLOURS = [...STOCK_COLOURS, ...EXTREME_COLOURS];
     const VARIANTS = ['rest', 'selected'] as const;
 
     it.each([...ALL_COLOURS, ...HUE_SWEEP])('keeps the name readable on a %s clip, at rest and selected', (color) => {
-        applyTheme(theme);
         const palette = readTimelinePalette();
 
         for (const variant of VARIANTS) {
@@ -357,7 +371,6 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
     });
 
     it.each(ALL_COLOURS)('keeps the playhead line clear on a %s clip and on the lane', (color) => {
-        applyTheme(theme);
         const palette = readTimelinePalette();
 
         expect(contrast(palette.playhead.rgba, palette.lane.rgba)).toBeGreaterThanOrEqual(3);
@@ -369,7 +382,6 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
     });
 
     it.each(ALL_COLOURS)('sets a %s clip apart from the lane', (color) => {
-        applyTheme(theme);
         const palette = readTimelinePalette();
 
         for (const variant of VARIANTS) {
@@ -380,7 +392,6 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
     });
 
     it('keeps folder, empty-track, variation-lane and take text readable', () => {
-        applyTheme(theme);
         const { textSecondary, textTertiary, lane, folderRow, folderLane } = readTimelinePalette();
 
         for (const ground of [lane, folderRow, folderLane]) {
@@ -851,7 +862,8 @@ function multiStackNameContrasts(
 }
 
 describe('take names in the light theme', () => {
-    beforeEach(() => applyTheme('light'));
+    beforeAll(() => applyTheme('light'));
+    afterAll(removeShippedTheme);
 
     it.each(OFFERED_COLOURS)('reads at 4.5:1 on a %s clip, and at 4:1 under a comp region', (color) => {
         const palette = readTimelinePalette();
@@ -878,7 +890,8 @@ describe('take names in the light theme', () => {
 });
 
 describe('the selected clip ring in the dark theme', () => {
-    beforeEach(() => applyTheme('dark'));
+    beforeAll(() => applyTheme('dark'));
+    afterAll(removeShippedTheme);
 
     it('stands at 3:1 or better against the lane and every clip body and edge', () => {
         const palette = readTimelinePalette();
@@ -931,7 +944,8 @@ function outlineGrounds(
 }
 
 describe('takes in the dark theme', () => {
-    beforeEach(() => applyTheme('dark'));
+    beforeAll(() => applyTheme('dark'));
+    afterAll(removeShippedTheme);
 
     it.each(OFFERED_COLOURS)('draws the chosen take of a %s track in its own colour and veils the others', (color) => {
         const palette = readTimelinePalette();
@@ -968,7 +982,8 @@ describe('takes in the dark theme', () => {
 });
 
 describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) => {
-    beforeEach(() => applyTheme(theme));
+    beforeAll(() => applyTheme(theme));
+    afterAll(removeShippedTheme);
 
     // A clip can carry a colour of its own, so a take of one track colour can lie on a clip of any other.
     it('keeps the outlines at 3:1 and the names at 4.5:1 over a clip of every other offered colour', () => {
@@ -1063,7 +1078,8 @@ function dimmedBodies(palette: TimelinePalette, color: string, variant: (typeof 
 }
 
 describe.each(['dark', 'light'] as const)('muted clips in the %s theme', (theme) => {
-    beforeEach(() => applyTheme(theme));
+    beforeAll(() => applyTheme(theme));
+    afterAll(removeShippedTheme);
 
     /** The contrast of the muted name on every bare muted body of `colors`. */
     function nameRatios(palette: TimelinePalette, colors: readonly string[]): number[] {
@@ -1097,19 +1113,6 @@ describe.each(['dark', 'light'] as const)('muted clips in the %s theme', (theme)
         }
     );
 
-    it('keeps the clip inks in use when it derives the muted name', () => {
-        // A token no ink is mixed from, changed for a palette whose caches are still empty.
-        document.documentElement.style.setProperty('--color-playhead-glow', 'rgba(1, 2, 3, 0.4)');
-        resetResolvedTokenCache();
-        const palette = readTimelinePalette();
-        const drawn = Array.from({ length: 250 }, (_unused, index) => `#0040${index.toString(16).padStart(2, '0')}`);
-        const inks = drawn.map((color) => palette.clipInk(color, 'muted'));
-
-        palette.clipNameInk(true);
-
-        expect(palette.clipInk(drawn[0]!, 'muted')).toBe(inks[0]);
-    });
-
     it.each([...OFFERED_COLOURS, '#000000', '#010101'])(
         'draws the notes and waveform of a %s clip just over 3:1, under the name',
         (color) => {
@@ -1132,13 +1135,32 @@ describe.each(['dark', 'light'] as const)('muted clips in the %s theme', (theme)
     );
 });
 
+describe.each(['dark', 'light'] as const)('muted clip ink cache isolation in the %s theme', (theme) => {
+    beforeEach(() => applyTheme(theme));
+    afterEach(removeShippedTheme);
+
+    it('keeps the clip inks in use when it derives the muted name', () => {
+        // A token no ink is mixed from, changed for a palette whose caches are still empty.
+        document.documentElement.style.setProperty('--color-playhead-glow', 'rgba(1, 2, 3, 0.4)');
+        resetResolvedTokenCache();
+        const palette = readTimelinePalette();
+        const drawn = Array.from({ length: 250 }, (_unused, index) => `#0040${index.toString(16).padStart(2, '0')}`);
+        const inks = drawn.map((color) => palette.clipInk(color, 'muted'));
+
+        palette.clipNameInk(true);
+
+        expect(palette.clipInk(drawn[0]!, 'muted')).toBe(inks[0]);
+    });
+});
+
 const SELECTED_LOOKS = [
     { variant: 'selected', fades: [clipFade({ muted: false, ghost: false }), clipFade({ muted: false, ghost: true })] },
     { variant: 'mutedSelected', fades: [clipFade({ muted: true, ghost: false })] },
 ] as const;
 
 describe.each(['dark', 'light'] as const)('selection marks in the %s theme', (theme) => {
-    beforeEach(() => applyTheme(theme));
+    beforeAll(() => applyTheme(theme));
+    afterAll(removeShippedTheme);
 
     it.each(HELD_COLOURS)('keeps the ring and handles of a %s clip at 3:1', (color) => {
         const palette = readTimelinePalette();
@@ -1175,6 +1197,8 @@ describe.each(['dark', 'light'] as const)('selection marks in the %s theme', (th
 });
 
 describe('the handle strength of each theme', () => {
+    afterEach(removeShippedTheme);
+
     it.each([
         ['dark', 1],
         ['light', 0.8],
@@ -1186,7 +1210,8 @@ describe('the handle strength of each theme', () => {
 });
 
 describe.each(['dark', 'light'] as const)('takes of any held colour in the %s theme', (theme) => {
-    beforeEach(() => applyTheme(theme));
+    beforeAll(() => applyTheme(theme));
+    afterAll(removeShippedTheme);
 
     const comp = (palette: TimelinePalette, colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
 
@@ -1218,46 +1243,62 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
         }
     });
 
-    it('keeps the outlines and names of every take over every held clip colour', () => {
+    it.each(HELD_COLOURS)('keeps the outlines and names of every take over a %s clip', (color) => {
         const palette = readTimelinePalette();
+        const nameLum = luminance(palette[TAKE_NAME_INK].rgba);
         const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
-        const clips = HELD_COLOURS.map((color) => ({ color, grounds: clipGrounds(palette, color) }));
+        const lumPair = (ground: Rgba) => ({ plain: luminance(ground), comp: luminance(comp(palette, ground)) });
+        const laneLums = lanes.map(lumPair);
+        const grounds = clipGrounds(palette, color);
+        const bodyLums = grounds.map(({ body }) => lumPair(body));
+        const all = grounds.flatMap(({ outline }) => outline);
+        const nameGrounds = grounds.flatMap(({ body, underTakeName, underTakeNotes }) => [
+            body,
+            underTakeName,
+            underTakeNotes,
+        ]);
         const worstLine = { ratio: Number.POSITIVE_INFINITY, pair: '' };
         const worstName = { ratio: Number.POSITIVE_INFINITY, pair: '' };
-        const keepWorst = (worst: typeof worstLine, ratio: number, pair: string) => {
-            if (ratio < worst.ratio) {
-                worst.ratio = ratio;
-                worst.pair = pair;
-            }
-        };
 
-        for (const { color, grounds } of clips) {
-            const bodies = grounds.map(({ body }) => body);
-            const all = grounds.flatMap(({ outline }) => outline);
-            for (const trackColor of TRACK_COLOR_PALETTE) {
-                for (const chosen of [true, false]) {
-                    const take = palette.takeInk(trackColor, [[color]], chosen);
-                    const pair = `${chosen ? 'chosen' : 'other'} ${trackColor} take on a ${color} clip`;
-                    const filled = all.map((ground) => over(take.fill.rgba, take.fillAlpha, ground));
-                    const laneFilled = lanes.map((lane) => over(take.fill.rgba, take.fillAlpha, lane));
-                    let lineGrounds: Rgba[];
-                    if (chosen) {
-                        lineGrounds = [...bodies, ...filled, ...lanes, ...laneFilled];
-                    } else {
-                        lineGrounds = [palette.lane.rgba, ...filled];
+        for (const trackColor of TRACK_COLOR_PALETTE) {
+            for (const chosen of [true, false]) {
+                const take = palette.takeInk(trackColor, [[color]], chosen);
+                const lineLum = luminance(take.line.rgba);
+                const compLineLum = luminance(comp(palette, take.line.rgba));
+                const fillEmitted = emittedFill(take.fill.rgba);
+                const record = (worst: typeof worstLine, ratio: number) => {
+                    if (ratio < worst.ratio) {
+                        worst.ratio = ratio;
+                        worst.pair = `${chosen ? 'chosen' : 'other'} ${trackColor} take on a ${color} clip`;
                     }
-                    for (const ground of lineGrounds) {
-                        keepWorst(worstLine, contrast(take.line.rgba, ground), pair);
-                        keepWorst(worstLine, contrast(comp(palette, take.line.rgba), comp(palette, ground)), pair);
+                };
+                const checkLine = (plainLum: number, compLum: number) => {
+                    record(worstLine, contrastFromLuminance(lineLum, plainLum));
+                    record(worstLine, contrastFromLuminance(compLineLum, compLum));
+                };
+
+                if (chosen) {
+                    for (const pair of bodyLums) {
+                        checkLine(pair.plain, pair.comp);
                     }
-                    for (const { body, underTakeName, underTakeNotes } of grounds) {
-                        for (const ground of [body, underTakeName, underTakeNotes]) {
-                            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
-                            for (const drawn of [behind, comp(palette, behind)]) {
-                                keepWorst(worstName, contrast(palette[TAKE_NAME_INK].rgba, drawn), pair);
-                            }
-                        }
+                    for (const pair of laneLums) {
+                        checkLine(pair.plain, pair.comp);
                     }
+                    for (const ground of lanes) {
+                        const filled = over(take.fill.rgba, take.fillAlpha, ground);
+                        checkLine(luminance(filled), luminance(comp(palette, filled)));
+                    }
+                } else {
+                    checkLine(laneLums[0]!.plain, laneLums[0]!.comp);
+                }
+                for (const ground of all) {
+                    const filled = over(take.fill.rgba, take.fillAlpha, ground);
+                    checkLine(luminance(filled), luminance(comp(palette, filled)));
+                }
+                for (const ground of nameGrounds) {
+                    const behind = over(fillEmitted, take.fillAlpha, ground);
+                    record(worstName, contrastFromLuminance(nameLum, luminance(behind)));
+                    record(worstName, contrastFromLuminance(nameLum, luminance(comp(palette, behind))));
                 }
             }
         }
@@ -1301,7 +1342,8 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
 });
 
 describe.each(['dark', 'light'] as const)('the cause-based take fill gate in the %s theme', (theme) => {
-    beforeEach(() => applyTheme(theme));
+    beforeAll(() => applyTheme(theme));
+    afterAll(removeShippedTheme);
 
     const comp = (palette: TimelinePalette, colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
 
@@ -1411,7 +1453,8 @@ describe.each(['dark', 'light'] as const)('the cause-based take fill gate in the
 });
 
 describe('the chosen take outline after a clamped fade in the dark theme', () => {
-    beforeEach(() => applyTheme('dark'));
+    beforeAll(() => applyTheme('dark'));
+    afterAll(removeShippedTheme);
 
     it('reads the emitted chosen line at 3:1 over every chosen outline ground', () => {
         const palette = readTimelinePalette();
@@ -1428,7 +1471,8 @@ describe('the chosen take outline after a clamped fade in the dark theme', () =>
 });
 
 describe('the chosen take outline after a fallback fade in the dark theme', () => {
-    beforeEach(() => applyTheme('dark'));
+    beforeAll(() => applyTheme('dark'));
+    afterAll(removeShippedTheme);
 
     it('returns a line that reads over the comp-tinted chosen outline box at 3.05', () => {
         const palette = readTimelinePalette();
@@ -1449,7 +1493,8 @@ describe('the chosen take outline after a fallback fade in the dark theme', () =
 });
 
 describe('an arbitrary saved track over a 4-deep saved stack in the dark theme', () => {
-    beforeEach(() => applyTheme('dark'));
+    beforeAll(() => applyTheme('dark'));
+    afterAll(removeShippedTheme);
 
     it('keeps the take at its name-only fill', () => {
         const palette = readTimelinePalette();
@@ -1464,7 +1509,8 @@ describe('an arbitrary saved track over a 4-deep saved stack in the dark theme',
 });
 
 describe.each(['dark', 'light'] as const)('deep overlapping take stacks in the %s theme', (theme) => {
-    beforeEach(() => applyTheme(theme));
+    beforeAll(() => applyTheme(theme));
+    afterAll(removeShippedTheme);
 
     it.each([4, 8])('reads the chosen name and both outlines on a %d-deep offered stack', (depth) => {
         const palette = readTimelinePalette();
@@ -1499,7 +1545,8 @@ describe.each(['dark', 'light'] as const)('deep overlapping take stacks in the %
 });
 
 describe('the light theme', () => {
-    beforeEach(() => applyTheme('light'));
+    beforeAll(() => applyTheme('light'));
+    afterAll(removeShippedTheme);
 
     // Recorded before the dark theme's lines were faded.
     it('resolves every token to its recorded colour', () => {
@@ -1551,7 +1598,8 @@ describe('the light theme', () => {
 });
 
 describe('deep offered stacks beyond the name-ground cap in the light theme', () => {
-    beforeEach(() => applyTheme('light'));
+    beforeAll(() => applyTheme('light'));
+    afterAll(removeShippedTheme);
 
     it('keeps both names and outlines readable and records the covering box fill', () => {
         const palette = readTimelinePalette();
@@ -1582,7 +1630,8 @@ describe('deep offered stacks beyond the name-ground cap in the light theme', ()
 });
 
 describe('deep custom stacks beyond the name-ground cap in the dark theme', () => {
-    beforeEach(() => applyTheme('dark'));
+    beforeAll(() => applyTheme('dark'));
+    afterAll(removeShippedTheme);
 
     it('reads the chosen name at the covering box light end and records the box fill', () => {
         const palette = readTimelinePalette();
@@ -1623,7 +1672,8 @@ describe('deep custom stacks beyond the name-ground cap in the dark theme', () =
 });
 
 describe('take names over multiple deep stacks beyond the accumulated cap in the light theme', () => {
-    beforeEach(() => applyTheme('light'));
+    beforeAll(() => applyTheme('light'));
+    afterAll(removeShippedTheme);
 
     it('reads the chosen name over every ground of two 8-deep hex stacks', () => {
         const palette = readTimelinePalette();
@@ -1703,11 +1753,11 @@ const LIGHT_TOKENS = {
     playhead: '#5a2c12',
     playheadGlow: 'rgba(226, 164, 90, 0.45)',
     textPrimary: '#292521',
-    textSecondary: '#4c4540',
-    textTertiary: '#5f5750',
-    selection: '#305f88',
-    ghost: '#53406b',
-    linked: '#0f343a',
+    textSecondary: '#423c37',
+    textTertiary: '#4d4640',
+    selection: '#1f4c86',
+    ghost: '#4d3c65',
+    linked: '#084f52',
     comp: '#1b6339',
 };
 const LIGHT_TOKEN_NAMES = Object.keys(LIGHT_TOKENS) as (keyof typeof LIGHT_TOKENS)[];

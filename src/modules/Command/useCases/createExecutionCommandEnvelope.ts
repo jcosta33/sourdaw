@@ -360,6 +360,7 @@ const seedMaterializerByActionType: {
     completeMidiLearn: leaveSeedUnminted,
     removeMidiMapping: leaveSeedUnminted,
     restoreMidiLearnMappings: leaveSeedUnminted,
+    setSetlist: leaveSeedUnminted,
     toggleScratchPad: leaveSeedUnminted,
     captureScratchPad: leaveSeedUnminted,
     commitScratchPad: leaveSeedUnminted,

@@ -335,6 +335,7 @@ export const recordingHostEffectByActionType: {
     completeMidiLearn: leaveHosts,
     removeMidiMapping: leaveHosts,
     restoreMidiLearnMappings: leaveHosts,
+    setSetlist: leaveHosts,
     toggleScratchPad: leaveHosts,
     captureScratchPad: leaveHosts,
     commitScratchPad: leaveHosts,

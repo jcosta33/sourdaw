@@ -1,6 +1,13 @@
-import { type WebGpuProbeObservation, type WebGpuProbeRequest, type WebGpuProbeResult } from '../models/WebGpuProbe';
+import {
+    type WebGpuProbeObservation,
+    type WebGpuProbeRequest,
+    type WebGpuProbeResult,
+    WebGpuProbeTimeoutError,
+} from '../models/WebGpuProbe';
 
 const WEBGPU_PROBE_TIMEOUT_MS = 10_000;
+
+let inFlightProbe: Promise<WebGpuProbeObservation> | null = null;
 
 function isWebGpuProbeResult(value: unknown): value is WebGpuProbeResult {
     if (typeof value !== 'object' || value === null) {
@@ -23,17 +30,34 @@ function isWebGpuProbeResult(value: unknown): value is WebGpuProbeResult {
 }
 
 export function probeWebGpuUsability(): Promise<WebGpuProbeObservation> {
-    return new Promise<WebGpuProbeObservation>((resolve, reject) => {
-        const worker = new Worker(new URL('../workers/webGpuProbeWorker.ts', import.meta.url), { type: 'module' });
+    if (inFlightProbe !== null) {
+        return inFlightProbe;
+    }
+
+    let worker: Worker;
+    try {
+        worker = new Worker(new URL('../workers/webGpuProbeWorker.ts', import.meta.url), { type: 'module' });
+    } catch (error) {
+        return Promise.reject(error);
+    }
+
+    const state = { settled: false };
+    const probe = new Promise<WebGpuProbeObservation>((resolve, reject) => {
         let timeout: ReturnType<typeof setTimeout> | undefined;
 
-        const finish = (): void => {
+        const finish = (): boolean => {
+            if (state.settled) {
+                return false;
+            }
+            state.settled = true;
             if (timeout !== undefined) {
                 clearTimeout(timeout);
             }
             worker.onmessage = null;
             worker.onerror = null;
             worker.terminate();
+            inFlightProbe = null;
+            return true;
         };
 
         worker.onmessage = (event: MessageEvent<unknown>): void => {
@@ -51,29 +75,40 @@ export function probeWebGpuUsability(): Promise<WebGpuProbeObservation> {
                 !isWebGpuProbeResult(result) ||
                 typeof workerCrossOriginIsolated !== 'boolean'
             ) {
-                finish();
-                reject(new TypeError('WebGPU probe worker returned an invalid response'));
+                if (finish()) {
+                    reject(new TypeError('WebGPU probe worker returned an invalid response'));
+                }
                 return;
             }
-            finish();
-            resolve({ webGpu: result, crossOriginIsolated: workerCrossOriginIsolated, workerAvailable: true });
+            if (finish()) {
+                resolve({ webGpu: result, crossOriginIsolated: workerCrossOriginIsolated, workerAvailable: true });
+            }
         };
         worker.onerror = (): void => {
-            finish();
-            reject(new Error('WebGPU probe worker failed'));
+            if (finish()) {
+                reject(new Error('WebGPU probe worker failed'));
+            }
         };
 
         timeout = setTimeout(() => {
-            finish();
-            reject(new Error('WebGPU probe worker timed out'));
+            if (finish()) {
+                reject(new WebGpuProbeTimeoutError());
+            }
         }, WEBGPU_PROBE_TIMEOUT_MS);
 
         const request: WebGpuProbeRequest = { type: 'probe-webgpu' };
         try {
             worker.postMessage(request);
         } catch (error) {
-            finish();
-            reject(error);
+            if (finish()) {
+                reject(error);
+            }
         }
     });
+
+    if (!state.settled) {
+        inFlightProbe = probe;
+    }
+
+    return probe;
 }

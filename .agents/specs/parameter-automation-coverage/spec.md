@@ -9,8 +9,6 @@ blocked_by: SPEC-offline-live-collapse
 blocks: none recorded
 governs: ADR 0015 (every guard here), ADR 0016 ruling 3 (no legacy path)
 sources:
-  - .agents/specs/render-parity-instrumentation/spec.md (Phase 1, landed)
-  - .agents/specs/offline-live-collapse/spec.md (Phase 2, ready)
   - .agents/artifacts/sourdaw/SURVEY-ultracode-scope.md — offline-native-effect-automation-dropped,
     automation-param-id-dual-registry, offline-automation-census-blind, proofchamber-handrolled-block-rate-automation
   - .agents/decisions/0015-a-guard-must-be-able-to-fail.md

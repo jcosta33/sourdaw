@@ -129,7 +129,7 @@ export const clipDescriptors = [
         actionType: 'splitClip',
         risk: 'bounded-reversible',
         description:
-            "Split one unlocked clip at an explicit absolute beat inside the clip. Audio clips split at the nearest zero crossing when the clip's audio buffer is available; otherwise they split at the requested beat.",
+            "Split one unlocked clip at an explicit absolute beat inside the clip. Audio clips split at the nearest zero crossing when Snap to Zero Crossing is on and the clip's audio buffer is available; otherwise they split at the requested beat.",
         intentPhrases: [
             'split clip',
             'split the clip',
@@ -150,7 +150,7 @@ export const clipDescriptors = [
                     type: 'number',
                     minimum: 0,
                     description:
-                        'Absolute beat strictly inside the clip; audio uses the nearest zero crossing when the audio buffer is available, otherwise the requested beat',
+                        'Absolute beat strictly inside the clip; audio uses the nearest zero crossing when Snap to Zero Crossing is on and the audio buffer is available, otherwise the requested beat',
                 },
             },
             required: ['clipId', 'beat'],

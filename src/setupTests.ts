@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
+import { installProviderHostGuard } from '#/helpers/providerHostGuard';
+
+installProviderHostGuard();
+
 const createStorageShim = (): Storage => {
     const values = new Map<string, string>();
 

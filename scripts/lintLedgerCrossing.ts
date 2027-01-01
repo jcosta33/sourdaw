@@ -64,6 +64,7 @@ export const LINT_LEDGER_FILES = [
     'eslint.size-baseline.mjs',
     // Per-file line ceilings: two growths each within the ceiling can exceed it together.
     'scripts/lintSizeCeilings.json',
+    'scripts/rustSizeCeilings.json',
     ...DEPENDENCY_BOUNDARY_BASELINE_FILES,
 ] as const;
 

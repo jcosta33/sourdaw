@@ -140,10 +140,40 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
         element.focus();
     }
 
-    function mount(node: HTMLElement): HTMLElement {
+    function mount<T extends HTMLElement>(node: T): T {
         document.body.appendChild(node);
         cleanupNodes.push(node);
         return node;
+    }
+
+    // Focus moves into the popup the trigger controls; closing it hands focus back to the trigger.
+    function openPopup(trigger: HTMLElement): () => void {
+        const popup = mount(document.createElement('div'));
+        popup.id = 'controlled-popup';
+        const entry = popup.appendChild(document.createElement('button'));
+        trigger.setAttribute('aria-expanded', 'true');
+        trigger.setAttribute('aria-controls', popup.id);
+        entry.focus();
+        return () => {
+            trigger.removeAttribute('aria-expanded');
+            popup.remove();
+            trigger.focus();
+        };
+    }
+
+    // A dialog that takes focus on a button of its own, as a question does.
+    function openDialog(attribute = 'aria-modal', value = 'true'): HTMLElement {
+        const dialog = mount(document.createElement('div'));
+        dialog.setAttribute(attribute, value);
+        dialog.appendChild(document.createElement('button')).focus();
+        return dialog;
+    }
+
+    function simulateWindowBlurAndRefocus(target: HTMLElement): void {
+        target.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+        window.dispatchEvent(new FocusEvent('blur'));
+        window.dispatchEvent(new FocusEvent('focus'));
+        target.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
     }
 
     /**
@@ -586,21 +616,6 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(mocks.handleKeydown).not.toHaveBeenCalled();
         });
 
-        // Focus moves into the popup the trigger controls; closing it hands focus back to the trigger.
-        function openPopup(trigger: HTMLElement): () => void {
-            const popup = mount(document.createElement('div'));
-            popup.id = 'controlled-popup';
-            const entry = popup.appendChild(document.createElement('button'));
-            trigger.setAttribute('aria-expanded', 'true');
-            trigger.setAttribute('aria-controls', popup.id);
-            entry.focus();
-            return () => {
-                trigger.removeAttribute('aria-expanded');
-                popup.remove();
-                trigger.focus();
-            };
-        }
-
         it('routes Space from a second trigger whose press closed the first trigger popup', () => {
             openSessionWithCommandHandlers();
             mocks.handleKeydown.mockReturnValue(true);
@@ -802,14 +817,6 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(mocks.handleKeydown).not.toHaveBeenCalled();
             expect(event.defaultPrevented).toBe(false);
         });
-
-        // A dialog that takes focus on a button of its own, as a question does.
-        function openDialog(attribute = 'aria-modal', value = 'true'): HTMLElement {
-            const dialog = mount(document.createElement('div'));
-            dialog.setAttribute(attribute, value);
-            dialog.appendChild(document.createElement('button')).focus();
-            return dialog;
-        }
 
         it.each([
             ['role', 'alertdialog'],
@@ -1124,6 +1131,22 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(event.defaultPrevented).toBe(false);
         });
 
+        it('forgets pointer focus when an already-focused clicked button is refocused by script', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const button = mount(document.createElement('button'));
+            button.focus();
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            button.blur();
+            button.focus();
+
+            const event = dispatchKey(button, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
         it.each(['Enter', ' '])('routes modified %s from a focused button', (key) => {
             openSessionWithCommandHandlers();
             mocks.handleKeydown.mockReturnValue(true);
@@ -1175,6 +1198,276 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             unmount();
             dialogButton.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
             expect(mocks.handleKeyup).toHaveBeenCalledTimes(1);
+        });
+
+        describe('window blur and refocus', () => {
+            it.each([' ', 'Enter'])(
+                'preserves %s routing on a pointer-focused button across window blur and refocus',
+                (key) => {
+                    openSessionWithCommandHandlers();
+                    mocks.handleKeydown.mockReturnValue(true);
+                    render(<Host />);
+                    const button = mount(document.createElement('button'));
+                    focusByPointer(button);
+
+                    simulateWindowBlurAndRefocus(button);
+                    const event = dispatchKey(button, { key });
+
+                    expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key }));
+                    expect(event.defaultPrevented).toBe(true);
+                }
+            );
+
+            it('preserves Space routing across inverse window blur/focusout and focusin/focus order', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+                focusByPointer(button);
+
+                window.dispatchEvent(new FocusEvent('blur'));
+                button.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                button.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('focus'));
+
+                const event = dispatchKey(button, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            });
+
+            it('preserves Space routing when window focus is followed directly by keydown without focusin', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+                focusByPointer(button);
+
+                button.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
+                window.dispatchEvent(new FocusEvent('focus'));
+
+                const event = dispatchKey(button, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            });
+
+            it.each([' ', 'Enter'])(
+                'keeps native %s activation on a keyboard-focused button across window blur and refocus',
+                (key) => {
+                    openSessionWithCommandHandlers();
+                    mocks.handleKeydown.mockReturnValue(true);
+                    render(<Host />);
+                    const button = mount(document.createElement('button'));
+                    button.focus();
+
+                    simulateWindowBlurAndRefocus(button);
+                    const event = dispatchKey(button, { key });
+
+                    expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                    expect(event.defaultPrevented).toBe(false);
+                }
+            );
+
+            it('preserves restoredPointerOwner across window blur and refocus', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const trigger = mount(document.createElement('button'));
+                focusByPointer(trigger);
+                openPopup(trigger)();
+
+                simulateWindowBlurAndRefocus(trigger);
+                const event = dispatchKey(trigger, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            });
+
+            it('preserves restoredPointerOwner when a pointer-opened popup closes while the window is blurred', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const trigger = mount(document.createElement('button'));
+                focusByPointer(trigger);
+                const close = openPopup(trigger);
+                const entry = document.activeElement as HTMLElement;
+
+                entry.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
+                close();
+                window.dispatchEvent(new FocusEvent('focus'));
+                trigger.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+
+                const event = dispatchKey(trigger, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            });
+
+            it('resets tabbingInPopup on window blur so refocusing a still-open trigger keeps popup ownership', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const trigger = mount(document.createElement('button'));
+                focusByPointer(trigger);
+                const close = openPopup(trigger);
+                const entry = document.activeElement as HTMLElement;
+
+                entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+                entry.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
+                window.dispatchEvent(new FocusEvent('focus'));
+                trigger.focus();
+                entry.focus();
+                close();
+
+                const event = dispatchKey(trigger, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            });
+
+            it('preserves pointerOwnedDialog across window blur and refocus while a modal dialog is open', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const opener = mount(document.createElement('button'));
+                const neighbour = mount(document.createElement('button'));
+                focusByPointer(opener);
+                const dialog = openDialog();
+
+                simulateWindowBlurAndRefocus(document.activeElement as HTMLElement);
+                dialog.remove();
+                neighbour.focus();
+                const event = dispatchKey(neighbour, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            });
+
+            it('does not preserve pointer focus on a synthetic focusout without a window blur', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+                focusByPointer(button);
+
+                button.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                button.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+                const event = dispatchKey(button, { key: ' ' });
+
+                expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                expect(event.defaultPrevented).toBe(false);
+            });
+
+            it('does not transfer or preserve pointer focus if focus moves to another button while blurred', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+                const other = mount(document.createElement('button'));
+                focusByPointer(button);
+
+                button.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
+                other.focus();
+                window.dispatchEvent(new FocusEvent('focus'));
+                other.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+
+                const event = dispatchKey(other, { key: ' ' });
+
+                expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                expect(event.defaultPrevented).toBe(false);
+            });
+
+            it('forgets pointer focus if button.blur(); button.focus(); runs while the window is blurred', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+                focusByPointer(button);
+
+                button.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
+                button.blur();
+                button.focus();
+                window.dispatchEvent(new FocusEvent('focus'));
+                button.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+
+                const event = dispatchKey(button, { key: ' ' });
+
+                expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                expect(event.defaultPrevented).toBe(false);
+            });
+
+            it('clears restored pointer focus on Tab and on button.blur(); button.focus();', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+
+                focusByPointer(button);
+                simulateWindowBlurAndRefocus(button);
+                dispatchKey(button, { key: 'Tab' });
+                mocks.handleKeydown.mockClear();
+                const enterEvent = dispatchKey(button, { key: 'Enter' });
+
+                expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                expect(enterEvent.defaultPrevented).toBe(false);
+
+                focusByPointer(button);
+                simulateWindowBlurAndRefocus(button);
+                button.blur();
+                button.focus();
+                const spaceEvent = dispatchKey(button, { key: ' ' });
+
+                expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                expect(spaceEvent.defaultPrevented).toBe(false);
+            });
+
+            it('claims a second button pressed right after window focus before deferred focusin completes', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const first = mount(document.createElement('button'));
+                const second = mount(document.createElement('button'));
+                focusByPointer(first);
+
+                first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
+                window.dispatchEvent(new FocusEvent('focus'));
+                second.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+                first.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+                second.focus();
+
+                const event = dispatchKey(second, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            });
+
+            it('clears same-button pointerPressedButton during deferred focusin so a later script refocus does not claim it', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const first = mount(document.createElement('button'));
+                focusByPointer(first);
+
+                first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
+                window.dispatchEvent(new FocusEvent('focus'));
+                first.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+                first.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+                first.blur();
+                first.focus();
+
+                const event = dispatchKey(first, { key: ' ' });
+
+                expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                expect(event.defaultPrevented).toBe(false);
+            });
         });
     });
 
@@ -1306,6 +1599,359 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             dispatchKey(timeline, { key: 'æ', code: 'KeyQ', altKey: true });
 
             expect(mocks.handleKeydown.mock.calls.at(-1)?.[0]).toMatchObject({ key: 'a', alt: true });
+        });
+    });
+
+    describe('Delete Selection focus scoping (#10697)', () => {
+        function lastBlocksSelectionDeletion(): boolean | undefined {
+            const calls = mocks.handleKeydown.mock.calls;
+            expect(calls.length).toBeGreaterThan(0);
+            return calls[calls.length - 1]![0].blocksSelectionDeletion;
+        }
+
+        function mountScopedSurface(): {
+            scope: HTMLDivElement;
+            canvas: HTMLCanvasElement;
+            scopedButton: HTMLButtonElement;
+        } {
+            const scope = mount(document.createElement('div'));
+            scope.setAttribute('data-selection-delete-scope', '');
+            const canvas = scope.appendChild(document.createElement('canvas'));
+            canvas.tabIndex = 0;
+            const scopedButton = scope.appendChild(document.createElement('button'));
+            scopedButton.type = 'button';
+            return { scope, canvas, scopedButton };
+        }
+
+        it('admits Delete on page root targets (window, document, document.body, document.documentElement)', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+
+            const pageRoots = [
+                ['window', window],
+                ['document', document],
+                ['body', document.body],
+                ['documentElement', document.documentElement],
+            ] as const;
+
+            for (const [label, target] of pageRoots) {
+                mocks.handleKeydown.mockClear();
+                dispatchKey(target, { key: 'Delete' });
+                expect(lastBlocksSelectionDeletion(), label).toBe(false);
+            }
+        });
+
+        it('admits Delete on [data-focus-landmark] itself while blocking child controls and blocked landmarks', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const landmark = mount(document.createElement('main'));
+            landmark.setAttribute('data-focus-landmark', '');
+            landmark.tabIndex = -1;
+            const childButton = landmark.appendChild(document.createElement('button'));
+            childButton.type = 'button';
+            const childFocusable = landmark.appendChild(document.createElement('div'));
+            childFocusable.tabIndex = 0;
+
+            landmark.focus();
+            dispatchKey(landmark, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            focusByPointer(childButton);
+            dispatchKey(childButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            childFocusable.focus();
+            dispatchKey(childFocusable, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            landmark.setAttribute('data-block-selection-delete', '');
+            landmark.focus();
+            dispatchKey(landmark, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('admits Delete on a timeline canvas inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { canvas } = mountScopedSurface();
+            canvas.focus();
+
+            dispatchKey(canvas, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+        });
+
+        it('admits Delete on a pointer-clicked button inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scopedButton } = mountScopedSurface();
+            focusByPointer(scopedButton);
+
+            dispatchKey(scopedButton, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+        });
+
+        it('admits Delete on a scoped button with restoredPointerOwner after a pointer-opened popup closes', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scopedButton } = mountScopedSurface();
+            const popup = mount(document.createElement('div'));
+            popup.id = 'scoped-popup';
+            const popupItem = popup.appendChild(document.createElement('button'));
+
+            focusByPointer(scopedButton);
+            scopedButton.setAttribute('aria-expanded', 'true');
+            scopedButton.setAttribute('aria-controls', popup.id);
+            popupItem.focus();
+            scopedButton.removeAttribute('aria-expanded');
+            popup.remove();
+            scopedButton.focus();
+
+            dispatchKey(scopedButton, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+        });
+
+        it('blocks Delete on a keyboard-tabbed scoped button and after Tab clears pointer focus', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scopedButton } = mountScopedSurface();
+
+            scopedButton.focus();
+            dispatchKey(scopedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            focusByPointer(scopedButton);
+            dispatchKey(scopedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            dispatchKey(scopedButton, { key: 'Tab' });
+            dispatchKey(scopedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on an outside button whether keyboard-tabbed or pointer-clicked', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const mixerTabButton = mount(document.createElement('button'));
+            mixerTabButton.type = 'button';
+
+            mixerTabButton.focus();
+            dispatchKey(mixerTabButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            focusByPointer(mixerTabButton);
+            dispatchKey(mixerTabButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on faders and sliders both outside and inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+
+            const outsideRange = mount(document.createElement('input'));
+            outsideRange.type = 'range';
+            const outsideSlider = mount(document.createElement('div'));
+            outsideSlider.setAttribute('role', 'slider');
+            outsideSlider.tabIndex = 0;
+
+            const insideRange = scope.appendChild(document.createElement('input'));
+            insideRange.type = 'range';
+            const insideSlider = scope.appendChild(document.createElement('div'));
+            insideSlider.setAttribute('role', 'slider');
+            insideSlider.tabIndex = 0;
+
+            for (const control of [outsideRange, outsideSlider, insideRange, insideSlider]) {
+                mocks.handleKeydown.mockClear();
+                control.focus();
+                dispatchKey(control, { key: 'Delete' });
+                expect(lastBlocksSelectionDeletion(), control.outerHTML).toBe(true);
+            }
+        });
+
+        it('blocks Delete on [role="scrollbar"] and [role="separator"] inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+
+            const scrollbar = scope.appendChild(document.createElement('div'));
+            scrollbar.setAttribute('role', 'scrollbar');
+            scrollbar.tabIndex = 0;
+
+            const separator = scope.appendChild(document.createElement('div'));
+            separator.setAttribute('role', 'separator');
+            separator.tabIndex = 0;
+
+            for (const control of [scrollbar, separator]) {
+                mocks.handleKeydown.mockClear();
+                control.focus();
+                dispatchKey(control, { key: 'Delete' });
+                expect(lastBlocksSelectionDeletion(), control.outerHTML).toBe(true);
+            }
+        });
+
+        it('blocks Delete when [data-block-selection-delete] is present inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+
+            const blockedSurface = scope.appendChild(document.createElement('div'));
+            blockedSurface.setAttribute('data-block-selection-delete', '');
+            blockedSurface.tabIndex = 0;
+            blockedSurface.focus();
+            dispatchKey(blockedSurface, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            const blockedButton = blockedSurface.appendChild(document.createElement('button'));
+            blockedButton.type = 'button';
+            focusByPointer(blockedButton);
+            dispatchKey(blockedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('admits Delete on a span inside a pointer-clicked scoped button and blocks it when keyboard-focused', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scopedButton } = mountScopedSurface();
+            const label = scopedButton.appendChild(document.createElement('span'));
+            label.textContent = 'Play';
+            focusByPointer(scopedButton);
+
+            dispatchKey(label, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            scopedButton.blur();
+            scopedButton.focus();
+            dispatchKey(label, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on a non-<button> [role="button"] inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+            const roleButton = scope.appendChild(document.createElement('div'));
+            roleButton.setAttribute('role', 'button');
+            roleButton.tabIndex = 0;
+
+            roleButton.focus();
+            dispatchKey(roleButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            focusByPointer(roleButton);
+            dispatchKey(roleButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('handles <button role="radio"> vs non-button [role="radio"] inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+
+            const radioButton = scope.appendChild(document.createElement('button'));
+            radioButton.type = 'button';
+            radioButton.setAttribute('role', 'radio');
+
+            focusByPointer(radioButton);
+            dispatchKey(radioButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            radioButton.blur();
+            radioButton.focus();
+            dispatchKey(radioButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            const divRadio = scope.appendChild(document.createElement('div'));
+            divRadio.setAttribute('role', 'radio');
+            divRadio.tabIndex = 0;
+            focusByPointer(divRadio);
+            dispatchKey(divRadio, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on a button outside [data-selection-delete-scope] even with restoredPointerOwner', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const outsideButton = mount(document.createElement('button'));
+            outsideButton.type = 'button';
+            const popup = mount(document.createElement('div'));
+            popup.id = 'outside-popup';
+            const popupItem = popup.appendChild(document.createElement('button'));
+
+            focusByPointer(outsideButton);
+            outsideButton.setAttribute('aria-expanded', 'true');
+            outsideButton.setAttribute('aria-controls', popup.id);
+            popupItem.focus();
+            outsideButton.removeAttribute('aria-expanded');
+            popup.remove();
+            outsideButton.focus();
+
+            dispatchKey(outsideButton, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on a focusable non-button <div tabIndex={0}> outside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const outsideSurface = mount(document.createElement('div'));
+            outsideSurface.tabIndex = 0;
+            outsideSurface.focus();
+
+            dispatchKey(outsideSurface, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('sets blocksSelectionDeletion to true for Mod+Shift+Delete on an outside button', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const outsideButton = mount(document.createElement('button'));
+            outsideButton.type = 'button';
+            focusByPointer(outsideButton);
+
+            dispatchKey(outsideButton, { key: 'Delete', metaKey: true, shiftKey: true });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    key: 'Delete',
+                    mod: true,
+                    shift: true,
+                    blocksSelectionDeletion: true,
+                })
+            );
+        });
+
+        it('preserves Delete selection scoping across window blur and refocus', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scopedButton } = mountScopedSurface();
+            const outsideButton = mount(document.createElement('button'));
+            outsideButton.type = 'button';
+
+            focusByPointer(scopedButton);
+            simulateWindowBlurAndRefocus(scopedButton);
+            dispatchKey(scopedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            focusByPointer(scopedButton);
+            openPopup(scopedButton)();
+            simulateWindowBlurAndRefocus(scopedButton);
+            dispatchKey(scopedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            scopedButton.blur();
+            scopedButton.focus();
+            simulateWindowBlurAndRefocus(scopedButton);
+            dispatchKey(scopedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            focusByPointer(outsideButton);
+            simulateWindowBlurAndRefocus(outsideButton);
+            dispatchKey(outsideButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
         });
     });
 });

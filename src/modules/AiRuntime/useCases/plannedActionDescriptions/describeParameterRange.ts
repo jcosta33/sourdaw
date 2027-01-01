@@ -1,7 +1,10 @@
+import { getPluginById } from '#/modules/Arrangement/useCases';
 import { formatDecibels } from '#/utils/audioLevelLaw';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
+
+import { formatContextTrackName } from './formatContextTrackName';
 
 type ParameterRangePayload = Extract<AppAction, { type: 'automateParameterRange' }>['payload'];
 
@@ -42,12 +45,89 @@ function describeRamps(payload: ParameterRangePayload): string {
     return `ramping in over ${String(rampIn)} and out over ${String(rampOut)} beats`;
 }
 
+function resolveExistingDeviceParameter(deviceId: string, paramId: string, context: ProjectContext): string | null {
+    const existingDevice = context.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
+    if (!existingDevice) {
+        return null;
+    }
+    const descriptor = getPluginById(existingDevice.type);
+    const deviceName = existingDevice.name ?? descriptor?.name ?? existingDevice.type;
+    const paramName =
+        existingDevice.parameters?.find((parameter) => parameter.id === paramId)?.name ??
+        descriptor?.parameters.find((parameter) => parameter.id === paramId)?.name ??
+        paramId;
+    return `device "${deviceName}" parameter "${paramName}"`;
+}
+
+function resolveCreatedDeviceParameter(
+    deviceId: string,
+    paramId: string,
+    actions: readonly AppAction[] | undefined
+): string | null {
+    const createdDevice = actions?.find(
+        (candidate) => candidate.type === 'addDevice' && candidate.payload.deviceId === deviceId
+    );
+    if (createdDevice?.type !== 'addDevice') {
+        return null;
+    }
+    const descriptor = getPluginById(createdDevice.payload.deviceType);
+    const deviceName = descriptor?.name ?? createdDevice.payload.deviceType;
+    const paramName = descriptor?.parameters.find((parameter) => parameter.id === paramId)?.name ?? paramId;
+    return `device "${deviceName}" parameter "${paramName}"`;
+}
+
+function formatDeviceParameterName(
+    parameterId: string,
+    context: ProjectContext,
+    actions: readonly AppAction[] | undefined
+): string {
+    const separatorIndex = parameterId.indexOf(':');
+    if (separatorIndex <= 0) {
+        return 'device parameter';
+    }
+    const deviceId = parameterId.slice(0, separatorIndex);
+    const paramId = parameterId.slice(separatorIndex + 1);
+    if (!paramId) {
+        return 'device parameter';
+    }
+    return (
+        resolveExistingDeviceParameter(deviceId, paramId, context) ??
+        resolveCreatedDeviceParameter(deviceId, paramId, actions) ??
+        'device parameter'
+    );
+}
+
+function formatParameterName(
+    parameterId: string,
+    context: ProjectContext,
+    actions: readonly AppAction[] | undefined
+): string {
+    if (parameterId.startsWith('send:')) {
+        const busId = parameterId.slice('send:'.length);
+        const existingBus = formatContextTrackName(busId, context);
+        if (existingBus !== null) {
+            return `send to "${existingBus}"`;
+        }
+        const createdBus = actions?.find((action) => action.type === 'createBus' && action.payload.busId === busId);
+        if (createdBus?.type === 'createBus') {
+            return `send to "${createdBus.payload.name}"`;
+        }
+        return 'send to bus';
+    }
+    if (parameterId.includes(':')) {
+        return formatDeviceParameterName(parameterId, context, actions);
+    }
+    return parameterId;
+}
+
 export function describeParameterRange(
     action: Extract<AppAction, { type: 'automateParameterRange' }>,
-    context: ProjectContext
+    context: ProjectContext,
+    actions?: readonly AppAction[]
 ): string {
     const { payload } = action;
-    const track = context.tracks.find((candidate) => candidate.id === payload.trackId);
-    const target = track ? `track "${track.name}" (${track.id})` : payload.trackId;
-    return `Automate ${target} ${payload.parameterId} ${describeRangeTarget(payload)} across ${describeRangeSpan(payload)}, ${describeRamps(payload)}; the curve outside the range is unchanged`;
+    const trackName = formatContextTrackName(payload.trackId, context);
+    const target = trackName ? `track "${trackName}"` : 'track';
+    const parameter = formatParameterName(payload.parameterId, context, actions);
+    return `Automate ${target} ${parameter} ${describeRangeTarget(payload)} across ${describeRangeSpan(payload)}, ${describeRamps(payload)}; the curve outside the range is unchanged`;
 }

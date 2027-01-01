@@ -40,6 +40,15 @@ pub struct LoopRegionPayload {
     pub enabled: bool,
     pub start_seconds: f64,
     pub end_seconds: f64,
+    #[serde(default)]
+    pub authored_bounds: Option<AuthoredLoopBoundsPayload>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthoredLoopBoundsPayload {
+    pub start_beat: f64,
+    pub end_beat: f64,
 }
 
 /// Everything the engine's transport follows, as one replacing write.
@@ -68,6 +77,8 @@ pub struct TransportMapsApplied {
     pub tempo_segments: u32,
     pub time_signature_segments: u32,
     pub loop_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authored_loop_frames_match: Option<bool>,
     /// The fence number [`EngineTransportPosition::batches_applied`] reaches
     /// once this install has drained, so a caller can tell a later reading
     /// from one taken before the maps reached the audio thread. Numbered from

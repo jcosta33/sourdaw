@@ -10,7 +10,10 @@ type LevelMeterProps = { trackId: string; side?: never } | { trackId?: never; si
 
 const MIN_DB = METER_FLOOR_DB;
 const PEAK_HOLD_DURATION_MS = 1500;
-const PEAK_HOLD_FALL_RATE = 0.02;
+/** Linear amplitude fall per second after the hold expires (matches 0.02/frame at 60 Hz). */
+const PEAK_HOLD_FALL_RATE_PER_SECOND = 1.2;
+/** Cap per-frame elapsed time so hidden-tab pauses do not drop the held peak or VU layer in one jump. */
+const MAX_FRAME_DELTA_MS = 100;
 /** 0 dB, the top of the scale: the meter cannot draw above it. */
 const FULL_SCALE_LINEAR = 1;
 
@@ -165,15 +168,16 @@ function useMeterFrame(source: LevelMeterProps, schedulerId: string, refs: Meter
             announceMeterValue(trueDb === Number.POSITIVE_INFINITY ? '+∞ dB' : measured, peakDb);
             paintBar(`${((1 - toScaleShare(peakDb)) * 100).toFixed(1)}%`);
 
+            const deltaSeconds = deltaMs > 0 ? Math.min(deltaMs, MAX_FRAME_DELTA_MS) / 1000 : 0;
             vuSample[0] = peak;
-            const rms = vuMeter.update(vuSample, Math.max(0, deltaMs) / 1000);
+            const rms = vuMeter.update(vuSample, deltaSeconds);
             paintVu(`${((1 - toScaleShare(linearToDb(rms))) * 100).toFixed(1)}%`);
 
             if (peak >= heldPeak) {
                 heldPeak = peak;
                 heldPeakTime = currentTime;
             } else if (currentTime - heldPeakTime > PEAK_HOLD_DURATION_MS) {
-                heldPeak = Math.max(0, heldPeak - PEAK_HOLD_FALL_RATE);
+                heldPeak = Math.max(0, heldPeak - PEAK_HOLD_FALL_RATE_PER_SECOND * deltaSeconds);
             }
             const holdShare = toScaleShare(linearToDb(heldPeak));
             paintHold(holdShare > 0 ? `${((1 - holdShare) * 100).toFixed(1)}%` : null);

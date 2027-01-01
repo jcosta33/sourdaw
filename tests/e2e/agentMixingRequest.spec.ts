@@ -2,10 +2,11 @@ import { type Page } from '@playwright/test';
 
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expectBoundaryFit, expectProductStart } from './agentMixingAuditionEvidence';
+import { installAuditionHandoffControl } from './agentMixingAuditionHandoffControl';
 import { installOutputProbe } from './agentMixingAuditionProbe';
 import { fixtureState, projectTruth, seedMixingFixture } from './agentMixingRequestFixture';
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 import { startScriptedToolProvider } from './scriptedToolProvider';
 
 const PROMPT = 'Match Drums loudness to Bass over Chorus';
@@ -472,6 +473,78 @@ test('auditions one genuine retained measured request before Confirm without pro
         expect(clockAfter.wraps * 4 + clockAfter.beat).toBeGreaterThan(clockBefore.wraps * 4 + clockBefore.beat);
         expect(await projectTruth(page)).toEqual(beforeAudition);
         await page.evaluate(() => window.measuredAuditionProbe?.close());
+        const handoff = await installAuditionHandoffControl(page);
+        try {
+            const workspaceComparison = page
+                .getByTestId('agent-workspace')
+                .getByRole('region', { name: 'Measured audio comparison' });
+            const chat = page.getByRole('log', { name: 'Chat conversation' });
+            const chatComparison = chat.getByRole('region', { name: 'Measured audio comparison' });
+            await expect(chat).toHaveCount(0);
+            await page.getByTestId('toggle-chat').click();
+            await expect(chat).toBeVisible();
+            for (const surface of [workspaceComparison, chatComparison]) {
+                await expect(surface).toHaveCount(1);
+                await expect(surface).toHaveAttribute('data-confirmation-id', current.id);
+                await expect(surface.getByRole('button', { name: 'Baseline', exact: true })).toBeEnabled();
+                await expect(surface.getByRole('button', { name: 'Proposal', exact: true })).toBeEnabled();
+            }
+            await workspaceComparison.getByRole('button', { name: 'Proposal', exact: true }).click();
+            await expect(workspaceComparison.getByRole('status')).toHaveText('Playing proposal');
+            const workspaceSource = [{ id: 0, side: 'preview', stopCalls: 0, ended: false }];
+            expect(await handoff.evaluate((control) => control.snapshot())).toEqual(workspaceSource);
+
+            await page.getByTestId('toggle-chat').click();
+            await expect(chat).toHaveCount(0);
+            await expect(chatComparison).toHaveCount(0);
+            await expect(workspaceComparison.getByRole('status')).toHaveText('Playing proposal');
+            expect(await handoff.evaluate((control) => control.snapshot())).toEqual(workspaceSource);
+
+            await page.getByTestId('toggle-chat').click();
+            await expect(chatComparison).toHaveAttribute('data-confirmation-id', current.id);
+            await chatComparison.getByRole('button', { name: 'Baseline', exact: true }).click();
+            await expect(chatComparison.getByRole('status')).toHaveText('Playing baseline');
+            await expect(workspaceComparison.getByRole('status')).toHaveText('Playing baseline');
+            await expect
+                .poll(() => handoff.evaluate((control) => control.snapshot()))
+                .toEqual([
+                    { id: 0, side: 'preview', stopCalls: 1, ended: true },
+                    { id: 1, side: 'baseline', stopCalls: 0, ended: false },
+                ]);
+
+            await page.getByTestId('toggle-chat').click();
+            await expect(chat).toHaveCount(0);
+            await expect(chatComparison).toHaveCount(0);
+            await expect(workspaceComparison.getByRole('status')).toHaveText('Stopped');
+            await expect
+                .poll(() => handoff.evaluate((control) => control.snapshot()))
+                .toEqual([
+                    { id: 0, side: 'preview', stopCalls: 1, ended: true },
+                    { id: 1, side: 'baseline', stopCalls: 1, ended: true },
+                ]);
+
+            expect(await projectTruth(page)).toEqual(beforeAudition);
+            expect(
+                await page.evaluate(async () => {
+                    const transport: typeof import('../../src/modules/Transport/stores') =
+                        await import('/src/modules/Transport/stores/index.ts');
+                    return transport.transportStore.value?.isPlaying;
+                })
+            ).toBe(true);
+            await test.info().attach('real-host-audition-handoff', {
+                body: JSON.stringify({
+                    confirmationId: current.id,
+                    sources: await handoff.evaluate((control) => control.snapshot()),
+                }),
+                contentType: 'application/json',
+            });
+        } finally {
+            try {
+                await handoff.evaluate((control) => control.close());
+            } finally {
+                await handoff.dispose();
+            }
+        }
         await confirm.click();
         const levels = () =>
             page.evaluate(async ({ deviceId, trimId }) => {
@@ -512,7 +585,7 @@ test('auditions one genuine retained measured request before Confirm without pro
         if ((await agentTab.count()) === 0) {
             await page.getByTestId('toggle-bottom-dock').click();
         }
-        await agentTab.click({ timeout: 10_000 });
+        await select_dock_tab(page, 'Agent');
         const history = page.getByTestId('agent-workspace').getByRole('region', { name: 'Agent change history' });
         await expect(history).toBeVisible();
         const revert = history.getByRole('button', { name: /^Revert agent changes / });

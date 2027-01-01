@@ -190,6 +190,55 @@ impl ClipPlayback {
     }
 }
 
+/// A linear gain crossing measured from the uncut parent's first frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClipFadeInterval {
+    start: f64,
+    end: f64,
+    start_gain: f32,
+    end_gain: f32,
+}
+
+impl ClipFadeInterval {
+    /// Refuse invalid gains, empty spans and coordinates outside the range
+    /// where whole frames can be represented exactly in f64.
+    pub fn new(start: f64, end: f64, start_gain: f32, end_gain: f32) -> Option<Self> {
+        const MAX_EXACT_FRAME: f64 = 9_007_199_254_740_992.0;
+        if !start.is_finite()
+            || !end.is_finite()
+            || start.abs() > MAX_EXACT_FRAME
+            || end.abs() > MAX_EXACT_FRAME
+            || start >= end
+            || !start_gain.is_finite()
+            || !end_gain.is_finite()
+            || !(0.0..=1.0).contains(&start_gain)
+            || !(0.0..=1.0).contains(&end_gain)
+        {
+            return None;
+        }
+        Some(Self {
+            start,
+            end,
+            start_gain,
+            end_gain,
+        })
+    }
+
+    #[inline]
+    fn gain(self, offset: u64) -> f32 {
+        let position = offset as f64;
+        if position <= self.start {
+            return self.start_gain;
+        }
+        if position >= self.end {
+            return self.end_gain;
+        }
+        let fraction = (position - self.start) / (self.end - self.start);
+        (f64::from(self.start_gain)
+            + (f64::from(self.end_gain) - f64::from(self.start_gain)) * fraction) as f32
+    }
+}
+
 /// One audio clip on a track, *referencing* its source material.
 ///
 /// Resident channels are shared because one take becomes many clips: loop
@@ -208,6 +257,8 @@ pub struct TimelineClip {
     pub(super) playback: ClipPlayback,
     pub(super) pass_scope: ClipPassScope,
     pub(super) window: ClipWindow,
+    fade_in_interval: Option<ClipFadeInterval>,
+    fade_out_interval: Option<ClipFadeInterval>,
 }
 
 pub(super) enum ClipMaterial {
@@ -256,6 +307,8 @@ impl TimelineClip {
             placement,
             playback,
             pass_scope: ClipPassScope::EveryPass,
+            fade_in_interval: None,
+            fade_out_interval: None,
             window: ClipWindow {
                 parent_offset: 0,
                 parent_length: placement.length_frames,
@@ -284,6 +337,8 @@ impl TimelineClip {
             placement,
             playback,
             pass_scope: ClipPassScope::EveryPass,
+            fade_in_interval: None,
+            fade_out_interval: None,
             window: ClipWindow {
                 parent_offset: 0,
                 parent_length: placement.length_frames,
@@ -314,6 +369,17 @@ impl TimelineClip {
         }
         self.window = window;
         Some(self)
+    }
+
+    /// Replace either legacy edge with its parent-relative crossing.
+    pub fn with_fade_intervals(
+        mut self: Box<Self>,
+        fade_in: Option<ClipFadeInterval>,
+        fade_out: Option<ClipFadeInterval>,
+    ) -> Box<Self> {
+        self.fade_in_interval = fade_in;
+        self.fade_out_interval = fade_out;
+        self
     }
 
     pub const fn window(&self) -> ClipWindow {
@@ -431,7 +497,14 @@ impl TimelineClip {
             source.count_gap(sample.is_none());
             if let Some([sample_left, sample_right]) = sample {
                 let level = self.playback.gain
-                    * clip_fade_envelope(offset, parent_length, head, tail)
+                    * clip_fade_envelope(
+                        offset,
+                        parent_length,
+                        head,
+                        tail,
+                        self.fade_in_interval,
+                        self.fade_out_interval,
+                    )
                     * window_closing_envelope(position, window_length, closing);
                 let out = (frame - block_start) as usize;
                 left[out] += sample_left * level;
@@ -510,7 +583,14 @@ impl TimelineClip {
             };
 
             let level = self.playback.gain
-                * clip_fade_envelope(parent_offset, window.parent_length, head, tail)
+                * clip_fade_envelope(
+                    parent_offset,
+                    window.parent_length,
+                    head,
+                    tail,
+                    self.fade_in_interval,
+                    self.fade_out_interval,
+                )
                 * window_closing_envelope(
                     position,
                     self.placement.length_frames,
@@ -572,15 +652,29 @@ impl TimelineClip {
 /// exactly at the end, so the first rendered frame of a faded head and the
 /// frame after a faded tail are both silent — which is the whole point.
 #[inline]
-fn clip_fade_envelope(offset: u64, length: u64, head: u64, tail: u64) -> f32 {
-    let mut envelope = 1.0;
-    if head > 0 && offset < head {
-        envelope *= offset as f32 / head as f32;
-    }
-    if tail > 0 && offset >= length - tail {
-        envelope *= (length - offset) as f32 / tail as f32;
-    }
-    envelope
+fn clip_fade_envelope(
+    offset: u64,
+    length: u64,
+    head: u64,
+    tail: u64,
+    fade_in: Option<ClipFadeInterval>,
+    fade_out: Option<ClipFadeInterval>,
+) -> f32 {
+    let head_gain = if let Some(interval) = fade_in {
+        interval.gain(offset)
+    } else if head > 0 && offset < head {
+        offset as f32 / head as f32
+    } else {
+        1.0
+    };
+    let tail_gain = if let Some(interval) = fade_out {
+        interval.gain(offset)
+    } else if tail > 0 && offset >= length - tail {
+        (length - offset) as f32 / tail as f32
+    } else {
+        1.0
+    };
+    head_gain * tail_gain
 }
 
 /// The close a cut window puts on its own last frames: full until `closing`

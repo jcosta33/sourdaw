@@ -66,11 +66,6 @@ vi.mock('#/utils/UI/resolveToken', () => ({
     resolveToken: vi.fn(() => '#151515'),
 }));
 
-vi.mock('../../../helpers/oklchColor', () => ({
-    colorWithAlpha: vi.fn((color: string) => color),
-    brightenColor: vi.fn((color: string) => color),
-}));
-
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(<TData,>(store: { value: TData | null }, fallback?: TData) => store.value ?? fallback),
 }));

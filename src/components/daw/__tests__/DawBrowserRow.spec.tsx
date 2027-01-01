@@ -279,6 +279,20 @@ describe('DawBrowserRow', () => {
         expect(row).toHaveClass('hover:bg-[var(--color-browser-row-hover)]');
     });
 
+    it('takes a fold state only where it is given one', () => {
+        const plain = renderRow();
+        expect(plain.row).not.toHaveAttribute('aria-expanded');
+        plain.unmount();
+
+        expect(renderRow({ isExpanded: true }).row).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('says a closed fold row is closed', () => {
+        const { row } = renderRow({ isExpanded: false });
+
+        expect(row).toHaveAttribute('aria-expanded', 'false');
+    });
+
     it('draws a pressed row with the choice fill and label in place of the hover fill', () => {
         const { row } = renderRow({ isPressed: true });
 

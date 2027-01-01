@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 async function openSetlistTab(page: Page): Promise<void> {
     const dock = page.getByTestId('toggle-bottom-dock');
@@ -11,11 +11,8 @@ async function openSetlistTab(page: Page): Promise<void> {
         await page.waitForTimeout(500);
     }
 
-    const setlistTab = page.locator('#bottom-dock-tab-setlist');
-    if (await setlistTab.isVisible().catch(() => false)) {
-        await setlistTab.click();
-        await page.waitForTimeout(500);
-    }
+    await select_dock_tab(page, 'Setlist');
+    await page.waitForTimeout(500);
 }
 
 // Each click adds exactly one item ("Song <n+1>"); assert the count after

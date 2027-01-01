@@ -1,13 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { type ClipRenderModel } from '../../../models/TimelineRenderModel';
+import { type ClipRenderModel, type TrackRenderModel } from '../../../models/TimelineRenderModel';
 import {
     clipNameRoom,
     drawnClipLeft,
     drawnClipRight,
     forEachBodySegment,
     getRowStacking,
+    hasInlineMidiContent,
+    inlineMidiUnderTakeLabel,
+    takeBox,
     takeBoxHeight,
+    takeLabelBackingBox,
+    takeLabelInkSpan,
+    takeLinePixels,
+    takeNameLayout,
     takeNameShows,
     takeRowHeight,
 } from '../timelineRows';
@@ -269,5 +276,133 @@ describe('clipNameRoom', () => {
         const clip = clipOf('a', 4, 8);
 
         expect(clipNameRoom(clip, stackedOver(clip, clipOf('b', 0, 4.1)), view, 6)).toBeCloseTo(99);
+    });
+});
+
+describe('takeNameLayout', () => {
+    it.each([1, 2])('keeps baseline at box.top + 12 on a 16 px row at ratio %d', (dpr) => {
+        const view = { pixelsPerBeat: 25, viewportStartBeat: 0, dpr };
+        const box = takeBox({ startBeat: 2, endBeat: 6 }, view, { laneBottom: 64 * dpr, rowHeight: 16 }, 0);
+
+        const layout = takeNameLayout({ startBeat: 2, endBeat: 6 }, box, view);
+
+        expect(layout.visible).toBe(true);
+        expect(layout.baselineYCssPx).toBe(box.top / dpr + 12);
+    });
+
+    it.each([1, 2])('shifts baseline to box.top + 10 on the smallest 14 px row at ratio %d', (dpr) => {
+        const view = { pixelsPerBeat: 25, viewportStartBeat: 0, dpr };
+        const rowHeight = takeRowHeight(48, 2);
+        expect(rowHeight).toBe(14);
+        const box = takeBox({ startBeat: 2, endBeat: 6 }, view, { laneBottom: 48 * dpr, rowHeight }, 0);
+        expect((box.bottom - box.top) / dpr).toBe(13);
+
+        const layout = takeNameLayout({ startBeat: 2, endBeat: 6 }, box, view);
+
+        expect(layout.visible).toBe(true);
+        expect(layout.baselineYCssPx).toBe(box.top / dpr + 10);
+        // 2 CSS px descenders stay inside the 1 CSS px bottom outline.
+        expect(layout.baselineYCssPx + 2).toBeLessThanOrEqual(box.bottom / dpr - 1);
+    });
+});
+
+describe('takeLabelInkSpan and takeLabelBackingBox', () => {
+    it('expands overhanging glyph bounds and falls back when TextMetrics ink fields are non-finite', () => {
+        const overhang = { width: 18, actualBoundingBoxLeft: 1.2, actualBoundingBoxRight: 19.3 };
+        expect(takeLabelInkSpan(56, overhang, 2)).toEqual({ left: 109, right: 151 });
+
+        const nonFinite = { width: 18, actualBoundingBoxLeft: Number.NaN, actualBoundingBoxRight: Number.NaN };
+        expect(takeLabelInkSpan(56, nonFinite, 2)).toEqual({ left: 112, right: 148 });
+    });
+
+    it.each([
+        { rowHeight: 16, selected: false, dpr: 1 },
+        { rowHeight: 16, selected: true, dpr: 1 },
+        { rowHeight: 16, selected: false, dpr: 2 },
+        { rowHeight: 16, selected: true, dpr: 2 },
+        { rowHeight: 14, selected: false, dpr: 1 },
+        { rowHeight: 14, selected: true, dpr: 1 },
+        { rowHeight: 14, selected: false, dpr: 2 },
+        { rowHeight: 14, selected: true, dpr: 2 },
+    ])(
+        'clamps inside the take outline for rowHeight $rowHeight selected $selected at dpr $dpr',
+        ({ rowHeight, selected, dpr }) => {
+            const view = { pixelsPerBeat: 25, viewportStartBeat: 0, dpr };
+            const box = takeBox({ startBeat: 2, endBeat: 6 }, view, { laneBottom: 64 * dpr, rowHeight }, 0);
+            const line = takeLinePixels(selected, dpr);
+            const layout = takeNameLayout({ startBeat: 2, endBeat: 6 }, box, view);
+            const metrics = { width: 22, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 22 };
+            const labelX = takeLabelInkSpan(layout.xCssPx, metrics, dpr);
+
+            const backing = takeLabelBackingBox(box, line, labelX, dpr)!;
+
+            expect(backing).not.toBeNull();
+            expect(backing.left).toBeGreaterThanOrEqual(box.left + line);
+            expect(backing.right).toBeLessThanOrEqual(box.right - line);
+            expect(backing.top).toBe(box.top + line);
+            expect(backing.bottom).toBe(box.bottom - line);
+        }
+    );
+
+    it('clamps partial overhang and returns null when the box has no interior or the label lies outside it', () => {
+        const span = { left: 10, right: 20 };
+        const partialBox = { left: 50, right: 80, top: 20, bottom: 35 };
+        const partial = takeLabelBackingBox(partialBox, 1, { left: 45, right: 85 }, 1);
+        expect(partial).toEqual({ left: 51, right: 79, top: 21, bottom: 34 });
+
+        expect(takeLabelBackingBox({ left: 10, right: 12, top: 20, bottom: 30 }, 1, span, 1)).toBeNull();
+        expect(takeLabelBackingBox({ left: 10, right: 50, top: 20, bottom: 22 }, 1, span, 1)).toBeNull();
+        const wideBox = { left: 50, right: 100, top: 20, bottom: 35 };
+        expect(takeLabelBackingBox(wideBox, 1, { left: 0, right: 10 }, 1)).toBeNull();
+    });
+});
+
+describe('hasInlineMidiContent and inlineMidiUnderTakeLabel', () => {
+    const view = { pixelsPerBeat: 25, viewportStartBeat: 0, dpr: 1 };
+    const trackWith = (clips: ClipRenderModel[], height = 64): TrackRenderModel => ({
+        id: 't0',
+        index: 0,
+        name: 'MIDI',
+        kind: 'midi',
+        color: '#336699',
+        muted: false,
+        soloed: false,
+        height,
+        clips,
+        automationMode: 'read',
+    });
+
+    const inlineMidi = (overrides: Partial<ClipRenderModel> = {}): ClipRenderModel => ({
+        ...clipOf('m', 0, 8),
+        type: 'midi',
+        isInlineEditing: true,
+        ...overrides,
+    });
+
+    it('recognises only non-generating inline-edited MIDI clips with positive span', () => {
+        expect(hasInlineMidiContent(trackWith([inlineMidi()]))).toBe(true);
+        expect(hasInlineMidiContent(trackWith([inlineMidi({ isInlineEditing: false })]))).toBe(false);
+        expect(hasInlineMidiContent(trackWith([inlineMidi({ generating: true })]))).toBe(false);
+        expect(hasInlineMidiContent(trackWith([inlineMidi({ endBeat: 0 })]))).toBe(false);
+        expect(hasInlineMidiContent(trackWith([{ ...clipOf('a', 0, 8), isInlineEditing: true }]))).toBe(false);
+        expect(hasInlineMidiContent({ ...trackWith([]), drawnClips: [inlineMidi()] })).toBe(true);
+    });
+
+    it('detects overlap between a take label backing box and an inline-edited MIDI clip frame', () => {
+        const label = { left: 53, right: 75, top: 47, bottom: 60 };
+        const later = inlineMidi({ startBeat: 4, endBeat: 8 });
+        const closed = inlineMidi({ isInlineEditing: false });
+        const generating = inlineMidi({ generating: true });
+        const audioClip = { ...clipOf('a', 0, 8), isInlineEditing: true };
+        const shortTrack = trackWith([inlineMidi()], 6);
+        const shortLabel = { left: 53, right: 75, top: 2, bottom: 5 };
+
+        expect(inlineMidiUnderTakeLabel(trackWith([inlineMidi()]), label, 0, view)).toBe(true);
+        expect(inlineMidiUnderTakeLabel(trackWith([later]), label, 0, view)).toBe(false);
+        expect(inlineMidiUnderTakeLabel(trackWith([closed]), label, 0, view)).toBe(false);
+        expect(inlineMidiUnderTakeLabel(trackWith([generating]), label, 0, view)).toBe(false);
+        expect(inlineMidiUnderTakeLabel(trackWith([audioClip]), label, 0, view)).toBe(false);
+        // Track height 6 leaves 2 px of content (< MIN_MIDI_CONTENT_HEIGHT = 4), so frame is not drawable.
+        expect(inlineMidiUnderTakeLabel(shortTrack, shortLabel, 0, view)).toBe(false);
     });
 });

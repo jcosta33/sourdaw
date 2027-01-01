@@ -318,6 +318,7 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     completeMidiLearn: false,
     removeMidiMapping: false,
     restoreMidiLearnMappings: false,
+    setSetlist: false,
     toggleScratchPad: false,
     captureScratchPad: false,
     commitScratchPad: false,

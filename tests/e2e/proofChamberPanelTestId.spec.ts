@@ -12,7 +12,7 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
 /**
  * Dutch Oven is the ProofChamber algorithmic reverb (`dutch-oven`). Adding it
  * via the inspector's "Add device" menu creates a real device card whose panel
- * mounts always-rendered Core knobs — Size, Decay, Mix, Pre, Width — each a
+ * mounts always-rendered knobs — Size, Decay, Mix, Pre-delay, Width — each a
  * `role="slider"` with `aria-label={label}` and `aria-valuenow`.
  */
 test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob', () => {
@@ -38,7 +38,7 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         expect(devices_after).toBe(devices_before + 1);
 
         // Dutch Oven declares `hasCustomUI`, so clicking its card opens the
-        // device panel; the always-rendered Core "Size" knob is the panel-mounted
+        // device panel; the always-rendered "Size" knob is the panel-mounted
         // signal.
         await inspector.getByText('Dutch Oven', { exact: false }).first().click();
         const sizeKnob = page.getByRole('slider', { name: 'Size' }).first();
@@ -47,14 +47,7 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         const width = panel.getByRole('slider', { name: 'Width' });
         await expect(panel.getByRole('group', { name: 'Reverb algorithm' })).toBeVisible();
         await expect(width).toBeVisible();
-        const sections = panel.getByRole('navigation', { name: 'Dutch Oven settings' });
-        const motion = sections.getByRole('button', { name: 'Motion' });
-        await motion.press('Space');
-        await expect(motion).toHaveAttribute('aria-pressed', 'true');
-        await expect(
-            panel.getByRole('region', { name: 'Motion controls' }).getByRole('slider', { name: 'Rate' })
-        ).toBeVisible();
-        await expect(width).toBeVisible();
+        await expect(panel.getByRole('slider', { name: 'Mod rate' })).toBeVisible();
         await expect(sizeKnob).toBeVisible();
 
         await sizeKnob.focus();
@@ -62,7 +55,7 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         await page.keyboard.press('ArrowUp');
         await expect.poll(async () => Number(await sizeKnob.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
     });
-    test('keeps the tail alongside controls and reachable at minimum size', async ({ page }) => {
+    test('keeps the tail above the controls and every group reachable at minimum size', async ({ page }) => {
         await page.setViewportSize({ width: 1680, height: 1020 });
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await inspector.getByRole('button', { name: 'Add device' }).click();
@@ -82,27 +75,23 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         await expect(presetList.getByRole('button', { name: 'Plate', exact: true })).toBeVisible();
         await presetsKey.click();
         await expect(presetList).toHaveCount(0);
-        await expect(panel.getByText('12.0 kHz', { exact: true })).toHaveCount(2);
-        await expect(panel.getByText('80 Hz', { exact: true })).toHaveCount(2);
-        const core = panel.getByRole('slider', { name: 'Size' });
-        const tail = panel.getByRole('region', { name: 'Tail view' }).locator('canvas').first();
-        const coreBox = await core.boundingBox();
-        const toneBox = await panel.getByRole('slider', { name: 'Hi Cut' }).boundingBox();
+        await expect(panel.getByText('12.0 kHz', { exact: true })).toHaveCount(1);
+        await expect(panel.getByText('80 Hz', { exact: true })).toHaveCount(1);
+        const tail = panel.getByRole('region', { name: 'Tail view' });
+        const highCut = panel.getByRole('slider', { name: 'High cut' });
+        const sizeBox = await panel.getByRole('slider', { name: 'Size' }).boundingBox();
+        const highCutBox = await highCut.boundingBox();
         const tailBox = await tail.boundingBox();
         const panelBox = await panel.boundingBox();
-        if (!coreBox || !tailBox || !toneBox || !panelBox) {
-            throw new Error('Core, Tone, Tail, or panel has no layout box');
+        if (!sizeBox || !tailBox || !highCutBox || !panelBox) {
+            throw new Error('Size, High cut, Tail, or panel has no layout box');
         }
-        expect(tailBox.x).toBeGreaterThan(coreBox.x + coreBox.width);
-        expect(tailBox.x).toBeGreaterThan(toneBox.x + toneBox.width);
         expect(tailBox.x).toBeGreaterThanOrEqual(panelBox.x);
         expect(tailBox.y).toBeGreaterThanOrEqual(panelBox.y);
         expect(tailBox.x + tailBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width);
         expect(tailBox.y + tailBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height);
-        expect(tailBox.y).toBeLessThan(coreBox.y + coreBox.height);
-        expect(tailBox.y + tailBox.height).toBeGreaterThan(coreBox.y);
-        expect(tailBox.y).toBeLessThan(toneBox.y + toneBox.height);
-        expect(tailBox.y + tailBox.height).toBeGreaterThan(toneBox.y);
+        expect(tailBox.y + tailBox.height).toBeLessThanOrEqual(sizeBox.y);
+        expect(tailBox.y + tailBox.height).toBeLessThanOrEqual(highCutBox.y);
         for (const name of ['Resize Dutch Oven width', 'Resize Dutch Oven height']) {
             const separator = page.getByRole('separator', { name });
             await separator.focus();
@@ -111,20 +100,23 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         }
         await expect.poll(() => panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
         await panel.focus();
-        const tailIntersection = () =>
-            tail.evaluate((element) => {
-                const canvas = element.getBoundingClientRect();
+        const viewportOverlap = (target: import('@playwright/test').Locator) =>
+            target.evaluate((element) => {
+                const box = element.getBoundingClientRect();
                 const viewport = element.closest('[aria-label="Dutch Oven controls"]')?.getBoundingClientRect();
                 if (!viewport) {
                     return 0;
                 }
-                return Math.max(0, Math.min(canvas.bottom, viewport.bottom) - Math.max(canvas.top, viewport.top));
+                return Math.max(0, Math.min(box.bottom, viewport.bottom) - Math.max(box.top, viewport.top));
             });
-        for (let attempt = 0; attempt < 12 && (await tailIntersection()) === 0; attempt += 1) {
-            const before = await panel.evaluate((element) => element.scrollTop);
-            await page.keyboard.press('PageDown');
-            await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(before);
+        // The tail heads the body and High cut ends it, so paging down meets one and then the other.
+        for (const target of [tail, highCut]) {
+            for (let attempt = 0; attempt < 40 && (await viewportOverlap(target)) === 0; attempt += 1) {
+                const before = await panel.evaluate((element) => element.scrollTop);
+                await page.keyboard.press('PageDown');
+                await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(before);
+            }
+            expect(await viewportOverlap(target)).toBeGreaterThan(0);
         }
-        expect(await tailIntersection()).toBeGreaterThan(0);
     });
 });

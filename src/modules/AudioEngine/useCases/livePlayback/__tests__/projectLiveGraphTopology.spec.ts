@@ -369,14 +369,7 @@ describe('projectLiveGraphTopology', () => {
             busId: 'disabled-bus',
             name: 'Disabled Bus',
             devices: [],
-            state: {
-                gain: 0,
-                pan: 0,
-                muted: true,
-                soloGated: true,
-                soloGateAuthoritative: true,
-                vcaMultiplier: 1,
-            },
+            state: { gain: 0, pan: 0, muted: true, soloGated: true, vcaMultiplier: 1 },
             honorMuted: true,
             contributesAudio: false,
         });
