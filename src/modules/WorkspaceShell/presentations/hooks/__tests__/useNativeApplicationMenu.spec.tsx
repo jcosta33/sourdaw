@@ -6,7 +6,7 @@ import { projectStore } from '#/modules/Project/stores';
 
 import { useNativeApplicationMenu } from '../useNativeApplicationMenu';
 
-import type { LoopStationState } from '#/modules/SessionLauncher/stores';
+import type { LoopSlot, LoopStationState } from '#/modules/SessionLauncher/stores';
 import type { TransportState } from '#/modules/Transport/stores';
 
 type NativeMenuIntent = Parameters<Parameters<SourdawDesktopBridge['nativeMenu']['listen']>[0]>[0];
@@ -237,11 +237,62 @@ const onboarding = vi.hoisted(() => ({ startOnboardingTour: vi.fn() }));
 vi.mock('#/modules/Onboarding/useCases', () => ({
     startOnboardingTour: onboarding.startOnboardingTour,
 }));
-const recordingStores = vi.hoisted(() => ({
-    transportStore: null as unknown as ReturnType<typeof createStore<Pick<TransportState, 'isRecording'>>>,
-    recordingStartStore: null as unknown as ReturnType<typeof createStore<boolean>>,
-    loopStationStore: null as unknown as ReturnType<typeof createStore<Pick<LoopStationState, 'slots'>>>,
-}));
+const recordingStores = vi.hoisted(
+    (): {
+        transportStore: ReturnType<typeof createStore<Pick<TransportState, 'isRecording'>>> | undefined;
+        recordingStartStore: ReturnType<typeof createStore<boolean>> | undefined;
+        loopStationStore: ReturnType<typeof createStore<Pick<LoopStationState, 'slots'>>> | undefined;
+    } => ({
+        transportStore: undefined,
+        recordingStartStore: undefined,
+        loopStationStore: undefined,
+    })
+);
+
+function getRecordingStores() {
+    if (!recordingStores.transportStore || !recordingStores.recordingStartStore || !recordingStores.loopStationStore) {
+        throw new Error('Recording test stores were not initialized');
+    }
+    return {
+        transportStore: recordingStores.transportStore,
+        recordingStartStore: recordingStores.recordingStartStore,
+        loopStationStore: recordingStores.loopStationStore,
+    };
+}
+
+const createRecordingLoopSlot = (): LoopSlot => ({
+    id: 'slot-1',
+    trackId: 'track-1',
+    row: 0,
+    column: 0,
+    state: 'recording',
+    lengthBeats: 0,
+    layers: [],
+    loopCount: 0,
+    volume: 1,
+    quantize: true,
+    fadeBeats: 0,
+});
+
+const emptyProductionBrief: Parameters<typeof useNativeApplicationMenu>[0]['productionBrief'] = {
+    schemaVersion: 1,
+    id: 'brief-1',
+    revision: 0,
+    vision: null,
+    references: [],
+    hardConstraints: [],
+    preferences: [],
+    sectionGoals: [],
+    trackRoles: [],
+    locks: [],
+    decisions: [],
+    unresolvedQuestions: [],
+    sourceRunLinks: [],
+    supersedesBriefId: null,
+    supersededByBriefId: null,
+    createdAt: 1,
+    updatedAt: 1,
+};
 const transportActions = vi.hoisted(() => ({
     stopPlayback: vi.fn<() => Promise<void>>(async () => undefined),
 }));
@@ -341,9 +392,10 @@ describe('useNativeApplicationMenu', () => {
         command.redo.mockClear();
         commandInterface.dispatchCanvasEditorCommand.mockClear();
         onboarding.startOnboardingTour.mockClear();
-        recordingStores.transportStore.set({ isRecording: false });
-        recordingStores.recordingStartStore.set(false);
-        recordingStores.loopStationStore.set({ slots: [] });
+        const stores = getRecordingStores();
+        stores.transportStore.set({ isRecording: false });
+        stores.recordingStartStore.set(false);
+        stores.loopStationStore.set({ slots: [] });
         transportActions.stopPlayback.mockReset().mockResolvedValue(undefined);
         notifications.notifyUser.mockReset();
         for (const action of Object.values(workspace)) {
@@ -1831,6 +1883,7 @@ describe('useNativeApplicationMenu', () => {
     });
 
     it('publishes recording state transitions from transport, recording-start, and loop-station stores', () => {
+        const stores = getRecordingStores();
         renderHook(() =>
             useNativeApplicationMenu({
                 projectId: 'project',
@@ -1842,37 +1895,38 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
-                productionBrief: {} as never,
+                productionBrief: emptyProductionBrief,
                 initialized: true,
             })
         );
 
         expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: false }));
 
-        recordingStores.transportStore.set({ isRecording: true });
+        stores.transportStore.set({ isRecording: true });
         expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: true }));
 
-        recordingStores.transportStore.set({ isRecording: false });
+        stores.transportStore.set({ isRecording: false });
         expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: false }));
 
-        recordingStores.recordingStartStore.set(true);
+        stores.recordingStartStore.set(true);
         expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: true }));
 
-        recordingStores.recordingStartStore.set(false);
+        stores.recordingStartStore.set(false);
         expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: false }));
 
-        recordingStores.loopStationStore.set({
-            slots: [{ state: 'recording' }] as LoopStationState['slots'],
+        stores.loopStationStore.set({
+            slots: [createRecordingLoopSlot()],
         });
         expect(desktop.projectState).toHaveBeenLastCalledWith(expect.objectContaining({ recording: true }));
     });
 
     it('stops an active recording before saving on a close-triggered project:save and reports post-commit revision', async () => {
-        recordingStores.transportStore.set({ isRecording: true });
+        const stores = getRecordingStores();
+        stores.transportStore.set({ isRecording: true });
         const callOrder: string[] = [];
         transportActions.stopPlayback.mockImplementationOnce(async () => {
             callOrder.push('stopPlayback');
-            recordingStores.transportStore.set({ isRecording: false });
+            stores.transportStore.set({ isRecording: false });
             crdt.captureProjectRevision.mockReturnValue('revision-2');
         });
         projectActions.saveProject.mockImplementationOnce(async () => {
@@ -1891,7 +1945,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
-                productionBrief: {} as never,
+                productionBrief: emptyProductionBrief,
                 initialized: true,
             })
         );
@@ -1917,7 +1971,7 @@ describe('useNativeApplicationMenu', () => {
     });
 
     it('refuses close-save and keeps close blocked when stopPlayback fails or recording remains engaged', async () => {
-        recordingStores.transportStore.set({ isRecording: true });
+        getRecordingStores().transportStore.set({ isRecording: true });
         transportActions.stopPlayback.mockRejectedValueOnce(new Error('stop failed'));
 
         renderHook(() =>
@@ -1931,7 +1985,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
-                productionBrief: {} as never,
+                productionBrief: emptyProductionBrief,
                 initialized: true,
             })
         );
@@ -1977,8 +2031,8 @@ describe('useNativeApplicationMenu', () => {
     });
 
     it('refuses close-save with warning when Loop Station recording is engaged', async () => {
-        recordingStores.loopStationStore.set({
-            slots: [{ state: 'recording' }] as LoopStationState['slots'],
+        getRecordingStores().loopStationStore.set({
+            slots: [createRecordingLoopSlot()],
         });
 
         renderHook(() =>
@@ -1992,7 +2046,7 @@ describe('useNativeApplicationMenu', () => {
                 keyRoot: 0,
                 scaleName: 'chromatic',
                 tuning: { name: 'Equal Temperament', frequencies: [] },
-                productionBrief: {} as never,
+                productionBrief: emptyProductionBrief,
                 initialized: true,
             })
         );

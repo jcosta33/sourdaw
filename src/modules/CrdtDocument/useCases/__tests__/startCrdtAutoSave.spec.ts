@@ -599,4 +599,45 @@ describe('startCrdtAutoSave', () => {
         expect(crdtAutoSavePendingStore.value).toBe(false);
         expect(vi.getTimerCount()).toBe(0);
     });
+
+    it('does not let a stale stopped instance clear pending state owned by a newer instance', async () => {
+        let resolveFirstPersist: (() => void) | undefined;
+        persistCrdtProject.mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    resolveFirstPersist = resolve;
+                })
+        );
+
+        const stopFirst = startCrdtAutoSave();
+        await vi.advanceTimersByTimeAsync(0);
+        const firstListener = onChange.mock.calls[0]?.[0];
+        if (!firstListener) {
+            throw new Error('Expected a repository change listener for the first instance');
+        }
+
+        firstListener();
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(persistCrdtProject).toHaveBeenCalledOnce();
+        stopFirst();
+        expect(crdtAutoSavePendingStore.value).toBe(false);
+
+        const stopSecond = startCrdtAutoSave();
+        await vi.advanceTimersByTimeAsync(0);
+        const secondListener = onChange.mock.calls[1]?.[0];
+        if (!secondListener) {
+            throw new Error('Expected a repository change listener for the second instance');
+        }
+
+        secondListener();
+        expect(crdtAutoSavePendingStore.value).toBe(true);
+
+        resolveFirstPersist?.();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(crdtAutoSavePendingStore.value).toBe(true);
+
+        stopSecond();
+        expect(crdtAutoSavePendingStore.value).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+    });
 });

@@ -5,7 +5,7 @@ import { createStore } from '#/infra/store/createStore';
 import { installPageLifecycleHandlers } from '../installPageLifecycleHandlers';
 
 import type { Logger } from '#/infra/logger/types';
-import type { LoopStationState } from '#/modules/SessionLauncher/stores';
+import type { LoopSlot, LoopStationState } from '#/modules/SessionLauncher/stores';
 import type { TransportState } from '#/modules/Transport/stores';
 
 const mocks = vi.hoisted(() => ({
@@ -23,12 +23,50 @@ const mocks = vi.hoisted(() => ({
     disposeGlobalErrorHandlers: vi.fn<() => void>(),
 }));
 
-const testStores = vi.hoisted(() => ({
-    crdtAutoSavePendingStore: null as unknown as ReturnType<typeof createStore<boolean>>,
-    recordingStartStore: null as unknown as ReturnType<typeof createStore<boolean>>,
-    transportStore: null as unknown as ReturnType<typeof createStore<Pick<TransportState, 'isRecording'>>>,
-    loopStationStore: null as unknown as ReturnType<typeof createStore<Pick<LoopStationState, 'slots'>>>,
-}));
+const testStores = vi.hoisted(
+    (): {
+        crdtAutoSavePendingStore: ReturnType<typeof createStore<boolean>> | undefined;
+        recordingStartStore: ReturnType<typeof createStore<boolean>> | undefined;
+        transportStore: ReturnType<typeof createStore<Pick<TransportState, 'isRecording'>>> | undefined;
+        loopStationStore: ReturnType<typeof createStore<Pick<LoopStationState, 'slots'>>> | undefined;
+    } => ({
+        crdtAutoSavePendingStore: undefined,
+        recordingStartStore: undefined,
+        transportStore: undefined,
+        loopStationStore: undefined,
+    })
+);
+
+function getTestStores() {
+    if (
+        !testStores.crdtAutoSavePendingStore ||
+        !testStores.recordingStartStore ||
+        !testStores.transportStore ||
+        !testStores.loopStationStore
+    ) {
+        throw new Error('Test stores were not initialized');
+    }
+    return {
+        crdtAutoSavePendingStore: testStores.crdtAutoSavePendingStore,
+        recordingStartStore: testStores.recordingStartStore,
+        transportStore: testStores.transportStore,
+        loopStationStore: testStores.loopStationStore,
+    };
+}
+
+const createRecordingLoopSlot = (): LoopSlot => ({
+    id: 'slot-1',
+    trackId: 'track-1',
+    row: 0,
+    column: 0,
+    state: 'recording',
+    lengthBeats: 0,
+    layers: [],
+    loopCount: 0,
+    volume: 1,
+    quantize: true,
+    fadeBeats: 0,
+});
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
     cleanupUnusedFreezeFiles: mocks.cleanupUnusedFreezeFiles,
@@ -134,10 +172,11 @@ describe('installPageLifecycleHandlers', () => {
     let reattachWebMidiRealtimeProcessor: ReturnType<typeof vi.fn<() => () => void>>;
 
     beforeEach(() => {
-        testStores.crdtAutoSavePendingStore.set(false);
-        testStores.recordingStartStore.set(false);
-        testStores.transportStore.set({ isRecording: false });
-        testStores.loopStationStore.set({ slots: [] });
+        const stores = getTestStores();
+        stores.crdtAutoSavePendingStore.set(false);
+        stores.recordingStartStore.set(false);
+        stores.transportStore.set({ isRecording: false });
+        stores.loopStationStore.set({ slots: [] });
 
         mocks.cleanupUnusedFreezeFiles.mockReset().mockResolvedValue(undefined);
         mocks.destroyWebMidi.mockReset();
@@ -164,7 +203,7 @@ describe('installPageLifecycleHandlers', () => {
     });
 
     it('keeps MIDI and Yeast alive when beforeunload fires and is canceled while recording or saving', () => {
-        testStores.transportStore.set({ isRecording: true });
+        getTestStores().transportStore.set({ isRecording: true });
         disposeLifecycle = installPageLifecycleHandlers({
             disposeWebMidiRealtimeProcessor: disposeProcessor,
             reattachWebMidiRealtimeProcessor,
@@ -237,7 +276,8 @@ describe('installPageLifecycleHandlers', () => {
 
         expect(addSpy.mock.calls.some(([type]) => type === 'beforeunload')).toBe(false);
 
-        testStores.recordingStartStore.set(true);
+        const stores = getTestStores();
+        stores.recordingStartStore.set(true);
         expect(addSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(1);
 
         const recordingUnload = createBeforeUnloadEvent();
@@ -249,10 +289,10 @@ describe('installPageLifecycleHandlers', () => {
             'warning'
         );
 
-        testStores.recordingStartStore.set(false);
+        stores.recordingStartStore.set(false);
         expect(removeSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(1);
 
-        testStores.crdtAutoSavePendingStore.set(true);
+        stores.crdtAutoSavePendingStore.set(true);
         expect(addSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(2);
 
         mocks.notifyUser.mockClear();
@@ -265,15 +305,15 @@ describe('installPageLifecycleHandlers', () => {
             'warning'
         );
 
-        testStores.crdtAutoSavePendingStore.set(false);
+        stores.crdtAutoSavePendingStore.set(false);
         expect(removeSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(2);
 
-        testStores.loopStationStore.set({
-            slots: [{ state: 'recording' }] as LoopStationState['slots'],
+        stores.loopStationStore.set({
+            slots: [createRecordingLoopSlot()],
         });
         expect(addSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(3);
 
-        testStores.loopStationStore.set({ slots: [] });
+        stores.loopStationStore.set({ slots: [] });
         expect(removeSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(3);
     });
 
@@ -287,8 +327,9 @@ describe('installPageLifecycleHandlers', () => {
             logger: createLogger(),
         });
 
-        testStores.transportStore.set({ isRecording: true });
-        testStores.crdtAutoSavePendingStore.set(true);
+        const stores = getTestStores();
+        stores.transportStore.set({ isRecording: true });
+        stores.crdtAutoSavePendingStore.set(true);
 
         expect(addSpy.mock.calls.some(([type]) => type === 'beforeunload')).toBe(false);
     });

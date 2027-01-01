@@ -141,6 +141,7 @@ export function installPageLifecycleHandlers(input: InstallPageLifecycleHandlers
         }
         window.removeEventListener('pagehide', handlePageHide);
         window.removeEventListener('pageshow', handlePageShow);
+        import.meta.hot?.off?.('vite:beforeFullReload', handleBeforeFullReload);
         stopWindowVisibility();
         disposeExternalFileDropGuard();
         disposeGlobalErrorHandlers();

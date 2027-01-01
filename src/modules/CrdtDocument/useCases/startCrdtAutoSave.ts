@@ -27,8 +27,10 @@ const MAX_INCREMENTAL_RETRY_MS = 30_000;
 const MAX_WAIT_MS = 10_000;
 
 const autoSaveHealth = { consecutiveFailures: 0 };
+let activeGeneration = 0;
 
 export function startCrdtAutoSave(): () => void {
+    const generation = ++activeGeneration;
     let incrementalTimer: ReturnType<typeof setTimeout> | null = null;
     let incrementalRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let incrementalPersistRunning = false;
@@ -45,6 +47,9 @@ export function startCrdtAutoSave(): () => void {
     }
 
     function syncPendingState(): void {
+        if (generation !== activeGeneration) {
+            return;
+        }
         const pending =
             !isStopped() &&
             (incrementalTimer !== null ||
