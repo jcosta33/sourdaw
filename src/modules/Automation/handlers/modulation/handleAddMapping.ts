@@ -4,6 +4,7 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { addMapping } from '../../useCases/modulation/addMapping';
 import { type MappingTarget } from '../../useCases/modulation/removeMapping';
 
+import { describeMappingTarget } from './describeMappingTarget';
 import { isAddMappingSessionEntry } from './isModulationSessionEntries';
 import { cloneMappingSnapshot, projectModulatorState, sameMappingTarget } from './modulationConflictGuards';
 
@@ -48,7 +49,7 @@ export const handleAddMapping = createHandler<'addMapping'>({
     describe: (action, context) => {
         const { modulator, isNoop } = getMappingTarget(action.payload.modulatorId, action.payload.mapping, context);
         const label = modulator
-            ? `Map ${modulator.name} (${modulator.id}) to ${action.payload.mapping.targetTrackId}/${action.payload.mapping.targetDeviceId}/${action.payload.mapping.targetParamId}`
+            ? `Map ${modulator.name} to ${describeMappingTarget(action.payload.mapping, context)}`
             : 'Add modulation mapping';
         if (isNoop) {
             return { label, inverseAction: null };

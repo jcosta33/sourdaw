@@ -4,6 +4,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { removeMapping, type MappingTarget } from '../../useCases/modulation/removeMapping';
 
+import { describeMappingTarget } from './describeMappingTarget';
 import { isRemoveMappingSessionEntry } from './isModulationSessionEntries';
 import {
     cloneMappingSnapshot,
@@ -58,12 +59,16 @@ export const handleRemoveMapping = createHandler<'removeMapping'>({
         return { status: 'written' };
     },
     describe: (action, context) => {
-        const { existingMapping: prev } = findMapping(action.payload.modulatorId, action.payload.target, context);
+        const { modulator, existingMapping: prev } = findMapping(
+            action.payload.modulatorId,
+            action.payload.target,
+            context
+        );
         if (!prev) {
             return { label: 'Remove modulation mapping' };
         }
         return {
-            label: `Remove modulation mapping to ${prev.targetTrackId}/${prev.targetDeviceId}/${prev.targetParamId}`,
+            label: `Remove ${modulator?.name ?? action.payload.modulatorId} mapping to ${describeMappingTarget(prev, context)}`,
             // Undo restores the exact mapping, including its tuned amount.
             inverseAction: {
                 type: 'addMapping',

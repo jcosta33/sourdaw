@@ -16,6 +16,7 @@ export { recordAutomationValue } from './automationRecording/recordAutomationVal
 export { captureAutomationRecordingRollback } from './automationRecording/captureAutomationRecordingRollback';
 export { setAutomationRecordingDependencies } from './automationRecording/recordingDependencies';
 export { setModulationDependencies } from './modulation/modulationDependencies';
+export { setModulationDisplayDependencies } from './modulation/setModulationDisplayDependencies';
 export { buildOfflineModulatorPlans } from './modulation/offlineModulatorSchedule';
 export { computeModulatorValue } from './modulation/computeModulatorValue';
 export { removeAutomationLane } from './automation/removeAutomationLane';
