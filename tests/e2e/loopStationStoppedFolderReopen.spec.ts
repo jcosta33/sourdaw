@@ -6,12 +6,7 @@ import { chromium, devices, type Page } from '@playwright/test';
 
 import { buildSineWav } from './audioClipFixture';
 import { expect, test } from './e2eTest';
-import {
-    select_dock_tab,
-    setupWorkspace,
-    wait_for_launch_first_paint,
-    wait_for_workspace_ready,
-} from './e2eUtils';
+import { select_dock_tab, setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
 import {
     LOOP_TRACK_NAME,
     openLoopStationWithStereoInput,

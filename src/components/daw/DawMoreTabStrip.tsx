@@ -1,8 +1,7 @@
-import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactElement, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { ChevronDown } from 'lucide-react';
 
-import { useFontRevision } from '#/components/useFontRevision';
 import { Button } from '#/components/ui/button';
 import {
     DropdownMenu,
@@ -10,8 +9,10 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
+import { useFontRevision } from '#/components/useFontRevision';
 import { cn } from '#/utils/Styles/cn';
 
+import { computeHiddenTabIndexes } from './dawMoreTabsLayout';
 import {
     DawTabButton,
     type DawTabStripItem,
@@ -21,7 +22,6 @@ import {
     tabStateClassName,
     useTabHandlers,
 } from './DawTabStrip';
-import { computeHiddenTabIndexes } from './dawMoreTabsLayout';
 
 type DawMoreTabStripProps<TId extends string> = {
     /** Accessible name of the tablist. */
@@ -60,30 +60,107 @@ const isSameLayout = (previous: MoreLayout, next: MoreLayout): boolean =>
     previous.keyWidth === next.keyWidth &&
     previous.hiddenIds.join('\n') === next.hiddenIds.join('\n');
 
-/**
- * The bottom dock's tab row. Tabs that do not fit wait behind one "N more" key after the last shown tab; the
- * key opens a menu of them in their normal order. Widths are measured while every tab is shown and remembered,
- * so a hidden tab keeps its width without being on screen.
- */
-export const DawMoreTabStrip = <TId extends string>({
-    label,
-    idPrefix,
+const focusSelectedTab = (tablist: HTMLDivElement | null): void => {
+    tablist?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+};
+
+const captureTabWidths = (
+    items: readonly DawTabStripItem<string>[],
+    tabElements: readonly HTMLElement[],
+    widths: Map<string, number>
+): void => {
+    for (const [index, item] of items.entries()) {
+        const element = tabElements[index];
+        if (element) {
+            widths.set(item.id, outerWidth(element));
+        }
+    }
+};
+
+type MeasureNextLayoutInput = {
+    row: HTMLDivElement;
+    tablist: HTMLDivElement;
+    items: readonly DawTabStripItem<string>[];
+    activeId: string;
+    showAll: boolean;
+    measurementKey: string;
+    previousKeyWidth: number;
+    keyElement: HTMLButtonElement | null;
+    widths: Map<string, number>;
+};
+
+const computeNextLayout = ({
+    row,
+    tablist,
     items,
     activeId,
-    onChange,
-    panelId,
-    className,
-}: DawMoreTabStripProps<TId>): ReactElement => {
+    showAll,
+    measurementKey,
+    previousKeyWidth,
+    keyElement,
+    widths,
+}: MeasureNextLayoutInput): { next: MoreLayout; hiddenIndexes: number[] } => {
+    // Within one measurement the reserved width only grows: a label whose width changes with its count
+    // cannot flip the hidden count back and forth. Measuring again starts from none.
+    const rememberedKeyWidth = showAll ? 0 : previousKeyWidth;
+    const keyWidth = keyElement ? Math.max(rememberedKeyWidth, outerWidth(keyElement)) : rememberedKeyWidth;
+    const tabWidths = items.map((item) => widths.get(item.id) ?? 0);
+    const hiddenIndexes = computeHiddenTabIndexes({
+        tabWidths,
+        gap: columnGapOf(tablist),
+        availableWidth: row.clientWidth,
+        moreKeyWidth: keyWidth,
+        selectedIndex: items.findIndex((item) => item.id === activeId),
+    });
+    const next: MoreLayout = {
+        measuredFor: measurementKey,
+        hiddenIds: items.filter((_, index) => hiddenIndexes.includes(index)).map((item) => item.id),
+        keyWidth,
+    };
+    return { next, hiddenIndexes };
+};
+
+const shouldFocusSelectedTab = (
+    tabElements: readonly HTMLElement[],
+    hiddenIndexes: readonly number[],
+    keyElement: HTMLButtonElement | null,
+    nextHiddenCount: number
+): boolean => {
+    // A focused tab that is about to be hidden moves focus to the selected tab, which is never hidden.
+    const focusedTabIndex = tabElements.findIndex((element) => element === document.activeElement);
+    const focusedTabHidden = focusedTabIndex !== -1 && hiddenIndexes.includes(focusedTabIndex);
+    const focusedKeyGone = document.activeElement === keyElement && nextHiddenCount === 0;
+    return focusedTabHidden || focusedKeyGone;
+};
+
+type UseMoreTabLayoutInput<TId extends string> = {
+    items: readonly DawTabStripItem<TId>[];
+    activeId: TId;
+    itemKey: string;
+};
+
+type UseMoreTabLayoutResult<TId extends string> = {
+    rowRef: RefObject<HTMLDivElement | null>;
+    tablistRef: RefObject<HTMLDivElement | null>;
+    keyRef: RefObject<HTMLButtonElement | null>;
+    hiddenItems: readonly DawTabStripItem<TId>[];
+    isHidden: (item: DawTabStripItem<TId>) => boolean;
+    setMenuOpen: (open: boolean) => void;
+};
+
+const useMoreTabLayout = <TId extends string>({
+    items,
+    activeId,
+    itemKey,
+}: UseMoreTabLayoutInput<TId>): UseMoreTabLayoutResult<TId> => {
     const rowRef = useRef<HTMLDivElement>(null);
     const tablistRef = useRef<HTMLDivElement>(null);
     const keyRef = useRef<HTMLButtonElement>(null);
     const widthsRef = useRef(new Map<string, number>());
-    const pendingFocusRef = useRef<TId | null>(null);
-    const choseTabRef = useRef(false);
+    const menuOpenRef = useRef(false);
     const [layout, setLayout] = useState<MoreLayout>(INITIAL_LAYOUT);
     const [, setResizeCount] = useState(0);
 
-    const itemKey = items.map((item) => item.id).join('\n');
     const fontRevision = useFontRevision();
     const measurementKey = `${itemKey}\n${fontRevision}`;
     // Every tab is shown for one layout pass after the tab set or the fonts change, so the pass can measure them.
@@ -91,12 +168,6 @@ export const DawMoreTabStrip = <TId extends string>({
     // The key and its menu follow the last layout, so they stay mounted while every tab is shown for measuring.
     const hiddenItems = items.filter((item) => layout.hiddenIds.includes(item.id) && item.id !== activeId);
     const isHidden = (item: DawTabStripItem<TId>): boolean => !showAll && hiddenItems.includes(item);
-    const tabHandlers = useTabHandlers(tablistRef, itemKey, 0);
-    const menuOpenRef = useRef(false);
-
-    const focusSelectedTab = (): void => {
-        tablistRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-    };
 
     useEffect(() => {
         const row = rowRef.current;
@@ -117,48 +188,116 @@ export const DawMoreTabStrip = <TId extends string>({
         }
         const tabElements = Array.from(tablist.querySelectorAll<HTMLElement>('[role="tab"]'));
         if (showAll) {
-            items.forEach((item, index) => {
-                const element = tabElements[index];
-                if (element) {
-                    widthsRef.current.set(item.id, outerWidth(element));
-                }
-            });
+            captureTabWidths(items, tabElements, widthsRef.current);
         }
 
-        // Within one measurement the reserved width only grows: a label whose width changes with its count
-        // cannot flip the hidden count back and forth. Measuring again starts from none.
         const keyElement = keyRef.current;
-        const rememberedKeyWidth = showAll ? 0 : layout.keyWidth;
-        const keyWidth = keyElement ? Math.max(rememberedKeyWidth, outerWidth(keyElement)) : rememberedKeyWidth;
-        const tabWidths = items.map((item) => widthsRef.current.get(item.id) ?? 0);
-        const hiddenIndexes = computeHiddenTabIndexes({
-            tabWidths,
-            gap: columnGapOf(tablist),
-            availableWidth: row.clientWidth,
-            moreKeyWidth: keyWidth,
-            selectedIndex: items.findIndex((item) => item.id === activeId),
+        const { next, hiddenIndexes } = computeNextLayout({
+            row,
+            tablist,
+            items,
+            activeId,
+            showAll,
+            measurementKey,
+            previousKeyWidth: layout.keyWidth,
+            keyElement,
+            widths: widthsRef.current,
         });
-        const next: MoreLayout = {
-            measuredFor: measurementKey,
-            hiddenIds: items.filter((_, index) => hiddenIndexes.includes(index)).map((item) => item.id),
-            keyWidth,
-        };
 
-        // A focused tab that is about to be hidden moves focus to the selected tab, which is never hidden.
-        const focusedTabIndex = tabElements.findIndex((element) => element === document.activeElement);
-        const focusedTabHidden = focusedTabIndex !== -1 && hiddenIndexes.includes(focusedTabIndex);
-        const focusedKeyGone = document.activeElement === keyElement && next.hiddenIds.length === 0;
         // The menu's focus sits in its portal, so a key that unmounts while the menu is open is caught here.
         const keyGoneWhileMenuOpen = keyElement === null && menuOpenRef.current;
         if (keyGoneWhileMenuOpen) {
             menuOpenRef.current = false;
         }
-        if (focusedTabHidden || focusedKeyGone || keyGoneWhileMenuOpen) {
-            focusSelectedTab();
+        const lostFocus = shouldFocusSelectedTab(tabElements, hiddenIndexes, keyElement, next.hiddenIds.length);
+        if (keyGoneWhileMenuOpen || lostFocus) {
+            focusSelectedTab(tablist);
         }
 
         setLayout((previous) => (isSameLayout(previous, next) ? previous : next));
     });
+
+    const setMenuOpen = (open: boolean): void => {
+        menuOpenRef.current = open;
+    };
+
+    return { rowRef, tablistRef, keyRef, hiddenItems, isHidden, setMenuOpen };
+};
+
+type MoreTabsMenuProps<TId extends string> = {
+    hiddenItems: readonly DawTabStripItem<TId>[];
+    keyRef: RefObject<HTMLButtonElement | null>;
+    onMenuOpenChange: (open: boolean) => void;
+    onCloseAutoFocus: (event: Event) => void;
+    onChooseTab: (id: TId) => void;
+};
+
+const MoreTabsMenu = <TId extends string>({
+    hiddenItems,
+    keyRef,
+    onMenuOpenChange,
+    onCloseAutoFocus,
+    onChooseTab,
+}: MoreTabsMenuProps<TId>): ReactElement | null => {
+    if (hiddenItems.length === 0) {
+        return null;
+    }
+
+    const unit = hiddenItems.length === 1 ? 'tab' : 'tabs';
+
+    return (
+        <DropdownMenu onOpenChange={onMenuOpenChange}>
+            <DropdownMenuTrigger asChild>
+                <Button
+                    ref={keyRef}
+                    type="button"
+                    variant="bare"
+                    size="bare"
+                    aria-haspopup="menu"
+                    aria-label={`${hiddenItems.length} more ${unit}`}
+                    className={cn(
+                        TAB_BOX_CLASS_NAMES.regular,
+                        TAB_HEIGHT_CLASS_NAMES.regular,
+                        tabStateClassName(false, 'regular', 'main'),
+                        'shrink-0 tabular-nums focus-visible:daw-forced-focus'
+                    )}
+                >
+                    {`${hiddenItems.length} more`}
+                    <ChevronDown className="size-3" aria-hidden="true" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+                {hiddenItems.map((item) => (
+                    <DropdownMenuItem
+                        key={item.id}
+                        aria-label={item.lamp?.on ? `${item.label}, ${item.lamp.label}` : undefined}
+                        onSelect={() => onChooseTab(item.id)}
+                    >
+                        {item.label}
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+};
+
+/**
+ * The bottom dock's tab row. Tabs that do not fit wait behind one "N more" key after the last shown tab; the
+ * key opens a menu of them in their normal order. Widths are measured while every tab is shown and remembered,
+ * so a hidden tab keeps its width without being on screen.
+ */
+export const DawMoreTabStrip = <TId extends string>(props: DawMoreTabStripProps<TId>): ReactElement => {
+    const { label, idPrefix, items, activeId, onChange, panelId, className } = props;
+    const pendingFocusRef = useRef<TId | null>(null);
+    const choseTabRef = useRef(false);
+
+    const itemKey = items.map((item) => item.id).join('\n');
+    const { rowRef, tablistRef, keyRef, hiddenItems, isHidden, setMenuOpen } = useMoreTabLayout({
+        items,
+        activeId,
+        itemKey,
+    });
+    const tabHandlers = useTabHandlers(tablistRef, itemKey, 0);
 
     // A tab chosen from the menu is shown on the render that selects it, so focus moves to it once it is in the row.
     useLayoutEffect(() => {
@@ -173,9 +312,22 @@ export const DawMoreTabStrip = <TId extends string>({
 
     // A menu that closes without a choice, or a key that unmounted after one, must not leave the flag set.
     const handleMenuOpenChange = (open: boolean): void => {
-        menuOpenRef.current = open;
+        setMenuOpen(open);
         if (open) {
             choseTabRef.current = false;
+        }
+    };
+
+    const handleCloseAutoFocus = (event: Event): void => {
+        // A chosen tab takes the focus itself; a key that has gone hands it to the selected tab.
+        if (choseTabRef.current) {
+            choseTabRef.current = false;
+            event.preventDefault();
+            return;
+        }
+        if (keyRef.current === null) {
+            event.preventDefault();
+            focusSelectedTab(tablistRef.current);
         }
     };
 
@@ -188,11 +340,8 @@ export const DawMoreTabStrip = <TId extends string>({
     const tabStopId = items.some((item) => item.id === activeId) ? activeId : items[0]?.id;
 
     return (
-        <div
-            ref={rowRef}
-            // Scrolls rather than spilling over the mixer keys beside it in a very narrow column.
-            className={cn('flex min-w-0 items-center overflow-x-auto scrollbar-none!', className)}
-        >
+        // Scrolls rather than spilling over the mixer keys beside it in a very narrow column.
+        <div ref={rowRef} className={cn('flex min-w-0 items-center overflow-x-auto scrollbar-none!', className)}>
             <div ref={tablistRef} role="tablist" aria-label={label} className="flex shrink-0">
                 {items.map((item) => (
                     <DawTabButton
@@ -213,54 +362,13 @@ export const DawMoreTabStrip = <TId extends string>({
                 ))}
             </div>
 
-            {hiddenItems.length > 0 ? (
-                <DropdownMenu onOpenChange={handleMenuOpenChange}>
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            ref={keyRef}
-                            type="button"
-                            variant="bare"
-                            size="bare"
-                            aria-haspopup="menu"
-                            aria-label={`${hiddenItems.length} more ${hiddenItems.length === 1 ? 'tab' : 'tabs'}`}
-                            className={cn(
-                                TAB_BOX_CLASS_NAMES.regular,
-                                TAB_HEIGHT_CLASS_NAMES.regular,
-                                tabStateClassName(false, 'regular', 'main'),
-                                'shrink-0 tabular-nums focus-visible:daw-forced-focus'
-                            )}
-                        >
-                            {`${hiddenItems.length} more`}
-                            <ChevronDown className="size-3" aria-hidden="true" />
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                        align="end"
-                        onCloseAutoFocus={(event) => {
-                            // A chosen tab takes the focus itself; a key that has gone hands it to the selected tab.
-                            if (choseTabRef.current) {
-                                choseTabRef.current = false;
-                                event.preventDefault();
-                                return;
-                            }
-                            if (keyRef.current === null) {
-                                event.preventDefault();
-                                focusSelectedTab();
-                            }
-                        }}
-                    >
-                        {hiddenItems.map((item) => (
-                            <DropdownMenuItem
-                                key={item.id}
-                                aria-label={item.lamp?.on ? `${item.label}, ${item.lamp.label}` : undefined}
-                                onSelect={() => chooseTab(item.id)}
-                            >
-                                {item.label}
-                            </DropdownMenuItem>
-                        ))}
-                    </DropdownMenuContent>
-                </DropdownMenu>
-            ) : null}
+            <MoreTabsMenu
+                hiddenItems={hiddenItems}
+                keyRef={keyRef}
+                onMenuOpenChange={handleMenuOpenChange}
+                onCloseAutoFocus={handleCloseAutoFocus}
+                onChooseTab={chooseTab}
+            />
         </div>
     );
 };

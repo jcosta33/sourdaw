@@ -10,8 +10,8 @@ import {
 } from 'react';
 
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
-import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { DawMoreTabStrip } from '#/components/daw/DawMoreTabStrip';
+import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { getDawTabId, type DawTabStripItem } from '#/components/daw/DawTabStrip';
 import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { TakeLanesView } from '#/modules/Arrangement/presentations/views';
