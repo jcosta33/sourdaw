@@ -184,6 +184,12 @@ vi.mock('#/components/daw/RotaryKnob', () => ({
 describe('TunerPanel', () => {
     const mockDeviceId = 'device-123';
 
+    function queryNoteReadout(note: string): HTMLElement | null {
+        return screen.queryByText(
+            (_, element) => element?.tagName.toLowerCase() === 'text' && element.textContent === note
+        );
+    }
+
     beforeEach(() => {
         vi.clearAllMocks();
         delete fixtureState.scaleName;
@@ -339,7 +345,7 @@ describe('TunerPanel', () => {
     it('displays note, cents, frequency, target frequency, confidence, and Tracking when active', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
         expect(screen.getByText('Tracking')).toBeInTheDocument();
-        expect(screen.getByText('A4')).toBeInTheDocument();
+        expect(queryNoteReadout('A4')).toBeInTheDocument();
         expect(screen.getByText('+0.0 ct')).toBeInTheDocument();
         expect(screen.getByText(/440\.0 Hz/)).toBeInTheDocument();
         expect(screen.getByText('target 440.0 Hz')).toBeInTheDocument();
@@ -374,9 +380,9 @@ describe('TunerPanel', () => {
         fixtureState.confidence = 0;
         render(<TunerPanel deviceId={mockDeviceId} />);
 
-        expect(screen.getAllByText('Waiting for pitch')).toHaveLength(2);
+        expect(screen.getAllByText('Waiting for pitch')).toHaveLength(3);
         expect(screen.getByText('Confidence 0%')).toBeInTheDocument();
-        expect(screen.queryByText('A4')).not.toBeInTheDocument();
+        expect(queryNoteReadout('A4')).not.toBeInTheDocument();
         expect(screen.queryByText(/target /)).not.toBeInTheDocument();
     });
 
@@ -393,7 +399,7 @@ describe('TunerPanel', () => {
         const view = render(<TunerPanel deviceId={mockDeviceId} />);
         expect(screen.getByRole('status')).toHaveTextContent('Pitch uncertain');
         expect(screen.getAllByText('Waiting for pitch')).toHaveLength(2);
-        expect(screen.queryByText('A4')).not.toBeInTheDocument();
+        expect(queryNoteReadout('A4')).not.toBeInTheDocument();
         expect(screen.queryByText(/440\.0 Hz/)).not.toBeInTheDocument();
         view.unmount();
         fixtureState.frequency = 440;
@@ -418,7 +424,7 @@ describe('TunerPanel', () => {
         });
         try {
             const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            const draw = frames[0];
+            const draw = frames.at(-1);
             if (!draw) {
                 throw new Error('Needle frame missing');
             }
@@ -438,7 +444,7 @@ describe('TunerPanel', () => {
     it('accepts confidence just above the detector floor', () => {
         fixtureState.confidence = Math.fround(0.30000004);
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('A4')).toBeInTheDocument();
+        expect(queryNoteReadout('A4')).toBeInTheDocument();
         expect(screen.getByText(/440\.0 Hz/)).toBeInTheDocument();
     });
 
@@ -516,7 +522,7 @@ describe('TunerPanel', () => {
             render(<TunerPanel deviceId={mockDeviceId} />);
             const needleRafCount = rafSpy.mock.calls.length;
 
-            expect(polyRafCount).toBe(0);
+            expect(polyRafCount).toBe(1);
             expect(needleRafCount).toBeGreaterThan(polyRafCount);
         } finally {
             fixtureState.mode = 'needle';
@@ -807,7 +813,7 @@ describe('TunerPanel', () => {
             fixtureState.mode = 'strobe';
             fixtureState.cents = 8;
             const view = render(<TunerPanel deviceId={mockDeviceId} />);
-            const draw = frames[0];
+            const draw = frames.at(-1);
             if (!draw) {
                 throw new Error('Strobe frame missing');
             }

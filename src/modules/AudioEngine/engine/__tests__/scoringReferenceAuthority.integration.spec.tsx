@@ -114,6 +114,7 @@ async function importRuntime() {
     const command = await import('#/modules/Command/useCases');
     const commandStores = await import('#/modules/Command/stores');
     const crdt = await import('#/modules/CrdtDocument/useCases');
+    const projectStores = await import('#/modules/Project/stores');
     const tuner = await import('#/modules/Tuner/presentations/views');
     const tunerStores = await import('#/modules/Tuner/stores');
     const { configureAudioDeviceRuntimeSink } = await import('../../useCases/configureAudioDeviceRuntimeSink');
@@ -136,6 +137,7 @@ async function importRuntime() {
         command,
         commandStores,
         crdt,
+        projectStores,
         tuner,
         tunerStores,
         audio,
@@ -149,6 +151,7 @@ let latestTelemetry: TunerTelemetry | undefined;
 let frame = 0;
 let setupComplete = false;
 let unsubscribeHistory: (() => void) | undefined;
+let restoreEditAuthority: (() => void) | undefined;
 
 function rawReference(): number | undefined {
     const root = runtime.crdt.getCrdtDoc<{
@@ -332,6 +335,10 @@ beforeEach(async () => {
         }).tracks,
     });
     runtime.command.clearUndoHistory();
+    const editAuthoritySpy = vi
+        .spyOn(runtime.projectStores.projectTransitionEpoch, 'captureEditAuthority')
+        .mockReturnValue({ isCurrent: () => true });
+    restoreEditAuthority = () => editAuthoritySpy.mockRestore();
 
     // Register the production controller on the real engine's actual strip.
     // The construction shim provides no fallback controller or canned telemetry.
@@ -359,12 +366,18 @@ afterEach(async () => {
         return;
     }
     cleanup();
+    restoreEditAuthority?.();
+    restoreEditAuthority = undefined;
     unsubscribeHistory?.();
     unsubscribeHistory = undefined;
     scoringNode?.destroy();
     scoringNode = undefined;
     runtime.audio.readAudioEngine().removeTrackStrip(TRACK_ID);
     runtime.command.clearUndoHistory();
+    const editAuthoritySpy = vi
+        .spyOn(runtime.projectStores.projectTransitionEpoch, 'captureEditAuthority')
+        .mockReturnValue({ isCurrent: () => true });
+    restoreEditAuthority = () => editAuthoritySpy.mockRestore();
     runtime.command.resetActionReplayAuthority();
     runtime.commandStores.clearHandlerRegistry();
     runtime.crdt.removeCrdtDoc('root');

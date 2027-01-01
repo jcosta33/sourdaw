@@ -28,12 +28,15 @@ vi.mock('#/modules/Arrangement/stores', async () => {
     };
 });
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    startFaustNote: vi.fn(),
-    updateDeviceParam: vi.fn(),
-    importScoringTuning: vi.fn(),
-    captureDeviceParameterRuntimeWriteAuthority: vi.fn(),
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        ...actual,
+        startFaustNote: vi.fn(),
+        updateDeviceParam: vi.fn(),
+        importScoringTuning: vi.fn(),
+    };
+});
 
 import { tunerStore, updateTunerTelemetry } from '../../../stores/tunerStore';
 import { TunerPanel } from '../TunerPanel';
