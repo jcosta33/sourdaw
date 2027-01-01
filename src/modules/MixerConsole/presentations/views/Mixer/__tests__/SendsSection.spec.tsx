@@ -291,9 +291,11 @@ describe('SendsSection', () => {
                     })
             )
             .mockResolvedValueOnce(undefined);
-        mocks.previewSend.mockImplementationOnce(() => undefined).mockImplementationOnce(() => {
-            throw restoreError;
-        });
+        mocks.previewSend
+            .mockImplementationOnce(() => undefined)
+            .mockImplementationOnce(() => {
+                throw restoreError;
+            });
 
         try {
             renderInProject({

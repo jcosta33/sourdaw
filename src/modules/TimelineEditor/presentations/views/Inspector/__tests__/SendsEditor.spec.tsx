@@ -316,9 +316,11 @@ describe('SendsEditor', () => {
             const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
             mockUseTracks.mockReturnValue({ tracks: [bus('bus-1')] });
             mockExecuteAppAction.mockRejectedValueOnce(new Error('conflict')).mockResolvedValueOnce(undefined);
-            mockPreviewSend.mockImplementationOnce(() => undefined).mockImplementationOnce(() => {
-                throw restoreError;
-            });
+            mockPreviewSend
+                .mockImplementationOnce(() => undefined)
+                .mockImplementationOnce(() => {
+                    throw restoreError;
+                });
 
             try {
                 renderInProject({ ...mockTrack, sends: [sendTo('bus-1')] });
