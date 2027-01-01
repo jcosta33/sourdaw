@@ -1,3 +1,4 @@
+import { checkProjectDataVersion } from '../../../models/ProjectData';
 import { forgetPreviousProjectFolder } from '../helpers/forgetPreviousProjectFolder';
 import { isHydratableProjectData } from '../helpers/isHydratableProjectData';
 import { normalizeLegacyProjectData } from '../helpers/normalizeLegacyProjectData';
@@ -29,6 +30,9 @@ export async function applyImportedProjectData({
     shouldProceed,
     transaction,
 }: ApplyImportedProjectDataInput): Promise<boolean> {
+    if (checkProjectDataVersion(data).status === 'too-new') {
+        return false;
+    }
     const normalizedData = normalizeLegacyProjectData(data);
     if (!isHydratableProjectData(normalizedData)) {
         return false;

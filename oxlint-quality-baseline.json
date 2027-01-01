@@ -11995,9 +11995,6 @@
         }
     },
     "src/modules/Project/repositories/project/projectDirectory.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }

@@ -388,4 +388,31 @@ describe('AllProjectsDialog', () => {
         expect(onClose).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledWith('Opened a backup copy of "Damaged Song".', 'info');
     });
+
+    it('renders newer-version entries with "Requires newer Sourdaw" and skips backup recovery on newer-version outcome', async () => {
+        const entry = readableEntry(1, {
+            name: 'Future Open Attempt',
+            projectId: '44444444-4444-4444-8444-444444444444',
+        });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            entry,
+            { status: 'newer-version', key: 'sourdaw:project:888', label: 'Future Project' },
+        ]);
+        vi.mocked(openStoredProject).mockResolvedValue('newer-version');
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+
+        const futureRow = await screen.findByText('Future Project');
+        expect(futureRow.closest('li')?.textContent).toBe('Future ProjectRequires newer Sourdaw');
+        expect(screen.queryByText('Unreadable')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Future Project/ })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Future Open Attempt/ }));
+
+        await waitFor(() => expect(openStoredProject).toHaveBeenCalledWith(entry));
+        expect(offerBackupRecoveryForFailedOpen).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(onClose).not.toHaveBeenCalled();
+    });
 });

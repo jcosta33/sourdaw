@@ -23,6 +23,7 @@ type StoredProjectFixture =
           readonly updatedAt: number;
           readonly projectId?: string;
       }
+    | { readonly status: 'newer-version'; readonly key: string; readonly label: string }
     | { readonly status: 'unreadable'; readonly key: string; readonly label: string };
 const mocks = vi.hoisted(() => ({
     createFromTemplate: vi.fn(),
@@ -1307,5 +1308,34 @@ describe('LaunchScreen', () => {
         );
         expect(mocks.notifyUser).toHaveBeenCalledWith('Opened a backup copy of "Damaged Launch Song".', 'info');
         expect(mocks.notifyUser).not.toHaveBeenCalledWith('Failed to open "Damaged Launch Song"', 'error');
+    });
+
+    it('renders newer-version stored projects with "Requires newer Sourdaw" and returns home without backup recovery on newer-version', async () => {
+        mocks.getRecentProjects.mockReturnValue([]);
+        mocks.listStoredProjects.mockResolvedValue([
+            {
+                status: 'readable',
+                key: 'sourdaw:project:802',
+                name: 'Recent Entry In Newer Format',
+                createdAt: 802,
+                updatedAt: Date.now() - 5_000,
+                projectId: '55555555-5555-4555-8555-555555555555',
+            },
+            { status: 'newer-version', key: 'sourdaw:project:803', label: 'Future Launch Song' },
+        ]);
+        mocks.loadRecentProject.mockResolvedValue('newer-version');
+
+        render(<LaunchScreen exiting={false} />);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'All projects…' }));
+        expect(await screen.findByText('Requires newer Sourdaw')).toBeInTheDocument();
+        expect(screen.getByText('Future Launch Song')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Recent Entry In Newer Format/ }));
+
+        await waitFor(() => expect(mocks.loadRecentProject).toHaveBeenCalledWith('sourdaw:project:802'));
+        expect(await screen.findByRole('button', { name: /New Project/ })).toBeInTheDocument();
+        expect(mocks.offerBackupRecoveryForFailedOpen).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Failed to open "Recent Entry In Newer Format"', 'error');
     });
 });

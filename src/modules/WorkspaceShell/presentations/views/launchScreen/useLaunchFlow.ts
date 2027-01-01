@@ -186,6 +186,10 @@ async function runLaunchProjectLoad({
         if (outcome === 'aborted' || !isMounted()) {
             return;
         }
+        if (outcome === 'newer-version') {
+            resetLaunchHome({ key, setRecentProjects, setView, onFailed });
+            return;
+        }
         if (outcome === 'failed') {
             await handleLaunchFailedOpen({ key, name, projectId, isMounted, setRecentProjects, setView, onFailed });
             return;

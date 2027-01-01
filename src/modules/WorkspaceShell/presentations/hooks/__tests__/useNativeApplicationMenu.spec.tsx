@@ -2177,4 +2177,45 @@ describe('useNativeApplicationMenu', () => {
             'info'
         );
     });
+
+    it('skips backup recovery when native Open Recent returns newer-version', async () => {
+        projectActions.offerBackupRecoveryForFailedOpen.mockClear();
+        notifications.notifyUser.mockClear();
+        projectActions.getRecentProjects.mockReturnValue([
+            {
+                key: 'sourdaw:project:100',
+                name: 'Future Native Recent',
+                updatedAt: 1000,
+                projectId: '55555555-5555-4555-8555-555555555555',
+            },
+        ]);
+        projectActions.loadRecentProject.mockResolvedValueOnce('newer-version');
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'project',
+                name: 'Song',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: false,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: emptyProductionBrief,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({
+            action: 'project:open-recent',
+            recentKey: 'sourdaw:project:100',
+        });
+
+        await vi.waitFor(() =>
+            expect(projectActions.loadRecentProject).toHaveBeenCalledWith('sourdaw:project:100', expect.anything())
+        );
+        expect(projectActions.offerBackupRecoveryForFailedOpen).not.toHaveBeenCalled();
+        expect(notifications.notifyUser).not.toHaveBeenCalled();
+    });
 });
