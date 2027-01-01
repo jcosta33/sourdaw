@@ -4,7 +4,7 @@ import { type GestureAuthority } from '#/components/daw/RotaryKnob';
 
 import { type ProofPatch } from '../../models/ProofPatch';
 import { getProofLoudnessAlert } from '../../stores/proofLoudnessAlert';
-import { ProofDynSection } from '../components/ProofDynSection';
+import { ProofDynTab } from '../components/ProofDynTab';
 import { ProofEqTab } from '../components/ProofEqTab';
 import { ProofExciterSection } from '../components/ProofExciterSection';
 import { ProofImagerSection } from '../components/ProofImagerSection';
@@ -118,9 +118,9 @@ export const ProofSectionContent = (props: ProofSectionContentProps): ReactEleme
         );
     }
 
-    if (props.section === 'EQ') {
+    if (props.section === 'EQ' || props.section === 'Dynamics') {
         return (
-            <section aria-label="EQ controls" className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <section aria-label={`${props.section} controls`} className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {renderSectionBody(props)}
             </section>
         );
@@ -180,11 +180,21 @@ const ProofDynSectionWithMeters = ({
     // per frame, so identity alone would re-render the whole dynamics section
     // ~62 times a second while the numbers sit still.
     const dynGr = useProofMeter(deviceId, (state) => state.dynGr, areDynGrEqual);
+    const hasAlert = useProofMeter(
+        deviceId,
+        (state) =>
+            getProofLoudnessAlert({
+                target: patch.target,
+                targetLufs: patch.targetLufs,
+                integratedLufs: state.integratedLufs,
+            }) !== null
+    );
 
     return (
-        <ProofDynSection
+        <ProofDynTab
             patch={patch}
             dynGr={dynGr}
+            hasAlert={hasAlert}
             gestureOwner={gestureOwner}
             gestureAuthority={gestureAuthority}
             onPatchChange={onPatchChange}

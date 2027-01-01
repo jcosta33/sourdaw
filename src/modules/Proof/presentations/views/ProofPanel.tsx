@@ -181,7 +181,7 @@ const ProofPanelBody = ({
         );
     }
 
-    if (section === 'EQ') {
+    if (section === 'EQ' || section === 'Dynamics') {
         return (
             <div className="proof-tab-shell">
                 <div
