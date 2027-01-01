@@ -314,13 +314,14 @@ function sampleProcess(context: GuardMonitorContext, state: MonitorState, stop: 
         state.processSamplerFailures += 1;
         if (state.processSamplerFailures >= MAX_CONSECUTIVE_PROCESS_SAMPLER_FAILURES) {
             stop('monitor', { source: 'runtime-process-tree', failureStreak: state.processSamplerFailures });
+            return;
         }
-        return;
-    }
-    state.processSamplerFailures = 0;
-    state.peakRssBytes = Math.max(state.peakRssBytes, rssBytes);
-    if (rssBytes > context.maxRssBytes) {
-        stop('memory');
+    } else {
+        state.processSamplerFailures = 0;
+        state.peakRssBytes = Math.max(state.peakRssBytes, rssBytes);
+        if (rssBytes > context.maxRssBytes) {
+            stop('memory');
+        }
     }
     const now = Date.now();
     if (now - state.lastHostPressureSample >= (context.input.hostSampleIntervalMs ?? hostPressureSampleIntervalMs)) {
