@@ -28,8 +28,8 @@ use vst3::Steinberg::Vst::{
     BusDirection, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, CtrlNumber,
     IAudioProcessor, IComponent, IComponentHandler, IComponentHandlerTrait, IComponentTrait,
     IEditController, IEditControllerTrait, IMidiMapping, IMidiMappingTrait, IoMode, MediaType,
-    MediaTypes_, ParamID, ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_, RestartFlags_,
-    RoutingInfo, String128, TChar,
+    MediaTypes_, ParamID, ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_,
+    RestartFlags_, RoutingInfo, String128, TChar,
 };
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult, uint32, FIDString,
