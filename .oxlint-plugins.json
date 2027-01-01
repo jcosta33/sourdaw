@@ -493,7 +493,6 @@
                 "src/modules/AudioEngine/worklets/bitcrusherRateProcessor.ts",
                 "src/modules/AudioEngine/worklets/crustProcessor.ts",
                 "src/modules/AudioEngine/worklets/glutenProcessor.ts",
-                "src/modules/AudioEngine/worklets/grinderProcessor.ts",
                 "src/modules/AudioEngine/worklets/kneadProcessor.ts",
                 "src/modules/AudioEngine/worklets/proofProcessor.ts",
                 "src/modules/AudioEngine/worklets/scoringProcessor.ts",

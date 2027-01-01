@@ -19,7 +19,7 @@ const NEURAL_CUSTOM_TIER_KEY = 'neuralCustomTier';
 const NEURAL_CONV_WEIGHT_PARAM_PREFIX = 'neuralCustomConvWeight';
 type UnknownRecord = Record<string, unknown>;
 
-type GrinderNeuralPatch =
+export type GrinderNeuralPatch =
     | { neuralModelMode: 'builtin'; neuralModelSlot?: number }
     | {
           neuralModelMode: 'imported';

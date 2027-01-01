@@ -7573,22 +7573,9 @@
             "count": 3
         }
     },
-    "src/modules/AudioEngine/worklets/fermenterProcessor.ts": {
-        "eslint/complexity": {
-            "count": 4
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
     "src/modules/AudioEngine/worklets/glutenProcessor.ts": {
         "eslint/complexity": {
             "count": 3
-        }
-    },
-    "src/modules/AudioEngine/worklets/grandBouleEngineCore.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/AudioEngine/worklets/grandBouleOfflineProcessor.ts": {
@@ -7601,14 +7588,6 @@
             "count": 1
         },
         "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/AudioEngine/worklets/grinderProcessor.ts": {
-        "eslint/complexity": {
-            "count": 6
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
