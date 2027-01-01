@@ -145,7 +145,10 @@ const NON_BUTTON_INTERACTIVE_CONTROL_SELECTOR = [
 ].join(', ');
 
 function isPageRootTarget(target: EventTarget | null): boolean {
-    if (target === null || target === window || target === document) {
+    if (target === null || target === window || target === globalThis || target === document) {
+        return true;
+    }
+    if (target instanceof Window || target instanceof Document || ('window' in target && target.window === target)) {
         return true;
     }
     return (

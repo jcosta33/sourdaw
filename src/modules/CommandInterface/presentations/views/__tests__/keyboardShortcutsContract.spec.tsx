@@ -1334,10 +1334,17 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             openSessionWithCommandHandlers();
             render(<Host />);
 
-            for (const target of [window, document, document.body, document.documentElement]) {
+            const pageRoots = [
+                ['window', window],
+                ['document', document],
+                ['body', document.body],
+                ['documentElement', document.documentElement],
+            ] as const;
+
+            for (const [label, target] of pageRoots) {
                 mocks.handleKeydown.mockClear();
                 dispatchKey(target, { key: 'Delete' });
-                expect(lastBlocksSelectionDeletion()).toBe(false);
+                expect(lastBlocksSelectionDeletion(), label).toBe(false);
             }
         });
 
