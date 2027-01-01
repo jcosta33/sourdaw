@@ -62,14 +62,12 @@ function readCachedBufferOrNull(audioBufferId: string | undefined): AudioBuffer 
 export function useClipAudioPreview(audioBufferId: string | undefined): {
     buffer: AudioBuffer | null;
     peaks: number[] | null;
-    sourceDurationSeconds: number | null;
 } {
     const subscribe = audioBufferId ? subscribeToAudioBufferCache : subscribeNoop;
     const buffer = useSyncExternalStore(subscribe, () => readCachedBufferOrNull(audioBufferId));
     const peaks = readPreviewPeaks(audioBufferId, buffer);
-    const sourceDurationSeconds = buffer ? buffer.duration : null;
 
-    return { buffer, peaks, sourceDurationSeconds };
+    return { buffer, peaks };
 }
 
 function formatDurationClock(durationSeconds: number): string {

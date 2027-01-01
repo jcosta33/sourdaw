@@ -103,7 +103,6 @@ vi.mock('../ClipAudioSourceRow', () => ({
     useClipAudioPreview: () => ({
         buffer: null,
         peaks: [0.2, 0.7, 0.4, 0.9],
-        sourceDurationSeconds: null,
     }),
 }));
 
@@ -799,6 +798,31 @@ describe('ClipInspector', () => {
         expect(commandMocks.executeUserAppAction).toHaveBeenLastCalledWith({
             type: 'trimClipEnd',
             payload: { clipId: 'clip-1', newEndBeat: 14.5 },
+        });
+    });
+
+    it('uses midiOffsetBeats for MIDI trim start display, inline input, and typed commit', () => {
+        render(
+            <ClipInspector
+                {...defaultProps}
+                clip={{ ...defaultProps.clip, type: 'midi', startBeat: 10, endBeat: 16, midiOffsetBeats: 2 }}
+            />
+        );
+
+        const trimStart = screen.getByRole('slider', { name: 'Trim clip start' });
+        expect(trimStart).toHaveTextContent('2 beats');
+        expect(trimStart).toHaveAttribute('aria-valuenow', '10');
+
+        fireEvent.doubleClick(trimStart);
+        const startInput = screen.getByRole('textbox', { name: 'Trim clip start' });
+        expect(startInput).toHaveValue('2');
+
+        fireEvent.change(startInput, { target: { value: '0' } });
+        fireEvent.keyDown(startInput, { key: 'Enter' });
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'trimClipStart',
+            payload: { clipId: 'clip-1', newStartBeat: 8 },
         });
     });
 

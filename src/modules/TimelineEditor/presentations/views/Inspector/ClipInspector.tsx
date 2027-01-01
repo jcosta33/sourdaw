@@ -381,7 +381,8 @@ function AudioClipBody({
 
 function MidiClipBody({ clip, meter }: { clip: Clip; meter: ReturnType<typeof useMeterInput> }): ReactElement {
     const trim = useTrimGestures(clip);
-    const startOffset = Math.max(0, trim.trimStartSlider.value - clip.startBeat);
+    const baseOffset = clip.midiOffsetBeats ?? 0;
+    const trimStartOffset = (beat: number): number => Math.max(0, baseOffset + (beat - clip.startBeat));
     const endOffset = Math.max(0, clip.endBeat - trim.trimEndSlider.value);
 
     return (
@@ -404,9 +405,11 @@ function MidiClipBody({ clip, meter }: { clip: Clip; meter: ReturnType<typeof us
                     min={trim.trimStartSlider.min}
                     max={trim.trimStartSlider.max}
                     step={0.25}
-                    displayValue={formatBeats(startOffset)}
-                    formatInput={(beat) => formatOffsetInput(Math.max(0, beat - clip.startBeat))}
-                    parseInput={(text) => parseNonNegativeOffset(text, (offset) => clip.startBeat + offset)}
+                    displayValue={formatBeats(trimStartOffset(trim.trimStartSlider.value))}
+                    formatInput={(beat) => formatOffsetInput(trimStartOffset(beat))}
+                    parseInput={(text) =>
+                        parseNonNegativeOffset(text, (offset) => clip.startBeat + (offset - baseOffset))
+                    }
                     onPreview={trim.previewTrimStart}
                     onPreviewCancel={trim.cancelTrimPreviews}
                     onCommit={trim.commitTrimStart}
