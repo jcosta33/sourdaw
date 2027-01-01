@@ -1739,29 +1739,31 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
         | { kind: 'strokeRect'; strokeStyle: unknown; lineWidth: number; x: number; y: number; w: number; h: number }
         | { kind: 'fillText'; fillStyle: unknown; text: string; x: number; y: number };
 
+    const matchingIndices = <T>(items: readonly T[], matches: (item: T) => boolean): number[] => {
+        const indices: number[] = [];
+        for (const [index, item] of items.entries()) {
+            if (matches(item)) {
+                indices.push(index);
+            }
+        }
+        return indices;
+    };
+
     const createInstrumentedCanvas = () => {
         const events: DrawEvent[] = [];
         const { ctx } = createMockCtx();
         let pendingRoundRect: { x: number; y: number; w: number; h: number } | null = null;
-        Object.assign(ctx, {
-            createLinearGradient: () => ({ addColorStop: vi.fn() }),
+        const roundRect = vi.fn((x: number, y: number, w: number, h: number) => {
+            pendingRoundRect = { x, y, w, h };
         });
+        Object.assign(ctx, { createLinearGradient: () => ({ addColorStop: vi.fn() }), roundRect });
         vi.mocked(ctx.beginPath).mockImplementation(() => {
             pendingRoundRect = null;
         });
-        Object.assign(ctx, {
-            roundRect: vi.fn((x: number, y: number, w: number, h: number) => {
-                pendingRoundRect = { x, y, w, h };
-            }),
-        });
         vi.mocked(ctx.fill).mockImplementation(() => {
             if (pendingRoundRect) {
-                events.push({
-                    kind: 'fillRoundRect',
-                    fillStyle: ctx.fillStyle,
-                    alpha: ctx.globalAlpha,
-                    ...pendingRoundRect,
-                });
+                const rect = pendingRoundRect;
+                events.push({ kind: 'fillRoundRect', fillStyle: ctx.fillStyle, alpha: ctx.globalAlpha, ...rect });
                 pendingRoundRect = null;
             }
         });
@@ -1769,15 +1771,8 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
             events.push({ kind: 'fillRect', fillStyle: ctx.fillStyle, alpha: ctx.globalAlpha, x, y, w, h });
         });
         vi.mocked(ctx.strokeRect).mockImplementation((x, y, w, h) => {
-            events.push({
-                kind: 'strokeRect',
-                strokeStyle: ctx.strokeStyle,
-                lineWidth: ctx.lineWidth,
-                x,
-                y,
-                w,
-                h,
-            });
+            const { strokeStyle, lineWidth } = ctx;
+            events.push({ kind: 'strokeRect', strokeStyle, lineWidth, x, y, w, h });
         });
         vi.mocked(ctx.fillText).mockImplementation((text, x, y) => {
             events.push({ kind: 'fillText', fillStyle: ctx.fillStyle, text, x, y });
@@ -1818,11 +1813,8 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
                 isInlineEditing: true,
                 midiNotes: makeNotes(),
             });
-            renderer.render(
-                createTestModel({
-                    tracks: [createTestTrack({ id: 't1', index: 0, height: 64, clips: [clip] })],
-                })
-            );
+            const tracks = [createTestTrack({ id: 't1', index: 0, height: 64, clips: [clip] })];
+            renderer.render(createTestModel({ tracks }));
             renderer.dispose();
         };
 
@@ -1835,36 +1827,36 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
         const boxTop = 46;
         const boxBottom = 61;
         const line = 1;
-        const noteIndices = events.flatMap((event, index) =>
-            event.kind === 'fillRoundRect' &&
-            event.fillStyle === noteInk &&
-            event.alpha === 1 &&
-            event.x < label.x + 10 &&
-            event.x + event.w > label.x &&
-            event.y < boxBottom &&
-            event.y + event.h > boxTop
-                ? [index]
-                : []
+        const noteIndices = matchingIndices(
+            events,
+            (event) =>
+                event.kind === 'fillRoundRect' &&
+                event.fillStyle === noteInk &&
+                event.alpha === 1 &&
+                event.x < label.x + 10 &&
+                event.x + event.w > label.x &&
+                event.y < boxBottom &&
+                event.y + event.h > boxTop
         );
         expect(noteIndices.length).toBeGreaterThan(0);
         const lastNoteIndex = Math.max(...noteIndices);
 
-        const compIndices = events.flatMap((event, index) =>
-            event.kind === 'fillRect' && event.fillStyle === palette.comp.css && event.alpha === COMP_REGION_ALPHA
-                ? [index]
-                : []
+        const compIndices = matchingIndices(
+            events,
+            (event) =>
+                event.kind === 'fillRect' && event.fillStyle === palette.comp.css && event.alpha === COMP_REGION_ALPHA
         );
         expect(compIndices.length > 0).toBe(comp);
 
-        const backingIndices = events.flatMap((event, index) =>
-            event.kind === 'fillRect' &&
-            event.fillStyle === palette.lane.css &&
-            event.alpha === 1 &&
-            event.w < 400 &&
-            event.h === boxBottom - boxTop - line * 2 &&
-            event.y === boxTop + line
-                ? [index]
-                : []
+        const backingIndices = matchingIndices(
+            events,
+            (event) =>
+                event.kind === 'fillRect' &&
+                event.fillStyle === palette.lane.css &&
+                event.alpha === 1 &&
+                event.w < 400 &&
+                event.h === boxBottom - boxTop - line * 2 &&
+                event.y === boxTop + line
         );
         expect(backingIndices).toHaveLength(1);
         const backingIndex = backingIndices[0]!;
@@ -1890,10 +1882,9 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
                 event.y >= boxTop
         );
         expect(disjointBackings).toEqual([]);
-        const disjointNotes = events.filter(
-            (event) => event.kind === 'fillRoundRect' && event.fillStyle === noteInk && event.alpha === 1
-        );
-        expect(disjointNotes.length).toBeGreaterThan(0);
+        const isOpaqueNote = (event: DrawEvent) =>
+            event.kind === 'fillRoundRect' && event.fillStyle === noteInk && event.alpha === 1;
+        expect(events.filter(isOpaqueNote).length).toBeGreaterThan(0);
     });
 
     it('keeps smallest-row (14 px) take backing plates and labels strictly inside each take outline', async () => {
@@ -1925,11 +1916,8 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
             isInlineEditing: true,
             midiNotes: makeNotes(),
         });
-        renderer.render(
-            createTestModel({
-                tracks: [createTestTrack({ id: 't1', index: 0, height: 48, clips: [clip] })],
-            })
-        );
+        const tracks = [createTestTrack({ id: 't1', index: 0, height: 48, clips: [clip] })];
+        renderer.render(createTestModel({ tracks }));
         renderer.dispose();
 
         // Two takes on a 48 px lane yield rowHeight = 14, boxHeight = 13:
@@ -1941,10 +1929,8 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
                 bottom: border.y + border.h + border.lineWidth / 2,
                 line: border.lineWidth,
             }));
-        expect(borders).toEqual([
-            { top: 32, bottom: 45, line: 1 },
-            { top: 18, bottom: 31, line: 1 },
-        ]);
+        const expectedBorders = [{ top: 32, bottom: 45, line: 1 }, { top: 18, bottom: 31, line: 1 }];
+        expect(borders).toEqual(expectedBorders);
 
         const backings = events.filter(
             (event): event is Extract<DrawEvent, { kind: 'fillRect' }> =>
@@ -1954,10 +1940,8 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
                 event.w < 400 &&
                 event.h === 11
         );
-        expect(backings.map(({ y, h }) => [y, y + h])).toEqual([
-            [33, 44],
-            [19, 30],
-        ]);
+        const expectedBackings = [[33, 44], [19, 30]];
+        expect(backings.map(({ y, h }) => [y, y + h])).toEqual(expectedBackings);
 
         const labels = events.filter(
             (event): event is Extract<DrawEvent, { kind: 'fillText' }> =>

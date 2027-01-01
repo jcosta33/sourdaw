@@ -5596,6 +5596,16 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
         set_device_pixel_ratio(1);
     });
 
+    const matchingIndices = <T>(items: readonly T[], matches: (item: T) => boolean): number[] => {
+        const indices: number[] = [];
+        for (const [index, item] of items.entries()) {
+            if (matches(item)) {
+                indices.push(index);
+            }
+        }
+        return indices;
+    };
+
     const decodeTextQuads = (handles: WebGpuMockHandles, canvas: HTMLCanvasElement) => {
         const data = handles.textQuadWrites.at(-1);
         if (!data) {
@@ -5672,34 +5682,35 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
         const line = takeLinePixels(true, 1);
 
         const noteRgb = channels_of(noteInk).join();
-        const noteIndices = rects.flatMap((rect, index) =>
-            rect.rgb.join() === noteRgb &&
-            Math.abs(rect.alpha - 1) < 1e-6 &&
-            rect.x1 < label.x2 &&
-            rect.x2 > label.x1 &&
-            rect.y1 < box.bottom &&
-            rect.y2 > box.top
-                ? [index]
-                : []
+        const noteIndices = matchingIndices(
+            rects,
+            (rect) =>
+                rect.rgb.join() === noteRgb &&
+                Math.abs(rect.alpha - 1) < 1e-6 &&
+                rect.x1 < label.x2 &&
+                rect.x2 > label.x1 &&
+                rect.y1 < box.bottom &&
+                rect.y2 > box.top
         );
         expect(noteIndices.length).toBeGreaterThan(0);
         const lastNoteIndex = Math.max(...noteIndices);
 
         const compRgb = channels_of(palette.comp.rgba).join();
-        const compIndices = rects.flatMap((rect, index) =>
-            rect.rgb.join() === compRgb && Math.abs(rect.alpha - COMP_REGION_ALPHA) < 1e-6 ? [index] : []
+        const compIndices = matchingIndices(
+            rects,
+            (rect) => rect.rgb.join() === compRgb && Math.abs(rect.alpha - COMP_REGION_ALPHA) < 1e-6
         );
         expect(compIndices.length > 0).toBe(comp);
 
         const laneRgb = channels_of(palette.lane.rgba).join();
-        const backingIndices = rects.flatMap((rect, index) =>
-            rect.rgb.join() === laneRgb &&
-            Math.abs(rect.alpha - 1) < 1e-6 &&
-            rect.x2 - rect.x1 < 400 &&
-            rect.y1 === box.top + line &&
-            rect.y2 === box.bottom - line
-                ? [index]
-                : []
+        const backingIndices = matchingIndices(
+            rects,
+            (rect) =>
+                rect.rgb.join() === laneRgb &&
+                Math.abs(rect.alpha - 1) < 1e-6 &&
+                rect.x2 - rect.x1 < 400 &&
+                rect.y1 === box.top + line &&
+                rect.y2 === box.bottom - line
         );
         expect(backingIndices).toHaveLength(1);
         const backingIndex = backingIndices[0]!;
@@ -5755,10 +5766,8 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
                 rect.y2 <= box.bottom
         );
         expect(disjointBackings).toEqual([]);
-        const disjointNotes = disjointRects.filter(
-            (rect) => rect.rgb.join() === noteRgb && Math.abs(rect.alpha - 1) < 1e-6
-        );
-        expect(disjointNotes.length).toBeGreaterThan(0);
+        const isOpaqueNote = (rect: DecodedRect) => rect.rgb.join() === noteRgb && Math.abs(rect.alpha - 1) < 1e-6;
+        expect(disjointRects.filter(isOpaqueNote).length).toBeGreaterThan(0);
     });
 
     it('keeps smallest-row (14 px) take backing plates inside each take outline and disjoint across rows', async () => {
@@ -5813,10 +5822,9 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
                 rect.y1 >= box1.top &&
                 rect.y2 <= box0.bottom
         );
-        expect(backings.map((rect) => [rect.y1, rect.y2])).toEqual([
-            [box0.top + line0, box0.bottom - line0],
-            [box1.top + line1, box1.bottom - line1],
-        ]);
+        const row0Bounds = [box0.top + line0, box0.bottom - line0];
+        const row1Bounds = [box1.top + line1, box1.bottom - line1];
+        expect(backings.map((rect) => [rect.y1, rect.y2])).toEqual([row0Bounds, row1Bounds]);
         expect(backings[0]!.x1).toBeGreaterThanOrEqual(box0.left + line0);
         expect(backings[0]!.x2).toBeLessThanOrEqual(box0.right - line0);
         expect(backings[1]!.x1).toBeGreaterThanOrEqual(box1.left + line1);
