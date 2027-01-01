@@ -678,7 +678,7 @@ esac
             encoding: 'utf8',
             timeout,
         });
-        if (result.stderr?.includes('launcher does not match')) {
+        if (result.error === undefined && result.stderr.includes('launcher does not match')) {
             const physical = readFileSync(join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'), 'utf8');
             const pinned = execFileSync(gitPath, ['show', `${pin}:scripts/trustedGithubWriteBootstrap.ts`], {
                 cwd: primary,
