@@ -6,6 +6,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
 import { selectAutomationWritePassRegion } from '../../services/selectAutomationWritePassRegion';
 import { automationStore } from '../../stores/automationStore';
+import { activePointDrags } from '../automation/activePointDragState';
 import { DEFAULT_BEAT_MERGE_EPSILON } from '../automation/batchAddAutomationPoints';
 import { mergeAutomationPointBatch } from '../automation/mergeAutomationPointBatch';
 import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
@@ -17,7 +18,6 @@ import { publishGainWritePass } from './publishGainWritePass';
 import { type RecordingSession } from './recordingSessionState';
 import { retainedGainWritePasses } from './retainedGainWritePasses';
 import { writePassCompBaselines } from './writePassCompBaselines';
-import { activePointDrags } from '../automation/activePointDragState';
 
 type Input = {
     laneId: string;

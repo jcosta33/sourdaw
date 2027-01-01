@@ -147,6 +147,9 @@ export function queuePointDragPublication(entry: PendingPointDragPublication): v
         entry.onPublished();
         return;
     }
+    if (!entryMatchesCurrentLane(entry)) {
+        return;
+    }
     const existing = pendingByLane.get(entry.laneId);
     if ((!existing || existing.length === 0) && isEntryPublished(entry)) {
         finalizePendingGainHistory(entry.laneId);
