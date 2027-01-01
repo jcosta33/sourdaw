@@ -1,6 +1,7 @@
-use daw_engine::scheduler::GraphCommand;
-use daw_engine::transport_map::TransportMapError;
+use daw_engine::scheduler::{GraphCommand, LoopInstallMode};
+use daw_engine::transport_map::{AuthoredLoopBounds, TransportMapError};
 
+use super::super::wire::AuthoredLoopBoundsPayload;
 use super::super::{
     transport_maps_commands, LoopRegionPayload, TempoSegmentPayload, TransportMapsPayload,
     TransportMapsRefusal,
@@ -21,20 +22,46 @@ fn seconds_become_frames_against_the_engines_own_sample_rate() {
     assert_eq!(applied.time_signature_segments, 1);
     assert!(applied.loop_enabled);
 
-    let Some(GraphCommand::SetLoopRegion(region)) = ops.get(1) else {
-        panic!("the second command should be the loop region");
+    let [GraphCommand::SetTransportMaps(maps), GraphCommand::SetLoopRegion(region)] =
+        ops.as_slice()
+    else {
+        panic!("legacy maps should precede their loop region");
     };
     assert_eq!(region.start_frame, 44_100);
     assert_eq!(region.end_frame, 132_300);
-
-    let Some(GraphCommand::SetTransportMaps(maps)) = ops.first() else {
-        panic!("the first command should be the maps");
-    };
     // The second tempo segment starts at 2s, so the frame just before it
     // still reads the first tempo and the frame at it reads the second.
     assert_eq!(maps.tempo.tempo_at(88_199), 120.0);
     assert_eq!(maps.tempo.tempo_at(88_200), 90.0);
     assert_eq!(maps.time_signature.at(0), (7, 8));
+}
+
+#[test]
+fn authored_loop_bounds_are_validated_and_installed_with_maps() {
+    let mut payload = maps_payload();
+    payload.loop_region.as_mut().unwrap().authored_bounds = Some(AuthoredLoopBoundsPayload {
+        start_beat: 2.0,
+        end_beat: 6.0,
+    });
+    let (ops, _) = transport_maps_commands(&payload, 48_000.0).unwrap();
+    let Some(GraphCommand::InstallTransportMaps {
+        authored_loop,
+        mode,
+        ..
+    }) = ops.first()
+    else {
+        panic!("combined install expected");
+    };
+    assert_eq!(*authored_loop, AuthoredLoopBounds::new(2.0, 6.0));
+    assert_eq!(*mode, LoopInstallMode::KeepFrame);
+    payload.loop_region.as_mut().unwrap().authored_bounds = Some(AuthoredLoopBoundsPayload {
+        start_beat: 6.0,
+        end_beat: 2.0,
+    });
+    assert!(matches!(
+        transport_maps_commands(&payload, 48_000.0),
+        Err(TransportMapsRefusal::InvalidAuthoredLoop)
+    ));
 }
 
 /// A loop shorter than the engine's floor is held but not honoured, so the
@@ -46,6 +73,7 @@ fn a_loop_too_short_to_honour_is_reported_as_not_looping() {
             enabled: true,
             start_seconds: 1.0,
             end_seconds: 1.000_01,
+            authored_bounds: None,
         }),
         ..maps_payload()
     };

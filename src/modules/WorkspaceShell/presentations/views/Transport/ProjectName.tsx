@@ -10,6 +10,7 @@ import { useShortcutLabel } from '../../hooks/useShortcutLabel';
 type ProjectNameProps = {
     name: string;
     dirty: boolean;
+    autoSaveFailing?: boolean;
     /** Drawn between the name and the saved state. */
     children?: ReactNode;
 };
@@ -63,10 +64,23 @@ const ProjectNameField = ({ name, onClose }: ProjectNameFieldProps): ReactElemen
 
 type SavedStateProps = {
     dirty: boolean;
+    autoSaveFailing: boolean;
     id: string;
 };
 
-const SavedState = ({ dirty, id }: SavedStateProps): ReactElement => {
+const SavedState = ({ dirty, autoSaveFailing, id }: SavedStateProps): ReactElement => {
+    if (autoSaveFailing) {
+        return (
+            <span
+                id={id}
+                title="Background saving is failing"
+                data-testid="autosave-failing-indicator"
+                className="shrink-0 text-[11px] font-medium text-[var(--color-state-danger)]"
+            >
+                Not saving
+            </span>
+        );
+    }
     if (dirty) {
         return (
             <span id={id} title="Unsaved changes" className="shrink-0 text-[11px] text-text-tertiary">
@@ -78,7 +92,7 @@ const SavedState = ({ dirty, id }: SavedStateProps): ReactElement => {
     return <span className="transport-bar__saved shrink-0 text-[11px] text-text-tertiary">Saved</span>;
 };
 
-export const ProjectName = ({ name, dirty, children }: ProjectNameProps): ReactElement => {
+export const ProjectName = ({ name, dirty, autoSaveFailing = false, children }: ProjectNameProps): ReactElement => {
     const [editing, setEditing] = useState(false);
     const nameKeyRef = useRef<HTMLButtonElement>(null);
     const returnFocusRef = useRef(false);
@@ -110,11 +124,11 @@ export const ProjectName = ({ name, dirty, children }: ProjectNameProps): ReactE
                     shortcuts={{ save, exportAudio }}
                     onRename={() => setEditing(true)}
                     triggerRef={nameKeyRef}
-                    describedBy={dirty ? unsavedId : undefined}
+                    describedBy={dirty || autoSaveFailing ? unsavedId : undefined}
                 />
             )}
             {children}
-            <SavedState dirty={dirty} id={unsavedId} />
+            <SavedState dirty={dirty} autoSaveFailing={autoSaveFailing} id={unsavedId} />
         </>
     );
 };

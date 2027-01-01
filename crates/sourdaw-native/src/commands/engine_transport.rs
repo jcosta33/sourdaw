@@ -45,14 +45,14 @@ mod position;
 mod wire;
 
 pub use self::maps::set_transport_maps;
-pub(crate) use self::maps::{transport_maps_commands, TransportMapsRefusal};
+pub(crate) use self::maps::{loop_region, transport_maps_commands, TransportMapsRefusal};
 pub use self::pcm::engine_master_pcm_chunk;
 pub use self::position::engine_transport_position;
 pub use self::wire::{
-    ClapAuxReturnReadinessPayload, EngineCaptureClock, EngineCaptureClockQuality,
-    EngineCaptureClockQuery, EngineTransportPosition, FermenterTelemetryPayload, LoopRegionPayload,
-    TempoSegmentPayload, TimeSignatureSegmentPayload, TransportMapsApplied, TransportMapsPayload,
-    TunerTelemetryPayload,
+    AuthoredLoopBoundsPayload, ClapAuxReturnReadinessPayload, EngineCaptureClock,
+    EngineCaptureClockQuality, EngineCaptureClockQuery, EngineTransportPosition,
+    FermenterTelemetryPayload, LoopRegionPayload, TempoSegmentPayload, TimeSignatureSegmentPayload,
+    TransportMapsApplied, TransportMapsPayload, TunerTelemetryPayload,
 };
 
 #[cfg(test)]

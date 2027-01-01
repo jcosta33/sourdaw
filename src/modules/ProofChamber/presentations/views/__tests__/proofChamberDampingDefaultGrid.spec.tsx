@@ -64,6 +64,9 @@ vi.mock('../../../useCases/proofChamber/updateChamberEngine', () => ({
 vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => ({
     hydrateChamberStateFromProject: vi.fn(),
 }));
+vi.mock('../useDutchOvenDecay', () => ({
+    useDutchOvenDecay: vi.fn(() => ({ kind: 'waiting' })),
+}));
 
 const DEVICE_ID = 'test-device';
 

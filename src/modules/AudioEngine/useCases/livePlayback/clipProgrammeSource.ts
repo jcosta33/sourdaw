@@ -16,6 +16,7 @@ export function clipProgrammeSource(input: {
     rebound: Readonly<{ commands: readonly AudioGraphCommand[] }>;
     exclusions: readonly LiveGraphProgrammeExclusion[];
     projectedFlatTempoBpm?: number;
+    tempoReprojectionSafe?: boolean;
 }): NativeClipProgrammeSource {
     const scheduledStripIds = new Set(
         input.rebound.commands.flatMap((command) =>
@@ -34,5 +35,6 @@ export function clipProgrammeSource(input: {
                 ? input.projectedFlatTempoBpm
                 : null,
         capacityExcludedClipIds: capacityExcludedClipIds(input.exclusions),
+        tempoReprojectionSafe: input.tempoReprojectionSafe === true,
     };
 }

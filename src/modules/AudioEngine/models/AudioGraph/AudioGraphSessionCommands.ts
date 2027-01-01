@@ -85,4 +85,9 @@ export type AudioGraphSetMasterGainCommand = Readonly<{
 export type AudioGraphSetTransportMapsCommand = Readonly<{
     kind: 'set-transport-maps';
     maps: EngineTransportMaps;
+    phaseContinuity?: Readonly<{
+        previousLoopRegion: NonNullable<EngineTransportMaps['loopRegion']>;
+        engineIncarnation: string;
+        recoveryFence?: number;
+    }>;
 }>;

@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactElement, useId, useState } from 'react';
+import { type ComponentProps, type ReactElement, useId, useRef, useState } from 'react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
@@ -9,6 +9,7 @@ import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
+import { DEVICE_EDITOR_SELECTOR } from '#/utils/UI/isDeviceEditorControlTarget';
 
 type DevicePreset = { id: string; name: string; description?: string };
 
@@ -331,17 +332,24 @@ export const DevicePresetMenu = ({
     words = presetWords(deviceName),
 }: DevicePresetMenuProps): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
+    const [belongsToDeviceEditor, setBelongsToDeviceEditor] = useState(false);
     const [search, setSearch] = useState('');
     const [category, setCategory] = useState('all');
+    const triggerRef = useRef<HTMLButtonElement>(null);
+
+    const handleOpenChange = (open: boolean): void => {
+        setBelongsToDeviceEditor(open && Boolean(triggerRef.current?.closest(DEVICE_EDITOR_SELECTOR)));
+        setIsOpen(open);
+    };
 
     const shownGroups = filterGroups(groups, search, category);
     const presetCount = shownGroups.reduce((count, group) => count + group.presets.length, 0);
-    const rowProps = { currentName, onChoose, onClose: () => setIsOpen(false) };
+    const rowProps = { currentName, onChoose, onClose: () => handleOpenChange(false) };
 
     return (
-        <Popover open={isOpen} onOpenChange={setIsOpen}>
+        <Popover open={isOpen} onOpenChange={handleOpenChange}>
             <PopoverTrigger asChild>
-                <Button type="button" size="panel">
+                <Button ref={triggerRef} type="button" size="panel">
                     {words.openKey}
                 </Button>
             </PopoverTrigger>
@@ -349,6 +357,7 @@ export const DevicePresetMenu = ({
             <PopoverContent
                 aria-label={words.popoverLabel}
                 align="start"
+                data-device-editor-popover={belongsToDeviceEditor ? '' : undefined}
                 className="@container flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[21.5rem] flex-col gap-2 overflow-hidden"
                 onEscapeKeyDown={(event) => {
                     if (escapeKeepsList(event)) {

@@ -143,7 +143,7 @@ describe('native retirement process-tool admission', () => {
                 expect(result.stderr).toMatch(/review.*body/u);
                 const contender = JSON.parse(readFileSync(join(root, 'contender.json'), 'utf8'));
                 expect(contender.status).toBe(1);
-                expect(contender.stderr).toContain('already being delivered');
+                expect(contender.stderr).toContain('mutation lock held');
                 expect(JSON.parse(readFileSync(join(root, 'remote.json'), 'utf8'))).toEqual({
                     state: 'OPEN',
                     comments: [],

@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { act, render as renderWithTestingLibrary, screen, fireEvent } from '@testing-library/react';
+import { act, screen, fireEvent } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -8,6 +8,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
+import { renderWithOpenRows as renderWithTestingLibrary } from '../../../../__tests__/foldRows';
 import { TrackMidiFxSection } from '../TrackMidiFxSection';
 
 import type { Track, MidiFx } from '../../../../models/TrackViewTypes';
@@ -40,6 +41,8 @@ vi.mock('lucide-react', () => ({
     Power: (props: { className?: string }) => <span data-testid="icon-power" className={props.className} />,
     Trash2: () => <span data-testid="icon-trash" />,
     Settings2: () => <span data-testid="icon-settings" />,
+    ChevronDown: () => <span />,
+    ChevronRight: () => <span />,
 }));
 
 const makeTrack = (midiFx: MidiFx[], kind: Track['kind'] = 'midi', id = 'track-1'): Track => ({
@@ -169,14 +172,42 @@ describe('TrackMidiFxSection', () => {
     it('distinguishes repeated instances of the same MIDI effect', () => {
         render(<TrackMidiFxSection track={makeTrack([arpFx, { ...arpFx, id: 'fx-arp-second' }])} />);
 
+        expect(screen.getAllByText('Arpeggiator')).toHaveLength(2);
         expect(screen.getByRole('slider', { name: 'Arpeggiator 1 rate' })).toBeInTheDocument();
         expect(screen.getByRole('slider', { name: 'Arpeggiator 2 rate' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 1' })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: 'Remove Arpeggiator 1' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 2' })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: 'Remove Arpeggiator 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator, MIDI effect 1' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(screen.getByRole('button', { name: 'Remove Arpeggiator, MIDI effect 1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator, MIDI effect 2' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(screen.getByRole('button', { name: 'Remove Arpeggiator, MIDI effect 2' })).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: 'Arpeggiator 1 mode' })).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: 'Arpeggiator 2 mode' })).toBeInTheDocument();
+    });
+
+    it('uses chain positions in mixed MIDI effect chains, updates on reorder, and removes the targeted effect', () => {
+        const secondArp: MidiFx = { ...arpFx, id: 'fx-arp-second' };
+        const { rerender } = render(<TrackMidiFxSection track={makeTrack([arpFx, velocityFx, secondArp])} />);
+
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator, MIDI effect 1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Velocity' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator, MIDI effect 3' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Arpeggiator, MIDI effect 3' }));
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'removeMidiFx',
+            payload: { trackId: 'track-1', fxId: 'fx-arp-second' },
+        });
+
+        rerender(<TrackMidiFxSection track={makeTrack([velocityFx, arpFx, secondArp])} />);
+        expect(screen.getByRole('button', { name: 'Bypass Velocity' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator, MIDI effect 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator, MIDI effect 3' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Bypass Arpeggiator, MIDI effect 1' })).not.toBeInTheDocument();
     });
 
     it('labels the mode selector through its visible label', () => {

@@ -41,6 +41,7 @@ pub(in crate::commands::graph) struct MappedBatch {
     pub(in crate::commands::graph) ops: Vec<GraphCommand>,
     pub(in crate::commands::graph) reports: Vec<StripReportPayload>,
     pub(in crate::commands::graph) loop_enabled: Option<bool>,
+    pub(in crate::commands::graph) authored_loop_frames_match: Option<bool>,
 }
 
 // `GraphCommand` carries whole clips and has no `Debug`; tests only need
@@ -53,6 +54,10 @@ impl std::fmt::Debug for MappedBatch {
             .field("ops", &self.ops.len())
             .field("reports", &self.reports)
             .field("loop_enabled", &self.loop_enabled)
+            .field(
+                "authored_loop_frames_match",
+                &self.authored_loop_frames_match,
+            )
             .finish()
     }
 }

@@ -250,6 +250,25 @@ describe('handleKeydown', () => {
         expect(eventBus.emit).not.toHaveBeenCalled();
     });
 
+    it('admits a shortcut custom-mapped to bare v when Loop Station is unarmed', () => {
+        loopStationStoreMock.value.armed = false;
+        shortcutStoreMock.value.definitions = [
+            {
+                id: 'transport.toggleMetronome',
+                defaultKeys: ['m'],
+                action: { type: 'appAction', action: { type: 'toggleMetronome' } },
+            },
+        ];
+        shortcutStoreMock.value.customMappings = {
+            'transport.toggleMetronome': ['v'],
+        };
+
+        const prevent = handleKeydown(descriptor({ key: 'v' }));
+
+        expect(prevent).toBe(true);
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'toggleMetronome' });
+    });
+
     it('seeks the playhead to the start on Home', () => {
         const prevent = handleKeydown(descriptor({ key: 'Home' }));
 

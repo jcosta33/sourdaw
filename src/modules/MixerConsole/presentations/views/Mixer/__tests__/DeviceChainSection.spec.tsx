@@ -561,4 +561,109 @@ describe('DeviceChainSection', () => {
 
         expect(onStripEvent).not.toHaveBeenCalled();
     });
+
+    it('disambiguates duplicate devices by chain position while keeping unique names plain and visible text unchanged', () => {
+        const devices: Device[] = [
+            makeDevice({ id: 'dev-1', name: 'Gate', type: 'gate' }),
+            makeDevice({ id: 'dev-2', name: 'Delay', type: 'delay' }),
+            makeDevice({ id: 'dev-3', name: 'Chorus', type: 'chorus' }),
+            makeDevice({ id: 'dev-4', name: 'Delay', type: 'delay' }),
+        ];
+        render(<DeviceChainSection track={{ ...baseTrack, devices }} />);
+
+        expect(row('Gate')).toBeInTheDocument();
+        expect(row('Chorus')).toBeInTheDocument();
+        expect(row('Delay, insert 2')).toBeInTheDocument();
+        expect(row('Delay, insert 4')).toBeInTheDocument();
+        expect(screen.getAllByText('Delay')).toHaveLength(2);
+        expect(row('Delay, insert 2').getAttribute('title')).toMatch(/^Delay, insert 2 — /);
+        expect(row('Delay, insert 4').getAttribute('title')).toMatch(/^Delay, insert 4 — /);
+
+        openRowMenu('Delay, insert 2');
+        expect(screen.getByRole('menu', { name: 'Delay, insert 2 actions' })).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
+
+        openRowMenu('Delay, insert 4');
+        expect(screen.getByRole('menu', { name: 'Delay, insert 4 actions' })).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
+    });
+
+    it('targets the specific duplicate device on click, double-click bypass, and menu remove', () => {
+        const devices: Device[] = [
+            makeDevice({ id: 'dev-1', name: 'Gate', type: 'gate' }),
+            makeDevice({ id: 'dev-2', name: 'Delay', type: 'delay' }),
+            makeDevice({ id: 'dev-3', name: 'Chorus', type: 'chorus' }),
+            makeDevice({ id: 'dev-4', name: 'Delay', type: 'delay' }),
+        ];
+        render(<DeviceChainSection track={{ ...baseTrack, devices }} />);
+
+        const fourthRow = row('Delay, insert 4');
+        fireEvent.click(fourthRow);
+        expect(mocks.selectDevice).toHaveBeenLastCalledWith('dev-4');
+
+        fireEvent.doubleClick(fourthRow);
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'bypassDevice',
+            payload: { deviceId: 'dev-4', bypassed: true },
+        });
+
+        chooseInRowMenu('Delay, insert 4', 'Remove');
+        expect(mocks.executeRemoveDeviceAction).toHaveBeenLastCalledWith('dev-4');
+    });
+
+    it('keeps renamed devices plain without insert numbers', () => {
+        const devices: Device[] = [
+            makeDevice({ id: 'dev-1', name: 'Warm Delay', type: 'delay' }),
+            makeDevice({ id: 'dev-2', name: 'Delay', type: 'delay' }),
+        ];
+        render(<DeviceChainSection track={{ ...baseTrack, devices }} />);
+
+        expect(row('Warm Delay')).toBeInTheDocument();
+        expect(row('Delay')).toBeInTheDocument();
+    });
+
+    it('updates duplicate device accessible names automatically when reordered', () => {
+        const initial: Device[] = [
+            makeDevice({ id: 'dev-1', name: 'Gate', type: 'gate' }),
+            makeDevice({ id: 'dev-2', name: 'Delay', type: 'delay' }),
+            makeDevice({ id: 'dev-3', name: 'Chorus', type: 'chorus' }),
+            makeDevice({ id: 'dev-4', name: 'Delay', type: 'delay' }),
+        ];
+        const reordered: Device[] = [
+            makeDevice({ id: 'dev-2', name: 'Delay', type: 'delay' }),
+            makeDevice({ id: 'dev-1', name: 'Gate', type: 'gate' }),
+            makeDevice({ id: 'dev-4', name: 'Delay', type: 'delay' }),
+            makeDevice({ id: 'dev-3', name: 'Chorus', type: 'chorus' }),
+        ];
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: initial }} />);
+        expect(row('Delay, insert 2')).toBeInTheDocument();
+        expect(row('Delay, insert 4')).toBeInTheDocument();
+
+        rerender(<DeviceChainSection track={{ ...baseTrack, devices: reordered }} />);
+        expect(row('Delay, insert 1')).toBeInTheDocument();
+        expect(row('Delay, insert 3')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Delay, insert 2' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Delay, insert 4' })).not.toBeInTheDocument();
+    });
+
+    it('numbers duplicate MIDI effects separately from duplicate devices even when they share a name', () => {
+        const track: Track = {
+            ...baseTrack,
+            kind: 'midi',
+            midiFx: [
+                { ...arpeggiator, id: 'fx-1', name: 'Arpeggiator' },
+                { ...arpeggiator, id: 'fx-2', name: 'Arpeggiator' },
+            ],
+            devices: [
+                makeDevice({ id: 'dev-1', name: 'Arpeggiator', type: 'arp' }),
+                makeDevice({ id: 'dev-2', name: 'Arpeggiator', type: 'arp' }),
+            ],
+        };
+        render(<DeviceChainSection track={track} />);
+
+        expect(row('Arpeggiator, MIDI effect 1')).toBeInTheDocument();
+        expect(row('Arpeggiator, MIDI effect 2')).toBeInTheDocument();
+        expect(row('Arpeggiator, insert 1')).toBeInTheDocument();
+        expect(row('Arpeggiator, insert 2')).toBeInTheDocument();
+    });
 });

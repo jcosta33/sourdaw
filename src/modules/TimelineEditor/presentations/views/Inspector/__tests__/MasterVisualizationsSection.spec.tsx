@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { MasterVisualizationsSection } from '../MasterVisualizationsSection';
 
 const lifecycle = vi.hoisted(() => ({
@@ -81,14 +82,14 @@ const ALL_ANALYZER_TEST_IDS = [
 describe('MasterVisualizationsSection', () => {
     it('should render without crashing', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
-        expect(screen.getByText('Analysis & Metering')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Analysis & Metering' })).toBeInTheDocument();
     });
 
     it('should render header band with title', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
         const headerBand = screen.getByTestId('header-band');
         expect(headerBand).toHaveAttribute('data-compact', 'true');
-        expect(screen.getByText('Analysis & Metering')).toBeInTheDocument();
+        expect(headerBand).toHaveTextContent('Analysis & Metering');
     });
 
     it('mounts only the LUFS meter by default', () => {

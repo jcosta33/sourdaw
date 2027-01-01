@@ -43,6 +43,9 @@ beforeEach(() => {
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn((_store, defaultValue) => defaultValue),
 }));
+vi.mock('../useDutchOvenDecay', () => ({
+    useDutchOvenDecay: vi.fn(() => ({ kind: 'waiting' })),
+}));
 // Preset undo assertions read Arrangement store truth, not live engine writes.
 // `updateDeviceParam` is the wired stub; every other AudioEngine key in this
 // factory is an unread graph-coverage stub (`vi.fn()` and `AudioEngineToken: {}`).

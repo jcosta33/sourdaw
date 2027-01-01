@@ -1,10 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import {
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { bacteriaStore, setBacteriaModAssignments } from '../../stores/bacteriaStore';
@@ -27,11 +38,20 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         unhandled.push(reason);
     };
 
-    beforeEach(() => {
+    beforeEach(async () => {
         fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         unhandled.length = 0;
         process.on('unhandledRejection', record);
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
+        const project = runProjectLoadTransaction();
+        expect(await project.prepare()).toBe(true);
+        expect(project.activate()).toBe(true);
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('bacteria refusal');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         trackStore.set({
@@ -50,6 +70,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
                 selectedTrackId: null,
             }).tracks,
         });
+        flushAutomergeStorageWrites();
         agentProjectRepairStateStore.set({
             audioGraphValid: false,
             detectedRevision: 'revision-1',
@@ -61,13 +82,18 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         });
         bacteriaStore.set({});
         stop = initBacteriaModAssignmentsPersistence();
+        setBacteriaModAssignments(DEVICE_ID, []);
     });
 
     afterEach(() => {
         process.off('unhandledRejection', record);
         stop();
         bacteriaStore.set({});
+        flushAutomergeStorageWrites();
         trackStore.set(defaultTrackState);
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
         agentProjectRepairStateStore.set(null);
         clearHandlerRegistry();
     });

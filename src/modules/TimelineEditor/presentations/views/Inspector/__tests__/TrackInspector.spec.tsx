@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultProjectStoreState, projectStore as actualProjectStore } from '#/modules/Project/stores';
 import { setTrackCanonicalRole } from '#/modules/Project/useCases';
 
+import { openFoldRows, renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackInspector } from '../TrackInspector';
 
 import type { Track } from '../../../../models/TrackViewTypes';
@@ -56,6 +57,19 @@ vi.mock('../TrackVcaSection', () => ({
     TrackVcaSection: ({ track }: { track: { name: string } }) => (
         <div data-testid="track-vca-section">VCA: {track.name}</div>
     ),
+}));
+
+vi.mock('../TrackMidiFxSection', () => ({
+    TrackMidiFxSection: () => <div data-testid="track-midi-fx-section" />,
+}));
+
+vi.mock('../TrackFreezeSection', () => ({
+    TrackFreezeSection: () => <div data-testid="track-freeze-section" />,
+}));
+
+vi.mock('../TrackColorSection', async (original) => ({
+    ...(await original<typeof import('../TrackColorSection')>()),
+    TrackColorSection: () => <div data-testid="track-color-section" />,
 }));
 
 vi.mock('../TrackMidiOutputSection', () => ({
@@ -196,6 +210,58 @@ describe('TrackInspector', () => {
         expect(screen.getByTestId('track-notes-section')).toBeInTheDocument();
     });
 
+    it.each([
+        [
+            'midi' as const,
+            [
+                'track-header-section',
+                'track-level-section',
+                'track-devices-section',
+                'sends-editor',
+                'track-midi-fx-section',
+                'signal-flow-section',
+                'track-automation-section',
+                'track-routing-section',
+                'track-midi-output-section',
+                'track-vca-section',
+                'track-clips-section',
+                'takes-section',
+                'track-alternatives-section',
+                'track-freeze-section',
+                'track-latency-section',
+                'Role and Color',
+                'track-notes-section',
+            ],
+        ],
+        [
+            'vca' as const,
+            [
+                'track-header-section',
+                'track-level-section',
+                'track-vca-section',
+                'track-automation-section',
+                'track-color-section',
+                'track-notes-section',
+            ],
+        ],
+    ])('reads a %s track in one order', (kind, order) => {
+        const { container } = render(
+            <TrackInspector
+                signalFlowExpanded={false}
+                onSignalFlowExpandedChange={vi.fn()}
+                track={{ ...mockTrack, kind }}
+                allTracks={mockAllTracks}
+                onSelectClip={mockOnSelectClip}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        const parts = [...container.querySelectorAll('[data-testid], [data-fold-row]')];
+        // A fold row is read by its name, the span after the chevron's.
+        const names = parts.map((part) => part.getAttribute('data-testid') ?? part.children[1]?.textContent ?? '');
+        expect(names.filter((name) => order.includes(name))).toEqual(order);
+    });
+
     it('should not render MIDI output section for audio track', () => {
         render(
             <TrackInspector
@@ -255,7 +321,7 @@ describe('TrackInspector', () => {
         expect(screen.queryByTestId('master-visualizations-section')).not.toBeInTheDocument();
     });
 
-    it('renders only header, level, automation, vca, and notes sections for a vca track', () => {
+    it('renders only header, level, automation, vca, color, and notes sections for a vca track', () => {
         const vcaTrack = { ...mockTrack, id: 'vca-1', name: 'Drums VCA', kind: 'vca' as const };
         render(
             <TrackInspector
@@ -272,6 +338,7 @@ describe('TrackInspector', () => {
         expect(screen.getByTestId('track-level-section')).toBeInTheDocument();
         expect(screen.getByTestId('track-automation-section')).toBeInTheDocument();
         expect(screen.getByTestId('track-vca-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-color-section')).toBeInTheDocument();
         expect(screen.getByTestId('track-notes-section')).toBeInTheDocument();
 
         expect(screen.queryByRole('combobox', { name: 'Track role' })).not.toBeInTheDocument();
@@ -324,6 +391,7 @@ describe('TrackInspector', () => {
                 initialized: true,
             })
         );
+        openFoldRows();
         const replacementControl = screen.getByRole('combobox', { name: 'Track role' });
         await waitFor(() => expect(replacementControl).toBeEnabled());
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();

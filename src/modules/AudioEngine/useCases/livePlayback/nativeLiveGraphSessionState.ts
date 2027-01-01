@@ -35,6 +35,8 @@ export type NativeClipProgrammeSource = Readonly<{
     flatTempoBpm: number | null;
     /** The clips the installed programme dropped for want of native clip slots. */
     capacityExcludedClipIds: ReadonlySet<string>;
+    /** True only when the applied projection witnessed no comp or frozen source. */
+    tempoReprojectionSafe?: boolean;
 }>;
 
 export type NativeLiveGraphSession = {
@@ -127,6 +129,9 @@ export type NativeLiveGraphSession = {
      * at a seam the engine never closes.
      */
     loopEnabled: boolean;
+    loopProjection: 'exact' | 'unqualified' | 'unknown' | 'acceptedPending';
+    preparedLoopHold: boolean;
+    loopFence: number | null;
     /**
      * The decline notice this session last put in front of the musician, or
      * `null` when it has shown none.
@@ -251,6 +256,9 @@ export const nativeLiveGraphSession: NativeLiveGraphSession = {
     rolling: false,
     loopRegion: null,
     loopEnabled: false,
+    loopProjection: 'unqualified',
+    preparedLoopHold: false,
+    loopFence: null,
     lastDeclineNotice: null,
     lastSilentPluginNotice: null,
     lastPartialHostedBusNotice: null,

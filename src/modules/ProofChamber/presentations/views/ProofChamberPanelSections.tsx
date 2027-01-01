@@ -8,6 +8,7 @@ import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
 import { type ChamberControlGate } from '../../models/ProofChamberAlgorithmGating';
 import { decodeImpulseResponse } from '../../useCases/proofChamber/decodeImpulseResponse';
+import { formatDecaySeconds, measuredDecaySeconds } from '../components/decayScreenGeometry';
 import { IrBrowser } from '../components/IrBrowser';
 import { SignalFlowDiagram } from '../components/SignalFlowDiagram';
 
@@ -95,12 +96,21 @@ const ProofChamberFirstReflections = ({ panel }: SectionProps): ReactElement => 
     </ChamberGroup>
 );
 
+/** The measured 1 kHz time once there is one, and the knob's own law until then. */
+function decayKnobReadout(panel: ProofChamberPanelModel): string {
+    const measured = measuredDecaySeconds(panel.tail, 1000);
+    if (measured === null) {
+        return formatDecayReadout(panel.effectiveDecay, panel.params.algorithm);
+    }
+    return formatDecaySeconds(measured);
+}
+
 const ProofChamberTailLoopKnobs = ({ panel }: SectionProps): ReactElement => (
     <div className="mt-2.5 grid h-[113px] grid-cols-3">
         <ChamberKnob
             size="panel-lg"
             name="Decay"
-            valueText={formatDecayReadout(panel.effectiveDecay, panel.params.algorithm)}
+            valueText={decayKnobReadout(panel)}
             reason={panel.gateFor('decay', 'Decay').explanation}
             value={panel.effectiveDecay}
             onChange={(value) => panel.setParam('decay', value)}

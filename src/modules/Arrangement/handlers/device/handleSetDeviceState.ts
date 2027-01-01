@@ -2,7 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { mirrorDeviceChainDelta, projectsToDifferentNativeBank } from '#/modules/AudioEngine/useCases';
 import { createHandler } from '#/utils/createHandler';
 
+import { matchesDeviceStatePrecondition } from '../../models/DeviceStatePrecondition';
 import { type Track } from '../../stores/trackStore';
+import { captureDevicePatchCommitValidation } from '../../useCases/device/captureDevicePatchCommitValidation';
 import { setDeviceState } from '../../useCases/device/setDeviceState';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -51,22 +53,74 @@ function mirrorNativeBankSwap(before: Track, after: Track): void {
     });
 }
 
-export const handleSetDeviceState = createHandler<'setDeviceState'>({
-    execute: (action) => {
-        const { deviceId, state } = action.payload;
-        const owningTrack = findOwningTrack(deviceId);
+type DeviceStateAction = Parameters<typeof matchesDeviceStatePrecondition>[1];
+
+function startGuardedWrite(action: DeviceStateAction, owningTrack: Track | undefined) {
+    const { deviceId, precondition } = action.payload;
+    const device = owningTrack?.devices.find((candidate) => candidate.id === deviceId);
+    if (!owningTrack || !device || !matchesDeviceStatePrecondition(device, action)) {
+        return null;
+    }
+    if (owningTrack.id !== precondition?.trackId || owningTrack.frozen) {
+        return null;
+    }
+    return (
+        captureDevicePatchCommitValidation({
+            deviceId,
+            trackId: owningTrack.id,
+            parameterIds: [],
+            requireCurrentProjection: true,
+        })?.start() ?? null
+    );
+}
+
+function describeDeviceStateWrite(before: Track, deviceId: string, proof: ReturnType<typeof startGuardedWrite>) {
+    const after = getTrackStoreState()?.tracks.find((track) => track.id === before.id);
+    const commitValidation = proof?.validation;
+    if (!after || !projectedBankKeyChanged(before, after, deviceId)) {
+        return commitValidation ? { status: 'written' as const, commitValidation } : { status: 'written' as const };
+    }
+    const resolvedAfter = after;
+    function mirror(): void {
+        mirrorNativeBankSwap(before, resolvedAfter);
+    }
+    const result = { status: 'written' as const, afterCommit: mirror, afterAmbiguousCommit: mirror };
+    return commitValidation ? { ...result, commitValidation } : result;
+}
+
+function executeDeviceStateWrite(action: DeviceStateAction) {
+    const { deviceId, state } = action.payload;
+    const owningTrack = findOwningTrack(deviceId);
+    let proof: ReturnType<typeof startGuardedWrite> = null;
+    if (Object.hasOwn(action.payload, 'precondition')) {
+        proof = startGuardedWrite(action, owningTrack);
+        if (!proof) {
+            return { status: 'conflict' as const };
+        }
+    }
+    let validationTransferred = false;
+    try {
         const before = owningTrack ? structuredClone(owningTrack) : undefined;
         const didWrite = setDeviceState({ deviceId, state });
         if (!didWrite || !before) {
             return toHandlerExecutionResult(didWrite);
         }
-        const after = getTrackStoreState()?.tracks.find((track) => track.id === before.id);
-        if (!after || !projectedBankKeyChanged(before, after, deviceId)) {
-            return { status: 'written' };
+        if (proof && !proof.captureWrittenState({ deviceState: state, parameterValues: {} })) {
+            return { status: 'conflict' as const };
         }
-        const mirror = (): void => mirrorNativeBankSwap(before, after);
-        return { status: 'written', afterCommit: mirror, afterAmbiguousCommit: mirror };
-    },
+        const result = describeDeviceStateWrite(before, deviceId, proof);
+        validationTransferred = true;
+        return result;
+    } finally {
+        if (!validationTransferred) {
+            proof?.validation.release();
+        }
+    }
+}
+
+export const handleSetDeviceState = createHandler<'setDeviceState'>({
+    canReportConflict: true,
+    execute: executeDeviceStateWrite,
     // Not undoable, for the same reason as `setExternalPluginState`: this action
     // mirrors state a device already holds live rather than expressing a user edit.
     // Undoing it would rewind project truth while the device's own session store kept

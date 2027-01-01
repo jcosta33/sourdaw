@@ -133,4 +133,29 @@ describe('native menu project-state controller', () => {
 
         expect(window.setDocumentEdited).toHaveBeenCalledWith(true);
     });
+
+    it('marks the window document edited while a recording is active even if the project is otherwise clean', () => {
+        const window = {
+            isDestroyed: () => false,
+            setTitle: vi.fn(),
+            setDocumentEdited: vi.fn(),
+        };
+        const controller = createNativeMenuProjectStateController({
+            updateCloseState: vi.fn(),
+            getWindow: () => window,
+            rebuildApplicationMenu: vi.fn(),
+        });
+
+        controller.apply({
+            title: 'Live take',
+            dirty: false,
+            durabilityPending: false,
+            recording: true,
+            projectKey: 'live-take',
+            revision: 'revision-1',
+            recentProjects: [],
+        });
+
+        expect(window.setDocumentEdited).toHaveBeenCalledWith(true);
+    });
 });

@@ -75,43 +75,11 @@ vi.mock('../../../useCases/proofChamber/updateChamberEngine', () => ({
 vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => ({
     hydrateChamberStateFromProject: vi.fn(),
 }));
-/**
- * The Decay EQ overlay is a canvas, and a canvas has no addressable control for
- * a role query to find — so it is replaced by six ordinary buttons, one per
- * band, carrying whatever `disabled` the panel handed down.
- *
- * The stub deliberately does **not** refuse the callback when it is disabled.
- * The real component does, and a stub that also refused would make the "refuses
- * writes from dead controls" assertion below a statement about the stub. What
- * is under test here is the panel: it has to gate the write itself, so a child
- * that forgot to check cannot put a value the engine drops into project truth.
- */
-vi.mock('../../components/DecayEqOverlay', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../components/DecayEqOverlay')>()),
-    DecayEqOverlay: ({
-        multipliers,
-        onChange,
-        disabled,
-    }: {
-        multipliers: number[];
-        onChange: (band: number, multiplier: number) => void;
-        disabled?: boolean;
-    }) => (
-        <div>
-            {multipliers.map((multiplier, band) => (
-                <button
-                    key={band}
-                    type="button"
-                    aria-label={DECAY_EQ_CONTROL_NAMES[band]}
-                    aria-disabled={disabled === true ? 'true' : undefined}
-                    onClick={() => onChange(band, multiplier + 1)}
-                />
-            ))}
-        </div>
-    ),
+vi.mock('../useDutchOvenDecay', () => ({
+    useDutchOvenDecay: vi.fn(() => ({ kind: 'waiting' })),
 }));
 
-/** The accessible names the stub above gives the six band nodes. */
+/** The accessible names of the six Decay EQ sliders. */
 const DECAY_EQ_CONTROL_NAMES = [
     'Decay EQ LF',
     'Decay EQ LM',
@@ -163,13 +131,13 @@ const PANEL_CONTROLS: Readonly<Record<string, PanelControl>> = {
     saturation_type: { role: 'button', name: 'Cheby', region: 'Character' },
     early_late: { role: 'slider', name: 'Early/Late', region: 'First reflections' },
     density: { role: 'slider', name: 'Density', region: 'Tail' },
-    // The six Decay EQ bands, drawn by the overlay rather than by a knob.
-    decay_eq_0: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[0]!, region: 'Tail view' },
-    decay_eq_1: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[1]!, region: 'Tail view' },
-    decay_eq_2: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[2]!, region: 'Tail view' },
-    decay_eq_3: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[3]!, region: 'Tail view' },
-    decay_eq_4: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[4]!, region: 'Tail view' },
-    decay_eq_5: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[5]!, region: 'Tail view' },
+    // The six Decay EQ bands, sliders on the measured curve rather than knobs.
+    decay_eq_0: { role: 'slider', name: DECAY_EQ_CONTROL_NAMES[0]!, region: 'Tail view' },
+    decay_eq_1: { role: 'slider', name: DECAY_EQ_CONTROL_NAMES[1]!, region: 'Tail view' },
+    decay_eq_2: { role: 'slider', name: DECAY_EQ_CONTROL_NAMES[2]!, region: 'Tail view' },
+    decay_eq_3: { role: 'slider', name: DECAY_EQ_CONTROL_NAMES[3]!, region: 'Tail view' },
+    decay_eq_4: { role: 'slider', name: DECAY_EQ_CONTROL_NAMES[4]!, region: 'Tail view' },
+    decay_eq_5: { role: 'slider', name: DECAY_EQ_CONTROL_NAMES[5]!, region: 'Tail view' },
     vintage: { role: 'button', name: '80s', region: 'Character' },
 };
 
@@ -197,7 +165,12 @@ function renderPanel(algorithm: ProofChamberAlgorithm, overrides: Partial<ProofC
 }
 
 function controlsNamed({ role, name, region }: PanelControl): HTMLElement[] {
-    return within(screen.getByRole('region', { name: region })).getAllByRole(role, { name });
+    const area = within(screen.getByRole('region', { name: region }));
+    // Reverse has no decay to shape, so it draws one refused stand-in and none of the six sliders.
+    if (name.startsWith('Decay EQ ')) {
+        return area.queryAllByRole(role, { name });
+    }
+    return area.getAllByRole(role, { name });
 }
 
 /** Drive the control the way a user would, and report whether a parameter write left the panel. */
@@ -205,6 +178,12 @@ function writesReachingEngine(paramId: string, control: PanelControl): number {
     for (const element of controlsNamed(control)) {
         if (control.role === 'button') {
             fireEvent.click(element);
+            continue;
+        }
+        // A native range input takes its value from the browser, not from keys.
+        if (element instanceof HTMLInputElement) {
+            fireEvent.change(element, { target: { value: element.max } });
+            fireEvent.change(element, { target: { value: element.min } });
             continue;
         }
         // End and Home both land on a bound, so at least one of them is a real

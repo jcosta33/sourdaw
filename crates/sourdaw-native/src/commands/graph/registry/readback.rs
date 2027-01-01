@@ -1,10 +1,11 @@
 use super::super::ledger::{proven_popped, QueueBudgets};
+use super::devices::DeviceEntry;
 use super::state::GraphRegistry;
 use super::strips::StripKind;
 use crate::commands::hosted_parameter_touch::{self, HostedTouchReply, PendingHostedTouch};
 use daw_engine::scheduler::{FermenterReading, GraphProgressSnapshot, ScoringReading};
 use daw_engine::timeline::DeviceParamTarget;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[cfg(test)]
 use super::super::ledger::{DeviceParamStamp, PendingStamp};
@@ -60,6 +61,7 @@ impl GraphRegistry {
     pub(in crate::commands::graph) fn seed_queue_budgets(&self) -> QueueBudgets {
         QueueBudgets::seeded_from_ledgers(
             &self.automation_pending,
+            self.has_admitted_ramp,
             &self.device_param_pending,
             self.batches_sent,
         )
@@ -67,8 +69,45 @@ impl GraphRegistry {
 
     pub(in crate::commands::graph) fn commit_queue_budgets(&mut self, budgets: QueueBudgets) {
         self.automation_pending = budgets.automation;
+        self.has_admitted_ramp = budgets.has_admitted_ramp;
         self.device_param_pending = budgets.device_params;
         self.batches_sent += 1;
+    }
+
+    pub(in crate::commands::graph) fn has_admitted_ramp(&self) -> bool {
+        self.has_admitted_ramp
+    }
+
+    pub(in crate::commands::graph) fn has_note_sink(&self) -> bool {
+        self.devices.values().any(DeviceEntry::note_sink)
+    }
+
+    pub(in crate::commands::graph) fn has_pending_automation(&self) -> bool {
+        !self.automation_pending.is_empty()
+    }
+
+    pub(in crate::commands::graph) fn has_pending_device_params(&self) -> bool {
+        !self.device_param_pending.is_empty()
+    }
+
+    pub(in crate::commands::graph) fn track_clip_coverage_matches(
+        &self,
+        strips: &HashSet<&str>,
+    ) -> bool {
+        self.strips.iter().all(|(id, strip)| {
+            strip.kind != StripKind::Track
+                || strip.clips.is_empty()
+                || strip.contributes_audio == strips.contains(id.as_str())
+        })
+    }
+
+    pub(in crate::commands::graph) fn populates_noncontributing_clip_strip(
+        &self,
+        strips: &HashSet<&str>,
+    ) -> bool {
+        self.strips.iter().any(|(id, strip)| {
+            strips.contains(id.as_str()) && !strip.contributes_audio && !strip.clips.is_empty()
+        })
     }
 
     /// How many fences this registry has committed onto the engine's ring.

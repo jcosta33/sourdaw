@@ -2,9 +2,11 @@
 
 use crate::plugin_slot::TransportState;
 use crate::scheduler::commands::protocol::GraphCommand;
+use crate::scheduler::commands::protocol::LoopInstallMode;
 use crate::scheduler::commands::protocol::RetiredGraphObjects;
 use crate::scheduler::engine::AudioScheduler;
 use crate::timeline::LoopPass;
+use crate::transport_map::AuthoredLoopBounds;
 use crate::transport_map::LoopRegion;
 use crate::transport_map::TransportMaps;
 use rtrb::Consumer;
@@ -77,11 +79,34 @@ impl AudioScheduler {
         maps: Box<TransportMaps>,
     ) -> Option<RetiredGraphObjects> {
         if maps.sample_rate == f64::from(self.sample_rate) {
+            self.authored_loop = None;
             self.transport_maps.replace(maps)
         } else {
             Some(maps)
         }
         .map(RetiredGraphObjects::transport_maps)
+    }
+
+    /// Install one rate-bound map and its physical and authored loop together.
+    pub(in crate::scheduler) fn handle_install_transport_maps(
+        &mut self,
+        maps: Box<TransportMaps>,
+        region: LoopRegion,
+        authored_loop: Option<AuthoredLoopBounds>,
+        mode: LoopInstallMode,
+    ) -> Option<RetiredGraphObjects> {
+        if maps.sample_rate != f64::from(self.sample_rate) {
+            return Some(RetiredGraphObjects::transport_maps(maps));
+        }
+        let authored =
+            authored_loop.filter(|bounds| maps.supports_loop_projection(region, *bounds));
+        if mode == LoopInstallMode::PreparedContinuity {
+            self.reproject_prepared_loop(&maps, region, authored);
+        }
+        self.set_loop_region(region, authored);
+        self.transport_maps
+            .replace(maps)
+            .map(RetiredGraphObjects::transport_maps)
     }
 
     /// State the loop region and whether the transport honours it.
@@ -94,18 +119,65 @@ impl AudioScheduler {
         &mut self,
         region: LoopRegion,
     ) -> Option<RetiredGraphObjects> {
-        // A wrap of the region that went away says nothing about
-        // the one arriving: the producer re-cuts its clips for the
-        // new seam and its automation writer re-arms an entry span
-        // from the playhead, so the engine begins an entry pass
-        // with them. A region restated unchanged (a maps install
-        // re-sends it) keeps the pass it is in.
+        self.set_loop_region(region, None);
+        None
+    }
+
+    fn set_loop_region(&mut self, region: LoopRegion, authored: Option<AuthoredLoopBounds>) {
+        // A changed region starts a new entry pass; a restatement retains it.
         if region != self.loop_region {
             self.loop_pass = LoopPass::Entry;
             self.timeline.advance_window_playback_epoch();
         }
         self.loop_region = region;
-        None
+        self.authored_loop = authored;
+    }
+
+    fn reproject_prepared_loop(
+        &mut self,
+        maps: &TransportMaps,
+        region: LoopRegion,
+        authored: Option<AuthoredLoopBounds>,
+    ) {
+        let Some(bounds) = authored else {
+            return;
+        };
+        if self.authored_loop != Some(bounds) || !self.transport.is_playing {
+            return;
+        }
+        let Some(old_end) = self.loop_region.active_end() else {
+            return;
+        };
+        let Some(new_end) = region.active_end() else {
+            return;
+        };
+        let frame = self.playhead_frames;
+        if frame < self.loop_region.start_frame || frame >= old_end || frame < new_end {
+            return;
+        }
+        let Some(old_maps) = self.transport_maps.as_ref() else {
+            return;
+        };
+        let rate = f64::from(self.sample_rate);
+        let old_start_beat = old_maps.tempo.beats_at(self.loop_region.start_frame, rate);
+        let old_end_beat = old_maps.tempo.beats_at(old_end, rate);
+        let beat = old_maps.tempo.beats_at(frame, rate);
+        let new_start_beat = maps.tempo.beats_at(region.start_frame, rate);
+        let new_end_beat = maps.tempo.beats_at(new_end, rate);
+        if !old_start_beat.is_finite()
+            || !old_end_beat.is_finite()
+            || old_end_beat <= old_start_beat
+            || !beat.is_finite()
+            || !new_start_beat.is_finite()
+            || !new_end_beat.is_finite()
+            || new_end_beat <= new_start_beat
+        {
+            return;
+        }
+        let target = beat.clamp(new_start_beat, new_end_beat);
+        if let Some(projected) = maps.tempo.frame_at_beat(target, rate) {
+            self.playhead_frames = projected.clamp(region.start_frame, new_end - 1);
+        }
     }
 
     /// Shadow the monitor: keep rendering, contribute nothing to the OS

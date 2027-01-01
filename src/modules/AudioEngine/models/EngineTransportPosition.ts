@@ -214,4 +214,5 @@ export type EngineTransportMapsApplied = {
      * `enabled`.
      */
     loopEnabled: boolean;
+    authoredLoopFramesMatch?: boolean;
 };

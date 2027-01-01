@@ -6,6 +6,7 @@ import { executeRemoveDeviceAction } from '#/modules/Arrangement/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { getDevicePanelFocusFallback } from '#/utils/UI/getDevicePanelFocusFallback';
+import { labelChainItems } from '#/utils/UI/labelChainItems';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
@@ -113,11 +114,12 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                 </div>
             </div>
             {track.devices.length === 0 ? <EmptyDeviceRack /> : null}
-            {track.devices.map((device) => (
+            {labelChainItems(track.devices, 'insert').map(({ item: device, accessibleName }) => (
                 <DeviceCard
                     key={device.id}
                     trackId={track.id}
                     device={device}
+                    accessibleName={accessibleName}
                     slot={deriveDeviceSlot(device, hostState)}
                     onSelectDevice={onSelectDevice}
                     onReplaceState={requestReplacement}

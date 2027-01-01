@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -23,6 +24,7 @@ async function addMidiClipAndOpenInspector(page: Page): Promise<void> {
         name: 'Select or drag New midi clip as groove source',
         exact: true,
     });
+    await open_inspector_row(page, 'Clips');
     await expect(grooveSource).toBeVisible();
     await grooveSource.click();
     await expect(inspector.getByRole('slider', { name: 'Trim clip start' })).toBeVisible();
