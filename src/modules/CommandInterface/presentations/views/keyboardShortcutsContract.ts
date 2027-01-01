@@ -260,7 +260,6 @@ type WindowFocusSnapshot = {
     target: Element;
     pointerFocusedButton: Element | null;
     restoredPointerOwner: HTMLButtonElement | null;
-    popup: PointerPopup | null;
 };
 
 function isPopupOrTrigger(popup: PointerPopup, target: EventTarget | null): boolean {
@@ -327,21 +326,19 @@ function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void
 }
 
 function captureWindowFocusSnapshot(state: PointerFocusState, target: Element): WindowFocusSnapshot | null {
-    if (state.pointerFocusedButton === null && state.restoredPointerOwner === null && state.popup === null) {
+    if (state.pointerFocusedButton === null && state.restoredPointerOwner === null) {
         return null;
     }
     return {
         target,
         pointerFocusedButton: state.pointerFocusedButton,
         restoredPointerOwner: state.restoredPointerOwner,
-        popup: state.popup,
     };
 }
 
 function restoreWindowFocusSnapshot(state: PointerFocusState, snapshot: WindowFocusSnapshot): void {
     state.pointerFocusedButton = snapshot.pointerFocusedButton;
     state.restoredPointerOwner = snapshot.restoredPointerOwner;
-    state.popup = snapshot.popup;
 }
 
 function windowBlurHandler(state: PointerFocusState, event: FocusEvent): void {
@@ -423,6 +420,9 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         state.popup = null;
         // A press on another button may be what closed this popup, so that press still awaits its own focus.
         state.pointerPressedButton = pressedButton;
+        if (state.windowBlurred && target instanceof Element && target.ownerDocument.activeElement === target) {
+            state.suspendedWindowFocus = captureWindowFocusSnapshot(state, target);
+        }
         return;
     }
     // A popup entry can hand focus to the trigger before the trigger stops reading as open.
@@ -450,18 +450,19 @@ function claimFocusAfterDialog(state: PointerFocusState, target: EventTarget | n
 }
 
 function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
-    const entersDialog = !isWithinModalDialog(event.target) && isWithinModalDialog(event.relatedTarget);
-    if (entersDialog && isPointerOwned(state, event.target)) {
+    const target = event.target;
+    const entersDialog = !isWithinModalDialog(target) && isWithinModalDialog(event.relatedTarget);
+    if (entersDialog && isPointerOwned(state, target)) {
         state.pointerOwnedDialog = true;
     }
     // Window blur keeps document.activeElement on the target while focusout has
     // relatedTarget === null; wait for window blur to confirm it was not a script blur.
-    const isPotentialWindowBlur =
-        event.target instanceof Element &&
+    if (
+        target instanceof Element &&
         event.relatedTarget === null &&
-        event.target.ownerDocument.activeElement === event.target;
-    if (isPotentialWindowBlur) {
-        const snapshot = captureWindowFocusSnapshot(state, event.target);
+        target.ownerDocument.activeElement === target
+    ) {
+        const snapshot = captureWindowFocusSnapshot(state, target);
         if (state.windowBlurred) {
             if (snapshot !== null) {
                 state.suspendedWindowFocus = snapshot;
@@ -474,10 +475,10 @@ function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
         state.suspendedWindowFocus = null;
         state.restoredByWindowFocus = null;
     }
-    if (event.target === state.pointerFocusedButton) {
+    if (target === state.pointerFocusedButton) {
         state.pointerFocusedButton = null;
     }
-    if (event.target === state.restoredPointerOwner) {
+    if (target === state.restoredPointerOwner) {
         state.restoredPointerOwner = null;
     }
 }

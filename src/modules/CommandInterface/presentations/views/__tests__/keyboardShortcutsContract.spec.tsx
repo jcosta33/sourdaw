@@ -1269,16 +1269,43 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
                 expect(event.defaultPrevented).toBe(true);
             });
 
-            it('preserves an open pointer-owned popup across window blur and refocus while focus is inside it', () => {
+            it('preserves restoredPointerOwner when a pointer-opened popup closes while the window is blurred', () => {
                 openSessionWithCommandHandlers();
                 mocks.handleKeydown.mockReturnValue(true);
                 render(<Host />);
                 const trigger = mount(document.createElement('button'));
                 focusByPointer(trigger);
                 const close = openPopup(trigger);
+                const entry = document.activeElement as HTMLElement;
 
-                simulateWindowBlurAndRefocus(document.activeElement as HTMLElement);
+                entry.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
                 close();
+                window.dispatchEvent(new FocusEvent('focus'));
+                trigger.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+
+                const event = dispatchKey(trigger, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            });
+
+            it('resets tabbingInPopup on window blur so refocusing a still-open trigger keeps popup ownership', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const trigger = mount(document.createElement('button'));
+                focusByPointer(trigger);
+                const close = openPopup(trigger);
+                const entry = document.activeElement as HTMLElement;
+
+                entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+                entry.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
+                window.dispatchEvent(new FocusEvent('focus'));
+                trigger.focus();
+                close();
+
                 const event = dispatchKey(trigger, { key: ' ' });
 
                 expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
@@ -1402,6 +1429,27 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
 
                 expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
                 expect(event.defaultPrevented).toBe(true);
+            });
+
+            it('clears same-button pointerPressedButton during deferred focusin so a later focus shift does not claim another button', () => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const first = mount(document.createElement('button'));
+                const second = mount(document.createElement('button'));
+                focusByPointer(first);
+
+                first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+                window.dispatchEvent(new FocusEvent('blur'));
+                window.dispatchEvent(new FocusEvent('focus'));
+                first.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+                first.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+                second.focus();
+
+                const event = dispatchKey(second, { key: ' ' });
+
+                expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                expect(event.defaultPrevented).toBe(false);
             });
         });
     });
@@ -1871,6 +1919,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             dispatchKey(scopedButton, { key: 'Delete' });
             expect(lastBlocksSelectionDeletion()).toBe(false);
 
+            focusByPointer(scopedButton);
             openPopup(scopedButton)();
             simulateWindowBlurAndRefocus(scopedButton);
             dispatchKey(scopedButton, { key: 'Delete' });
