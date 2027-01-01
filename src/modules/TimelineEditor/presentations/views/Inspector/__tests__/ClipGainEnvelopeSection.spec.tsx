@@ -1,48 +1,14 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { type ReactNode } from 'react';
 
-import { TooltipProvider } from '#/components/ui/tooltip';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { gainEnvelopeStore } from '#/modules/Arrangement/stores';
 import { getClipGainEnvelope } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
 import { ClipGainEnvelopeSection } from '../ClipGainEnvelopeSection';
-
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({
-        title,
-        startSlot,
-        compact,
-        className,
-    }: {
-        title: string;
-        startSlot?: React.ReactNode;
-        compact?: boolean;
-        className?: string;
-    }) => (
-        <div className={className} data-compact={compact}>
-            {startSlot}
-            <span>{title}</span>
-        </div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawMicroBadge', () => ({
-    DawMicroBadge: ({
-        children,
-        rounded,
-        className,
-    }: {
-        children: React.ReactNode;
-        rounded?: string;
-        className?: string;
-    }) => (
-        <span className={className} data-rounded={rounded}>
-            {children}
-        </span>
-    ),
-}));
 
 vi.mock('#/components/ui/button', () => ({
     Button: ({
@@ -55,7 +21,7 @@ vi.mock('#/components/ui/button', () => ({
         'aria-label': ariaLabel,
         title,
     }: {
-        children: React.ReactNode;
+        children: ReactNode;
         onClick?: () => void;
         disabled?: boolean;
         variant?: string;
@@ -79,14 +45,24 @@ vi.mock('#/components/ui/button', () => ({
     ),
 }));
 
-vi.mock('../../../components/Inspector/InsetPanel', () => ({
-    InsetPanel: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-        <div className={className}>{children}</div>
+vi.mock('#/components/ui/switch', () => ({
+    Switch: ({
+        checked,
+        onCheckedChange,
+        'aria-label': ariaLabel,
+    }: {
+        checked: boolean;
+        onCheckedChange: (checked: boolean) => void;
+        'aria-label'?: string;
+    }) => (
+        <button
+            type="button"
+            role="switch"
+            aria-checked={checked}
+            aria-label={ariaLabel}
+            onClick={() => onCheckedChange(!checked)}
+        />
     ),
-}));
-
-vi.mock('../../../components/Inspector/MetaText', () => ({
-    MetaText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
@@ -122,10 +98,6 @@ vi.mock('#/modules/Command/useCases', () => ({
     syncActionReplayMetadata: vi.fn(),
 }));
 
-const renderWithTooltip = (ui: React.ReactElement) => {
-    return render(<TooltipProvider>{ui}</TooltipProvider>);
-};
-
 describe('ClipGainEnvelopeSection', () => {
     const defaultProps = {
         clipId: 'clip-1',
@@ -140,35 +112,20 @@ describe('ClipGainEnvelopeSection', () => {
         vi.restoreAllMocks();
     });
 
-    it('should render without crashing', () => {
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
-        expect(screen.getByText('Gain Envelope')).toBeInTheDocument();
+    it('renders flat Gain envelope row with point count toggle and switch', () => {
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        expect(screen.getByText('Gain envelope')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '0 points' })).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.getByRole('switch', { name: 'Enable gain envelope' })).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('should display section title', () => {
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
-        expect(screen.getByText('Gain Envelope')).toBeInTheDocument();
-    });
+    it('reveals Add breakpoint and Reset gain envelope controls when point count is expanded', () => {
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: '0 points' }));
 
-    it('should render toggle button', () => {
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
-        expect(screen.getByLabelText('Enable gain envelope')).toBeInTheDocument();
-    });
-
-    it('should render add breakpoint button', () => {
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        expect(screen.getByRole('button', { name: '0 points' })).toHaveAttribute('aria-expanded', 'true');
         expect(screen.getByLabelText('Add breakpoint')).toBeInTheDocument();
-    });
-
-    it('should render reset button', () => {
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
         expect(screen.getByLabelText('Reset gain envelope')).toBeInTheDocument();
-    });
-
-    it('should display envelope status', () => {
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
-        expect(screen.getByText(/Disabled/)).toBeInTheDocument();
-        expect(screen.getByText(/0 points/)).toBeInTheDocument();
     });
 
     it('dispatches a guarded toggle with the pre-toggle enabled value', () => {
@@ -177,8 +134,8 @@ describe('ClipGainEnvelopeSection', () => {
                 'clip-1': { clipId: 'clip-1', enabled: false, points: [] },
             },
         });
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Enable gain envelope'));
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('switch', { name: 'Enable gain envelope' }));
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'toggleClipGainEnvelope',
             payload: { clipId: 'clip-1', expectedEnabled: false },
@@ -192,8 +149,8 @@ describe('ClipGainEnvelopeSection', () => {
             enabled: true,
             points: [],
         });
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Disable gain envelope'));
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('switch', { name: 'Disable gain envelope' }));
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'toggleClipGainEnvelope',
             payload: { clipId: 'clip-1' },
@@ -201,7 +158,8 @@ describe('ClipGainEnvelopeSection', () => {
     });
 
     it('dispatches an add breakpoint at the midpoint', async () => {
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: '0 points' }));
         await act(async () => {
             fireEvent.click(screen.getByLabelText('Add breakpoint'));
         });
@@ -212,7 +170,8 @@ describe('ClipGainEnvelopeSection', () => {
     });
 
     it('dispatches a reset', () => {
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: '0 points' }));
         fireEvent.click(screen.getByLabelText('Reset gain envelope'));
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'resetClipGainEnvelope',
@@ -226,7 +185,8 @@ describe('ClipGainEnvelopeSection', () => {
             enabled: true,
             points: [{ id: 'gep-1', beatOffset: 2, gainDb: -6 }],
         });
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: '1 point' }));
         fireEvent.click(screen.getByLabelText('Remove breakpoint at beat 2'));
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'removeGainEnvelopePoint',
@@ -235,7 +195,7 @@ describe('ClipGainEnvelopeSection', () => {
     });
 
     it('passes the subscribed envelopes map to getClipGainEnvelope', () => {
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
         expect(getClipGainEnvelope).toHaveBeenCalledWith('clip-1', gainEnvelopeStore.value?.envelopes ?? {});
     });
 
@@ -245,10 +205,12 @@ describe('ClipGainEnvelopeSection', () => {
             enabled: true,
             points: [{ id: 'gep-mid', beatOffset: 4, gainDb: 0 }],
         });
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: '1 point' }));
 
         const addButton = screen.getByLabelText('Add breakpoint');
         expect(addButton).toBeDisabled();
+        expect(addButton).toHaveAttribute('title', 'Breakpoint already exists at midpoint');
 
         fireEvent.click(addButton);
         expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -260,7 +222,8 @@ describe('ClipGainEnvelopeSection', () => {
             enabled: true,
             points: [{ id: 'gep-near-mid', beatOffset: 4 + CLIP_LOOP_WINDOW_BEAT_TOLERANCE / 2, gainDb: 0 }],
         });
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: '1 point' }));
 
         const addButton = screen.getByLabelText('Add breakpoint');
         expect(addButton).toBeDisabled();
@@ -275,7 +238,8 @@ describe('ClipGainEnvelopeSection', () => {
             enabled: true,
             points: [{ id: 'gep-default', beatOffset: 0, gainDb: 0 }],
         });
-        renderWithTooltip(<ClipGainEnvelopeSection clipId="clip-1" duration={0} />);
+        render(<ClipGainEnvelopeSection clipId="clip-1" duration={0} />);
+        fireEvent.click(screen.getByRole('button', { name: '1 point' }));
 
         const addButton = screen.getByLabelText('Add breakpoint');
         expect(addButton).toBeDisabled();
@@ -284,26 +248,16 @@ describe('ClipGainEnvelopeSection', () => {
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('shows the add-at-midpoint tooltip when Add breakpoint is enabled', () => {
+    it('sets the add-at-midpoint title when Add breakpoint is enabled', () => {
         vi.mocked(getClipGainEnvelope).mockReturnValue({
             clipId: 'clip-1',
             enabled: true,
             points: [{ id: 'gep-default', beatOffset: 0, gainDb: 0 }],
         });
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: '1 point' }));
 
-        expect(screen.getByText(/Add breakpoint at midpoint/)).toBeInTheDocument();
-    });
-
-    it('shows a duplicate-midpoint tooltip when Add breakpoint is disabled', () => {
-        vi.mocked(getClipGainEnvelope).mockReturnValue({
-            clipId: 'clip-1',
-            enabled: true,
-            points: [{ id: 'gep-mid', beatOffset: 4, gainDb: 0 }],
-        });
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
-
-        expect(screen.getByText(/Breakpoint already exists at midpoint/)).toBeInTheDocument();
+        expect(screen.getByLabelText('Add breakpoint')).toHaveAttribute('title', 'Add breakpoint at midpoint');
     });
 
     it('ignores a second rapid Add breakpoint click while the first action is still in flight', async () => {
@@ -318,7 +272,8 @@ describe('ClipGainEnvelopeSection', () => {
         });
         vi.mocked(executeUserAppAction).mockReturnValue(deferred);
 
-        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        render(<ClipGainEnvelopeSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: '1 point' }));
 
         const addButton = screen.getByLabelText('Add breakpoint');
         fireEvent.click(addButton);

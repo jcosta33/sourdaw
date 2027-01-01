@@ -17,7 +17,7 @@ async function create_and_select_clip(page: import('@playwright/test').Page): Pr
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
     await page.waitForTimeout(500);
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-    const clip_content = inspector.getByText(/Clip Gain|Trim Start/i);
+    const clip_content = inspector.getByText(/Trim start|Follow action/i);
     for (let attempt = 0; attempt < 5; attempt++) {
         await timeline.click({ position: { x: 300, y: 30 } });
         if (

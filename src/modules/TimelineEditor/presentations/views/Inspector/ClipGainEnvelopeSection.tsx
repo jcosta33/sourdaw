@@ -1,20 +1,12 @@
 import { type ReactElement, useRef, useState } from 'react';
 
-import { Activity, Plus, RotateCcw } from 'lucide-react';
-
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
-import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
-import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { Switch } from '#/components/ui/switch';
 import { useStore } from '#/infra/store/useStore';
 import { defaultGainEnvelopeStoreState, gainEnvelopeStore, type GainEnvelopePoint } from '#/modules/Arrangement/stores';
 import { getClipGainEnvelope } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
-
-import { InsetPanel } from '../../components/Inspector/InsetPanel';
-import { MetaText } from '../../components/Inspector/MetaText';
 
 type ClipGainEnvelopeSectionProps = {
     clipId: string;
@@ -44,6 +36,14 @@ function dispatchReset(clipId: string): void {
     void executeUserAppAction({ type: 'resetClipGainEnvelope', payload: { clipId } });
 }
 
+function formatPointGain(gainDb: number): string {
+    const fixed = gainDb.toFixed(1);
+    if (gainDb > 0) {
+        return `+${fixed} dB`;
+    }
+    return `${fixed} dB`;
+}
+
 type AddBreakpointButtonProps = {
     clipId: string;
     midpointBeat: number;
@@ -56,133 +56,120 @@ const AddBreakpointButton = ({ clipId, midpointBeat, hasMidpointPoint }: AddBrea
     const isAddDisabled = hasMidpointPoint || pendingAdd;
 
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <span className="inline-flex">
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        disabled={isAddDisabled}
-                        onClick={() => {
-                            if (hasMidpointPoint || pendingAddRef.current) {
-                                return;
-                            }
-                            pendingAddRef.current = true;
-                            setPendingAdd(true);
-                            void dispatchAddPoint(clipId, midpointBeat).finally(() => {
-                                pendingAddRef.current = false;
-                                setPendingAdd(false);
-                            });
-                        }}
-                        aria-label="Add breakpoint"
-                    >
-                        <Plus className="size-3" />
-                    </Button>
-                </span>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-                {hasMidpointPoint ? 'Breakpoint already exists at midpoint' : 'Add breakpoint at midpoint'}
-            </TooltipContent>
-        </Tooltip>
+        <Button
+            variant="default"
+            size="xs"
+            grow
+            lamp={false}
+            type="button"
+            disabled={isAddDisabled}
+            title={hasMidpointPoint ? 'Breakpoint already exists at midpoint' : 'Add breakpoint at midpoint'}
+            onClick={() => {
+                if (hasMidpointPoint || pendingAddRef.current) {
+                    return;
+                }
+                pendingAddRef.current = true;
+                setPendingAdd(true);
+                void dispatchAddPoint(clipId, midpointBeat).finally(() => {
+                    pendingAddRef.current = false;
+                    setPendingAdd(false);
+                });
+            }}
+            aria-label="Add breakpoint"
+        >
+            Add breakpoint
+        </Button>
     );
 };
 
-type EnvelopePointsListProps = {
+type EnvelopePointsSubPanelProps = {
     clipId: string;
+    midpointBeat: number;
+    hasMidpointPoint: boolean;
     points: readonly GainEnvelopePoint[];
 };
 
-const EnvelopePointsList = ({ clipId, points }: EnvelopePointsListProps): ReactElement => (
-    <InsetPanel className="space-y-1">
-        {points.map((pt) => (
-            <Row justify="between" gap={2} key={pt.id}>
-                <DawMicroBadge rounded="full" className="w-12 justify-center px-0 py-0.5 font-mono">
-                    @{pt.beatOffset.toFixed(1)}
-                </DawMicroBadge>
-                <span className="text-[9px] font-mono text-foreground flex-1 text-right">
-                    {pt.gainDb > 0 ? '+' : ''}
-                    {pt.gainDb.toFixed(1)} dB
-                </span>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="h-4 w-4"
-                    onClick={() => dispatchRemovePoint(clipId, pt.id)}
-                    aria-label={`Remove breakpoint at beat ${pt.beatOffset}`}
-                >
-                    <span className="text-[9px] text-muted-foreground">×</span>
-                </Button>
-            </Row>
-        ))}
-    </InsetPanel>
+const EnvelopePointsSubPanel = ({
+    clipId,
+    midpointBeat,
+    hasMidpointPoint,
+    points,
+}: EnvelopePointsSubPanelProps): ReactElement => (
+    <div className="mt-1.5 flex flex-col gap-1.5">
+        <div className="flex items-center gap-2">
+            <AddBreakpointButton clipId={clipId} midpointBeat={midpointBeat} hasMidpointPoint={hasMidpointPoint} />
+            <Button
+                variant="default"
+                size="xs"
+                lamp={false}
+                type="button"
+                onClick={() => dispatchReset(clipId)}
+                aria-label="Reset gain envelope"
+            >
+                Reset
+            </Button>
+        </div>
+        {points.length > 0 ? (
+            <div className="flex flex-col gap-1">
+                {points.map((pt) => (
+                    <div className="flex items-center gap-2 text-[11px] leading-4 tabular-nums" key={pt.id}>
+                        <span className="text-text-tertiary">@{pt.beatOffset.toFixed(1)}</span>
+                        <span className="flex-1 text-right text-text-secondary">{formatPointGain(pt.gainDb)}</span>
+                        <Button
+                            variant="bare"
+                            size="icon-xs"
+                            type="button"
+                            className="text-text-tertiary hover:text-text-primary"
+                            onClick={() => dispatchRemovePoint(clipId, pt.id)}
+                            aria-label={`Remove breakpoint at beat ${pt.beatOffset}`}
+                        >
+                            ×
+                        </Button>
+                    </div>
+                ))}
+            </div>
+        ) : null}
+    </div>
 );
 
 export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSectionProps): ReactElement => {
     const { envelopes } = useStore(gainEnvelopeStore, defaultGainEnvelopeStoreState);
+    const [showPoints, setShowPoints] = useState(false);
 
     const storedEnvelope = envelopes[clipId];
     const envelope = getClipGainEnvelope(clipId, envelopes);
+    const pointCount = envelope.points.length;
     const midpointBeat = Math.max(0, duration / 2);
     const hasMidpointPoint = envelope.points.some(
         (point) => Math.abs(point.beatOffset - midpointBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
     );
 
     return (
-        <section>
-            <DawHeaderBand
-                compact
-                placement="inPanel"
-                title="Gain Envelope"
-                startSlot={<Activity className="size-3 text-muted-foreground" aria-hidden="true" />}
-            />
-            <Stack gap={2}>
-                <Row justify="between">
-                    <MetaText>
-                        {envelope.enabled ? 'Enabled' : 'Disabled'} · {envelope.points.length} point
-                        {envelope.points.length !== 1 ? 's' : ''}
-                    </MetaText>
-                    <Row gap={1}>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    onClick={() => dispatchToggle(clipId, storedEnvelope?.enabled)}
-                                    aria-label={envelope.enabled ? 'Disable gain envelope' : 'Enable gain envelope'}
-                                >
-                                    <Activity
-                                        className={`size-3 ${envelope.enabled ? 'text-[var(--color-state-success)]' : 'text-muted-foreground'}`}
-                                    />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">
-                                {envelope.enabled ? 'Disable gain envelope' : 'Enable gain envelope'}
-                            </TooltipContent>
-                        </Tooltip>
-                        <AddBreakpointButton
-                            clipId={clipId}
-                            midpointBeat={midpointBeat}
-                            hasMidpointPoint={hasMidpointPoint}
-                        />
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    onClick={() => dispatchReset(clipId)}
-                                    aria-label="Reset gain envelope"
-                                >
-                                    <RotateCcw className="size-3" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">Reset to flat 0 dB</TooltipContent>
-                        </Tooltip>
-                    </Row>
-                </Row>
-                {envelope.enabled && envelope.points.length > 0 ? (
-                    <EnvelopePointsList clipId={clipId} points={envelope.points} />
-                ) : null}
-            </Stack>
-        </section>
+        <div>
+            <div className="flex min-h-[26px] items-center gap-2">
+                <span className="flex-1 text-xs leading-4 text-text-secondary">Gain envelope</span>
+                <button
+                    type="button"
+                    aria-expanded={showPoints}
+                    onClick={() => setShowPoints((open) => !open)}
+                    className="cursor-pointer text-[11px] leading-[14px] tabular-nums text-text-tertiary hover:text-text-primary"
+                >
+                    {pointCount} {pointCount === 1 ? 'point' : 'points'}
+                </button>
+                <Switch
+                    checked={envelope.enabled}
+                    onCheckedChange={() => dispatchToggle(clipId, storedEnvelope?.enabled)}
+                    aria-label={envelope.enabled ? 'Disable gain envelope' : 'Enable gain envelope'}
+                />
+            </div>
+            {showPoints ? (
+                <EnvelopePointsSubPanel
+                    clipId={clipId}
+                    midpointBeat={midpointBeat}
+                    hasMidpointPoint={hasMidpointPoint}
+                    points={envelope.points}
+                />
+            ) : null}
+        </div>
     );
 };

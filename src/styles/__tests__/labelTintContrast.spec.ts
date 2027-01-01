@@ -16,7 +16,6 @@ const emptyStateStop = (sheen: number) => (theme: Theme) =>
 const inspector = groundOf('--color-surface-tray');
 const card = groundOf('--color-surface-base');
 const hoveredCard = groundOf('--color-surface-raised');
-const audioAiCard = (theme: Theme) => mix(hoveredCard(theme), inspector(theme), 0.5);
 
 const emptyState = {
     'the top of an empty state': emptyStateStop(0.018),
@@ -26,10 +25,6 @@ const emptyState = {
 const INSPECTOR = 'src/modules/TimelineEditor/presentations/views/Inspector';
 
 const PLACES: readonly Place[] = [
-    {
-        source: `${INSPECTOR}/ClipAudioAiSection.tsx`,
-        grounds: { 'an audio AI card': audioAiCard },
-    },
     {
         source: `${INSPECTOR}/TrackClipsSection.tsx`,
         grounds: { 'a clip card': card, 'a hovered clip card': hoveredCard },
