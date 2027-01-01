@@ -535,11 +535,11 @@ describe('Fader', () => {
             const onChange = vi.fn();
             const { container } = render(
                 <Fader
-                    value={20}
+                    value={0.2}
                     onChange={onChange}
                     min={0}
-                    max={100}
-                    step={1}
+                    max={1}
+                    step={0.01}
                     height={100}
                     drivenValueRef={drivenRef}
                 />
@@ -549,17 +549,17 @@ describe('Fader', () => {
             const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
             const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
 
-            drivenRef.current?.show(80);
+            drivenRef.current?.show(0.7);
             fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
             fireEvent.pointerMove(slider, { pointerId: 1, clientY: 49.8 });
 
             expect(onChange).not.toHaveBeenCalled();
-            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -50%, 0)');
             expect(baseMark).toBeVisible();
 
             fireEvent.pointerUp(slider, { pointerId: 1 });
             expect(onChange).not.toHaveBeenCalled();
-            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -60%, 0)');
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -50%, 0)');
             expect(baseMark).toBeVisible();
         });
 
