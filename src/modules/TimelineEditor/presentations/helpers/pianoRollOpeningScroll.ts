@@ -89,11 +89,11 @@ export const getPianoRollOpeningScroll = (input: OpeningScrollInput): OpeningScr
     const maxScrollTop = Math.max(0, getPianoRollContentHeight(visiblePitches.length, rowHeight) - viewportHeight);
     const scrollTop = Math.min(maxScrollTop, Math.max(0, wanted));
 
-    let earliestX: number | null = null;
-    if (shown.length > 0) {
-        earliestX = beatToPianoRollX(Math.min(...shown.map((note) => note.startBeat)), beatWidth, originBeat);
+    if (shown.length === 0) {
+        return { scrollTop, scrollLeft: null };
     }
+    const earliestX = beatToPianoRollX(Math.min(...shown.map((note) => note.startBeat)), beatWidth, originBeat);
     const visibleWidth = viewportWidth - PITCH_RAIL_WIDTH;
-    const inView = earliestX === null || (earliestX >= scrollLeft && earliestX < scrollLeft + visibleWidth);
+    const inView = earliestX >= scrollLeft && earliestX < scrollLeft + visibleWidth;
     return { scrollTop, scrollLeft: inView ? null : Math.max(0, earliestX - LEFT_MARGIN_PX) };
 };
