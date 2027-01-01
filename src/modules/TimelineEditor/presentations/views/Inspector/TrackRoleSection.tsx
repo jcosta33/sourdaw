@@ -65,11 +65,15 @@ const TrackRoleControl = ({ track, project, notesByClipId }: TrackRoleControlPro
 
     // The master's colour is fixed, so its row holds the role alone.
     const hasColor = track.kind !== 'master';
+    let rowValue = role.role;
+    if (!authored && role.role === 'unknown') {
+        rowValue = 'Automatic';
+    }
 
     return (
         <InspectorFoldRow
             name={hasColor ? 'Role and Color' : 'Role'}
-            value={role.role}
+            value={rowValue}
             needsAttention={errorMessage !== null}
         >
             <DawHeaderBand compact placement="inPanel" title="Track Role" />

@@ -105,10 +105,7 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement |
     const vcaTracks = tracks.filter((candidate) => candidate.kind === 'vca');
 
     return (
-        <InspectorFoldRow
-            name="VCA group"
-            value={vcaTracks.find((vca) => vca.id === track.vcaGroupId)?.name ?? 'None'}
-        >
+        <InspectorFoldRow name="VCA group" value={vcaTracks.find((vca) => vca.id === track.vcaGroupId)?.name ?? 'None'}>
             <DawHeaderBand
                 compact
                 placement="inPanel"

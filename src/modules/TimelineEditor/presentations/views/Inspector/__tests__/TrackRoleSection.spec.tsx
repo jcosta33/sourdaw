@@ -65,4 +65,8 @@ describe('TrackRoleSection', () => {
         expect(setTrackCanonicalRole).not.toHaveBeenCalled();
         expect(projectStore.value!.productionBrief.trackRoles[0]!.role).toBe('legacy lead');
     });
+    it('displays Automatic on the fold row when no role is authored or inferred', () => {
+        render(<TrackRoleSection track={createTrack({ id: 't', name: 'Track 1', kind: 'midi' })} />);
+        expect(screen.getByRole('button', { name: 'Role and Color Automatic' })).toBeVisible();
+    });
 });
