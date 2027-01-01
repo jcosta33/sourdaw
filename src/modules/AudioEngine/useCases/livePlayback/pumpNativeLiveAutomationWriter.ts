@@ -58,6 +58,7 @@ import { automationWriteCommand } from '../offlineRender/automationWriteCommand'
 import { applyVcaControlsToSnapshot } from './applyVcaControlsToSnapshot';
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { changedStripControls } from './changedStripControls';
+import { commitNativeLiveAutomationResult } from './commitNativeLiveAutomationResult';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
 import { isNativeHostedTouchHeld } from './isNativeHostedTouchHeld';
 import { liveAutomationTargetKey as targetKey } from './liveAutomationTargetKey';
@@ -76,7 +77,6 @@ import {
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { readNativeChain } from './readNativeChain';
 import { reconcileNativeLiveVcaTargets } from './reconcileNativeLiveVcaTargets';
-import { recordNativeChains } from './recordNativeChains';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 
 export type PumpNativeLiveAutomationWriterInput = Readonly<{
@@ -759,40 +759,6 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
     };
 }
 
-function commitProjection(pass: LiveAutomationWriterPass, refresh: Refresh, admissions: readonly Admission[]): void {
-    const { projection } = refresh;
-    if (!projection) {
-        return;
-    }
-    pass.targets = refresh.working.targets;
-    pass.loopTargets = refresh.working.loopTargets;
-    pass.inputs.reference = projection.reference;
-    pass.inputs.strips = projection.strips;
-    if (projection.vcas) {
-        pass.inputs.vcas = projection.vcas;
-    }
-    // A removed send or a changed tap does not write to the installed edge.
-    // Keep its last base in case project truth restores that edge mid-roll.
-    pass.inputs.sendLevels = new Map([...pass.inputs.sendLevels, ...projection.sendLevels]);
-    if (projection.sendSoloGates) {
-        pass.inputs.sendSoloGates = projection.sendSoloGates;
-    }
-    const admitted = new Set(admissions.map(({ slot }) => targetKey(slot.target)));
-    const owedSends = refresh.manualSends.filter((target) => !admitted.has(targetKey(target)));
-    if (owedSends.length === 0) {
-        pass.inputs.acceptedRevision = projection.revision;
-    }
-    // A saturated send queue can defer a replacement. Retry from the next
-    // playhead observation, even if the window, pass or project changes.
-    pass.inputs.inheritedHolds = owedSends;
-    pass.inputs.inheritedStripControls = [];
-    pass.inputs.inheritedVcaControls = [];
-    pass.inputs.inheritedSendSoloGates = [];
-    if (pass.inputs.pending?.revision === projection.revision) {
-        pass.inputs.pending = null;
-    }
-}
-
 function releaseFlightAndFollowBusy(pass: LiveAutomationWriterPass, backend: AudioGraphBackend, epoch: number): void {
     const pending = pass.pendingBusy;
     pass.pendingBusy = null;
@@ -818,32 +784,6 @@ function isPassActive(pass: LiveAutomationWriterPass, backend: AudioGraphBackend
         nativeLiveAutomationWriter.pass === pass &&
         nativeLiveGraphSession.backend === backend
     );
-}
-
-function recordAppliedPassResult(
-    pass: LiveAutomationWriterPass,
-    refresh: Refresh | null,
-    admissions: readonly Admission[],
-    result: AudioGraphApplyResult
-): void {
-    // A pass writes parameters and edits no chain, but its reports are still
-    // the engine's own account of the strips it touched — folding them in
-    // keeps the chain record answering to the newest observation there is.
-    recordNativeChains(result.reports);
-    for (const { slot, cursorAdvance, queued, newStamps } of admissions) {
-        slot.cursor += cursorAdvance;
-        // Only newly charged stamps learn this fence. Device Hold and
-        // immediate gates own no slot, and old survivors keep their fence:
-        // `admitted_batch` is the number the engine gave this admission,
-        // and the seam anchor waits for a snapshot that has drained it.
-        for (const stamp of newStamps) {
-            stamp.admittedBatch = result.admittedBatch ?? null;
-        }
-        slot.queued = [...queued];
-    }
-    if (refresh) {
-        commitProjection(pass, refresh, admissions);
-    }
 }
 
 export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutomationWriterInput): Promise<void> {
@@ -894,7 +834,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
                 ),
             ];
             if (commands.length === 0) {
-                commitProjection(pass, refresh, admissions);
+                commitNativeLiveAutomationResult({ pass, refresh, admissions });
                 return null;
             }
             anchorStampsAtAdmission(refresh.working, input.loopWraps, input.batchesApplied);
@@ -929,7 +869,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             reportRefusal(pass, result.reason);
             return;
         }
-        recordAppliedPassResult(pass, refresh, admissions, result);
+        commitNativeLiveAutomationResult({ pass, refresh, admissions, result });
     } catch (error) {
         // A thrown apply is a bridge fault, not a decision about the writes:
         // the cursors stay where they are and the next tick tries again.
