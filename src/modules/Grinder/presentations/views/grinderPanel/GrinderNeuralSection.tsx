@@ -10,10 +10,7 @@ import { getGrinderTelemetry, grinderTelemetryStore } from '../../../stores/grin
 import { exportGrinderNeuralModel } from '../../../useCases/exportGrinderNeuralModel';
 import { commitGrinderChoice } from '../../../useCases/grinderParamBridge/commitGrinderChoice';
 import { commitGrinderNeuralVoice } from '../../../useCases/grinderParamBridge/commitGrinderNeuralVoice';
-import {
-    ENGINE_MODES as ENGINE_MODE_IDS,
-    NEURAL_PLACEMENTS,
-} from '../../../useCases/grinderParamBridge/helpers';
+import { ENGINE_MODES as ENGINE_MODE_IDS, NEURAL_PLACEMENTS } from '../../../useCases/grinderParamBridge/helpers';
 import { ImportedNeuralLibraryCard } from '../../components/ImportedNeuralLibraryCard';
 import { getGrinderNeuralCostFeedback } from '../neuralCostFeedback';
 
@@ -167,7 +164,9 @@ function NeuralEngineMode({ deviceId, patch }: { deviceId: string; patch: Grinde
                                 ? 'border-[var(--color-accent-lavender)]/60 bg-[var(--color-accent-lavender)]/12'
                                 : 'border-white/8 bg-black/20'
                         }`}
-                        onClick={() => void commitGrinderChoice(deviceId, 'engineMode', ENGINE_MODE_IDS.indexOf(mode.id))}
+                        onClick={() =>
+                            void commitGrinderChoice(deviceId, 'engineMode', ENGINE_MODE_IDS.indexOf(mode.id))
+                        }
                     >
                         <div className="text-sm font-medium text-text-primary">{mode.label}</div>
                         <div className="text-xs text-text-primary">{mode.description}</div>

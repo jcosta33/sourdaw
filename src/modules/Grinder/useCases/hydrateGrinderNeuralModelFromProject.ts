@@ -134,11 +134,7 @@ function syncBuiltinSlotSelectionIfNeeded(live: LiveGrinderTarget): void {
                 ...live.parameterValues,
                 [GRINDER_NEURAL_MODEL_MODE_KEY]: 0,
             });
-            pushNeuralPatch(
-                live,
-                { neuralModelMode: 'builtin', neuralModelSlot: resolveDefaultBuiltinSlot() },
-                false
-            );
+            pushNeuralPatch(live, { neuralModelMode: 'builtin', neuralModelSlot: resolveDefaultBuiltinSlot() }, false);
         }
         return;
     }

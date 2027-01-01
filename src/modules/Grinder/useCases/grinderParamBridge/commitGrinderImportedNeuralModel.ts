@@ -28,9 +28,12 @@ export function commitGrinderImportedNeuralModel(deviceId: string, entry: Grinde
             GRINDER_NEURAL_DIGEST_PARAM_KEYS.some(
                 (key) => Object.hasOwn(saved, key) && saved[key] !== GRINDER_NEURAL_CLEARED_DIGEST_WORD
             );
-        const digestClearEntries: Array<readonly [string, number]> = needsDigestClear
-            ? GRINDER_NEURAL_DIGEST_PARAM_KEYS.map((key) => [key, GRINDER_NEURAL_CLEARED_DIGEST_WORD] as const)
-            : [];
+        const digestClearEntries: Array<readonly [string, number]> = [];
+        if (needsDigestClear) {
+            for (const key of GRINDER_NEURAL_DIGEST_PARAM_KEYS) {
+                digestClearEntries.push([key, GRINDER_NEURAL_CLEARED_DIGEST_WORD]);
+            }
+        }
         return {
             entries: [
                 ...digestClearEntries,

@@ -1,10 +1,7 @@
 import { clampDeviceParameterValue, getValueWhenDeviceParameterIsAbsent } from '#/modules/Arrangement/useCases';
 import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
 import { executeUserAppActionBatch } from '#/modules/Command/useCases';
-import {
-    GRINDER_NEURAL_CUSTOM_PARAM_PREFIX,
-    GRINDER_NEURAL_MODEL_SLOT_KEY,
-} from '#/utils/grinderNeuralParameterLaw';
+import { GRINDER_NEURAL_CUSTOM_PARAM_PREFIX, GRINDER_NEURAL_MODEL_SLOT_KEY } from '#/utils/grinderNeuralParameterLaw';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -100,9 +97,8 @@ function buildBatchActions(
     origin: GrinderCommitOrigin,
     writes: readonly BatchWriteEntry[]
 ): BatchSetDeviceParameterAction[] {
-    return writes.map((write) => ({
-        type: 'setDeviceParameter',
-        payload: {
+    return writes.map((write) => {
+        const payload: BatchSetDeviceParameterAction['payload'] = {
             deviceId: origin.deviceId,
             paramId: write.paramId,
             value: write.value,
@@ -111,10 +107,13 @@ function buildBatchActions(
             expectedDeviceIds: origin.deviceIds,
             expectedTrackFrozen: origin.frozen,
             expectedValuePresent: write.present,
-            ...(write.present ? { expectedValue: write.expectedValue } : {}),
             automationRecordingPolicy: 'suppressed',
-        },
-    }));
+        };
+        if (write.present) {
+            payload.expectedValue = write.expectedValue;
+        }
+        return { type: 'setDeviceParameter', payload };
+    });
 }
 
 function cancelQueuedBatchKeys(deviceId: string, writes: readonly BatchWriteEntry[]): void {
@@ -151,13 +150,19 @@ async function executePatchBatch(input: {
         if (!authorities.has(write.paramId)) {
             authorities.set(
                 write.paramId,
-                captureDeviceParameterRuntimeWriteAuthority(origin.trackId, origin.deviceId, write.paramId, runtimeOwner)
+                captureDeviceParameterRuntimeWriteAuthority(
+                    origin.trackId,
+                    origin.deviceId,
+                    write.paramId,
+                    runtimeOwner
+                )
             );
         }
     }
 
-    const canCommit = () =>
-        matchesCurrent() !== undefined && [...authorities.values()].every((authority) => authority.canCommit());
+    function canCommit(): boolean {
+        return matchesCurrent() !== undefined && [...authorities.values()].every((authority) => authority.canCommit());
+    }
 
     try {
         await executeUserAppActionBatch(actions, {

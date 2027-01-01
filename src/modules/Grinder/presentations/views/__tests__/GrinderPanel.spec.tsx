@@ -55,12 +55,14 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
     return {
         ...actual,
-        executeAppActionBatch: (...args: Parameters<typeof actual.executeAppActionBatch>) =>
-            batchOverride.fn
-                ? (batchOverride.fn(...(args as Parameters<typeof batch>)) as ReturnType<
-                      typeof actual.executeAppActionBatch
-                  >)
-                : actual.executeAppActionBatch(...args),
+        executeAppActionBatch: (...args: Parameters<typeof actual.executeAppActionBatch>) => {
+            if (batchOverride.fn) {
+                return batchOverride.fn(...(args as Parameters<typeof batch>)) as ReturnType<
+                    typeof actual.executeAppActionBatch
+                >;
+            }
+            return actual.executeAppActionBatch(...args);
+        },
     };
 });
 
@@ -279,9 +281,7 @@ describe('GrinderPanel', () => {
         expect(runtime.audioWrites).toEqual([['track-1', device_id, 'gateEnabled', 0]]);
 
         fireEvent.click(panel.getByRole('button', { name: 'Gate Off', pressed: false }));
-        await waitFor(() =>
-            expect(panel.getByRole('button', { name: 'Gate On', pressed: true })).toBeInTheDocument()
-        );
+        await waitFor(() => expect(panel.getByRole('button', { name: 'Gate On', pressed: true })).toBeInTheDocument());
         expect(runtime.audioWrites).toEqual([
             ['track-1', device_id, 'gateEnabled', 0],
             ['track-1', device_id, 'gateEnabled', 1],
@@ -903,7 +903,7 @@ describe('GrinderPanel', () => {
             throw new Error('Missing Live Rig preset');
         }
         grinderStore.set({ [device_id]: { patch: liveRig.patch, basePatch: liveRig.patch } });
-        const runtime = await mountCommandRuntime([grinderTrack({ gain: 6, preOverdriveOrder: 1 })], onTestFinished);
+        await mountCommandRuntime([grinderTrack({ gain: 6, preOverdriveOrder: 1 })], onTestFinished);
 
         render(<GrinderPanel deviceId={device_id} />);
         const snapshotSection = screen.getByText('Snapshots').parentElement;

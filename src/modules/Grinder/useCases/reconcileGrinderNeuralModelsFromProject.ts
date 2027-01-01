@@ -13,6 +13,19 @@ function readBuiltinSlot(parameterValues: Readonly<Record<string, unknown>>): nu
     return typeof raw === 'number' && Number.isFinite(raw) ? Math.round(raw) : null;
 }
 
+function shouldHydrateSlot(deviceId: string, parameterValues: Readonly<Record<string, unknown>>): boolean {
+    const needsRestore = needsGrinderNeuralLibraryRestore(parameterValues);
+    if (needsRestore || grinderNeuralHydration.needsBuiltinRevert(deviceId)) {
+        return true;
+    }
+    const slot = readBuiltinSlot(parameterValues);
+    if (!grinderNeuralHydration.hasObservedBuiltinSlot(deviceId)) {
+        grinderNeuralHydration.observeBuiltinSlot(deviceId, slot);
+        return false;
+    }
+    return grinderNeuralHydration.lastBuiltinSlot(deviceId) !== slot;
+}
+
 /**
  * Reconcile every Grinder device's imported `.nam` neural model against
  * project truth after document-origin changes (project load, undo, peer sync),
@@ -29,19 +42,7 @@ export function reconcileGrinderNeuralModelsFromProject(): void {
                 continue;
             }
             liveGrinderIds.add(device.id);
-            const needsRestore = needsGrinderNeuralLibraryRestore(device.parameterValues);
-            if (needsRestore || grinderNeuralHydration.needsBuiltinRevert(device.id)) {
-                grindersToHydrate.push(device.id);
-                continue;
-            }
-            const slot = readBuiltinSlot(device.parameterValues);
-            if (!grinderNeuralHydration.hasObservedBuiltinSlot(device.id)) {
-                grinderNeuralHydration.observeBuiltinSlot(device.id, slot);
-            } else if (slot === null) {
-                if (grinderNeuralHydration.lastBuiltinSlot(device.id) !== null) {
-                    grindersToHydrate.push(device.id);
-                }
-            } else if (grinderNeuralHydration.lastBuiltinSlot(device.id) !== slot) {
+            if (shouldHydrateSlot(device.id, device.parameterValues)) {
                 grindersToHydrate.push(device.id);
             }
         }

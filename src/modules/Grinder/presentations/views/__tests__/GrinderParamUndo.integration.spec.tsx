@@ -191,7 +191,8 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
 
     async function drainAsyncTasks(): Promise<void> {
         await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await Promise.resolve();
+            await Promise.resolve();
         });
     }
 
@@ -323,6 +324,7 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
             endValue: 0.8,
             expectedStepCount: 6,
         });
+        expect(undoStepStore.value?.pastSteps).toHaveLength(6);
     });
 
     it('creates no undo step when dragging away and releasing back at the starting value', async () => {
@@ -627,11 +629,13 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         expect(getGrinderState('a').patch).toMatchObject({ name: 'Live Rig', gain: 6 });
 
         const snapshotsSection = screen.getByText('Snapshots').parentElement!;
+        const driveButton = within(snapshotsSection).getByRole('button', { name: /^Drive$/ });
+        const cleanButton = within(snapshotsSection).getByRole('button', { name: /^Clean$/ });
         audioParamWrites = [];
-        fireEvent.click(within(snapshotsSection).getByRole('button', { name: /^Drive$/ }));
+        fireEvent.click(driveButton);
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(3));
         expect(rawValues()).toMatchObject({ gain: 7, preOverdriveEnabled: 1 });
-        expect(within(snapshotsSection).getByRole('button', { name: /^Drive$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(driveButton).toHaveAttribute('aria-pressed', 'true');
         expect(audioParamWrites).toEqual([
             ['track', 'a', 'gain', 7],
             ['track', 'a', 'preOverdriveEnabled', 1],
@@ -642,10 +646,7 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         expect(rawValues()).toMatchObject({ gain: 6 });
         expect(rawValues()).not.toHaveProperty('preOverdriveEnabled');
         expect(getGrinderState('a').patch.gain).toBe(6);
-        expect(within(snapshotsSection).getByRole('button', { name: /^Drive$/ })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
+        expect(driveButton).toHaveAttribute('aria-pressed', 'false');
         expect(audioParamWrites).toEqual(
             expect.arrayContaining([
                 ['track', 'a', 'gain', 6],
@@ -656,17 +657,17 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         audioParamWrites = [];
         await act(redo);
         expect(rawValues()).toMatchObject({ gain: 7, preOverdriveEnabled: 1 });
-        expect(within(snapshotsSection).getByRole('button', { name: /^Drive$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(driveButton).toHaveAttribute('aria-pressed', 'true');
         expect(audioParamWrites).toEqual([
             ['track', 'a', 'gain', 7],
             ['track', 'a', 'preOverdriveEnabled', 1],
         ]);
 
         audioParamWrites = [];
-        fireEvent.click(within(snapshotsSection).getByRole('button', { name: /^Clean$/ }));
+        fireEvent.click(cleanButton);
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(4));
         expect(rawValues()).toMatchObject({ gain: 3, preOverdriveEnabled: 0 });
-        expect(within(snapshotsSection).getByRole('button', { name: /^Clean$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(cleanButton).toHaveAttribute('aria-pressed', 'true');
         expect(audioParamWrites).toEqual([
             ['track', 'a', 'gain', 3],
             ['track', 'a', 'preOverdriveEnabled', 0],
@@ -676,7 +677,7 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         await act(undo);
         expect(rawValues()).toMatchObject({ gain: 7, preOverdriveEnabled: 1 });
         expect(getGrinderState('a').patch.gain).toBe(7);
-        expect(within(snapshotsSection).getByRole('button', { name: /^Drive$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(driveButton).toHaveAttribute('aria-pressed', 'true');
         expect(audioParamWrites).toEqual(
             expect.arrayContaining([
                 ['track', 'a', 'gain', 7],
@@ -688,7 +689,7 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         await act(redo);
         expect(rawValues()).toMatchObject({ gain: 3, preOverdriveEnabled: 0 });
         expect(getGrinderState('a').patch.gain).toBe(3);
-        expect(within(snapshotsSection).getByRole('button', { name: /^Clean$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(cleanButton).toHaveAttribute('aria-pressed', 'true');
         expect(audioParamWrites).toEqual([
             ['track', 'a', 'gain', 3],
             ['track', 'a', 'preOverdriveEnabled', 0],
@@ -795,7 +796,8 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
             neuralCustomTier: 2,
             neuralCustomModelDigest0: expect.any(Number),
         });
-        expect(audioParamWrites.every(([, , , value]) => typeof value === 'number' && Number.isFinite(value))).toBe(true);
+        const allFinite = audioParamWrites.every(([, , , v]) => typeof v === 'number' && Number.isFinite(v));
+        expect(allFinite).toBe(true);
         await waitFor(() =>
             expect(audioPatchWrites.at(-1)?.[2]).toMatchObject({
                 neuralModelMode: 'imported',
@@ -853,7 +855,8 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
             neuralCustomTier: 2,
             neuralCustomModelDigest0: expect.any(Number),
         });
-        expect(audioParamWrites.every(([, , , value]) => typeof value === 'number' && Number.isFinite(value))).toBe(true);
+        const allFinite = audioParamWrites.every(([, , , v]) => typeof v === 'number' && Number.isFinite(v));
+        expect(allFinite).toBe(true);
         await waitFor(() =>
             expect(audioPatchWrites.at(-1)?.[2]).toMatchObject({
                 neuralModelMode: 'imported',

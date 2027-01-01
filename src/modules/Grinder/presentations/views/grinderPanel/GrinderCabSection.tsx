@@ -86,11 +86,7 @@ function GrinderMicKnob({
         name: label,
     });
     return (
-        <div
-            className="contents"
-            onPointerCancelCapture={control.cancel}
-            onLostPointerCaptureCapture={control.cancel}
-        >
+        <div className="contents" onPointerCancelCapture={control.cancel} onLostPointerCaptureCapture={control.cancel}>
             <RotaryKnob
                 aria-label={label}
                 value={preview ?? value}
