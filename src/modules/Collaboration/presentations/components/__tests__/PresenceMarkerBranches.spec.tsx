@@ -1,83 +1,71 @@
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { PresenceMarker } from '../PresenceMarker';
 
 describe('PresenceMarker — label rendering', () => {
-    it('renders the name for playhead variant', () => {
+    it('renders "{name} plays here" for playhead variant', () => {
         render(<PresenceMarker name="Alice" color="#ff0000" left={10} variant="playhead" />);
-        expect(screen.getByText('Alice')).toBeInTheDocument();
+        expect(screen.getByText('Alice plays here')).toBeInTheDocument();
     });
 
-    it('renders the name for cursor variant', () => {
+    it('renders "{name}" for cursor variant', () => {
         render(<PresenceMarker name="Bob" color="#00ff00" left={20} variant="cursor" />);
         expect(screen.getByText('Bob')).toBeInTheDocument();
     });
 });
 
 describe('PresenceMarker — line rendering by variant', () => {
-    it('sets dashed background for playhead', () => {
+    it('sets dashed 180deg background at full opacity for playhead', () => {
         const { container } = render(<PresenceMarker name="A" color="#f00" left={10} variant="playhead" />);
-        const line = container.firstChild as HTMLElement;
+        const line = container.firstElementChild as HTMLElement;
         expect(line.style.backgroundImage).toContain('repeating-linear-gradient');
+        expect(line.style.opacity).toBe('');
     });
 
-    it('sets solid backgroundColor for cursor', () => {
+    it('sets solid backgroundColor at full opacity for cursor', () => {
         const { container } = render(<PresenceMarker name="A" color="#0f0" left={10} variant="cursor" />);
-        const line = container.firstChild as HTMLElement;
+        const line = container.firstElementChild as HTMLElement;
         expect(line.style.backgroundColor).toBe('rgb(0, 255, 0)');
         expect(line.style.backgroundImage).toBe('');
-    });
-
-    it('playhead opacity is 0.6', () => {
-        const { container } = render(<PresenceMarker name="A" color="#f00" left={10} variant="playhead" />);
-        const line = container.firstChild as HTMLElement;
-        expect(line.style.opacity).toBe('0.6');
-    });
-
-    it('cursor opacity is 0.7', () => {
-        const { container } = render(<PresenceMarker name="A" color="#0f0" left={10} variant="cursor" />);
-        const line = container.firstChild as HTMLElement;
-        expect(line.style.opacity).toBe('0.7');
+        expect(line.style.opacity).toBe('');
     });
 });
 
 describe('PresenceMarker — label positioning by variant', () => {
-    it('playhead label edge is bottom (bottom-1 class)', () => {
+    it('playhead label edge is bottom-0 with top-right radius', () => {
         render(<PresenceMarker name="A" color="#f00" left={10} variant="playhead" />);
-        expect(screen.getByText('A').className).toContain('bottom-1');
+        expect(screen.getByText('A plays here')).toHaveClass('bottom-0', 'rounded-tr-[3px]');
     });
 
-    it('cursor label edge is top (top-0 class)', () => {
+    it('cursor label edge is top-0 with bottom-right radius', () => {
         render(<PresenceMarker name="A" color="#0f0" left={10} variant="cursor" />);
-        expect(screen.getByText('A').className).toContain('top-0');
+        expect(screen.getByText('A')).toHaveClass('top-0', 'rounded-br-[3px]');
     });
 });
 
 describe('PresenceMarker — track dot', () => {
-    it('renders a track dot for cursor with trackDotY', () => {
+    it('renders a track dot at (left - 3.5, trackDotY - 4) for cursor with trackDotY', () => {
         const { container } = render(
             <PresenceMarker name="A" color="#0f0" left={10} variant="cursor" trackDotY={50} />
         );
-        // The track dot is a div with rounded-full class
         const dot = container.querySelector<HTMLElement>('.rounded-full');
         expect(dot).not.toBeNull();
-        expect(dot?.style.top).toBe('47px');
+        expect(dot?.style.left).toBe('6.5px');
+        expect(dot?.style.top).toBe('46px');
     });
 
     it('does not render a track dot for playhead', () => {
         const { container } = render(
             <PresenceMarker name="A" color="#0f0" left={10} variant="playhead" trackDotY={50} />
         );
-        const dot = container.querySelector('.rounded-full');
-        expect(dot).toBeNull();
+        expect(container.querySelector('.rounded-full')).toBeNull();
     });
 
     it('does not render a track dot for cursor without trackDotY', () => {
         const { container } = render(
             <PresenceMarker name="A" color="#0f0" left={10} variant="cursor" trackDotY={null} />
         );
-        const dot = container.querySelector('.rounded-full');
-        expect(dot).toBeNull();
+        expect(container.querySelector('.rounded-full')).toBeNull();
     });
 });

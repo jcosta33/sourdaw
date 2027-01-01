@@ -1,11 +1,11 @@
 import { type ReactElement, useState } from 'react';
 
-import { AlertTriangle } from 'lucide-react';
-
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
 import { type ProjectMutationRefusal } from '../hooks/useProjectMutationRefusal';
+
+const SVG_WARN_PATH = 'M8 2.4 14.4 13.4H1.6ZM8 6.4V9.8M8 11V12.2';
 
 type RepairRequiredRefusal = Extract<ProjectMutationRefusal, { kind: 'repair-required' }>;
 
@@ -91,12 +91,20 @@ export const ProjectMutationRefusedBanner = ({
             role="status"
             aria-live="polite"
             data-testid="project-mutation-refused-banner"
-            className="shrink-0 bg-[var(--color-state-warning)]/10 px-3 py-2"
+            className="daw-panel-surface shrink-0 rounded-[6px] px-3 py-2"
         >
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--color-state-warning)]" aria-hidden="true" />
+            <svg
+                className="mt-0.5 block size-4 shrink-0 fill-none stroke-current text-state-warning"
+                viewBox="0 0 16 16"
+                strokeWidth={1.2}
+                strokeLinejoin="round"
+                aria-hidden="true"
+            >
+                <path d={SVG_WARN_PATH} />
+            </svg>
             <Stack gap={0.5} grow>
-                <p className="text-xs font-semibold text-foreground">{heading}</p>
-                <p className="text-xs text-muted-foreground">{body}</p>
+                <p className="text-xs leading-4 font-medium text-text-primary">{heading}</p>
+                <p className="text-xs leading-4 text-text-secondary">{body}</p>
             </Stack>
             {refusal.kind === 'repair-required' ? (
                 <Button

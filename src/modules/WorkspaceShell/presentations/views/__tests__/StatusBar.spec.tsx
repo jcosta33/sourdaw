@@ -800,6 +800,17 @@ describe('StatusBar', () => {
             expect(key).toHaveAttribute('title', words);
             expect(key).toHaveAttribute('data-testid', 'toggle-collaboration');
         });
+
+        it('renders the green live status dot and bright label when connected with a peer', () => {
+            collab.connectionStatus = 'connected';
+            collab.isEnabled = true;
+            collab.peers = [{ isConnected: true }];
+            renderWithTooltip(<StatusBar />);
+
+            const key = collaborationKey();
+            expect(key).toHaveClass('text-text-primary');
+            expect(key.querySelector('.bg-state-success')).toHaveClass('size-[5px]', 'rounded-full');
+        });
     });
 
     describe('legal notice', () => {

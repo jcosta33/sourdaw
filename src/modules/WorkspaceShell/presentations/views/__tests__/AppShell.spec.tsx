@@ -1530,6 +1530,28 @@ describe('AppShell', () => {
                     sidebarOpen: false,
                     inspectorOpen: false,
                     mixerOpen: false,
+                    collaborationPanelOpen: false,
+                    branchManagerOpen: true,
+                    chatPanelOpen: false,
+                    sidebarWidth: 200,
+                    inspectorWidth: 200,
+                    mixerHeight: 200,
+                    chatPanelWidth: 200,
+                    aiPanelWidth: 200,
+                    virtualKeyboardOpen: false,
+                })
+            );
+
+            render(<AppShell>Content</AppShell>);
+            expect(screen.queryByText('Skip to content')).not.toBeInTheDocument();
+        });
+
+        it('keeps the skip-link mounted while the non-modal collaboration panel is open', () => {
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: false,
                     collaborationPanelOpen: true,
                     branchManagerOpen: false,
                     chatPanelOpen: false,
@@ -1543,7 +1565,7 @@ describe('AppShell', () => {
             );
 
             render(<AppShell>Content</AppShell>);
-            expect(screen.queryByText('Skip to content')).not.toBeInTheDocument();
+            expect(screen.getByText('Skip to content')).toBeInTheDocument();
         });
 
         it('removes the skip-link while the command palette is open', () => {
