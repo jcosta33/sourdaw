@@ -277,7 +277,8 @@ describe('CollaborationPanel', () => {
             expect(screen.getByRole('status')).toHaveTextContent('The session has ended');
             expect(screen.getByText('Nadia’s connection is gone and did not come back.')).toBeInTheDocument();
             expect(screen.getByText('Your copy of the song is intact')).toBeInTheDocument();
-            expect(screen.getByText('Then you can go on working alone, or join again with a new invite.')).toBeInTheDocument();
+            const recoveryHint = 'Then you can go on working alone, or join again with a new invite.';
+            expect(screen.getByText(recoveryHint)).toBeInTheDocument();
             expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         });
 

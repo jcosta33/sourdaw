@@ -46,7 +46,8 @@ describe('PresenceMarker — label positioning by variant', () => {
 
 describe('PresenceMarker — track dot', () => {
     it('renders a track dot at (left - 3.5, trackDotY - 4) for cursor with trackDotY', () => {
-        const { container } = render(<PresenceMarker name="A" color="#0f0" left={10} variant="cursor" trackDotY={50} />);
+        const marker = <PresenceMarker name="A" color="#0f0" left={10} variant="cursor" trackDotY={50} />;
+        const { container } = render(marker);
         const dot = container.querySelector<HTMLElement>('.rounded-full');
         expect(dot).not.toBeNull();
         expect(dot?.style.left).toBe('6.5px');
