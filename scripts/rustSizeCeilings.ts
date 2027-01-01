@@ -8,7 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 import {
     expectedSizeCeiling,
@@ -542,7 +542,7 @@ export function rustSizeBaselineFindings(repoRoot: string, comparisonBase: strin
 }
 
 function runCli(argv: readonly string[]): number {
-    const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+    const root = process.cwd();
     const baseIndex = argv.indexOf('--base');
     let base: string | undefined;
     if (baseIndex !== -1) {
