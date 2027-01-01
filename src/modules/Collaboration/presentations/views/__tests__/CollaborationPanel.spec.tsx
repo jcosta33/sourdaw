@@ -1,8 +1,8 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { type CollaborationState } from '../../../useCases/collaborationQueries';
 import { HOST_REMOVED_MESSAGE } from '../../../useCases/collaboration/sessionPeerRoster';
+import { type CollaborationState } from '../../../useCases/collaborationQueries';
 import { CollaborationPanel } from '../CollaborationPanel';
 
 const mocks = vi.hoisted(() => ({
@@ -370,6 +370,16 @@ describe('CollaborationPanel', () => {
         });
 
         it('clears the removal confirmation automatically when the peer disappears from peers', () => {
+            const bea = {
+                id: 'p2',
+                name: 'Bea',
+                color: '#22c55e',
+                isConnected: true,
+                isHost: false,
+                lastSeen: 0,
+                latencyMs: null,
+                syncHealth: 'converging' as const,
+            };
             setState({
                 isEnabled: true,
                 isHost: true,
@@ -384,6 +394,7 @@ describe('CollaborationPanel', () => {
                         latencyMs: null,
                         syncHealth: 'converging',
                     },
+                    bea,
                 ],
             });
             const { rerender } = render(<CollaborationPanel />);
@@ -395,9 +406,10 @@ describe('CollaborationPanel', () => {
                 )
             ).toBeInTheDocument();
 
-            setState({ isEnabled: true, isHost: true, peers: [] });
+            setState({ isEnabled: true, isHost: true, peers: [bea] });
             rerender(<CollaborationPanel />);
 
+            expect(screen.getByText('Bea')).toBeInTheDocument();
             expect(
                 screen.queryByText(
                     'Remove Ada from this session? Their past edits and their local copy of the project will remain.'

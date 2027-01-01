@@ -28,6 +28,7 @@ import {
 import { DOC_ID_ASSET } from '../../../models/SyncChannelConstants';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { installFakeDurableAssetIndexedDb } from '../../__tests__/fakeDurableAssetIndexedDb';
+import { AssetReceivePath } from '../../assetTransfer/receivePath';
 import { acceptAnswer } from '../acceptAnswer';
 import { createSession } from '../createSession';
 import { generateInvite } from '../generateInvite';
@@ -603,6 +604,14 @@ describe('removePeerFromSession', () => {
             digestEntered.resolve();
             return digestGate.promise;
         });
+        let assemblePromise: Promise<void> | undefined;
+        const originalAssembleAsset = AssetReceivePath.prototype.assembleAsset;
+        const assembleSpy = vi
+            .spyOn(AssetReceivePath.prototype, 'assembleAsset')
+            .mockImplementation(function (this: AssetReceivePath, hashArg, transfer, attempt) {
+                assemblePromise = originalAssembleAsset.call(this, hashArg, transfer, attempt);
+                return assemblePromise;
+            });
 
         try {
             const chunkHandle = assetTransfer.handleMessage('peer-a', {
@@ -622,11 +631,11 @@ describe('removePeerFromSession', () => {
             await removePeerFromSession('peer-a');
 
             digestGate.resolve(realDigestBuffer);
-            await Promise.resolve();
-            await Promise.resolve();
+            await assemblePromise;
 
             expect(assetTransfer.hasAsset(hash)).toBe(false);
         } finally {
+            assembleSpy.mockRestore();
             digestSpy.mockRestore();
         }
     });
