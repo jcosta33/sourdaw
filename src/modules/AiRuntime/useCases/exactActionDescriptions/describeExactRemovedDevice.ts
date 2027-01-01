@@ -1,6 +1,7 @@
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
+import { formatContextTrackName } from '../plannedActionDescriptions/formatContextTrackName';
 
 /** The device removal in words, or `null` when no track holds the device. */
 export function describeExactRemovedDevice(
@@ -12,5 +13,6 @@ export function describeExactRemovedDevice(
     if (!owner || !device) {
         return null;
     }
-    return `Remove device "${device.name ?? device.type}" (${device.id}, ${device.type}) from "${owner.name}" (${owner.id})`;
+    const ownerName = formatContextTrackName(owner.id, context) ?? owner.name;
+    return `Remove device "${device.name ?? device.type}" from "${ownerName}"`;
 }

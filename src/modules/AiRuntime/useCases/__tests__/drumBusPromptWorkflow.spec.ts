@@ -239,10 +239,12 @@ describe('drum bus prompt workflow', () => {
         const proposal = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(proposal?.content).toContain(`Create bus "Drum Bus" (${busId})`);
-        expect(proposal?.content).toContain(`Route "Kick" (track-kick) from master to "Drum Bus" (${busId})`);
+        expect(proposal?.content).toContain('Create bus "Drum Bus"');
+        expect(proposal?.content).toContain('Route "Kick" from master to "Drum Bus"');
         expect(proposal?.content).toContain('Risk: authority-sensitive');
-        expect(proposal?.content).toContain('Protected unchanged: "Parallel Compression" (track-parallel)');
+        expect(proposal?.content).toContain('Protected unchanged: "Parallel Compression"');
+        expect(proposal?.content).not.toContain('Affected IDs:');
+        expect(proposal?.content).not.toContain(busId);
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
             status: 'executed',
@@ -251,12 +253,12 @@ describe('drum bus prompt workflow', () => {
         const receipt = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(receipt?.content).toContain(`Route "Kick" (track-kick) from master to "Drum Bus" (${busId})`);
-        expect(receipt?.content).toContain(`Route "Snare" (track-snare) from master to "Drum Bus" (${busId})`);
-        expect(receipt?.content).toContain(`Route "Hats" (track-hats) from master to "Drum Bus" (${busId})`);
-        expect(receipt?.content).toContain(`Affected IDs: ${busId}, track-kick`);
+        expect(receipt?.content).toContain('Route "Kick" from master to "Drum Bus"');
+        expect(receipt?.content).toContain('Route "Snare" from master to "Drum Bus"');
+        expect(receipt?.content).toContain('Route "Hats" from master to "Drum Bus"');
+        expect(receipt?.content).not.toContain('Affected IDs:');
         expect(receipt?.content).toContain('Outcome: committed');
-        expect(receipt?.content).toContain('Protected unchanged: "Parallel Compression" (track-parallel)');
+        expect(receipt?.content).toContain('Protected unchanged: "Parallel Compression"');
 
         expect(getTrack('track-kick').outputId).toBe(busId);
         expect(getTrack('track-snare').outputId).toBe(busId);
@@ -346,10 +348,14 @@ describe('drum bus prompt workflow', () => {
         const receipt = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(receipt?.content).toContain(`Route "Kick" (track-kick) from master to "Drum Bus" (${busId})`);
-        expect(receipt?.content).toContain(`Affected IDs: ${busId}, track-kick`);
+        expect(receipt?.content).toContain('Route "Kick" from master to "Drum Bus"');
+        expect(receipt?.content).not.toContain('Affected IDs:');
         expect(receipt?.content).toContain('Outcome: committed');
-        expect(receipt?.content).toContain('Protected unchanged: "Parallel Compression" (track-parallel)');
+        expect(receipt?.content).toContain('Protected unchanged: "Parallel Compression"');
+        expect(getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions[1]?.affectedIds).toEqual([
+            busId,
+            'track-kick',
+        ]);
         expect(['track-kick', 'track-snare', 'track-hats'].map((id) => getTrack(id).outputId)).toEqual([
             busId,
             busId,
@@ -402,9 +408,9 @@ describe('drum bus prompt workflow', () => {
         const proposal = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(proposal?.content).toContain('Route "Kick" (track-kick) from master to "Drum Bus" (bus-drums)');
-        expect(proposal?.content).toContain('Route "Drum Room" (track-room) from master to "Drum Bus" (bus-drums)');
-        expect(proposal?.content).toContain('Protected unchanged: "Parallel Compression Return" (track-parallel)');
+        expect(proposal?.content).toContain('Route "Kick" from master to "Drum Bus"');
+        expect(proposal?.content).toContain('Route "Drum Room" from master to "Drum Bus"');
+        expect(proposal?.content).toContain('Protected unchanged: "Parallel Compression Return"');
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
             status: 'executed',
@@ -435,14 +441,17 @@ describe('drum bus prompt workflow', () => {
         const receipt = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(receipt?.content).toContain('Route "Snare" (track-snare) from master to "Drum Bus" (bus-drums)');
-        expect(receipt?.content).toContain('Route "Hats" (track-hats) from master to "Drum Bus" (bus-drums)');
-        expect(receipt?.content).toContain('Affected IDs: bus-drums, track-kick');
-        expect(receipt?.content).toContain('Affected IDs: bus-drums, track-snare');
-        expect(receipt?.content).toContain('Affected IDs: bus-drums, track-hats');
-        expect(receipt?.content).toContain('Affected IDs: bus-drums, track-room');
+        expect(receipt?.content).toContain('Route "Snare" from master to "Drum Bus"');
+        expect(receipt?.content).toContain('Route "Hats" from master to "Drum Bus"');
+        expect(receipt?.content).not.toContain('Affected IDs:');
         expect(receipt?.content).toContain('Outcome: committed');
-        expect(receipt?.content).toContain('Protected unchanged: "Parallel Compression Return" (track-parallel)');
+        expect(receipt?.content).toContain('Protected unchanged: "Parallel Compression Return"');
+        expect(getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions.map((e) => e.affectedIds)).toEqual([
+            ['bus-drums', 'track-kick'],
+            ['bus-drums', 'track-snare'],
+            ['bus-drums', 'track-hats'],
+            ['bus-drums', 'track-room'],
+        ]);
         expect(getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions).toHaveLength(4);
         expect(undoStore.value?.past).toHaveLength(4);
 

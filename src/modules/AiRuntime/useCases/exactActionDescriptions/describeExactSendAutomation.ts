@@ -1,23 +1,30 @@
 import { type AppAction } from '#/utils/handlerContract';
 
+import { type ProjectContext } from '../../models/ProjectContext';
+import { formatContextTrackName } from '../plannedActionDescriptions/formatContextTrackName';
+
 import { formatDecibelsFromGain } from './formatDecibelsFromGain';
 
 /** The tail send automation in words, or `null` until its ranges and tracks are materialized. */
-export function describeExactSendAutomation(action: Extract<AppAction, { type: 'automateSendRanges' }>): string | null {
+export function describeExactSendAutomation(
+    action: Extract<AppAction, { type: 'automateSendRanges' }>,
+    context: ProjectContext
+): string | null {
     if (!action.payload.ranges || !action.payload.expectedTracks) {
         return null;
     }
     const targets = action.payload.expectedTracks
-        .map(
-            (track) =>
-                `"${track.trackName}" (${track.trackId}) ${formatDecibelsFromGain(track.sendLevel)}→${String(action.payload.targetLevelDb)} dB`
-        )
+        .map((track) => {
+            const trackName = formatContextTrackName(track.trackId, context) ?? track.trackName;
+            return `"${trackName}" ${formatDecibelsFromGain(track.sendLevel)}→${String(action.payload.targetLevelDb)} dB`;
+        })
         .join(', ');
     const ranges = action.payload.ranges
         .map(
             (range) =>
-                `"${range.sectionName}" (${range.sectionId}) ramp beats ${String(range.automationStartBeat)}–${String(range.endBeat)}`
+                `"${range.sectionName}" ramp beats ${String(range.automationStartBeat)}–${String(range.endBeat)}`
         )
         .join(', ');
-    return `Automate sends to "${action.payload.busName ?? action.payload.busId}" (${action.payload.busId}) over the final ${String(action.payload.tailBars)} bars: ${targets}; ${ranges}; restore base levels at each section end`;
+    const busName = action.payload.busName ?? formatContextTrackName(action.payload.busId, context) ?? 'bus';
+    return `Automate sends to "${busName}" over the final ${String(action.payload.tailBars)} bars: ${targets}; ${ranges}; restore base levels at each section end`;
 }

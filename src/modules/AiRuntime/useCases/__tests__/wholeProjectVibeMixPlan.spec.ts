@@ -651,9 +651,17 @@ describe('retired whole-project vibe-mix workflow (AC-002 of #4372)', () => {
                 (message) => message.pendingActionConfirmationId === confirmation.id
             );
             expect(receipt?.content).toContain('Outcome: committed');
-            for (const busId of IMPACT_BUS_IDS) {
-                expect(receipt?.content).toContain(`- Affected IDs: ${busId}\n  - Outcome: committed`);
-            }
+            expect(receipt?.content).not.toContain('Affected IDs:');
+            expect(confirmation.executedActions).toEqual(
+                expect.arrayContaining(
+                    IMPACT_BUS_IDS.map((busId) =>
+                        expect.objectContaining({
+                            affectedIds: expect.arrayContaining([busId]),
+                            outcome: 'committed',
+                        })
+                    )
+                )
+            );
             expectOneLiftGroup(undoStore.value?.past);
 
             await undo();

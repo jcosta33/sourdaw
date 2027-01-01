@@ -3,6 +3,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
+import { formatContextTrackName } from './formatContextTrackName';
+
 type ParameterRangePayload = Extract<AppAction, { type: 'automateParameterRange' }>['payload'];
 
 function describeRangeTarget(payload: ParameterRangePayload): string {
@@ -42,12 +44,34 @@ function describeRamps(payload: ParameterRangePayload): string {
     return `ramping in over ${String(rampIn)} and out over ${String(rampOut)} beats`;
 }
 
+function formatParameterName(
+    parameterId: string,
+    context: ProjectContext,
+    actions: readonly AppAction[] | undefined
+): string {
+    if (!parameterId.startsWith('send:')) {
+        return parameterId;
+    }
+    const busId = parameterId.slice('send:'.length);
+    const existingBus = formatContextTrackName(busId, context);
+    if (existingBus !== null) {
+        return `send to "${existingBus}"`;
+    }
+    const createdBus = actions?.find((action) => action.type === 'createBus' && action.payload.busId === busId);
+    if (createdBus?.type === 'createBus') {
+        return `send to "${createdBus.payload.name}"`;
+    }
+    return 'send to bus';
+}
+
 export function describeParameterRange(
     action: Extract<AppAction, { type: 'automateParameterRange' }>,
-    context: ProjectContext
+    context: ProjectContext,
+    actions?: readonly AppAction[]
 ): string {
     const { payload } = action;
-    const track = context.tracks.find((candidate) => candidate.id === payload.trackId);
-    const target = track ? `track "${track.name}" (${track.id})` : payload.trackId;
-    return `Automate ${target} ${payload.parameterId} ${describeRangeTarget(payload)} across ${describeRangeSpan(payload)}, ${describeRamps(payload)}; the curve outside the range is unchanged`;
+    const trackName = formatContextTrackName(payload.trackId, context);
+    const target = trackName ? `track "${trackName}"` : 'track';
+    const parameter = formatParameterName(payload.parameterId, context, actions);
+    return `Automate ${target} ${parameter} ${describeRangeTarget(payload)} across ${describeRangeSpan(payload)}, ${describeRamps(payload)}; the curve outside the range is unchanged`;
 }

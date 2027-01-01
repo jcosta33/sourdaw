@@ -2,6 +2,7 @@ import { getPluginById } from '#/modules/Arrangement/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
+import { formatContextTrackName } from '../plannedActionDescriptions/formatContextTrackName';
 
 import { formatParameterValue } from './formatParameterValue';
 import { resolveActionTrackName } from './resolveActionTrackName';
@@ -30,8 +31,9 @@ function describeProjectDeviceParameter(action: DeviceParameterAction, context: 
     if (!owner || !device || !parameter || previousValue === undefined) {
         return null;
     }
+    const ownerName = formatContextTrackName(owner.id, context) ?? owner.name;
     const deviceName = device.name ?? device.type;
-    return `Set "${owner.name}" (${owner.id}) device "${deviceName}" (${device.id}, ${device.type}) parameter "${parameter.name}" (${parameter.id}) from ${formatParameterValue(previousValue, parameter.unit)} to ${formatParameterValue(action.payload.value, parameter.unit)}`;
+    return `Set "${ownerName}" device "${deviceName}" parameter "${parameter.name}" from ${formatParameterValue(previousValue, parameter.unit)} to ${formatParameterValue(action.payload.value, parameter.unit)}`;
 }
 
 function describeCreatedDeviceParameter(
@@ -51,7 +53,7 @@ function describeCreatedDeviceParameter(
     if (!parameter) {
         return null;
     }
-    return `Set "${trackName}" (${createdDevice.payload.trackId}) device "${descriptor?.name ?? createdDevice.payload.deviceType}" (${action.payload.deviceId}, ${createdDevice.payload.deviceType}) parameter "${parameter.name}" (${parameter.id}) from ${formatDescriptorParameterValue(action.payload.expectedValue, parameter.unit, parameter.choices)} to ${formatDescriptorParameterValue(action.payload.value, parameter.unit, parameter.choices)}`;
+    return `Set "${trackName}" device "${descriptor?.name ?? createdDevice.payload.deviceType}" parameter "${parameter.name}" from ${formatDescriptorParameterValue(action.payload.expectedValue, parameter.unit, parameter.choices)} to ${formatDescriptorParameterValue(action.payload.value, parameter.unit, parameter.choices)}`;
 }
 
 /** The parameter write in words, read from the project or from the device the batch adds, else `null`. */

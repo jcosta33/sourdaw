@@ -142,7 +142,7 @@ describe('describePlannedAction', () => {
                 context,
             })
         ).toBe(
-            'Set clip "Verse Lead" (clip-verse) on track "Drums" (track-drums) loop length from the implicit clip duration of 8 beats to 2 beats; clip looping remains disabled, so this stored length is dormant until looping is enabled; clip range remains beats 0–8'
+            'Set clip "Verse Lead" on track "Drums" loop length from the implicit clip duration of 8 beats to 2 beats; clip looping remains disabled, so this stored length is dormant until looping is enabled; clip range remains beats 0–8'
         );
     });
 
@@ -214,7 +214,7 @@ describe('describePlannedAction', () => {
                 context: articulationContext,
             })
         ).toBe(
-            'Track "Strings" (track-strings): "Strings Chorus One" (clip-chorus-one) → "Strings Chorus Two" (clip-chorus-two); target note target-note from source-note articulation legato → staccato; preserve target pitches, velocities, timing, and expression'
+            'Track "Strings": "Strings Chorus One" → "Strings Chorus Two"; target note (pitch 64 at beat 0) from source note (pitch 60 at beat 0) articulation legato → staccato; preserve target pitches, velocities, timing, and expression'
         );
     });
 
@@ -346,7 +346,7 @@ describe('describePlannedAction', () => {
                 action: { type: 'removeMarker', payload: { markerId: 'marker-chorus' } },
                 context,
             })
-        ).toBe('Remove marker "Chorus" at beat 16 (marker-chorus)');
+        ).toBe('Remove marker "Chorus" at beat 16');
         expect(
             describePlannedAction({
                 action: { type: 'removeMarker', payload: { markerId: 'missing' } },
@@ -369,10 +369,10 @@ describe('describePlannedAction', () => {
                 },
                 context,
             })
-        ).toBe('Set marker "Chorus" at beat 16 (marker-chorus) color to amber');
+        ).toBe('Set marker "Chorus" at beat 16 color to amber');
     });
 
-    it('names section range, local identity, and rename target for confirmation', () => {
+    it('names section range and rename target for confirmation', () => {
         mocks.markerStoreValue.value = {
             markers: [],
             sections: [{ id: 'section-verse', startBeat: 8, endBeat: 16, name: 'Verse' }],
@@ -389,16 +389,16 @@ describe('describePlannedAction', () => {
                 action: { type: 'removeSection', payload: { sectionId: 'section-verse' } },
                 context,
             })
-        ).toBe('Remove section "Verse" from beat 8 to beat 16 (section-verse)');
+        ).toBe('Remove section "Verse" from beat 8 to beat 16');
         expect(
             describePlannedAction({
                 action: { type: 'renameSection', payload: { sectionId: 'section-verse', name: 'Pre-Chorus' } },
                 context,
             })
-        ).toBe('Rename section "Verse" to "Pre-Chorus" from beat 8 to beat 16 (section-verse)');
+        ).toBe('Rename section "Verse" to "Pre-Chorus" from beat 8 to beat 16');
     });
 
-    it('names the exact MIDI clip, stable ID, and transform value for confirmation', () => {
+    it('names the exact MIDI clip and transform value for confirmation', () => {
         const midiContext: ProjectContext = {
             ...context,
             tracks: context.tracks.map((track) => ({
@@ -416,43 +416,43 @@ describe('describePlannedAction', () => {
                 action: { type: 'quantizeNotes', payload: { clipId: 'clip-verse', gridSize: 0.25 } },
                 context: midiContext,
             })
-        ).toBe('Quantize notes in "Verse Lead" (clip-verse) to a 0.25-beat grid');
+        ).toBe('Quantize notes in "Verse Lead" to a 0.25-beat grid');
         expect(
             describePlannedAction({
                 action: { type: 'transposeNotes', payload: { clipId: 'clip-verse', semitones: 7 } },
                 context: midiContext,
             })
-        ).toBe('Transpose notes in "Verse Lead" (clip-verse) by +7 semitones');
+        ).toBe('Transpose notes in "Verse Lead" by +7 semitones');
         expect(
             describePlannedAction({
                 action: { type: 'invertNotes', payload: { clipId: 'clip-verse' } },
                 context: midiContext,
             })
-        ).toBe('Invert notes in "Verse Lead" (clip-verse)');
+        ).toBe('Invert notes in "Verse Lead"');
         expect(
             describePlannedAction({
                 action: { type: 'retrogradeNotes', payload: { clipId: 'clip-verse' } },
                 context: midiContext,
             })
-        ).toBe('Retrograde notes in "Verse Lead" (clip-verse)');
+        ).toBe('Retrograde notes in "Verse Lead"');
         expect(
             describePlannedAction({
                 action: { type: 'quantizeNoteLengths', payload: { clipId: 'clip-verse', gridSize: 0.5 } },
                 context: midiContext,
             })
-        ).toBe('Quantize note lengths in "Verse Lead" (clip-verse) to a 0.5-beat grid');
+        ).toBe('Quantize note lengths in "Verse Lead" to a 0.5-beat grid');
         expect(
             describePlannedAction({
                 action: { type: 'scaleAllVelocities', payload: { clipId: 'clip-verse', factor: 0.75 } },
                 context: midiContext,
             })
-        ).toBe('Scale note velocities in "Verse Lead" (clip-verse) by ×0.75');
+        ).toBe('Scale note velocities in "Verse Lead" by ×0.75');
         expect(
             describePlannedAction({
                 action: { type: 'setAllVelocities', payload: { clipId: 'clip-verse', velocity: 96 } },
                 context: midiContext,
             })
-        ).toBe('Set note velocities in "Verse Lead" (clip-verse) to 96');
+        ).toBe('Set note velocities in "Verse Lead" to 96');
     });
 
     it('names the common MIDI track when other clips have identical names and ranges', () => {
@@ -486,11 +486,11 @@ describe('describePlannedAction', () => {
                 context: midiContext,
             })
         ).toBe(
-            'Glue MIDI clips "Verse Lead" (clip-verse, beats 0–8) and "Verse Lead" (clip-chorus, beats 0–8) on MIDI track "Drums" (track-drums)'
+            'Glue MIDI clips "Verse Lead" (beats 0–8) and "Verse Lead" (beats 0–8) on MIDI track "Drums"'
         );
     });
 
-    it('names both sidechain endpoints with IDs and direction for confirmation', () => {
+    it('names both sidechain endpoints and direction for confirmation', () => {
         const bassTrack = {
             ...context.tracks[0]!,
             id: 'track-bass',
@@ -508,7 +508,7 @@ describe('describePlannedAction', () => {
                 },
                 context: sidechainContext,
             })
-        ).toBe('Add sidechain route: "Drums" (track-drums) → "Bass" (track-bass)');
+        ).toBe('Add sidechain route: "Drums" → "Bass"');
         expect(
             describePlannedAction({
                 action: {
@@ -517,7 +517,7 @@ describe('describePlannedAction', () => {
                 },
                 context: sidechainContext,
             })
-        ).toBe('Remove sidechain route: "Drums" (track-drums) → "Bass" (track-bass)');
+        ).toBe('Remove sidechain route: "Drums" → "Bass"');
     });
 
     it('previews the exact punch pair, opposite endpoint movement, and unchanged enabled state', () => {

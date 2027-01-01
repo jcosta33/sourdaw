@@ -183,8 +183,9 @@ describe('a re-previewed vibe batch card (#6551, #6629)', () => {
         const all = cardContent(card)
             .split('\n')
             .filter((line) => line.trim() !== '');
+        const afterActions = all.reduce((last, line, index) => (line.startsWith('- **') ? index + 1 : last), 0);
         return all.slice(
-            all.findIndex((line) => line.startsWith('Affected IDs: ')) + 1,
+            afterActions,
             all.findIndex((line) => line.startsWith('Approval risk: '))
         );
     }

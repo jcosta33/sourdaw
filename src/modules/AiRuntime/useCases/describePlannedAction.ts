@@ -24,6 +24,7 @@ import { describeShortOverlapRemoval } from './plannedActionDescriptions/describ
 import { describeSidechainRoute } from './plannedActionDescriptions/describeSidechainRoute';
 import { describeTrackGain } from './plannedActionDescriptions/describeTrackGain';
 import { describeYeastProcessorAction } from './plannedActionDescriptions/describeYeastProcessorAction';
+import { formatContextTrackName } from './plannedActionDescriptions/formatContextTrackName';
 
 type DescribePlannedActionInput = {
     action: AppAction;
@@ -62,25 +63,25 @@ function formatSigned(value: number): string {
 }
 
 function describeTrackPan(action: ActionOf<'setTrackPan'>, context: ProjectContext): string {
-    const track = context.tracks.find((candidate) => candidate.id === action.payload.trackId);
-    if (!track) {
+    const trackName = formatContextTrackName(action.payload.trackId, context);
+    if (trackName === null) {
         return describeAction(action);
     }
-    return `Set track "${track.name}" (${track.id}) pan to ${formatSigned(action.payload.pan)}`;
+    return `Set track "${trackName}" pan to ${formatSigned(action.payload.pan)}`;
 }
 
 function describeMutedTrack(action: ActionOf<'muteTrack'>, context: ProjectContext): string {
-    const track = context.tracks.find((candidate) => candidate.id === action.payload.trackId);
-    if (!track) {
+    const trackName = formatContextTrackName(action.payload.trackId, context);
+    if (trackName === null) {
         return describeAction(action);
     }
     const verb = action.payload.muted ? 'Mute' : 'Unmute';
-    return `${verb} track "${track.name}" (${track.id}) (muted=${String(action.payload.muted)})`;
+    return `${verb} track "${trackName}" (muted=${String(action.payload.muted)})`;
 }
 
 function describeRemovedTrack(action: ActionOf<'removeTrack'>, context: ProjectContext): string {
-    const track = context.tracks.find((candidate) => candidate.id === action.payload.trackId);
-    return track ? `Remove track "${track.name}"` : describeAction(action);
+    const trackName = formatContextTrackName(action.payload.trackId, context);
+    return trackName !== null ? `Remove track "${trackName}"` : describeAction(action);
 }
 
 function describeRemovedClip(action: ActionOf<'removeClip'>, context: ProjectContext): string {
@@ -92,7 +93,7 @@ function describeRemovedMarker(action: ActionOf<'removeMarker'>): string {
     if (!marker) {
         return describeAction(action);
     }
-    return `Remove marker "${marker.name}" at beat ${String(marker.beat)} (${marker.id})`;
+    return `Remove marker "${marker.name}" at beat ${String(marker.beat)}`;
 }
 
 function describeMarkerColor(action: ActionOf<'setMarkerColor'>): string {
@@ -101,7 +102,7 @@ function describeMarkerColor(action: ActionOf<'setMarkerColor'>): string {
         return describeAction(action);
     }
     const color = resolveMarkerColorName(action.payload.color) ?? action.payload.color;
-    return `Set marker "${marker.name}" at beat ${String(marker.beat)} (${marker.id}) color to ${color}`;
+    return `Set marker "${marker.name}" at beat ${String(marker.beat)} color to ${color}`;
 }
 
 function describeRemovedSection(action: ActionOf<'removeSection'>): string {
@@ -109,7 +110,7 @@ function describeRemovedSection(action: ActionOf<'removeSection'>): string {
     if (!section) {
         return describeAction(action);
     }
-    return `Remove section "${section.name}" from beat ${String(section.startBeat)} to beat ${String(section.endBeat)} (${section.id})`;
+    return `Remove section "${section.name}" from beat ${String(section.startBeat)} to beat ${String(section.endBeat)}`;
 }
 
 function describeRenamedSection(action: ActionOf<'renameSection'>): string {
@@ -117,7 +118,7 @@ function describeRenamedSection(action: ActionOf<'renameSection'>): string {
     if (!section) {
         return describeAction(action);
     }
-    return `Rename section "${section.name}" to "${action.payload.name}" from beat ${String(section.startBeat)} to beat ${String(section.endBeat)} (${section.id})`;
+    return `Rename section "${section.name}" to "${action.payload.name}" from beat ${String(section.startBeat)} to beat ${String(section.endBeat)}`;
 }
 
 type PlannedActionDescriber<Type extends AppActionType> = (action: ActionOf<Type>, context: ProjectContext) => string;
@@ -271,10 +272,10 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
             action,
             action.payload.clipId,
             context,
-            (clip) => `Quantize notes in "${clip.name}" (${clip.id}) to a ${String(action.payload.gridSize)}-beat grid`
+            (clip) => `Quantize notes in "${clip.name}" to a ${String(action.payload.gridSize)}-beat grid`
         ),
     editMidiNotes: describeMidiNoteEdit,
-    removeShortMidiOverlaps: (action) => describeShortOverlapRemoval(action) ?? describeAction(action),
+    removeShortMidiOverlaps: (action, context) => describeShortOverlapRemoval(action, context) ?? describeAction(action),
     createDrumPreviewBranches: describeDrumPreviewBranches,
     deleteDrumPreviewBranches: describeFromRegistry,
     pruneUnreachableYeastRacks: describeFromRegistry,
@@ -285,41 +286,34 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
             action,
             action.payload.clipId,
             context,
-            (clip) =>
-                `Quantize note lengths in "${clip.name}" (${clip.id}) to a ${String(action.payload.gridSize)}-beat grid`
+            (clip) => `Quantize note lengths in "${clip.name}" to a ${String(action.payload.gridSize)}-beat grid`
         ),
     transposeNotes: (action, context) =>
         describeOnClip(
             action,
             action.payload.clipId,
             context,
-            (clip) =>
-                `Transpose notes in "${clip.name}" (${clip.id}) by ${formatSigned(action.payload.semitones)} semitones`
+            (clip) => `Transpose notes in "${clip.name}" by ${formatSigned(action.payload.semitones)} semitones`
         ),
     humanizeNotes: describeFromRegistry,
     invertNotes: (action, context) =>
-        describeOnClip(action, action.payload.clipId, context, (clip) => `Invert notes in "${clip.name}" (${clip.id})`),
+        describeOnClip(action, action.payload.clipId, context, (clip) => `Invert notes in "${clip.name}"`),
     retrogradeNotes: (action, context) =>
-        describeOnClip(
-            action,
-            action.payload.clipId,
-            context,
-            (clip) => `Retrograde notes in "${clip.name}" (${clip.id})`
-        ),
+        describeOnClip(action, action.payload.clipId, context, (clip) => `Retrograde notes in "${clip.name}"`),
     scaleVelocities: describeFromRegistry,
     scaleAllVelocities: (action, context) =>
         describeOnClip(
             action,
             action.payload.clipId,
             context,
-            (clip) => `Scale note velocities in "${clip.name}" (${clip.id}) by ×${String(action.payload.factor)}`
+            (clip) => `Scale note velocities in "${clip.name}" by ×${String(action.payload.factor)}`
         ),
     setAllVelocities: (action, context) =>
         describeOnClip(
             action,
             action.payload.clipId,
             context,
-            (clip) => `Set note velocities in "${clip.name}" (${clip.id}) to ${String(action.payload.velocity)}`
+            (clip) => `Set note velocities in "${clip.name}" to ${String(action.payload.velocity)}`
         ),
     setTrackGain: (action, context) => describeTrackGain(action, context) ?? describeAction(action),
     setTrackPan: describeTrackPan,
@@ -451,7 +445,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     detectTempo: describeFromRegistry,
     detectKey: describeFromRegistry,
     consolidateAllTracks: describeFromRegistry,
-    arpeggiate: (action) => describeArpeggio(action) ?? describeAction(action),
+    arpeggiate: (action, context) => describeArpeggio(action, context) ?? describeAction(action),
     addSidechainRoute: (action, context) => describeSidechainRoute(action, context, 'Add') ?? describeAction(action),
     removeSidechainRoute: (action, context) =>
         describeSidechainRoute(action, context, 'Remove') ?? describeAction(action),
