@@ -98,8 +98,9 @@ function BandGain({ deviceId, bandIndex, committedValue, reason }: BandGainProps
             </DeviceControlReason>
             <span
                 aria-hidden="true"
+                style={{ minWidth: '9ch' }}
                 className={cn(
-                    'text-[11px] leading-[14px] whitespace-nowrap tabular-nums',
+                    'font-mono text-[11px] leading-[14px] whitespace-nowrap tabular-nums',
                     reason === null ? 'text-text-primary' : 'text-text-tertiary'
                 )}
             >

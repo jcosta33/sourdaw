@@ -889,12 +889,14 @@ describe('Bacteria panel parameter writes', () => {
 
         expect(knob).toHaveAttribute('aria-valuetext', '0.0 dB');
         expect(valueLine.textContent).toBe('0.0 dB');
+        expect(valueLine.style.minWidth).toBe('9ch');
 
         fireEvent.keyDown(knob, { key: 'ArrowUp', shiftKey: true });
         fireEvent.keyUp(knob, { key: 'ArrowUp', shiftKey: true });
 
         expect(knob).toHaveAttribute('aria-valuetext', '+0.05 dB');
         expect(valueLine.textContent).toBe('+0.05 dB');
+        expect(valueLine.style.minWidth).toBe('9ch');
         await waitFor(() => expect(rawParameterValues()).toHaveProperty('band0_gain', 0.05));
     });
 });
