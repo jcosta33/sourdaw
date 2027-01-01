@@ -71,45 +71,59 @@ function isValidMarker(value: unknown): value is { beatOffset: number; name: str
     );
 }
 
+function isValidNullableString(value: unknown): value is string | null {
+    return value === null || typeof value === 'string';
+}
+
+function isValidNullableBpm(value: unknown): value is number | null {
+    return value === null || (typeof value === 'number' && Number.isFinite(value) && value > 0);
+}
+
+function isValidNullableTimeSignature(value: unknown): value is SetlistItem['timeSignature'] {
+    return (
+        value === null ||
+        (isRecord(value) && isPositiveInteger(value.numerator) && isPositiveInteger(value.denominator))
+    );
+}
+
+function isValidNullableProgramChange(value: unknown): value is SetlistItem['programChange'] {
+    return (
+        value === null ||
+        (isRecord(value) && isNonNegativeInteger(value.channel) && isNonNegativeInteger(value.program))
+    );
+}
+
+function isValidSetlistItemMeta(value: UnknownRecord): boolean {
+    return (
+        typeof value.id === 'string' &&
+        typeof value.name === 'string' &&
+        isValidNullableString(value.projectPath) &&
+        typeof value.notes === 'string' &&
+        typeof value.color === 'string'
+    );
+}
+
+function isValidSetlistItemTiming(value: UnknownRecord): boolean {
+    return (
+        typeof value.autoStop === 'boolean' &&
+        isFiniteNonNegativeNumber(value.estimatedDuration) &&
+        isFiniteNonNegativeNumber(value.gapSeconds) &&
+        isValidNullableBpm(value.bpm) &&
+        isValidNullableTimeSignature(value.timeSignature)
+    );
+}
+
 function isValidSetlistItem(value: unknown): value is SetlistItem {
     if (!isRecord(value)) {
         return false;
     }
-    if (typeof value.id !== 'string' || typeof value.name !== 'string') {
-        return false;
-    }
-    if (value.projectPath !== null && typeof value.projectPath !== 'string') {
-        return false;
-    }
-    if (value.bpm !== null && (typeof value.bpm !== 'number' || !Number.isFinite(value.bpm) || value.bpm <= 0)) {
-        return false;
-    }
-    if (
-        value.timeSignature !== null &&
-        (!isRecord(value.timeSignature) ||
-            !isPositiveInteger(value.timeSignature.numerator) ||
-            !isPositiveInteger(value.timeSignature.denominator))
-    ) {
-        return false;
-    }
-    if (!isFiniteNonNegativeNumber(value.estimatedDuration) || typeof value.notes !== 'string') {
-        return false;
-    }
-    if (
-        value.programChange !== null &&
-        (!isRecord(value.programChange) ||
-            !isNonNegativeInteger(value.programChange.channel) ||
-            !isNonNegativeInteger(value.programChange.program))
-    ) {
-        return false;
-    }
-    if (typeof value.color !== 'string' || typeof value.autoStop !== 'boolean') {
-        return false;
-    }
-    if (!isFiniteNonNegativeNumber(value.gapSeconds)) {
-        return false;
-    }
-    return isUnknownArray(value.markers) && value.markers.every(isValidMarker);
+    return (
+        isValidSetlistItemMeta(value) &&
+        isValidSetlistItemTiming(value) &&
+        isValidNullableProgramChange(value.programChange) &&
+        isUnknownArray(value.markers) &&
+        value.markers.every(isValidMarker)
+    );
 }
 
 function cloneSetlistItem(item: SetlistItem): SetlistItem {
@@ -142,6 +156,31 @@ function describeItemForLog(value: unknown): string {
     return `id=${id} name=${name}`;
 }
 
+function filterValidSetlistItems(rawItems: unknown): SetlistItem[] {
+    if (!isUnknownArray(rawItems)) {
+        return [];
+    }
+
+    const items: SetlistItem[] = [];
+    const rejected: unknown[] = [];
+
+    for (const candidate of rawItems) {
+        if (isValidSetlistItem(candidate)) {
+            items.push(cloneSetlistItem(candidate));
+        } else {
+            rejected.push(candidate);
+        }
+    }
+
+    if (rejected.length > 0) {
+        logger.warn(
+            `Discarding ${String(rejected.length)} invalid setlist item(s): ${rejected.map(describeItemForLog).join('; ')}`
+        );
+    }
+
+    return items;
+}
+
 /**
  * Validate and normalize setlist data arriving from the project document or a
  * snapshot file. `currentIndex` is runtime playback cursor state and is always
@@ -159,24 +198,7 @@ export function sanitizeSetlistState(value: unknown): SetlistState {
     const name = typeof value.name === 'string' ? value.name : defaultSetlistState.name;
     const autoAdvance = typeof value.autoAdvance === 'boolean' ? value.autoAdvance : defaultSetlistState.autoAdvance;
     const countInBars = isNonNegativeInteger(value.countInBars) ? value.countInBars : defaultSetlistState.countInBars;
-
-    const rawItems = isUnknownArray(value.items) ? value.items : [];
-    const items: SetlistItem[] = [];
-    const rejected: unknown[] = [];
-
-    for (const candidate of rawItems) {
-        if (isValidSetlistItem(candidate)) {
-            items.push(cloneSetlistItem(candidate));
-        } else {
-            rejected.push(candidate);
-        }
-    }
-
-    if (rejected.length > 0) {
-        logger.warn(
-            `Discarding ${String(rejected.length)} invalid setlist item(s): ${rejected.map(describeItemForLog).join('; ')}`
-        );
-    }
+    const items = filterValidSetlistItems(value.items);
 
     return {
         name,

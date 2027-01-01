@@ -23,7 +23,7 @@ export const addSetlistItem = inject({ executeUserAppAction })(
                 estimatedDuration,
                 notes: '',
                 programChange: null,
-                color: SETLIST_ITEM_COLORS[state.items.length % SETLIST_ITEM_COLORS.length]!,
+                color: SETLIST_ITEM_COLORS[state.items.length % SETLIST_ITEM_COLORS.length] ?? 'oklch(0.42 0.08 200)',
                 autoStop: true,
                 gapSeconds: 2,
                 markers: [],

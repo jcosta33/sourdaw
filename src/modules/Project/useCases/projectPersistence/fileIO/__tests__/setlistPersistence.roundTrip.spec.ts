@@ -128,7 +128,7 @@ describe('Setlist persistence across a named-project reopen', () => {
         if (!built) {
             throw new Error('expected buildProjectData to produce a snapshot');
         }
-        const legacySnapshot = JSON.parse(JSON.stringify(built.data)) as Record<string, unknown>;
+        const legacySnapshot: Record<string, unknown> = structuredClone(built.data);
         delete legacySnapshot.setlist;
 
         setlistStore.set(SAVED_SETLIST);
