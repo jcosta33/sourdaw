@@ -1,6 +1,8 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
+import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { type SampleRecord } from '../../models/LibraryTypes';
 import { defaultLibraryState, libraryStore } from '../../stores/libraryStore';
@@ -35,19 +37,7 @@ function project(sample: SampleRecord, width: number, height: number): Plotted |
 export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapRendererProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const libState = useStore(libraryStore, defaultLibraryState);
-
-    // The accent-amber token is static for the app's lifetime; read it once on
-    // mount rather than on every redraw. getComputedStyle forces a style flush,
-    // so keeping it out of the per-samples draw effect avoids paying that cost
-    // each time the sample set changes.
-    const accentAmberRef = useRef<string>('#c4aa5f');
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (canvas) {
-            accentAmberRef.current =
-                getComputedStyle(canvas).getPropertyValue('--color-accent-amber').trim() || '#c4aa5f';
-        }
-    }, []);
+    const themeRevision = useThemeRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -60,7 +50,7 @@ export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapR
         }
 
         ctx.clearRect(0, 0, width, height);
-        const accentAmber = accentAmberRef.current;
+        const accentAmber = resolveToken('--color-accent-amber', '#c4aa5f');
 
         for (const sample of libState.samples) {
             const p = project(sample, width, height);
@@ -78,7 +68,7 @@ export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapR
                 ctx.stroke();
             }
         }
-    }, [libState.samples, width, height]);
+    }, [libState.samples, width, height, themeRevision]);
 
     const handleClick = (e: React.MouseEvent): void => {
         const canvas = canvasRef.current;

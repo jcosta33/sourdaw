@@ -1,5 +1,7 @@
-import { render } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { type SampleRecord } from '../../../models/LibraryTypes';
 import { type LibraryState } from '../../../stores/libraryStore';
@@ -65,7 +67,13 @@ function setLibraryState(samples: SampleRecord[]): void {
 }
 
 describe('SpatialMapRenderer', () => {
+    let styleEl: HTMLStyleElement | null = null;
+
     afterEach(() => {
+        styleEl?.remove();
+        styleEl = null;
+        document.documentElement.classList.remove('dark');
+        resetResolvedTokenCache();
         vi.restoreAllMocks();
     });
 
@@ -202,8 +210,15 @@ describe('SpatialMapRenderer', () => {
         expect(onSampleClick).not.toHaveBeenCalled();
     });
 
-    it('paints favorite samples using the declared accent-amber token', () => {
-        document.documentElement.style.setProperty('--color-accent-amber', '#aa5500');
+    it('paints favorite samples using the declared accent-amber token and repaints on theme change', async () => {
+        styleEl = document.createElement('style');
+        styleEl.textContent = [
+            ':root { --color-accent-amber: #aa5500; }',
+            ':root.dark { --color-accent-amber: #00aa55; }',
+        ].join(' ');
+        document.head.append(styleEl);
+        resetResolvedTokenCache();
+
         const ctx = document.createElement('canvas').getContext('2d')!;
         const fillStyles: Array<string | CanvasGradient | CanvasPattern> = [];
         vi.spyOn(ctx, 'fill').mockImplementation(() => {
@@ -212,11 +227,16 @@ describe('SpatialMapRenderer', () => {
         spyOnGetContext(ctx);
         setLibraryState([createSample({ id: 'fav', x: 0, y: 0, favorite: true })]);
 
-        try {
-            render(<SpatialMapRenderer width={100} height={100} />);
-            expect(fillStyles).toContain('#aa5500');
-        } finally {
-            document.documentElement.style.removeProperty('--color-accent-amber');
-        }
+        render(<SpatialMapRenderer width={100} height={100} />);
+        expect(fillStyles).toContain('#aa5500');
+
+        fillStyles.length = 0;
+        act(() => {
+            document.documentElement.classList.add('dark');
+        });
+
+        await waitFor(() => {
+            expect(fillStyles).toContain('#00aa55');
+        });
     });
 });

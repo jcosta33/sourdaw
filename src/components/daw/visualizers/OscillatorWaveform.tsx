@@ -93,8 +93,8 @@ export const OscillatorWaveform = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const accent = resolveToken('--color-accent-cyan', '#7fb8c4');
-        const accent2 = resolveToken('--color-accent-lavender', '#a89bc4');
+        const accent = resolveToken('--color-accent-cyan', '#7fb8c4', canvas);
+        const accent2 = resolveToken('--color-accent-lavender', '#a89bc4', canvas);
         const cycles = 2.5;
 
         // Detune ratio for osc2 (slight frequency offset)

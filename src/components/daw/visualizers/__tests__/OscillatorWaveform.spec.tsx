@@ -8,9 +8,12 @@ import { OscillatorWaveform } from '../OscillatorWaveform';
 type GetContext2d = (contextId: '2d', options?: CanvasRenderingContext2DSettings) => CanvasRenderingContext2D | null;
 
 describe('OscillatorWaveform', () => {
+    let styleEl: HTMLStyleElement | null = null;
+
     afterEach(() => {
-        document.documentElement.style.removeProperty('--color-accent-cyan');
-        document.documentElement.style.removeProperty('--color-accent-lavender');
+        styleEl?.remove();
+        styleEl = null;
+        document.documentElement.classList.remove('light');
         resetResolvedTokenCache();
         vi.restoreAllMocks();
     });
@@ -20,10 +23,15 @@ describe('OscillatorWaveform', () => {
         expect(container.querySelector('canvas')).toBeInTheDocument();
     });
 
-    it('draws osc1 and osc2 waveforms with declared accent-cyan and accent-lavender tokens', () => {
+    it('resolves dark-surface accent-cyan and accent-lavender tokens on canvas even in light theme', () => {
+        styleEl = document.createElement('style');
+        styleEl.textContent = [
+            ':root.light { --color-accent-cyan: #084f52; --color-accent-lavender: #4d3c65; }',
+            "[data-surface-theme='dark'] { --color-accent-cyan: #123456; --color-accent-lavender: #654321; }",
+        ].join(' ');
+        document.head.append(styleEl);
+        document.documentElement.classList.add('light');
         resetResolvedTokenCache();
-        document.documentElement.style.setProperty('--color-accent-cyan', '#123456');
-        document.documentElement.style.setProperty('--color-accent-lavender', '#654321');
 
         const ctx = document.createElement('canvas').getContext('2d')!;
         const strokeStyles: Array<string | CanvasGradient | CanvasPattern> = [];
@@ -37,5 +45,7 @@ describe('OscillatorWaveform', () => {
 
         expect(strokeStyles).toContain('#123456');
         expect(strokeStyles.some((style) => typeof style === 'string' && style.startsWith('#654321'))).toBe(true);
+        expect(strokeStyles).not.toContain('#084f52');
+        expect(strokeStyles.some((style) => typeof style === 'string' && style.startsWith('#4d3c65'))).toBe(false);
     });
 });
