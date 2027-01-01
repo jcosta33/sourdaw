@@ -96,7 +96,7 @@ export { reverseClip } from './clipEditing/reverseClip';
 export { setClipColor } from './clipEditing/setClipColor';
 export { setClipFade } from './clipEditing/setClipFade';
 export { setClipFollowAction } from './clipEditing/setClipFollowAction';
-export { setClipGain } from './clipEditing/setClipGain';
+export { CLIP_GAIN_CONTROL_LABELS, setClipGain } from './clipEditing/setClipGain';
 export { splitClip } from './clipEditing/splitClip';
 export { trimClipEnd } from './clipEditing/trimClipEnd';
 export { trimClipStart } from './clipEditing/trimClipStart';
