@@ -30,12 +30,7 @@ export type ProofDynBandCellProps = {
     bypassed: boolean;
     gestureOwner: number;
     gestureAuthority?: GestureAuthority;
-    onBandChange: (edit: {
-        bandIndex: number;
-        field: ProofDynBandField;
-        value: number;
-        isTransient?: boolean;
-    }) => void;
+    onBandChange: (edit: { bandIndex: number; field: ProofDynBandField; value: number; isTransient?: boolean }) => void;
 };
 
 type BandKnobProps = {
