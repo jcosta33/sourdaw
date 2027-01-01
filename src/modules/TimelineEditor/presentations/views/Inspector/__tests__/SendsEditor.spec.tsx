@@ -1,6 +1,7 @@
 import { act, render, screen, fireEvent, type RenderResult } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
 
@@ -308,6 +309,65 @@ describe('SendsEditor', () => {
             });
 
             expect(mockEngineRemoveSend).toHaveBeenCalledWith('track-1', 'bus-1');
+        });
+
+        it('logs a rejected send-level commit, reverts to project truth, and still commits later changes', async () => {
+            const restoreError = new Error('engine restore failed');
+            const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+            mockUseTracks.mockReturnValue({ tracks: [bus('bus-1')] });
+            mockExecuteAppAction.mockRejectedValueOnce(new Error('conflict')).mockResolvedValueOnce(undefined);
+            mockPreviewSend
+                .mockImplementationOnce(() => undefined)
+                .mockImplementationOnce(() => {
+                    throw restoreError;
+                });
+
+            try {
+                renderInProject({ ...mockTrack, sends: [sendTo('bus-1')] });
+
+                const slider = screen.getByTestId('slider');
+                fireEvent.change(slider, { target: { value: '80' } });
+                expect(slider).toHaveValue('80');
+
+                await act(async () => {
+                    fireEvent.mouseUp(slider);
+                });
+
+                await vi.waitFor(() => {
+                    const sendLevelErrors = errorSpy.mock.calls
+                        .map(([arg]) => arg)
+                        .filter(
+                            (arg): arg is Error => arg instanceof Error && arg.message === 'Send level commit failed'
+                        );
+                    expect(sendLevelErrors).toHaveLength(1);
+                    expect(sendLevelErrors[0]?.cause).toBe(restoreError);
+                    expect(slider).toHaveValue(String(Math.round(levelToSendPosition(0.5))));
+                });
+
+                fireEvent.change(slider, { target: { value: '70' } });
+                await act(async () => {
+                    fireEvent.mouseUp(slider);
+                });
+
+                await vi.waitFor(() => {
+                    expect(mockExecuteAppAction).toHaveBeenCalledTimes(2);
+                });
+                expect(mockExecuteAppAction.mock.calls[1]![0]).toEqual({
+                    type: 'setSend',
+                    payload: {
+                        trackId: 'track-1',
+                        busId: 'bus-1',
+                        level: sendPositionToLevel(70),
+                        expectedLevel: 0.5,
+                        expectedPreFader: false,
+                    },
+                });
+            } finally {
+                mockPreviewSend.mockReset();
+                mockExecuteAppAction.mockReset();
+                mockExecuteAppAction.mockResolvedValue(undefined);
+                errorSpy.mockRestore();
+            }
         });
 
         it('offers the buses the track does not feed yet, then Create Bus', () => {
