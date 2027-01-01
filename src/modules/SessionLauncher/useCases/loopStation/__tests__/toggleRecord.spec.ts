@@ -1287,7 +1287,7 @@ describe('Loop Station first-pass Record', () => {
     });
 
     it.each(['triggerPad', 'toggleRecord'] as const)(
-        'uses stored slot overdubFeedback via %s without persisting it to committed project state and drops it on Clear',
+        'uses stored overdubFeedback via %s without persisting it and drops it on Clear',
         async (entryPoint) => {
             const { live } = playBase();
             const input = capture();
@@ -1351,7 +1351,7 @@ describe('Loop Station first-pass Record', () => {
         expect(mixed.getChannelData(1)[12]).toBeCloseTo(-0.05);
     });
 
-    it('keeps an active overdub at its starting feedback when updated mid-pass and applies the new level next pass', async () => {
+    it('keeps an active overdub at its starting feedback and applies updates next pass', async () => {
         const { live } = playBase();
         const first = capture();
         const second = capture();

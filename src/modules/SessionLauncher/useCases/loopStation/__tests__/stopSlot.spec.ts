@@ -92,7 +92,7 @@ describe('stopSlot', () => {
         expect(loopStationStore.set).not.toHaveBeenCalled();
     });
 
-    it('discards an unfinished first recording, returning the slot to empty (F5) and dropping stale overdubFeedback', () => {
+    it('discards an unfinished first recording to empty (F5) and drops stale overdubFeedback', () => {
         // Stopping mid-first-recording has captured nothing: toggleRecord only
         // commits a layer when the recording pass ends. Marking the slot
         // 'stopped' left an amber, LED-lit cell holding `layers: []` — a cell
