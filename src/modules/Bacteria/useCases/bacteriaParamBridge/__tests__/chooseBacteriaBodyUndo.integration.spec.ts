@@ -51,6 +51,8 @@ let afterEngineWrite: (() => void) | null = null;
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
@@ -163,6 +165,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };

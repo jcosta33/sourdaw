@@ -1,5 +1,5 @@
 /**
- * MidiRack — serial pipeline of MidiProcessors.
+ * Serial pipeline of MidiProcessors.
  *
  * Manages the chain, scheduled event queue, and all-notes-off safety.
  * Called once per audio block with the incoming MIDI events for that block.
@@ -35,8 +35,8 @@ export class MidiRack {
     // without allocating composite string keys on the block path.
     private activeNotes = new BoundedNoteVoiceQueue<ActiveRackVoice>();
     // Scratch buffers reused across blocks to avoid per-processor array
-    // allocation (§149.1). Ping-pong between scratchA / scratchB during the
-    // processor chain loop. `separateOutput` is the persistent return buffer.
+    // allocation. Ping-pong between scratchA and scratchB during the processor
+    // chain loop. `separateOutput` is the persistent return buffer.
     private scratchA: MidiEvent[] = [];
     private scratchB: MidiEvent[] = [];
     private deferredOutput: MidiEvent[] = [];
@@ -140,7 +140,6 @@ export class MidiRack {
         return hangingOffs;
     }
 
-    /** Process a block of MIDI events through the chain. */
     processOfflineBlock(
         inputEvents: readonly MidiEvent[],
         blockStartSamples: number,
@@ -198,7 +197,7 @@ export class MidiRack {
             previewOptions
         );
         const preview = previewEnabled ? this.preview : undefined;
-        // 0. Reject degenerate ranges. With blockEnd < blockStart the [start,end)
+        // Reject degenerate ranges. With blockEnd < blockStart the [start,end)
         // drain window is empty (drainRangeInto drains nothing) AND the separator
         // (`event.timeSamples < blockEndSamples`) routes every real event into the
         // scheduled queue instead of the output — silently swallowing notes with
@@ -212,7 +211,7 @@ export class MidiRack {
         transport.blockStartSamples = blockStartSamples;
         transport.blockEndSamples = blockEndSamples;
 
-        // 1. Release events the chain deferred in an earlier block. A deferred
+        // Release events the chain deferred in an earlier block. A deferred
         // event has already traversed the whole chain; re-entering it at the
         // chain top would process it a second time and let a generator ingest
         // its own output as a fresh held note. Deferred events therefore
@@ -234,7 +233,6 @@ export class MidiRack {
         const scheduledTrackId = preserveInputTrackIds ? undefined : trackId;
         this.scheduled.drainRangeInto(0, blockEndSamples, deferred, scheduledTrackId);
 
-        // 2. The chain's input is this block's own input events.
         const current0 = this.scratchA;
         current0.length = 0;
         for (let index = 0; index < inputEvents.length; index++) {
@@ -248,8 +246,8 @@ export class MidiRack {
         }
         current0.sort((alpha, b) => alpha.timeSamples - b.timeSamples);
 
-        // 3. Run through processor chain — ping-pong between scratchA/scratchB
-        // so each hop reuses the same two buffers (§149.1).
+        // Ping-pong between scratchA and scratchB so each chain hop reuses the
+        // same two buffers.
         let input: MidiEvent[] = current0;
         let output: MidiEvent[] = this.scratchB;
         for (const processor of this.processors) {
@@ -284,9 +282,9 @@ export class MidiRack {
                 this.settleGeneration(lifecycleOutput, blockStartSamples);
                 // Drop the events already drained out of the scheduled queue
                 // for this block too. `settleGeneration` discards the queue
-                // itself, but these copies are past it — merging them at step
-                // 3b would emit a Note On whose Note Off died in the generator
-                // reset that just ran, leaving the note hung.
+                // itself, but these copies are past it — merging them
+                // downstream would emit a Note On whose Note Off died in the
+                // generator reset that just ran, leaving the note hung.
                 deferred.length = 0;
                 this.preview.beginBlock(
                     previewEnabled,
@@ -310,22 +308,20 @@ export class MidiRack {
         }
         const current = input;
 
-        // 3b. Merge in the events deferred by earlier blocks (see step 1):
-        // downstream of the chain, so they are separated, tracked and previewed
-        // exactly like the events this block produced.
+        // Deferred events merge downstream of the chain, so they are separated,
+        // tracked and previewed exactly like the events this block produced.
         for (const event of deferred) {
             current.push(event);
         }
         deferred.length = 0;
 
-        // 4. Sort final output
         current.sort((alpha, b) => alpha.timeSamples - b.timeSamples);
         for (const event of current) {
             event.trackId ??= trackId;
         }
         preview?.recordTerminalEvents(current, trackId);
 
-        // 5. Separate: events this block contains go to output, events at or
+        // Separate: events this block contains go to output, events at or
         // beyond `blockEndSamples` are deferred to the block that contains
         // them. This is the single enforcement point for the half-open block
         // contract on `MidiProcessor.processMidi` — a processor that emits
@@ -349,7 +345,7 @@ export class MidiRack {
             }
         }
 
-        // 6. Track only events that have actually reached the host. Future
+        // Track only events that have actually reached the host. Future
         // events remain inaudible in the scheduled queue and must be dropped,
         // not released, when a generation is reset.
         for (const event of finalOutput) {
@@ -380,7 +376,6 @@ export class MidiRack {
         this.preview.releaseRoute(rackId, routeId, trackId, captureEpoch);
     }
 
-    /** Panic: send Note Off for all active notes. */
     allNotesOff(nowSamples: number): MidiEvent[] {
         const output: MidiEvent[] = [];
         this.settleGeneration(output, nowSamples);
@@ -394,9 +389,9 @@ export class MidiRack {
             if (voice.generation !== generation || voice.event.kind.type !== 'noteOn' || routeId === undefined) {
                 return;
             }
-            // The off keeps the voice instance its note-on carried (#4873) so
-            // routing can release the instrument control that voice was
-            // captured on, even after the track's instrument changed.
+            // The off keeps the voice instance its note-on carried so routing
+            // can release the instrument control that voice was captured on,
+            // even after the track's instrument changed.
             const off: MidiEvent = {
                 timeSamples: nowSamples,
                 trackId: routeId,
@@ -410,7 +405,6 @@ export class MidiRack {
         this.activeNotes.clear();
         this.scheduled.clear();
 
-        // Reset all processors
         for (const processor of this.processors) {
             processor.reset();
         }
@@ -422,12 +416,10 @@ export class MidiRack {
         this.generation += 1;
     }
 
-    /** Get the list of processor IDs in order. */
     getProcessorIds(): string[] {
         return this.processors.map((param) => param.id);
     }
 
-    /** Get processor names for UI. */
     getProcessorNames(): Array<{ id: string; name: string; bypassed: boolean }> {
         return this.processors.map((param) => ({
             id: param.id,
@@ -445,7 +437,6 @@ export class MidiRack {
         return processor.executeCommand?.(command) ?? false;
     }
 
-    /** Toggle bypass on a specific processor. */
     setProcessorBypass(processorId: string, bypassed: boolean, nowSamples = 0): MidiEvent[] {
         const output: MidiEvent[] = [];
         const proc = this.processors.find((param) => param.id === processorId);
@@ -458,7 +449,7 @@ export class MidiRack {
         return output;
     }
 
-    /** Mirrors `sameYeastProcessorTopology`, which the Yeast runtime uses to predict a settle; `MidiRack.spec.ts` pins the two. */
+    /** Mirrors `sameYeastProcessorTopology`, which the Yeast runtime uses to predict a settle; the two must agree. */
     private topologyMatches(projection: readonly YeastProcessorProjectionItem[]): boolean {
         if (projection.length !== this.processors.length) {
             return false;

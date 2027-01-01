@@ -60,7 +60,7 @@ describe('handleMidiMessage', () => {
         setTrackPanArrangement: vi.fn(),
         setDeviceParameter: vi.fn(),
         setFermenterMappedParam: vi.fn(),
-        // Stands in for Fermenter's `findFermenterDevice`, whose own spec pins the type match.
+        // Local stand-in for the real `findFermenterDevice`.
         findFermenterDevice: (devices: Track['devices']) => devices.find((device) => device.type === 'fermenter'),
         recordAutomationValue: vi.fn(),
         getTransportIsPlaying: vi.fn(() => false),
@@ -101,9 +101,7 @@ describe('handleMidiMessage', () => {
     it('scales a trackGain mapping and hands it to the Arrangement setter once', () => {
         // The Arrangement setter is the single owning write: it clamps, writes
         // the engine, persists project truth and records the ride. There is no
-        // engine dependency in this surface to double it with — the
-        // composition is pinned by
-        // handleMidiMessageSingleEngineWrite.integration.spec.ts (#2772).
+        // engine dependency in this surface to double it with.
         handleMidiMessage(0, 7, 127);
 
         expect(deps.setTrackGainArrangement).toHaveBeenCalledTimes(1);
@@ -312,7 +310,7 @@ describe('scaleMidiValue', () => {
         const t = 64 / 127;
         // t*t < t for t in (0,1): a "log" (audio-pot) gain taper stays low
         // longer and covers more range near the top, matching how loudness is
-        // perceived — the opposite of the pre-fix sqrt(t) body.
+        // perceived.
         expect(scaleMidiValue(64, 0, 1, 'log')).toBeCloseTo(t * t);
         expect(scaleMidiValue(64, 0, 1, 'log')).toBeLessThan(scaleMidiValue(64, 0, 1, 'linear'));
     });

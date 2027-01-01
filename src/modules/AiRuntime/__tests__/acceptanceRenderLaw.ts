@@ -11,7 +11,7 @@ type TrackRenderInput = Parameters<typeof renderTrackSubgraphOffline>[0];
 type MixdownRenderInput = Parameters<typeof renderOffline>[0];
 type Stereo = { left: Float64Array; right: Float64Array };
 
-/** What a render law source reads from its position unless a spec overrides it. */
+/** What a render law source reads from its position unless overridden. */
 export type SourceProfile = {
     /** The fraction of the strike the source holds between strikes; 1 is a steady tone. */
     sustain?: number;
@@ -30,8 +30,7 @@ const PARTIAL_HZ = [110, 330, 1000, 3000, 6000, 12_000] as const;
 
 /**
  * Butterworth Q (1/sqrt 2) in the decibels Web Audio's `highpass` reads Q in; the widener's mono-bass stages use it.
- * Stated here, not imported from the engine, so the law stays an independent model of the node: the engine's
- * own constant is held to the 1.122 and 0.5 responses by the real-render spec createStereoWidenerMonoBass.spec.ts.
+ * Stated here, not imported from the engine, so the law stays an independent model of the node.
  */
 const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
 /** A Web Audio filter node's default Q, which `highpass` reads in decibels: the legacy mono-bass stage's. */
@@ -90,7 +89,7 @@ export function createAcceptanceRenderLaw(input: {
     liveTracks: () => readonly Track[];
     masterGain: () => number;
     /**
-     * Overrides of what a track's position fixes, for a spec that needs a source shape no position gives (a
+     * Overrides of what a track's position fixes, for a caller that needs a source shape no position gives (a
      * steady sustained part, a flat spectrum, a wide stereo image). A field left out keeps the position's.
      */
     sourceProfile?: (trackId: string) => SourceProfile;

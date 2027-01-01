@@ -1,7 +1,3 @@
-/**
- * Domain model for a downloadable AI model used in browser inference.
- */
-
 export type ModelFamily =
     | 'ddsp'
     | 'kokoro'

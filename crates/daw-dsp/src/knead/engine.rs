@@ -108,7 +108,6 @@ pub struct KneadEngine {
     pub always_analyze: bool, // Set to true when UI is open to see pitch
     psola_cfg: PsolaConfig,
 
-    // Current State
     current_f0: Option<f32>,
     current_periodicity: f32,
     is_actively_voiced: bool,
@@ -283,7 +282,7 @@ impl KneadEngine {
                 // Input history depth covers the slower of target and source
                 // period: two target periods keep margin grains inside the
                 // span, two SOURCE periods guarantee ≥ 3 analysis marks in
-                // every span — sizing to the target period alone starved
+                // every span — sizing to the target period alone would starve
                 // bass upshifts (e.g. +18 st at 50 Hz) into unshifted
                 // passthrough on a fifth of all frames.
                 let target_period = self.yin_cfg.sample_rate / target_f0;
@@ -398,9 +397,7 @@ impl KneadEngine {
                     // center starts at synth_phase > 0). Body/hold tiling is
                     // exact per frame: body [0, F - t) ++ next margin
                     // [F - t, F) covers every coordinate once, for any
-                    // t_prev. (Keying the body off t_prev double-emitted
-                    // the held tail on re-engage — measured as a
-                    // bit-exact duplicated window at lag ~= t.)
+                    // t_prev.
                     let ola = self.overhang_len.min(frame_len - t);
                     for j in 0..(frame_len - t) {
                         let idx = t + j;
@@ -818,8 +815,7 @@ mod tests {
     }
 
     /// Signal-in/signal-out: +12 semitones on a voiced input must double the
-    /// output fundamental. This is the path that was unreachable (F1) and
-    /// then degenerate (empty pitch marks, F2).
+    /// output fundamental.
     #[test]
     fn octave_up_shift_doubles_fundamental() {
         let sr = 44100.0;
@@ -834,11 +830,10 @@ mod tests {
         );
     }
 
-    /// Signal-in/signal-out: the shift path must not collapse stereo (F2
-    /// wrote the mono left result into both output rings). Feed the right
-    /// channel polarity-inverted: if the right output is the left result
-    /// copied over, the channels correlate +1; if right is processed from
-    /// right input, they correlate ≈ −1.
+    /// Signal-in/signal-out: the shift path must not collapse stereo. Feed the
+    /// right channel polarity-inverted: if the right output is the left result
+    /// copied over, the channels correlate +1; if right is processed from right
+    /// input, they correlate ≈ −1.
     #[test]
     fn shift_preserves_stereo_separation() {
         let sr = 44100.0;
@@ -871,10 +866,8 @@ mod tests {
         );
     }
 
-    /// Regression (PR #532 rotation-2 review): the RT scratch was fixed at
-    /// 4096 while grain width follows the target period, so target f0 below
-    /// sr/2048 made every grain bail and zeroed the output (measured
-    /// tail_rms 0.0000 at -14 st, 48 kHz / 50 Hz).
+    /// Grain width follows the target period; a downshift whose target period
+    /// is longer than the analysis frame must still sound.
     #[test]
     fn downshift_beyond_frame_period_still_sounds() {
         let sr = 48000.0;
@@ -888,10 +881,9 @@ mod tests {
         );
     }
 
-    /// Regression (PR #532 rotation-2 review): without cross-frame COLA the
-    /// production restarts every 2048-sample frame and the boundaries went
-    /// near-silent (measured edge blocks at 3-20% of interior RMS). Edge
-    /// blocks must now stay within a bounded ratio of the interior median.
+    /// The production overlaps frames; without cross-frame COLA the boundaries
+    /// go near-silent. Edge blocks must stay within a bounded ratio of the
+    /// interior median.
     #[test]
     fn frame_boundaries_stay_continuous() {
         let sr = 44100.0;
@@ -941,11 +933,9 @@ mod tests {
         }
     }
 
-    /// Regression (PR #532 rotation-3 review): history sized to the target
-    /// period starved bass upshifts of analysis marks (span < 3 marks), so
-    /// up to 26% of frames fell back to unshifted passthrough (+18/+20 st
-    /// at 50 Hz). Every frame must now shift: no output window may be a
-    /// bit-exact passthrough of the input.
+    /// Every frame must shift: no output window may be a bit-exact passthrough
+    /// of the input, including bass upshifts where the target period leaves
+    /// fewer than three analysis marks.
     #[test]
     fn upshift_bass_never_falls_back() {
         let sr = 48000.0;
@@ -998,10 +988,9 @@ mod tests {
         );
     }
 
-    /// Regression (PR #532 rotation-3 review): bypass skipped the continuity
-    /// reset, so a stale held tail replayed pre-bypass audio ("ghost") at
-    /// re-engage. After a silence bypass, everything before the first new
-    /// production must be silent.
+    /// Bypass must clear the continuity state so a stale held tail cannot
+    /// replay pre-bypass audio at re-engage. After a silence bypass, everything
+    /// before the first new production must be silent.
     #[test]
     fn reengage_after_bypass_has_no_ghost() {
         let sr = 44100.0;
@@ -1035,9 +1024,8 @@ mod tests {
         );
     }
 
-    /// Regression (PR #532 rotation-3 review): target periods beyond the
-    /// scratch capacity made every grain bail, hard-mutating voiced frames
-    /// (−28/−30 st). Unshiftable frames must pass through instead.
+    /// Target periods beyond the scratch capacity must pass through instead of
+    /// muting voiced frames.
     #[test]
     fn extreme_downshift_passthrough_not_mute() {
         let sr = 48000.0;
@@ -1076,18 +1064,13 @@ mod tests {
         dups
     }
 
-    /// Regression (final verification pass): continuity resets forced
-    /// t_prev = 0 at re-engage, and the body keyed off t_prev emitted the
-    /// full frame — so the first shifted frame's held tail was emitted
-    /// twice (measured as a duplicated window at lag ~= t with corr 0.9999).
-    /// With exact per-frame body/hold tiling the held tail is emitted
-    /// exactly once: the first re-engage production covers body [0, F - t)
-    /// and the next production leads with the margin — the held tail
-    /// completed by the new frame's margin grains. The ring carries the
-    /// shift->0 crossing flush backlog into the re-engage (the crossing
-    /// frame's over-production is exactly the first re-engage frame's
-    /// under-production), so the jitter shows up as a constant output
-    /// offset, not as a gap or a duplicated window.
+    /// Re-engaging after a bypass must not duplicate the held tail. With
+    /// exact per-frame body/hold tiling it is emitted exactly once: the first
+    /// re-engage production covers body [0, F - t) and the next production
+    /// leads with the margin — the held tail completed by the new frame's
+    /// margin grains. The ring carries the shift->0 crossing flush backlog into
+    /// the re-engage, so the jitter shows up as a constant output offset, not
+    /// as a gap or a duplicated window.
     #[test]
     fn reengage_after_bypass_has_no_duplicated_window() {
         let sr = 44100.0;
@@ -1120,11 +1103,9 @@ mod tests {
         engine.set_shift_semitones(12.0);
         // Exact per-frame tiling pin: with t_prev = 0 after the continuity
         // reset, the first re-engage production must emit the body only —
-        // frame_len - t samples — not the full frame. (The pre-fix body
-        // keyed off t_prev emitted the full frame, so the held tail was
-        // emitted again by the next production's margin.) The ring never
-        // empties during this frame — the shift->0 crossing flush backlog
-        // covers it — so the emission size measured via out_count is exact.
+        // frame_len - t samples — not the full frame. The ring never empties
+        // during this frame — the shift->0 crossing flush backlog covers it —
+        // so the emission size measured via out_count is exact.
         let count_before = engine.out_count;
         while n < 2048 * 16 {
             let block = (2048 * 16 - n).min(128);
@@ -1169,16 +1150,15 @@ mod tests {
         // epoch for two synthesis centers, so the shifted render itself is
         // locally periodic at lag ~= t (measured corr 0.9996 between
         // adjacent 67-sample windows in steady state). The decisive pins
-        // are the emission size above (the pre-fix body emitted the full
-        // frame, re-emitting the held tail through the next margin) and
-        // the non-empty margin (the held tail IS completed and emitted
-        // exactly once, by the next production's margin).
+        // are the emission size above and the non-empty margin (the held tail
+        // IS completed and emitted exactly once, by the next production's
+        // margin).
     }
 
-    /// Regression (final verification pass): the shifted-to-unshiftable
-    /// transition dropped the held tail (content skip of up to one target
-    /// period). The fallback now flushes the held tail into the ring, so
-    /// the crossing neither skips content nor duplicates it.
+    /// The shifted-to-unshiftable transition must not drop the held tail (a
+    /// content skip of up to one target period). The fallback flushes the held
+    /// tail into the ring, so the crossing neither skips content nor duplicates
+    /// it.
     #[test]
     fn shifted_to_unshiftable_flushes_held_tail() {
         let sr = 44100.0;
@@ -1286,9 +1266,8 @@ mod tests {
     ///
     /// `process_block` accumulates a full `yin_cfg.frame_size` analysis frame
     /// before it emits anything, so every Knead track is pushed late by most of a
-    /// frame — ~43 ms at 48 kHz. Reporting zero (the pre-fix state) leaves three
-    /// shipped vocal templates sitting audibly behind the mix with nothing
-    /// compensating them. ADR 0016 ruling 3 settles this as "report it".
+    /// frame — ~43 ms at 48 kHz. Reporting zero leaves three shipped vocal
+    /// templates sitting audibly behind the mix with nothing compensating them.
     #[test]
     fn reported_latency_matches_measured_group_delay() {
         for sr in [44100.0_f32, 48000.0] {

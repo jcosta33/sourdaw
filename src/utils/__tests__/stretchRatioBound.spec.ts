@@ -3,20 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { boundStretchRatio } from '../stretchRatioBound';
 
 /**
- * The law half of the #2532 stretch-ratio conformance gate. Do not delete
- * without replacing.
+ * Pins the stretch-ratio bound itself. Do not delete without replacing.
  *
  * `boundStretchRatio` is the single kernel both runtimes route through — the
  * live scheduler (`scheduleAudioClips`) and the offline projector
  * (`projectOfflineAudioClipPlaybacks`). Sharing the function makes live ==
- * offline by construction, but only while both sides keep routing through it;
- * the sibling conformance specs (Transport `scheduling` and AudioEngine
- * `offlineRender` `stretchRatioBoundConformance.spec.ts`) pin that routing,
- * and this spec pins the law itself: each row's expected value is the one
- * rate the law may produce, so a behavioural change to the kernel trips here
- * even if both sides move together — which would silently change how every
- * saved project with an out-of-range ratio plays back and bounces, not a
- * refactor.
+ * offline by construction, but only while both sides keep routing through it.
+ * This test pins the law itself: each row's expected value is the one rate the
+ * law may produce, so a behavioural change to the kernel trips here even if
+ * both sides move together — which would silently change how every saved
+ * project with an out-of-range ratio plays back and bounces, not a refactor.
  */
 
 describe('boundStretchRatio — the shared stretch-ratio bound law', () => {
@@ -27,7 +23,6 @@ describe('boundStretchRatio — the shared stretch-ratio bound law', () => {
         { name: 'negative', raw: -2, expected: 0.01 },
         { name: 'below the floor', raw: 0.005, expected: 0.01 },
         { name: 'the floor itself', raw: 0.01, expected: 0.01 },
-        // In-range ratios pass through untouched.
         { name: 'unity', raw: 1, expected: 1 },
         { name: 'double speed', raw: 2, expected: 2 },
         { name: 'just under the ceiling', raw: 99, expected: 99 },

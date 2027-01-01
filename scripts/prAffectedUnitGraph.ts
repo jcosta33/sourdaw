@@ -1,9 +1,10 @@
 /**
  * Thin adapter over Vitest's public programmatic API for the affected-unit planner.
  *
- * It only answers "which v1 src unit specs does Vitest's resolved module graph relate to these
- * changed paths?" and "what is the v1-eligible spec denominator?". Rendering, classification,
- * budgets and manifest validation belong to `prAffectedUnitPlan.ts`.
+ * From one affected query it answers "which v1 src unit specs does Vitest's resolved module
+ * graph relate to these changed paths?", "which repo files can affect those specs?", and
+ * "what is the v1-eligible spec denominator?". Rendering, classification, budgets and manifest
+ * validation are owned elsewhere.
  */
 
 import { realpathSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { e2eSpecPattern, specFilePattern } from './vitestCollectionPatterns.ts';
 import { UNIT_SHARD_EXCLUDED_SPECS } from './vitestUnitShardExclusions.ts';
 
-import type { TestSpecification } from 'vitest/node';
+import type { TestSpecification, VCSProvider } from 'vitest/node';
 
 /** The only source root v1 selects unit specs from. */
 export const V1_UNIT_SPEC_ROOT = 'src/';
@@ -27,6 +28,11 @@ export const EXISTING_RUNNER_EXCLUDED_UNIT_SPECS: readonly string[] = UNIT_SHARD
 );
 
 export type AffectedUnitEngineVersions = { vitest: string; vite: string };
+
+export type AffectedUnitGraphSelection = {
+    selectedSpecs: string[];
+    dependencyIndex: string[];
+};
 
 /** Whether `path` is a repo-relative v1 selectable unit spec. */
 export function isV1UnitSpecPath(path: string): boolean {
@@ -44,10 +50,8 @@ export type AffectedUnitGraph = {
     engineVersions: AffectedUnitEngineVersions;
     /** Resolved Vite config files and their transitive imports; a change here fails closed to full. */
     configDependencies: readonly string[];
-    /** One unfiltered related query for all changed paths, to warm the module graph once. */
-    selectForPaths(paths: readonly string[]): Promise<string[]>;
-    /** Reuse the same warm instance to check one changed source path. */
-    selectForPath(path: string): Promise<string[]>;
+    /** One affected query for all changed paths, with the dependency index scoped to v1 specs. */
+    selectAffected(paths: readonly string[]): Promise<AffectedUnitGraphSelection>;
     close(): Promise<void>;
 };
 
@@ -99,7 +103,35 @@ function v1SpecsFrom(
     return [...paths].sort();
 }
 
-function configDependencyPaths(root: string, canonicalRoot: string, dependencies: readonly string[]): string[] {
+function assertSpecFilterPopulation(
+    root: string,
+    canonicalRoot: string,
+    specifications: readonly Pick<TestSpecification, 'moduleId'>[],
+    unitSpecs: readonly string[]
+): void {
+    const matched = new Set<string>();
+    for (const specification of specifications) {
+        const path = toRepoRelative(root, canonicalRoot, specification.moduleId);
+        if (path === undefined) {
+            throw new Error(
+                `affected-unit spec filters matched a spec outside the checkout: ${specification.moduleId}`
+            );
+        }
+        matched.add(path);
+    }
+    if (matched.size !== unitSpecs.length) {
+        throw new Error(
+            `affected-unit spec filters matched ${matched.size} specs; expected ${unitSpecs.length} collected v1 specs`
+        );
+    }
+    for (const spec of unitSpecs) {
+        if (!matched.has(spec)) {
+            throw new Error(`affected-unit spec filters omitted collected v1 spec ${JSON.stringify(spec)}`);
+        }
+    }
+}
+
+function repoRelativePaths(root: string, canonicalRoot: string, dependencies: readonly string[]): string[] {
     const paths = new Set<string>();
     for (const dependency of dependencies) {
         const path = toRepoRelative(root, canonicalRoot, dependency);
@@ -122,32 +154,99 @@ function relatedAbsolute(canonicalRoot: string, repoPath: string): string {
     return absolute.split(sep).join('/');
 }
 
+type AffectedQueryState = {
+    changedPaths: string[];
+    dependencyFiles: string[] | undefined;
+    providerRan: boolean;
+    dependenciesCaptured: boolean;
+};
+
 export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitGraph> {
     const { createVitest } = await import('vitest/node');
-    const vitest = await createVitest({ root, watch: false, related: [] });
+    const queryState: AffectedQueryState = {
+        changedPaths: [],
+        dependencyFiles: undefined,
+        providerRan: false,
+        dependenciesCaptured: false,
+    };
+    // Read callback-mutated state through functions so control-flow narrowing cannot discard the guards.
+    const hasProviderRun = (): boolean => queryState.providerRan;
+    const readDependencyFiles = (): string[] | undefined => queryState.dependencyFiles;
+    const vcsProvider: VCSProvider = {
+        findChangedFiles: async ({ resolver }) => {
+            if (queryState.dependenciesCaptured) {
+                throw new Error('affected-unit graph requested dependencies more than once');
+            }
+            queryState.dependenciesCaptured = true;
+            const dependencies = await resolver.getDependencies();
+            queryState.dependencyFiles = dependencies.map((dependency) => dependency.file);
+            queryState.providerRan = true;
+            return queryState.changedPaths;
+        },
+    };
+    const vitest = await createVitest({
+        root,
+        watch: false,
+        changed: true,
+        experimental: {
+            vcsProvider,
+            // The dependency index must come from the resolved graph, not a recorded cache.
+            recordDependencies: false,
+        },
+    });
     try {
         const canonicalRoot = realpathSync(root);
         const collected = await vitest.globTestSpecifications();
         const unitSpecs = v1SpecsFrom(root, canonicalRoot, collected);
-        const configDependencies = configDependencyPaths(root, canonicalRoot, [
+        const configDependencies = repoRelativePaths(root, canonicalRoot, [
             ...vitest.vite.config.configFileDependencies,
             ...vitest.projects.flatMap((project) => project.vite.config.configFileDependencies),
         ]);
-        const select = async (paths: readonly string[]): Promise<string[]> => {
+        const selectAffected = async (paths: readonly string[]): Promise<AffectedUnitGraphSelection> => {
             if (paths.length === 0) {
-                return [];
+                return { selectedSpecs: [], dependencyIndex: [] };
             }
-            vitest.config.related = paths.map((path) => relatedAbsolute(canonicalRoot, path));
-            const specifications = await vitest.getRelevantTestSpecifications();
-            return v1SpecsFrom(root, canonicalRoot, specifications);
+            if (unitSpecs.length === 0) {
+                // An unfiltered query would include specs outside the v1 unit population.
+                return { selectedSpecs: [], dependencyIndex: [] };
+            }
+
+            const filters = new Set<string>();
+            for (const spec of unitSpecs) {
+                filters.add(resolve(root, spec).split(sep).join('/'));
+                filters.add(resolve(canonicalRoot, spec).split(sep).join('/'));
+            }
+            const filterPaths = [...filters];
+            const matchedSpecifications = await vitest.globTestSpecifications(filterPaths);
+            assertSpecFilterPopulation(root, canonicalRoot, matchedSpecifications, unitSpecs);
+
+            queryState.changedPaths = paths.map((path) => relatedAbsolute(canonicalRoot, path));
+            queryState.dependencyFiles = undefined;
+            queryState.providerRan = false;
+            queryState.dependenciesCaptured = false;
+            vitest.config.related = undefined;
+
+            const specifications = await vitest.getRelevantTestSpecifications(filterPaths);
+            if (!hasProviderRun()) {
+                throw new Error(
+                    'Vitest did not call the affected-unit VCS provider; refusing to trust an empty affected selection'
+                );
+            }
+            const dependencyFiles = readDependencyFiles();
+            if (dependencyFiles === undefined) {
+                throw new Error('Vitest ran the affected-unit VCS provider without dependency files');
+            }
+            return {
+                selectedSpecs: v1SpecsFrom(root, canonicalRoot, specifications),
+                dependencyIndex: repoRelativePaths(root, canonicalRoot, dependencyFiles),
+            };
         };
         return {
             totalUnitSpecs: unitSpecs.length,
             unitSpecs,
             engineVersions: readAffectedUnitEngineVersions(),
             configDependencies,
-            selectForPaths: select,
-            selectForPath: (path) => select([path]),
+            selectAffected,
             close: async () => {
                 await vitest.close();
             },

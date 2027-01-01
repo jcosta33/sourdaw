@@ -1,23 +1,22 @@
 //! Which of Gluten's shared controls each topology can actually hear.
 //!
 //! `GlutenEngine::set_param` handles the device-level names itself and forwards
-//! **everything else to all four topology structs at once** (`engine.rs`, the
-//! `_ =>` arm). Each struct then drops what it has no arm for through its own
-//! `_ => {}`. So "the engine accepted the name" carries no information about
-//! whether the topology the user is listening to did anything with it, and the
-//! panel had no way to know: it rendered a live 25–5000 ms Release knob and a
-//! live Auto-rel chip on Diode, whose release coefficient is recomputed from
-//! the Recovery position on every change.
+//! **everything else to all four topology structs at once** (the `_ =>` arm).
+//! Each struct then drops what it has no arm for through its own `_ => {}`. So
+//! "the engine accepted the name" carries no information about whether the
+//! topology the user is listening to did anything with it, and the panel had no
+//! way to know: it rendered a live 25–5000 ms Release knob and a live Auto-rel
+//! chip on Diode, whose release coefficient is recomputed from the Recovery
+//! position on every change.
 //!
-//! `src/modules/Gluten/models/GlutenTopologyGating.ts` is the table the panel
-//! gates from, and `glutenTopologyGating.spec.ts` welds that table to the Rust
-//! `set_param` arms so a closed gap cannot leave a control greyed out. Both of
-//! those read *source text*. This file is the measurement underneath them:
-//! every row is two renders of the real crate that differ in exactly one
-//! parameter, compared sample for sample. A row claiming a control is inert
-//! shows `0` — bit-identical output — and every such row is paired with a
-//! topology where the same parameter moves the output, so a stimulus too weak
-//! to show anything cannot pass as proof of inertness.
+//! The panel gates from a topology table, and that table and its welding to the
+//! Rust `set_param` arms both read *source text*, so a closed gap cannot leave
+//! a control greyed out. These tests are the measurement underneath them: every
+//! row is two renders of the real crate that differ in exactly one parameter,
+//! compared sample for sample. A row claiming a control is inert shows `0` —
+//! bit-identical output — and every such row is paired with a topology where
+//! the same parameter moves the output, so a stimulus too weak to show anything
+//! cannot pass as proof of inertness.
 //!
 //! ## Two ways an "inert" control is still audible
 //!
@@ -222,9 +221,8 @@ fn assert_reach(name: &'static str, low: f32, high: f32, audible_on: &[&str]) {
 
 #[test]
 fn release_reaches_vca_and_fet_only() {
-    // The issue's claim, measured. Opto's release is the CdS cell's own charge
-    // memory and Diode's is recomputed from Recovery, so neither struct has an
-    // arm for the name.
+    // Opto's release is the CdS cell's own charge memory and Diode's is
+    // recomputed from Recovery, so neither struct has an arm for the name.
     assert_reach("release", 50.0, 3000.0, &["vca", "fet"]);
 }
 

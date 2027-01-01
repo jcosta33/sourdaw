@@ -6,7 +6,12 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
+import {
+    defaultTrackState,
+    mixerSnapshotProjectRevisionStore,
+    takeLaneStore,
+    trackStore,
+} from '#/modules/Arrangement/stores';
 import {
     createTrack,
     getArrangementHandlers,
@@ -22,6 +27,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { loopStationProjectRevisionStore } from '#/modules/SessionLauncher/stores';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
@@ -42,7 +48,7 @@ describe('project dirty tracking subscriptions', () => {
         trackStore.set(structuredClone(defaultTrackState));
         takeLaneStore.set({ lanes: [] });
         flushAutomergeStorageWrites();
-        dispose = initProjectDirtyTracking();
+        dispose = initProjectDirtyTracking(loopStationProjectRevisionStore.subscribe);
         expect(projectStore.value?.dirty).toBe(false);
     });
 
@@ -54,6 +60,14 @@ describe('project dirty tracking subscriptions', () => {
 
     function publishTempoCommit(): void {
         tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+    }
+
+    function publishLoopCommit(): void {
+        loopStationProjectRevisionStore.set((loopStationProjectRevisionStore.value ?? 0) + 1);
+    }
+
+    function publishMixerSnapshotCommit(): void {
+        mixerSnapshotProjectRevisionStore.set((mixerSnapshotProjectRevisionStore.value ?? 0) + 1);
     }
 
     function publishSelectedTake(): void {
@@ -77,6 +91,12 @@ describe('project dirty tracking subscriptions', () => {
 
     it('marks dirty synchronously when a tempo commit notification arrives', () => {
         publishTempoCommit();
+        expect(projectStore.value?.dirty).toBe(true);
+    });
+
+    it('marks dirty for a committed Loop Station revision', () => {
+        expect(projectStore.value?.dirty).toBe(false);
+        publishLoopCommit();
         expect(projectStore.value?.dirty).toBe(true);
     });
 
@@ -156,7 +176,7 @@ describe('project dirty tracking subscriptions', () => {
         expect(getCrdtDoc<{ projectMeta: { scaleName: string } }>('root')?.projectMeta.scaleName).toBe('dorian');
     });
 
-    it('suppresses track, take-lane and tempo dirty notifications throughout project loading', () => {
+    it('suppresses track, take-lane, tempo, committed loop and mixer snapshot dirty notifications throughout project loading', () => {
         projectStore.set({ ...projectStore.value!, loading: true });
         trackStore.set({
             ...defaultTrackState,
@@ -164,6 +184,8 @@ describe('project dirty tracking subscriptions', () => {
         });
         publishSelectedTake();
         publishTempoCommit();
+        publishLoopCommit();
+        publishMixerSnapshotCommit();
         expect(projectStore.value?.dirty).toBe(false);
 
         projectStore.set({ ...projectStore.value!, loading: false });
@@ -172,7 +194,7 @@ describe('project dirty tracking subscriptions', () => {
         expect(projectStore.value?.dirty).toBe(true);
     });
 
-    it('disposes the track, take-lane and tempo subscriptions', () => {
+    it('disposes the track, take-lane, tempo, committed loop and mixer snapshot subscriptions', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [createTrack({ id: 'first-track', name: 'First', kind: 'audio' })],
@@ -183,6 +205,8 @@ describe('project dirty tracking subscriptions', () => {
         dispose?.();
         publishSelectedTake();
         publishTempoCommit();
+        publishLoopCommit();
+        publishMixerSnapshotCommit();
         expect(projectStore.value?.dirty).toBe(false);
         trackStore.set({
             ...defaultTrackState,

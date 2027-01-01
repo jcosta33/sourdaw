@@ -36,6 +36,8 @@ export function buildFileCountIndex(tree: FolderNode | undefined): Map<string, n
 export type VisibleLibraryEntries = {
     files: SampleRecord[];
     subfolders: string[];
+    /** The folder has subfolders and no samples of its own, whatever a filter hides. An empty folder is not one. */
+    holdsFoldersOnly: boolean;
 };
 
 export type VisibleLibraryEntriesInput = {
@@ -124,11 +126,12 @@ export function deriveVisibleLibraryEntries({
         visibleFiles = rootSamples.filter((sample) => sample.folder === folderPrefix);
         visibleSubfolders = collectSubfolders(rootSamples, folderPrefix);
     }
+    const holdsFoldersOnly = visibleFiles.length === 0 && visibleSubfolders.length > 0;
     if (favoritesOnly) {
         visibleFiles = visibleFiles.filter((sample) => sample.favorite);
     }
     visibleFiles.sort(compareSamplesByName);
-    return { files: visibleFiles, subfolders: visibleSubfolders };
+    return { files: visibleFiles, subfolders: visibleSubfolders, holdsFoldersOnly };
 }
 
 export type SourceBpmDraftReader = {

@@ -39,7 +39,7 @@
 
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
-import { whenProjectLoadsSettled } from '#/modules/CrdtDocument/useCases';
+import { subscribeToProjectStoreProjections, whenProjectLoadsSettled } from '#/modules/CrdtDocument/useCases';
 
 import { createCrumbsInstance } from '../../repositories/crumbsBridge/createCrumbsInstance';
 import { destroyCrumbsInstance } from '../../repositories/crumbsBridge/destroyCrumbsInstance';
@@ -60,7 +60,12 @@ import {
     markCrumbsInstanceRestoreFailed,
     readCrumbsNativeLifecycle,
 } from '../../stores/crumbsNativeLifecycleStore';
-import { subscribeCrumbsProjectRetirement } from '../../stores/crumbsProjectRetirement';
+import {
+    cancelCrumbsProjectRetirementPending,
+    markCrumbsProjectRetirementPending,
+    releaseCrumbsProjectRetirementPending,
+    subscribeCrumbsProjectRetirement,
+} from '../../stores/crumbsProjectRetirement';
 import { crumbsStore, removeInstance } from '../../stores/crumbsStore';
 import { beginNativeOpening, finishNativeOpening } from '../../stores/nativeOpeningWitness';
 import { ensurePadInstance, removePadInstance } from '../../stores/padStore';
@@ -309,9 +314,6 @@ async function closeInstance(
     // refuses that batch whole.
     markCrumbsInstanceDetached(deviceId);
     forgetCrumbsInstanceLifecycle(deviceId);
-    removeInstance(deviceId);
-    removePadInstance(deviceId);
-    removeSliceInstance(deviceId);
     try {
         await destroyCrumbsInstance(deviceId);
         const hold = closing.hold;
@@ -330,6 +332,69 @@ async function resyncCrumbsWhenLoadsSettled(isActive: () => boolean, hydrate: ()
     if (isActive()) {
         hydrate();
     }
+}
+
+type CrumbsRetirementGateInput = {
+    isActive: () => boolean;
+    retire?: () => void;
+    hydrate: () => void;
+};
+
+type CrumbsRetirementGate = {
+    blocksHydration: () => boolean;
+    dispose: () => void;
+};
+
+/**
+ * Keep retirement from rebuilding a Crumbs session out of the outgoing stores.
+ * A branch switch installs its incoming root before the branch write commits and
+ * projects it, so only the projection after this retirement may reseed a
+ * session. The shared pending state also fences panel-driven seeding while the
+ * incoming root has not projected.
+ */
+function createCrumbsRetirementGate({ isActive, retire, hydrate }: CrumbsRetirementGateInput): CrumbsRetirementGate {
+    let blocked = false;
+    let generation = 0;
+    let awaitingProjection = false;
+    const pendingOwner = Symbol('Crumbs project retirement gate');
+
+    const unsubscribeRetirement = subscribeCrumbsProjectRetirement(() => {
+        blocked = true;
+        markCrumbsProjectRetirementPending(pendingOwner);
+        generation += 1;
+        awaitingProjection = false;
+        retire?.();
+    });
+    const unsubscribeProjection = subscribeToProjectStoreProjections(() => {
+        if (!blocked || awaitingProjection) {
+            return;
+        }
+        const current = generation;
+        awaitingProjection = true;
+        void resyncCrumbsWhenLoadsSettled(
+            () => isActive() && generation === current,
+            () => {
+                if (!isActive() || generation !== current) {
+                    return;
+                }
+                blocked = false;
+                awaitingProjection = false;
+                releaseCrumbsProjectRetirementPending(pendingOwner);
+                hydrate();
+            }
+        );
+    });
+
+    return {
+        blocksHydration: () => blocked,
+        dispose: () => {
+            if (blocked) {
+                cancelCrumbsProjectRetirementPending(pendingOwner);
+            }
+            unsubscribeRetirement();
+            unsubscribeProjection();
+        },
+    };
 }
 
 function syncBrowserCrumbsInstances(): () => void {
@@ -353,19 +418,20 @@ function syncBrowserCrumbsInstances(): () => void {
         }
         previous = new Set(present);
     };
-    const resync = (): void => {
-        void resyncCrumbsWhenLoadsSettled(
-            () => active,
-            () => hydrate(trackStore.value)
-        );
-    };
-    const unsubscribeRetirement = subscribeCrumbsProjectRetirement(resync);
-    const unsubscribe = trackStore.subscribe(hydrate);
+    const gate = createCrumbsRetirementGate({
+        isActive: () => active,
+        hydrate: () => hydrate(trackStore.value),
+    });
+    const unsubscribe = trackStore.subscribe((state) => {
+        if (!gate.blocksHydration()) {
+            hydrate(state);
+        }
+    });
     hydrate(trackStore.value);
     return () => {
         active = false;
         unsubscribe();
-        unsubscribeRetirement();
+        gate.dispose();
     };
 }
 
@@ -452,6 +518,9 @@ function retireNativeCrumbsInstances(sync: NativeCrumbsSyncState): void {
 }
 
 function queueClosingCrumbsInstance(sync: NativeCrumbsSyncState, deviceId: string): void {
+    removeInstance(deviceId);
+    removePadInstance(deviceId);
+    removeSliceInstance(deviceId);
     const closing: ClosingCrumbsCarrier = {};
     sync.closing.set(deviceId, closing);
     sync.queue(deviceId, async () => {
@@ -568,22 +637,21 @@ export function syncCrumbsNativeInstances(): () => void {
         queue,
     };
 
-    const resync = (): void => {
-        void resyncCrumbsWhenLoadsSettled(
-            () => active,
-            () => hydrateNativeCrumbs(sync, trackStore.value)
-        );
-    };
-    const unsubscribeRetirement = subscribeCrumbsProjectRetirement(() => {
-        retireNativeCrumbsInstances(sync);
-        resync();
+    const gate = createCrumbsRetirementGate({
+        isActive: () => active,
+        retire: () => retireNativeCrumbsInstances(sync),
+        hydrate: () => hydrateNativeCrumbs(sync, trackStore.value),
     });
-    const unsubscribe = trackStore.subscribe((state) => hydrateNativeCrumbs(sync, state));
+    const unsubscribe = trackStore.subscribe((state) => {
+        if (!gate.blocksHydration()) {
+            hydrateNativeCrumbs(sync, state);
+        }
+    });
 
     return () => {
         active = false;
         unsubscribe();
-        unsubscribeRetirement();
+        gate.dispose();
         disposeNativeCrumbsSync(sync);
     };
 }

@@ -17,12 +17,9 @@ vi.mock('../../../stores/trackStore', () => {
     };
 });
 
-// F8 — `updateClip` is now a pure delegate to `stores/updateClipInStore.ts`
-// (see that file's own spec for the write-target/clamp behaviour coverage).
 // Spy on the real implementation (still called through, so the behavioural
-// tests below stay meaningful) to prove this file's only line is actually
-// reached, rather than re-testing `updateClipInStore`'s internals a second
-// time under a different name.
+// tests below stay meaningful) to prove the delegation is actually reached,
+// rather than re-testing `updateClipInStore`'s internals.
 vi.mock('../../../stores/updateClipInStore', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../../stores/updateClipInStore')>();
     return { updateClipInStore: vi.fn(actual.updateClipInStore) };
@@ -90,11 +87,9 @@ describe('updateClip', () => {
     });
 
     it('delegates to stores/updateClipInStore with the same clipId, updater, and return value (F8)', () => {
-        // Proves `updateClip.ts` is reached and forwards its arguments, rather
-        // than exercising `updateClipInStore`'s own write logic (that behaviour
-        // is covered by `stores/__tests__/updateClipInStore.spec.ts`). Deleting
-        // `updateClip.ts`'s delegation line leaves every other test in this
-        // file green — this is the only one guarding it.
+        // Proves `updateClip` forwards its arguments rather than exercising
+        // `updateClipInStore`'s own write logic. Deleting the delegation leaves
+        // every other test green — this is the only one guarding it.
         const clip = ClipDummy.create({ id: 'c1', trackId: 't1', name: 'Old' });
         const track = TrackDummy.create({ id: 't1', clips: [clip] });
         trackStore.set({ tracks: [track], selectedTrackId: null });

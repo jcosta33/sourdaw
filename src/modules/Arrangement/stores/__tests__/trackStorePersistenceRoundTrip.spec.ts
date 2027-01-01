@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FREEZE_BAKE_VERSION } from '#/utils/frozenBufferTail';
 
-import { sanitizeTrackSnapshot } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
 
 /**
  * Persistence integrity: `sanitizeTrackSnapshot` is the CRDT/load projection that

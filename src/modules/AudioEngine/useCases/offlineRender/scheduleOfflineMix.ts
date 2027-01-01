@@ -1,3 +1,4 @@
+import { resampleAudioBuffer } from '../../repositories/audioDecoding/resampleAudioBuffer';
 import { type ScheduleCall } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
 
 import { type buildOfflineWebAudioGraph } from './buildOfflineWebAudioGraph';
@@ -23,8 +24,30 @@ type ScheduleInput = {
     offlineCtx: OfflineAudioContext;
     masterGain: GainNode;
     scheduleFrame: ScheduleCall;
-    callbacks: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal'>;
+    callbacks: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal' | 'bandLimitUnityAudioClips'>;
+    cancellationSignal?: AbortSignal;
 };
+
+function createUnityAudioClipPreparer(context: OfflineAudioContext, signal: AbortSignal | undefined) {
+    const converted = new Map<AudioBuffer, Promise<AudioBuffer>>();
+    return async (buffer: AudioBuffer): Promise<AudioBuffer> => {
+        checkCancel(signal);
+        let pending = converted.get(buffer);
+        if (!pending) {
+            pending = resampleAudioBuffer({
+                buffer,
+                targetSampleRate: context.sampleRate,
+                createBuffer: (channels, length, sampleRate) => context.createBuffer(channels, length, sampleRate),
+                signal,
+            });
+            converted.set(buffer, pending);
+        }
+
+        const prepared = await pending;
+        checkCancel(signal);
+        return prepared;
+    };
+}
 
 function renderScheduledMix({ plan, graph, offlineCtx, callbacks }: ScheduleInput): Promise<AudioBuffer> {
     const {
@@ -74,6 +97,11 @@ function buildScheduleProjections(renderContext: ReturnType<typeof resolveOfflin
 export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuffer> {
     const { input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks } = args;
     const { onWarning, onProgress, abortSignal } = callbacks;
+    let prepareUnityAudioClip: ReturnType<typeof createUnityAudioClipPreparer> | undefined;
+    if (callbacks.bandLimitUnityAudioClips) {
+        prepareUnityAudioClip = createUnityAudioClipPreparer(offlineCtx, args.cancellationSignal ?? abortSignal);
+    }
+
     const { scheduledTracks, sourceTracks, renderContext } = plan;
     const { tracks, midi, durationSeconds, regionEndSeconds, defaultTempo, changes, projectPpqEndpoints } =
         renderContext;
@@ -98,6 +126,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
 
         await scheduleTrackClips({
             captured: input.scheduling,
+            prepareUnityAudioClip,
             offlineCtx,
             track,
             midi: midi!,
@@ -124,6 +153,8 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             // member's gain lane drives `faderNode` without folding VCA in.
             vcaMultiplier: 1,
             warmupDelaySeconds,
+            withheldPadTrackIds: plan.withheldPadTrackIds,
+            withheldPadHostTrackIds: plan.withheldPadHostTrackIds,
             abortSignal,
         });
 

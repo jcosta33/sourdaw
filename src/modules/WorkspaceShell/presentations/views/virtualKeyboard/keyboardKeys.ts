@@ -17,7 +17,7 @@ export const BLACK_KEY_W = 16;
 export const BLACK_KEY_H_RATIO = 0.62;
 
 /** Number of white keys per octave */
-export const WHITES_PER_OCT = 7;
+const WHITES_PER_OCT = 7;
 /**
  * Number of C octaves displayed (C-1 … C8).
  * C-1 = MIDI 0, C8 = MIDI 108.
@@ -76,7 +76,7 @@ export function whiteIdxToMidi(whiteIdx: number): number {
 }
 
 /** First white-key index (in full keyboard) for a given display octave */
-export function octaveToFirstWhiteIdx(displayOctave: number): number {
+function octaveToFirstWhiteIdx(displayOctave: number): number {
     // C-1 is white idx 0, C0 is 7, C4 is 35, etc.
     return (displayOctave + 1) * WHITES_PER_OCT;
 }
@@ -129,6 +129,48 @@ export const KEYBOARD_BLACK_MAP: Record<string, number> = {
     KeyO: 13, // C#+1
     KeyP: 15, // D#+1
 };
+
+/** The character a mapped physical key carries on a US layout. */
+function computerKeyLetter(code: string): string {
+    if (code === 'Semicolon') {
+        return ';';
+    }
+    return code.replaceAll('Key', '');
+}
+
+/** The notes the computer keyboard reaches at an octave, each with the letter of the key that plays it. */
+export function computerKeyLetters(octave: number): ReadonlyMap<number, string> {
+    const rootMidi = (octave + 1) * 12;
+    const mapped = Object.entries({ ...KEYBOARD_WHITE_MAP, ...KEYBOARD_BLACK_MAP });
+    return new Map(mapped.map(([code, semitone]) => [rootMidi + semitone, computerKeyLetter(code)]));
+}
+
+/**
+ * Where the strip scrolls for an octave: one octave of white keys ahead of the playable root, or as much of
+ * that as the keybed can spare beside the white keys the computer keyboard plays.
+ */
+export function octaveScrollLeft(octave: number, keybedWidth: number): number {
+    const playableWidth = Object.keys(KEYBOARD_WHITE_MAP).length * KEY_W;
+    const lead = Math.min(WHITES_PER_OCT * KEY_W, Math.max(0, keybedWidth - playableWidth));
+    return octaveToFirstWhiteIdx(octave) * KEY_W - lead;
+}
+
+/**
+ * Where the strip goes as the keybed's width changes. A position the musician scrolled to moves only by the
+ * change in lead. A strip still where the keyboard put it is placed afresh, because the strip's end can have
+ * held it short of that place.
+ */
+export function resizedScrollLeft(octave: number, scrollLeft: number, width: { from: number; to: number }): number {
+    const placed = octaveScrollLeft(octave, width.from);
+    const next = octaveScrollLeft(octave, width.to);
+
+    // A widening keybed has already been clamped by the time it is measured, a narrowing one has not.
+    const held = Math.max(0, Math.min(placed, TOTAL_WIDTH_PX - Math.max(width.from, width.to)));
+    if (Math.abs(scrollLeft - held) < 1) {
+        return next;
+    }
+    return scrollLeft + next - placed;
+}
 
 /** Physical-key codes for octave down / up (Z / X). */
 export const OCTAVE_DOWN_CODE = 'KeyZ';
@@ -230,9 +272,14 @@ const isNativeKeyOfFocusedControl = (event: KeyboardEvent): boolean => {
 const isAltGraphKey = (event: KeyboardEvent): boolean =>
     event.getModifierState('AltGraph') || (event.ctrlKey && event.altKey);
 
+/** A panel that is no dialog or menu marks itself while it takes Escape for the focus inside it. */
+const ESCAPE_OWNER_SELECTOR = '[data-owns-escape]';
+
 /** Escape belongs to whatever transient surface is on top; the keyboard is the lowest owner. */
-const escapeBelongsToAnotherSurface = (panel: Element | null): boolean =>
-    hasOpenModalSurface(panel) || isDragGestureActive();
+const escapeBelongsToAnotherSurface = (target: EventTarget | null, panel: Element | null): boolean =>
+    hasOpenModalSurface(panel) ||
+    isDragGestureActive() ||
+    (target instanceof Element && target.closest(ESCAPE_OWNER_SELECTOR) !== null);
 
 /**
  * What an open virtual keyboard does with a keydown:
@@ -251,7 +298,7 @@ export type KeydownRule = 'passthrough' | 'close' | 'octave' | 'note' | 'control
  */
 const classifyEscape = (event: KeyboardEvent, panel: Element | null): KeydownRule => {
     const isModified = event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
-    if (escapeBelongsToAnotherSurface(panel) || isModified) {
+    if (escapeBelongsToAnotherSurface(event.target, panel) || isModified) {
         return 'passthrough';
     }
     return isPlainEscapePress(event) ? 'close' : 'swallow';

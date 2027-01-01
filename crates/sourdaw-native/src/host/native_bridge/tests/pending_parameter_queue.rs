@@ -2,6 +2,7 @@
 
 use super::support::*;
 use super::*;
+use std::collections::HashSet;
 
 /// Coalescing keeps the later sequence, not the later arrival. The two
 /// producers take their sequence numbers before they reach a slot, so a
@@ -53,12 +54,12 @@ fn clear_leaves_a_slot_mid_write_to_its_owner() {
         .state
         .compare_exchange(
             PENDING_PARAMETER_EMPTY,
-            PENDING_PARAMETER_WRITING,
+            PENDING_PARAMETER_INITIALIZING,
             Ordering::Acquire,
             Ordering::Relaxed,
         )
         .is_ok());
-    queue.slots[0].param_id.store(7, Ordering::Relaxed);
+    queue.slots[0].param_id.store(7, Ordering::Release);
 
     queue.clear();
     assert!(queue.enqueue(9, 0.1, 0).is_ok());
@@ -430,6 +431,94 @@ fn pending_parameter_queue_clear_invalidates_accepted_updates() {
 }
 
 #[test]
+fn the_pending_id_snapshot_ignores_a_reused_slot_until_its_new_id_is_published() {
+    let queue = PendingParameterQueue::new();
+    assert!(queue.enqueue(7, 0.25, 0).is_ok());
+    let mut drained = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    assert_eq!(queue.drain(&mut drained), 1);
+    assert!(queue.slots[0]
+        .state
+        .compare_exchange(
+            PENDING_PARAMETER_EMPTY,
+            PENDING_PARAMETER_INITIALIZING,
+            Ordering::Acquire,
+            Ordering::Relaxed,
+        )
+        .is_ok());
+
+    assert!(queue.has_pending());
+    assert_eq!(queue.published_parameter_ids().next(), None);
+    queue.slots[0].param_id.store(9, Ordering::Release);
+    assert_eq!(queue.published_parameter_ids().next(), None);
+    queue.slots[0]
+        .state
+        .store(PENDING_PARAMETER_READY, Ordering::Release);
+    assert_eq!(
+        queue.published_parameter_ids().collect::<HashSet<_>>(),
+        [9].into_iter().collect()
+    );
+}
+
+#[test]
+fn the_pending_id_snapshot_includes_a_claimed_published_slot() {
+    let queue = PendingParameterQueue::new();
+    assert!(queue.enqueue(7, 0.75, 0).is_ok());
+    assert!(queue.slots[0]
+        .state
+        .compare_exchange(
+            PENDING_PARAMETER_READY,
+            PENDING_PARAMETER_WRITING,
+            Ordering::Acquire,
+            Ordering::Relaxed,
+        )
+        .is_ok());
+    assert!(queue.enqueue(9, 0.25, 0).is_ok());
+
+    assert_eq!(
+        queue.published_parameter_ids().collect::<HashSet<_>>(),
+        [7, 9].into_iter().collect()
+    );
+}
+
+#[test]
+fn the_pending_id_traversal_keeps_a_write_that_moves_to_an_earlier_slot() {
+    let queue = PendingParameterQueue::new();
+    assert!(queue.enqueue(99, 0.0, 0).is_ok());
+    assert!(queue.enqueue(7, 0.25, 10).is_ok());
+    assert!(queue.enqueue(9, 0.5, 0).is_ok());
+    let mut placeholder = [PendingParameterUpdate::default(); 1];
+    assert_eq!(queue.drain(&mut placeholder), 1);
+    assert_eq!(placeholder[0].param_id, 99);
+
+    let mut ids = queue.published_parameter_ids();
+    assert_eq!(ids.next(), Some(9));
+    assert!(queue.enqueue(7, 0.75, 20).is_ok());
+    queue.mark_pending_late();
+
+    assert_eq!(
+        queue.slots[1].state.load(Ordering::Acquire),
+        PENDING_PARAMETER_EMPTY
+    );
+    assert_eq!(
+        queue.slots[0].value_bits.load(Ordering::Relaxed),
+        0.75f64.to_bits()
+    );
+    assert_eq!(ids.next(), Some(7));
+    assert_eq!(ids.next(), None);
+
+    let mut drained = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    assert_eq!(queue.drain(&mut drained), 2);
+    assert_eq!(
+        drained[1],
+        PendingParameterUpdate {
+            param_id: 7,
+            value: 0.75,
+            sample_offset: 0,
+        }
+    );
+}
+
+#[test]
 fn process_drain_reads_updates_enqueued_for_runtime_delivery() {
     let queue = PendingParameterQueue::new();
     assert!(queue.enqueue(11, 0.42, 0).is_ok());
@@ -450,4 +539,106 @@ fn process_drain_reads_updates_enqueued_for_runtime_delivery() {
         drain_pending_parameters_for_process(&queue, &mut scratch),
         0
     );
+}
+
+#[test]
+fn touch_acquisition_discards_only_selected_scheduled_values() {
+    use daw_plugin_host::HostParameterOrigin;
+    let queue = PendingParameterQueue::new();
+    assert!(queue
+        .enqueue_with_origin(4, 0.1, 24, HostParameterOrigin::Scheduled)
+        .is_ok());
+    assert!(queue.enqueue(4, 0.4, 0).is_ok());
+    assert!(queue.enqueue(4, 0.5, 16).is_ok());
+    assert!(queue
+        .enqueue_with_origin(8, 0.8, 40, HostParameterOrigin::Scheduled)
+        .is_ok());
+    assert!(queue.acquire_live(4, 0.7, || true));
+
+    let mut values = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    let count = queue.drain(&mut values);
+    assert_eq!(
+        values[..count],
+        [
+            PendingParameterUpdate {
+                param_id: 4,
+                value: 0.7,
+                sample_offset: 0
+            },
+            PendingParameterUpdate {
+                param_id: 4,
+                value: 0.5,
+                sample_offset: 16
+            },
+            PendingParameterUpdate {
+                param_id: 8,
+                value: 0.8,
+                sample_offset: 40
+            },
+        ]
+    );
+}
+
+#[test]
+fn touch_refusal_preserves_all_prior_values_and_never_calls_runtime_without_capacity() {
+    let queue = PendingParameterQueue::new();
+    for id in 0..PENDING_PARAMETER_CAPACITY as u32 {
+        assert!(queue.enqueue(id, f64::from(id), id).is_ok());
+    }
+    assert!(!queue.acquire_live(4, 0.7, || panic!("full live queue cannot acquire runtime")));
+    let mut values = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    let count = queue.drain(&mut values);
+    assert_eq!(count, PENDING_PARAMETER_CAPACITY);
+    for (id, value) in values[..count].iter().enumerate() {
+        assert_eq!(
+            (value.param_id, value.value, value.sample_offset),
+            (id as u32, id as f64, id as u32)
+        );
+    }
+
+    assert!(queue.enqueue(4, 0.3, 20).is_ok());
+    assert!(!queue.acquire_live(4, 0.9, || false));
+    assert_eq!(queue.drain(&mut values), 1);
+    assert_eq!(
+        values[0],
+        PendingParameterUpdate {
+            param_id: 4,
+            value: 0.3,
+            sample_offset: 20
+        }
+    );
+}
+
+#[test]
+fn late_and_full_folds_keep_the_newest_values_origin() {
+    use daw_plugin_host::HostParameterOrigin;
+    let queue = PendingParameterQueue::new();
+    for offset in 0..PENDING_PARAMETER_CAPACITY as u32 {
+        assert!(queue
+            .enqueue_with_origin(4, 0.1, offset, HostParameterOrigin::Scheduled)
+            .is_ok());
+    }
+    assert!(queue.enqueue(4, 0.6, 100).is_ok());
+    queue.mark_pending_late();
+    assert!(queue.acquire_live(8, 0.8, || true));
+
+    let mut values = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    let mut origins = [HostParameterOrigin::Live; PENDING_PARAMETER_CAPACITY];
+    let count = queue.drain_with_origins(&mut values, &mut origins);
+    assert_eq!(
+        values[..count],
+        [
+            PendingParameterUpdate {
+                param_id: 4,
+                value: 0.6,
+                sample_offset: 0
+            },
+            PendingParameterUpdate {
+                param_id: 8,
+                value: 0.8,
+                sample_offset: 0
+            },
+        ]
+    );
+    assert_eq!(origins[..count], [HostParameterOrigin::Live; 2]);
 }

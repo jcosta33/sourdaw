@@ -24,10 +24,9 @@ vi.mock('../../livePlayback/sendNativeDeviceParameters', () => ({
 }));
 
 // The law itself (descriptor lookup, min/max, pass-through when nothing is
-// declared) is covered against real product descriptors in
-// `Arrangement/stores/__tests__/clampDeviceParamWrite.spec.ts`. What is under
-// test here is that this use case — the one door twenty call sites reach the
-// DSP through — actually routes its value through that law instead of past it.
+// declared) is covered against real product descriptors. What is under test
+// here is that this use case — the one door twenty call sites reach the DSP
+// through — actually routes its value through that law instead of past it.
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const mod = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
@@ -151,6 +150,37 @@ describe('updateDeviceParam', () => {
                 deviceId: 'd1',
                 values: { shift_semitones: 3 },
             },
+            expect.any(Function)
+        );
+    });
+
+    it('sends a single immediate native batch to bands without a saved Bacteria gain', () => {
+        const parameterValues = { gain: -6, band1_gain: -18, band4_gain: 0 };
+        projectHolding(createDevice({ id: 'd1', type: 'bacteria', parameterValues }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+
+        updateDeviceParam('t1', 'd1', 'gain', 6);
+
+        expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith('t1', 'd1', 'gain', 6);
+        expect(sendNativeDeviceParameters).toHaveBeenCalledExactlyOnceWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { band0_gain: 6, band2_gain: 6, band3_gain: 6, band5_gain: 6 },
+            },
+            expect.any(Function)
+        );
+        expect(parameterValues).toEqual({ gain: -6, band1_gain: -18, band4_gain: 0 });
+    });
+
+    it('retains the bare Bacteria write when no band owns gain', () => {
+        projectHolding(createDevice({ id: 'd1', type: 'bacteria', parameterValues: { gain: -6, band1_drive: 40 } }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+
+        updateDeviceParam('t1', 'd1', 'gain', 6);
+
+        expect(sendNativeDeviceParameters).toHaveBeenCalledExactlyOnceWith(
+            { trackId: 't1', deviceId: 'd1', values: { gain: 6 } },
             expect.any(Function)
         );
     });

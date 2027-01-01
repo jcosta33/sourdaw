@@ -8,7 +8,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
 import { getAlternativeClips } from '../../models/TrackAlternativeClips';
-import { decodeTrackSnapshot } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { buildRoutingPatchesForRemoval } from '../../useCases/buildRoutingPatchesForRemoval';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
@@ -121,7 +121,11 @@ function readStateBeforeSiblingRemoval(options: {
         if (!before || !after) {
             return true;
         }
-        return before.outputId !== after.outputId || !valuesEqual(before.sends, after.sends);
+        return (
+            before.outputId !== after.outputId ||
+            before.midiOutputTrackId !== after.midiOutputTrackId ||
+            !valuesEqual(before.sends, after.sends)
+        );
     });
     if (hasEffectiveRoutingEdit) {
         return undefined;
@@ -153,6 +157,14 @@ function preservePriorRemovedRouting(projectedTrack: Track, trackId: string, con
     );
     if (outputRemoval) {
         next.outputId = outputRemoval.removedId;
+    }
+    // Like the audio output, the first removal to take the MIDI route holds the one
+    // the track had before the batch; the inverse puts it back on that destination.
+    const midiOutputRemoval = siblingRemovals.find(
+        ({ removedId, stateBeforeRemoval }) => stateBeforeRemoval.midiOutputTrackId === removedId
+    );
+    if (midiOutputRemoval) {
+        next.midiOutputTrackId = midiOutputRemoval.removedId;
     }
     // Newest first: each earlier state still lists every send taken after it, so those anchor it.
     for (const { removedId, stateBeforeRemoval } of siblingRemovals.toReversed()) {
@@ -310,6 +322,9 @@ function mergePreservedRoutingOntoActualSnapshot(
     }
     if (priorRemovedIds.has(pendingTrack.outputId)) {
         actualTrack.outputId = pendingTrack.outputId;
+    }
+    if (pendingTrack.midiOutputTrackId !== null && priorRemovedIds.has(pendingTrack.midiOutputTrackId)) {
+        actualTrack.midiOutputTrackId = pendingTrack.midiOutputTrackId;
     }
     restoreRemovedSends(actualTrack.sends, pendingTrack.sends, priorRemovedIds);
     actualSnapshot.trackSnapshot = actualTrack;

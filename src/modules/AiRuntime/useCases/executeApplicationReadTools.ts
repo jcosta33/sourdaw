@@ -293,7 +293,7 @@ function executeCapabilities(call: ToolCallResult, callId: string, turn: number)
 }
 
 function isCatalogCategory(value: unknown): value is AgentCatalogCategory {
-    return typeof value === 'string' && AGENT_CATALOG_CATEGORIES.some((category) => category === value);
+    return typeof value === 'string' && (AGENT_CATALOG_CATEGORIES as readonly string[]).includes(value);
 }
 
 function isValidCatalogCursor(value: unknown): value is string {

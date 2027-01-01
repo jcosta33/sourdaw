@@ -1,5 +1,5 @@
 /**
- * The webview security boundary of the Electron shell (AC-003).
+ * The webview security boundary of the Electron shell.
  *
  * Pins the four things the Electron shell decides for itself and that are
  * each silent when wrong:
@@ -11,9 +11,6 @@
  *   frame URL rather than only with the honest one,
  * - the navigation lockdown: `will-navigate` denies off-origin, and
  *   `windowOpenHandler` denies every target.
- *
- * The command sets are pinned in `commands.spec.ts`, where they are re-derived
- * from Rust.
  */
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,8 +34,9 @@ import {
 
 import { scanProductionSources, WHOLE_TREE_SCAN_TIMEOUT_MS } from './productionTypescript.js';
 
-// `protocol.ts` imports Electron's `app`, `net` and `protocol` at load time.
-// `vi.mock` is hoisted above the imports, so the real module is never reached.
+// Protocol registration imports Electron's `app`, `net` and `protocol` at load
+// time. `vi.mock` is hoisted above the imports, so the real module is never
+// reached.
 vi.mock('electron', () => ({
     app: { isPackaged: false, getAppPath: () => '/app' },
     net: { fetch: vi.fn() },
@@ -83,11 +81,10 @@ describe('the production Content-Security-Policy', () => {
     const directives = parseCsp(PRODUCTION_CSP);
 
     it('admits no eval and no inline script', () => {
-        // `blob:` is required, not merely `'self'`: `@grame/faustwasm`
-        // (`node_modules/@grame/faustwasm/dist/esm/index.js`) imports its
-        // compiler module from a `URL.createObjectURL` blob and registers every
-        // Faust processor through `audioWorklet.addModule(blobUrl)`, a load
-        // `script-src` governs. A blob URL is never same-origin under that
+        // `blob:` is required, not merely `'self'`: `@grame/faustwasm` imports
+        // its compiler module from a `URL.createObjectURL` blob and registers
+        // every Faust processor through `audioWorklet.addModule(blobUrl)`, a
+        // load `script-src` governs. A blob URL is never same-origin under that
         // directive, so without this source adding a Faust device fails in a
         // packaged build and nowhere else.
         expect(directives.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'", 'blob:']);
@@ -98,7 +95,7 @@ describe('the production Content-Security-Policy', () => {
         expect(themeScript?.getAttribute('src')).toBe('/themePrepaint.js');
         // The classic async script cannot block the parser from reaching the
         // static recovery markup. Its hidden-root insertion observer preserves
-        // the no-dark-flash contract without waiting for the entry module.
+        // the no-dark-flash contract without waiting for renderer startup.
         expect(themeScript?.getAttribute('type')?.toLowerCase()).toBe('text/javascript');
         expect(themeScript?.getAttribute('type')?.toLowerCase()).not.toBe('module');
         expect(themeScript?.hasAttribute('async')).toBe(true);
@@ -300,7 +297,7 @@ describe('the sender-origin check every handler runs', () => {
     });
     // The export the shell installs, not a re-statement of it. Composing the
     // check here instead would leave the one line that actually guards every
-    // handler unreachable by any spec, and these assertions would be observing
+    // handler unreachable by any test, and these assertions would be observing
     // a copy of it.
     const guard = trustedFrameGuard(() => origins);
     const handler = withTrustedSender('test_command', guard, () => 'ran');

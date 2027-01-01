@@ -234,7 +234,8 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
             localStorage: [{ name: 'sourdaw-preferences', value: stringify({ autoSave: false }) }],
         });
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Untitled Project', exact: true }).click();
+        await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(PROJECT);
         await page.locator('input:focus').press('Enter');
         const fixture = await page.evaluate(async () => {
@@ -308,7 +309,7 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
             return { monoId, stereoId, originalId, projectId };
         });
         await grantFolder(page, folder);
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Save(?: |$)/ }).click();
         const projectPath = join(folder, 'projects', fixture.projectId);
         await expect
@@ -414,7 +415,8 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
         await page.evaluate(() => {
             (Reflect.get(window, '__inactivePcmEvidence') as Evidence).starts.length = 0;
         });
-        const selector = page.getByRole('button', { name: 'Arrangement selector' });
+        await page.getByTestId('project-name').click();
+        const selector = page.getByRole('menuitem', { name: /^Arrangement: / });
         await expect(selector).toHaveText(/Active without stereo/);
         await selector.click();
         await page.getByRole('menu', { name: 'Arrangement menu' }).getByText('Arrangement 1').click();

@@ -45,7 +45,7 @@ function replayGrinderParameters(parameterValues: ParameterValues): Array<[strin
 /**
  * Ordering laws for native device parameters when replaying a device's patch.
  *
- * Mirrors the native body laws in `crates/daw-engine/src/scheduler.rs`:
+ * Mirrors the native body laws:
  * - Crust: `CRUST_PATCH_PRECEDENCE` (`style` first, so exact `algorithm` pick lands last).
  * - Gluten: `GLUTEN_MACRO_KEYS` (`style`, `topology`, `amount`, `vcaType` — `style`
  *   leads because the engine's style write also selects the style's own topology,
@@ -58,7 +58,7 @@ function replayGrinderParameters(parameterValues: ParameterValues): Array<[strin
  * - Bacteria: projects saved band overrides and crossovers instead of ordering keys.
  *
  * Every built-in type has exactly one row, so a new device type fails compilation
- * until its replay order is decided (ADR 0063).
+ * until its replay order is decided.
  */
 export const PATCH_REPLAY_BY_TYPE: { readonly [Type in BuiltinDeviceType]: ReplayOrder } = {
     'builtin-eq': replayInInsertionOrder,

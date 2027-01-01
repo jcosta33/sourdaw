@@ -22,7 +22,7 @@ table-update paths that keep it clean and warp-ready are the remaining work.
 
 - Frequency-domain spectral morph modes (`../fermenter-spectral-warp/spec.md`).
 - Wavetable import / editor workflows (`../fermenter-ui/spec.md`).
-- The shared parameter and block contract (`../fermenter/spec.md`).
+- The shared parameter and block contract.
 
 ## Requirements
 

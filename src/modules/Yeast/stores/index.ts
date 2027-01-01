@@ -13,5 +13,4 @@ export { holdsKeyedYeastRack, holdsLegacyYeastRack, readStoredYeastRack } from '
 // `YeastProcessorType` is re-exported deliberately: `YeastState.processors[].type`
 // carries it, so the store's public contract names the processor-kind union
 // explicitly rather than leaking the underlying use-case type transitively.
-// See the doc comment on `YeastProcessorType` in `yeastStore.ts`.
 export type { YeastState, YeastProcessorInfo, YeastProcessorType } from './yeastStore';

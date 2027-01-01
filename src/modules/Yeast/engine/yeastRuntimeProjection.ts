@@ -1,10 +1,14 @@
 import { sameYeastProcessorTopology } from '../models/YeastProcessorProjection';
 
-import { yeastRuntimeSession as session } from './yeastRuntimeSession';
-
 import type { YeastProcessorProjection, YeastProcessorProjectionItem } from '../models/YeastProcessorProjection';
+import type { YeastRuntimeSession } from './yeastRuntimeSession';
 
-type ProjectionRecord = {
+type ProjectionState = Pick<
+    YeastRuntimeSession,
+    'projection' | 'projectionRevision' | 'appliedProjection' | 'appliedProjectionRevision'
+>;
+
+export type ProjectionRecord = {
     projection: YeastProcessorProjection;
     revision: number;
 };
@@ -12,7 +16,7 @@ type ProjectionRecord = {
 function cloneProjection(projection: readonly YeastProcessorProjectionItem[]): YeastProcessorProjection {
     return projection.map((processor) => ({
         ...processor,
-        params: Object.assign({}, processor.params),
+        params: structuredClone(processor.params),
     }));
 }
 
@@ -55,7 +59,7 @@ function projectionsEqual(
         const currentProcessor = current[index];
         const nextProcessor = next[index];
         if (!currentProcessor || !nextProcessor) {
-            return false;
+            throw new TypeError('Yeast projection contains a missing processor');
         }
         if (!processorMatches(currentProcessor, nextProcessor)) {
             return false;
@@ -64,7 +68,10 @@ function projectionsEqual(
     return true;
 }
 
-function recordProjection(projection: readonly YeastProcessorProjectionItem[]): ProjectionRecord {
+function recordProjection(
+    session: ProjectionState,
+    projection: readonly YeastProcessorProjectionItem[]
+): ProjectionRecord {
     if (projectionsEqual(session.projection, projection)) {
         return { projection: session.projection, revision: session.projectionRevision };
     }
@@ -75,12 +82,12 @@ function recordProjection(projection: readonly YeastProcessorProjectionItem[]): 
     return { projection: nextProjection, revision: session.projectionRevision };
 }
 
-function markProjectionApplied(record: ProjectionRecord): void {
+function markProjectionApplied(session: ProjectionState, record: ProjectionRecord): void {
     session.appliedProjectionRevision = record.revision;
     session.appliedProjection = record.projection;
 }
 
-function clearAppliedProjection(): void {
+function clearAppliedProjection(session: ProjectionState): void {
     session.appliedProjectionRevision = 0;
     session.appliedProjection = null;
 }
@@ -91,15 +98,12 @@ function clearAppliedProjection(): void {
  * and order), so a delivery that passes it can at most change parameters and
  * never settles another rack.
  */
-function workerHoldsProcessorsOf(projection: readonly YeastProcessorProjectionItem[]): boolean {
+function workerHoldsProcessorsOf(
+    session: ProjectionState,
+    projection: readonly YeastProcessorProjectionItem[]
+): boolean {
     const held = session.appliedProjection;
     return held !== null && sameYeastProcessorTopology(held, projection);
 }
 
-export {
-    clearAppliedProjection,
-    markProjectionApplied,
-    recordProjection,
-    workerHoldsProcessorsOf,
-    type ProjectionRecord,
-};
+export { clearAppliedProjection, markProjectionApplied, recordProjection, workerHoldsProcessorsOf };

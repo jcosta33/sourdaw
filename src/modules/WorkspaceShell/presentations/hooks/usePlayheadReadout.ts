@@ -4,8 +4,10 @@ import { useStore } from '#/infra/store/useStore';
 import { defaultMarkerStoreState, findSectionAtBeat, markerStore } from '#/modules/Arrangement/stores';
 import {
     playheadPositionRef,
+    tempoMapStore,
     timeSignatureMapStore,
     transportStore,
+    type TempoMapStoreState,
     type TimeSignatureMapStoreState,
 } from '#/modules/Transport/stores';
 import { createMusicalPositionProjector, defaultTransportState } from '#/modules/Transport/useCases';
@@ -15,6 +17,7 @@ import { updateTextNode } from '../helpers/updateTextNode';
 
 const PLAYHEAD_READOUT_INTERVAL_MS = 1000 / 60;
 const EMPTY_TIME_SIGNATURE_MAP: TimeSignatureMapStoreState = { changes: [] };
+const EMPTY_TEMPO_MAP: TempoMapStoreState = { changes: [] };
 const NO_SECTION = '–';
 
 type PlayheadReadout = {
@@ -35,6 +38,7 @@ type PlayheadReadout = {
 export function usePlayheadReadout(tempo: number, isMusical: boolean): PlayheadReadout {
     const transportState = useStore(transportStore, defaultTransportState);
     const timeSignatureMap = useStore(timeSignatureMapStore, EMPTY_TIME_SIGNATURE_MAP);
+    const tempoMap = useStore(tempoMapStore, EMPTY_TEMPO_MAP);
     const { sections } = useStore(markerStore, defaultMarkerStoreState);
     const projectMusicalPosition = createMusicalPositionProjector({
         transport: transportState,
@@ -54,12 +58,13 @@ export function usePlayheadReadout(tempo: number, isMusical: boolean): PlayheadR
     const rafRef = useRef(0);
 
     useEffect(() => {
+        const clock = { tempo, changes: tempoMap.changes };
         let lastReadoutUpdateAt = performance.now();
         const updateOnce = (): void => {
             const position = playheadPositionRef.current;
             const [first, second, third] = readPlayheadSegments({
                 position,
-                tempo,
+                clock,
                 isMusical,
                 projectMusicalPosition,
             });
@@ -89,13 +94,18 @@ export function usePlayheadReadout(tempo: number, isMusical: boolean): PlayheadR
         };
         rafRef.current = requestAnimationFrame(loop);
         return () => cancelAnimationFrame(rafRef.current);
-    }, [isPlaying, isMusical, projectMusicalPosition, tempo, discretePlayheadPosition, sections]);
+    }, [isPlaying, isMusical, projectMusicalPosition, tempo, tempoMap, discretePlayheadPosition, sections]);
 
     // First paint, before the effect runs.
     const position = playheadPositionRef.current;
 
     return {
-        segments: readPlayheadSegments({ position, tempo, isMusical, projectMusicalPosition }),
+        segments: readPlayheadSegments({
+            position,
+            clock: { tempo, changes: tempoMap.changes },
+            isMusical,
+            projectMusicalPosition,
+        }),
         firstSegmentRef: seg1Ref,
         secondSegmentRef: seg2Ref,
         thirdSegmentRef: seg3Ref,

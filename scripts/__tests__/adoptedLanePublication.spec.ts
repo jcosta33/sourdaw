@@ -428,9 +428,23 @@ describe('one successor of the exact adopted PR', () => {
             reads += 1;
             return reads === 1 ? BASE : NEXT_BASE;
         };
+        expect(() => publishLane(12, f.port)).toThrow('GitHub main moved before the branch push');
+        expect(f.effects).toEqual([]);
+    });
+    it('refuses main movement after confirming an adopted successor without writes', () => {
+        const f = fixture();
+        expect(publishLane(12, f.port)).toBe(12);
+        expect(f.effects).toEqual(['intent', 'push', 'label', 'edit:12']);
+        f.effects.length = 0;
+        let reads = 0;
+        f.port.baseSha = () => {
+            reads += 1;
+            return reads < 3 ? BASE : 'e'.repeat(40);
+        };
         expect(() => publishLane(12, f.port)).toThrow(
-            'origin/main changed after its permission-scoped token was minted'
+            /after the remote branch step.*pushed or confirmed the exact head.*reconcile the remote source ref/
         );
+        expect(reads).toBe(3);
         expect(f.effects).toEqual([]);
     });
     it('refuses a closed adopted PR observed via the real reader before all writes', () => {

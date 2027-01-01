@@ -25,10 +25,9 @@ const previewSeamMocks = vi.hoisted(() => ({
     scheduleTrackClips: vi.fn(),
 }));
 
-// The preview cache/playback seam: both run on the live context per
-// `cachePreviewAudioBuffer.ts`/`playCachedAudioBufferPreview.ts`, so this test
+// The preview cache/playback seam: both run on the live context, so this test
 // controls exactly what "the live context" is without touching the app
-// singleton (`audioEngine`) other tests in this file construct directly.
+// singleton (`audioEngine`) other tests here construct directly.
 vi.mock('../engineAccess/getAudioContext', () => ({
     getAudioContext: previewSeamMocks.getAudioContext,
 }));
@@ -48,9 +47,8 @@ vi.mock('../scheduling/createBufferSource', () => ({
 vi.mock('../offlineRender/resolveRenderContext', () => ({
     resolveRenderContext: previewSeamMocks.resolveRenderContext,
 }));
-// Clip/note scheduling is exercised by `renderOffline.spec.ts`; this file only
-// needs the strip-building loop to run for real, so the clip seam stays a
-// no-op exactly as it does there.
+// This file only needs the strip-building loop to run for real, so the clip
+// seam stays a no-op.
 vi.mock('../offlineRender/scheduleTrackClips', () => ({
     scheduleTrackClips: previewSeamMocks.scheduleTrackClips,
 }));
@@ -294,7 +292,7 @@ describe('agent runtime graph boundary', () => {
     });
 
     it('initializes the exact saved Bitcrush Cascade topology above the generic identifier cap', () => {
-        expect(SAVED_BACTERIA_PRESET_PARAMETER_IDS).toHaveLength(174);
+        expect(SAVED_BACTERIA_PRESET_PARAMETER_IDS).toHaveLength(184);
 
         const result = compileRuntimeGraphDelta(createSavedBacteriaInitialization(SAVED_BACTERIA_PRESET_PARAMETER_IDS));
 
@@ -506,9 +504,9 @@ describe('agent runtime graph boundary', () => {
 // can call. Summing all of them, rather than one or two a test happens to
 // think of, is what proves "no node created" instead of "no node this
 // assertion bothered to check". `createWaveShaper` and `createIIRFilter` back
-// tone-shaping devices (`createDistortion.ts`, `createBitcrusher.ts`) on the
-// device-chain path these tests exercise; `createConstantSource` is summed for
-// the same completeness even though no current device chain calls it.
+// tone-shaping devices on the device-chain path these tests exercise;
+// `createConstantSource` is summed for the same completeness even though no
+// current device chain calls it.
 const CONTEXT_NODE_FACTORY_NAMES = [
     'createGain',
     'createStereoPanner',
@@ -527,7 +525,7 @@ const CONTEXT_NODE_FACTORY_NAMES = [
 ] as const;
 
 // Worklet devices build their node with `new AudioWorkletNode(ctx, …)`, which
-// no context factory above records — folding a live count of it into the
+// no context factory in the list records — folding a live count of it into the
 // total is what makes "no node created" also cover the worklet route.
 function totalNodeCreationCalls(mockCtx: MockAudioContext, workletNodeCallCount: number): number {
     return (
@@ -544,8 +542,8 @@ function totalNodeCreationCalls(mockCtx: MockAudioContext, workletNodeCallCount:
  *  does not cover a worklet device's own node: a worklet node comes from
  *  `new AudioWorkletNode(...)`, never a context factory, so it never appears
  *  in a factory's `mock.results` — the `AudioWorkletNode` construction spy
- *  above covers that route instead. Shared by the connect and disconnect
- *  censuses below so both count edges over the identical node set. */
+ *  covers that route instead. Shared by the connect and disconnect
+ *  censuses so both count edges over the identical node set. */
 function mockContextNodesFromFactories(mockCtx: MockAudioContext): Array<{ connect: Mock; disconnect: Mock }> {
     return CONTEXT_NODE_FACTORY_NAMES.reduce<Array<{ connect: Mock; disconnect: Mock }>>((nodes, name) => {
         const factory = mockCtx[name] as unknown as Mock<(...args: unknown[]) => { connect: Mock; disconnect: Mock }>;
@@ -559,7 +557,7 @@ function mockContextNodesFromFactories(mockCtx: MockAudioContext): Array<{ conne
     }, []);
 }
 
-/** Connect calls summed across every node the walk above finds. */
+/** Connect calls summed across every node the factory walk finds. */
 function totalConnectCallsAcrossMockContextNodes(mockCtx: MockAudioContext): number {
     return mockContextNodesFromFactories(mockCtx).reduce((total, node) => total + node.connect.mock.calls.length, 0);
 }
@@ -578,9 +576,8 @@ function totalDisconnectCallsAcrossMockContextNodes(mockCtx: MockAudioContext): 
 const INVALID_DELTA_INPUT = { schemaVersion: 1, command: 'not-a-real-command' };
 
 describe('agent runtime graph boundary — live engine rejection', () => {
-    // Both entry points share compileRuntimeGraphDelta's invalid branch
-    // (createWebAudioEngine.ts:1203-1209 and :1354-1359), so the same
-    // malformed input reaches the identical early return in each.
+    // Both entry points share compileRuntimeGraphDelta's invalid branch, so the
+    // same malformed input reaches the identical early return in each.
     function createHarness(): { engine: AudioEngineTopologyTestHarness; mockCtx: MockAudioContext } {
         const mockCtx = createMockAudioContext();
         const engine = createAudioEngineTopologyTestHarness(mockCtx as unknown as AudioContext);
@@ -589,8 +586,8 @@ describe('agent runtime graph boundary — live engine rejection', () => {
 
     // A worklet device builds its node with `new AudioWorkletNode(ctx, …)`
     // rather than through a `mockCtx` factory, so counting it needs a spy on
-    // the global constructor `src/setupTests.ts:261-269` installs — installed
-    // fresh per case and restored after, so no count leaks between tests.
+    // the global constructor the test setup installs — installed fresh per case
+    // and restored after, so no count leaks between tests.
     let workletNodeCallCount: number;
     let originalAudioWorkletNode: typeof AudioWorkletNode;
 
@@ -617,7 +614,7 @@ describe('agent runtime graph boundary — live engine rejection', () => {
         const connectCallsBefore = totalConnectCallsAcrossMockContextNodes(mockCtx);
         const disconnectCallsBefore = totalDisconnectCallsAcrossMockContextNodes(mockCtx);
         // Vacuity guard: a census that saw nothing would pass the unchanged
-        // assertion below no matter what the rejected input did.
+        // assertions no matter what the rejected input did.
         expect(connectCallsBefore).toBeGreaterThan(0);
 
         const result = engine.applyRuntimeGraphDelta(INVALID_DELTA_INPUT);
@@ -642,7 +639,7 @@ describe('agent runtime graph boundary — live engine rejection', () => {
         const connectCallsBefore = totalConnectCallsAcrossMockContextNodes(mockCtx);
         const disconnectCallsBefore = totalDisconnectCallsAcrossMockContextNodes(mockCtx);
         // Vacuity guard: a census that saw nothing would pass the unchanged
-        // assertion below no matter what the rejected input did.
+        // assertions no matter what the rejected input did.
         expect(connectCallsBefore).toBeGreaterThan(0);
 
         const result = engine.initializeTrackStripFromSnapshot(INVALID_DELTA_INPUT);
@@ -683,24 +680,23 @@ describe('agent runtime graph boundary — preview isolation from offline render
     });
 
     // Every `connect` the render makes forwards its argument here, the master
-    // gain's included: the master gain is the render's output boundary
-    // (`renderOffline.ts:277`), so a leak into a live preview node would reach
-    // this recording through it, and the leak assertions must see it.
+    // gain's included: the master gain is the render's output boundary, so a
+    // leak into a live preview node would reach this recording through it, and
+    // the leak assertions must see it.
     let recordedOfflineConnectArgs: unknown[];
 
     // Connects made by nodes created *after* the master gain, counted apart
-    // from the recording above so the master's own unconditional wiring to
+    // from the connect recording so the master's own unconditional wiring to
     // `offlineCtx.destination` cannot satisfy the vacuity guard on its own; the
     // guard can only pass once the strip-building loop actually runs.
     let offlineConnectsAfterMasterGain: number;
 
-    // Local fake sized to what this case drives: a gain/panner factory so
-    // `createOfflineTrackStrip` (renderOffline.spec.ts:154-161's pattern, run
-    // for real here rather than mocked) can build a strip, and a
-    // `startRendering` so the unsegmented fallback in `renderInSegments` (no
-    // `suspend`/`resume` here) resolves. The very first `createGain()` call is
-    // always the master gain (`renderOffline.ts:275`, before any strip is
-    // built), so it alone is left out of the post-master count.
+    // Local fake sized to what this case drives: a gain/panner factory so the
+    // real strip builder can build a strip (run for real here rather than
+    // mocked), and a `startRendering` so the unsegmented fallback in
+    // `renderInSegments` (no `suspend`/`resume` here) resolves. The very first
+    // `createGain()` call is always the master gain, before any strip is built,
+    // so it alone is left out of the post-master count.
     class RecordingOfflineAudioContext {
         readonly destination = {};
         readonly sampleRate = 48_000;
@@ -740,7 +736,7 @@ describe('agent runtime graph boundary — preview isolation from offline render
     }
 
     // This case reaches capture and the real strip builder, so keep a complete
-    // Track fixture rather than the partial shape used by specs that mock those
+    // Track rather than the partial shape used by tests that mock those
     // boundaries.
     const offlineRenderTrack: Track = {
         id: 'lead',
@@ -795,9 +791,9 @@ describe('agent runtime graph boundary — preview isolation from offline render
             sampleRate: 48_000,
         });
         previewSeamMocks.createBufferSource.mockReturnValue(livePreviewSource);
-        // `tracks`/`midi` must both be truthy for `renderOffline.ts:140-141` to
-        // build any strip at all — a null pair (the prior fixture default) makes
-        // `allRenderableTracks` empty and the strip-building loop dead code.
+        // `tracks`/`midi` must both be truthy for the offline render to build
+        // any strip at all — a null pair makes `allRenderableTracks` empty and
+        // the strip-building loop dead code.
         previewSeamMocks.resolveRenderContext.mockReturnValue(
             createFakeRenderContext({ tracks: { tracks: [offlineRenderTrack] }, midi: {} })
         );
@@ -823,7 +819,7 @@ describe('agent runtime graph boundary — preview isolation from offline render
             // internal chain plus its `set-track-output` route to master — counted
             // only from nodes created *after* the master gain, so the master's own
             // unconditional wiring to `offlineCtx.destination` cannot satisfy this
-            // on its own the way it did before the strip actually built.
+            // on its own.
             expect(offlineConnectsAfterMasterGain).toBeGreaterThan(0);
             expect(recordedOfflineConnectArgs).not.toContain(livePreviewSource);
             expect(recordedOfflineConnectArgs).not.toContain(livePreviewDestination);

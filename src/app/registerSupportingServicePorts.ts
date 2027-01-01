@@ -1,3 +1,4 @@
+import { commandPaletteLabelsPort } from '#/modules/AiRuntime/ports';
 import {
     collaborationAssetTransfer,
     findClipWriteRefusal,
@@ -7,7 +8,7 @@ import {
 import { midiNoteEditSource } from '#/modules/BrowserAi/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getAssetTransfer } from '#/modules/Collaboration/useCases';
-import { onboardingTourLauncher } from '#/modules/CommandInterface/useCases';
+import { COMMAND_PALETTE_LABELS, onboardingTourLauncher } from '#/modules/CommandInterface/useCases';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { completeMidiLearn, getMidiLearnState, handleMidiMessage } from '#/modules/ControlSurface/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
@@ -20,11 +21,11 @@ import { kneadClipOperations } from '#/modules/Knead/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { midiLearnRouting } from '#/modules/MIDI/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
-import { yeastGroundingPort, yeastScalarReadPort } from '#/modules/Project/ports';
+import { committedLoopSlotsPort, yeastGroundingPort, yeastScalarReadPort } from '#/modules/Project/ports';
 import { cvGateProjection, midiLearnProjection, sampleDiscoverySource } from '#/modules/Project/useCases';
 import { libraryStore } from '#/modules/SampleLibrary/stores';
 import { searchAgentCatalog } from '#/modules/SampleLibrary/useCases';
-import { readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
+import { committedLoopStationStore, readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
 import { loopStationCapturePort } from '#/modules/Transport/ports';
 import {
     isSameYeastProcessorSnapshot,
@@ -43,6 +44,8 @@ type SupportingServicePorts = {
     onboardingTourLauncher: Parameters<typeof onboardingTourLauncher.configure>[0];
     sampleDiscoverySource: Parameters<typeof sampleDiscoverySource.configure>[0];
     loopStationCapture: Parameters<typeof loopStationCapturePort.configure>[0];
+    committedLoopSlots: Parameters<typeof committedLoopSlotsPort.configure>[0];
+    commandPaletteLabels: Parameters<typeof commandPaletteLabelsPort.configure>[0];
 };
 
 let productionPorts: SupportingServicePorts | null = null;
@@ -67,6 +70,11 @@ function buildProductionPorts(): SupportingServicePorts {
             searchCatalog: searchAgentCatalog,
         },
         loopStationCapture: { isRecordingEngaged: readLoopStationRecordingEngaged },
+        committedLoopSlots: {
+            readSlots: () => committedLoopStationStore.value?.slots ?? [],
+            subscribe: (listener) => committedLoopStationStore.subscribe(listener),
+        },
+        commandPaletteLabels: COMMAND_PALETTE_LABELS,
     };
 }
 
@@ -77,10 +85,12 @@ function buildProductionPorts(): SupportingServicePorts {
  * stale on, the onboarding tour and the sample catalog reach them through
  * ports this composition root fills. ElasticAudio's transient and sensitivity
  * paths read the project root identity the same way, and Transport asks through
- * a port whether the Loop Station is recording before a seek. Called by
- * `bootstrapApplication` and by `main.tsx` before it first renders `App`,
- * beside `registerDeviceEnginePorts`, because `main.tsx` loads the two
- * independently; registering the same ports twice is a no-op.
+ * a port whether the Loop Station is recording before a seek. Project reads the
+ * committed loop slots, and AiRuntime the command palette labels, through ports
+ * too. The renderer entry calls this before the first `App` render, and the
+ * application bootstrap calls it too, beside `registerDeviceEnginePorts`,
+ * because the renderer entry loads the two independently; registering the same
+ * ports twice is a no-op.
  */
 export function registerSupportingServicePorts(): void {
     productionPorts ??= buildProductionPorts();
@@ -98,6 +108,8 @@ export function registerSupportingServicePorts(): void {
     onboardingTourLauncher.configure(productionPorts.onboardingTourLauncher);
     sampleDiscoverySource.configure(productionPorts.sampleDiscoverySource);
     loopStationCapturePort.configure(productionPorts.loopStationCapture);
+    committedLoopSlotsPort.configure(productionPorts.committedLoopSlots);
+    commandPaletteLabelsPort.configure(productionPorts.commandPaletteLabels);
     yeastScalarReadPort.configure(readYeastDeviceScalarControls);
     yeastGroundingPort.configure({
         read: readYeastDeviceGrounding,

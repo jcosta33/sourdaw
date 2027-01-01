@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-push-integration
 title: Ableton Push 2 hardware integration
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
     - ../hardware-controller-ecosystem/spec.md

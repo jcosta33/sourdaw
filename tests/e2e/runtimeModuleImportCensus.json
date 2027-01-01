@@ -157,6 +157,14 @@
             "specifier": "/src/modules/Project/useCases/projectPersistence/getProjectSnapshotKey.ts"
         },
         {
+            "file": "tests/e2e/dutchOvenKeyboardProjectReopen.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectory.ts"
+        },
+        {
+            "file": "tests/e2e/dutchOvenKeyboardProjectReopen.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectoryBinding.ts"
+        },
+        {
             "file": "tests/e2e/elasticTransientWorkerPerformance.spec.ts",
             "specifier": "/src/modules/Project/stores/projectStore.ts"
         },
@@ -251,6 +259,14 @@
         {
             "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
             "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationFolderReplay.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationStoppedFolderReopen.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/models/CrdtRootLineage.ts"
         },
         {
             "file": "tests/e2e/metricGoalAdmission.spec.ts",

@@ -540,4 +540,16 @@ describe('writeTakeReKeyTransitions', () => {
 
         expect(liveLane().takes).toEqual([{ ...fixture.take, selected: true }]);
     });
+
+    it('keeps the captured parent selection when a selected collaborator take on the removed clip does not survive', () => {
+        const fixture = splitFixture('clip-1', 'track-1');
+        fixture.take.selected = true;
+        const collaborator = { ...createTake('clip-1-right', 'Peer take', 2, 6), selected: true };
+        mocks.takeLaneStoreValue.value = { lanes: [{ ...fixture.lane, takes: [collaborator] }] };
+        mocks.trackState.value = { tracks: [trackHolding('track-1', ['clip-1'])] };
+
+        restoreTakeReKeyTransitions([splitTransition(fixture)]);
+
+        expect(liveLane().takes).toEqual([fixture.take]);
+    });
 });

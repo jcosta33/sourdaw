@@ -72,14 +72,26 @@ describe('Bacteria factory publication version race', () => {
     it('still applies an unguarded legacy device state action', () => {
         const track = createTrack({ id: 'owner', kind: 'audio', name: 'Owner', withoutDefaultDevice: true });
         trackStore.set({
-            tracks: [{ ...track, devices: [{
-                id: 'bacteria-1', type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues: {},
-            }] }],
+            tracks: [
+                {
+                    ...track,
+                    devices: [
+                        {
+                            id: 'bacteria-1',
+                            type: 'bacteria',
+                            name: 'Bacteria',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
+                    ],
+                },
+            ],
             selectedTrackId: 'owner',
         });
         const state = { version: 2, data: { opaque: 'legacy' } };
         const result = getArrangementHandlers().setDeviceState.execute({
-            type: 'setDeviceState', payload: { deviceId: 'bacteria-1', state },
+            type: 'setDeviceState',
+            payload: { deviceId: 'bacteria-1', state },
         });
         expect(result).toEqual({ status: 'written' });
         expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(state);
@@ -92,14 +104,16 @@ describe('Bacteria factory publication version race', () => {
             tracks: [
                 {
                     ...track,
-                    devices: [{
-                        id: 'bacteria-1',
-                        type: 'bacteria',
-                        name: 'Bacteria',
-                        bypassed: false,
-                        parameterValues: {},
-                        deviceState: before,
-                    }],
+                    devices: [
+                        {
+                            id: 'bacteria-1',
+                            type: 'bacteria',
+                            name: 'Bacteria',
+                            bypassed: false,
+                            parameterValues: {},
+                            deviceState: before,
+                        },
+                    ],
                 },
             ],
             selectedTrackId: 'owner',
@@ -108,11 +122,17 @@ describe('Bacteria factory publication version race', () => {
             type: 'setDeviceState' as const,
             payload: { deviceId: 'bacteria-1', state: { version: 1, data: { sibling: 'changed' } } },
         };
-        for (const precondition of [null, false, {}, { trackId: '', version: 1, before: null },
-            { trackId: 'owner', version: 1 }, { trackId: 'owner', version: 2, before: null },
+        for (const precondition of [
+            null,
+            false,
+            {},
+            { trackId: '', version: 1, before: null },
+            { trackId: 'owner', version: 1 },
+            { trackId: 'owner', version: 2, before: null },
             { trackId: 'owner', version: 1, before: { version: 1 } },
             { trackId: 'owner', version: 1, before, extra: true },
-            { trackId: 'owner', version: 1, before: { ...before, extra: true } }]) {
+            { trackId: 'owner', version: 1, before: { ...before, extra: true } },
+        ]) {
             Reflect.set(action.payload, 'precondition', precondition);
             expect(getArrangementHandlers().setDeviceState.execute(action)?.status).toBe('conflict');
             expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(before);
@@ -285,7 +305,8 @@ describe('Bacteria factory publication version race', () => {
             expect(saved?.version).toBe(1);
             expect(saved?.data.sibling).toBe('original');
             expect(root().tracks.tracks[0]?.devices.map((device) => device.id)).toEqual([
-                'bacteria-1', ...Array.from({ length: expectedChanges }, (_, index) => `peer-device-${index + 1}`),
+                'bacteria-1',
+                ...Array.from({ length: expectedChanges }, (_, index) => `peer-device-${index + 1}`),
             ]);
             expect(fromBacteriaModAssignmentsState(saved)).toEqual(race.rows);
             expect(bacteriaStore.value?.['bacteria-1']?.patch.modAssignments).toEqual(race.rows);
@@ -320,16 +341,19 @@ describe('Bacteria factory publication version race', () => {
         const race = startRace('snapshot-sibling');
         await vi.waitFor(() => {
             expect(bacteriaStore.value?.['bacteria-1']?.patch.snapshots).not.toEqual(race.originalSnapshots);
-            expect(fromBacteriaSnapshotsState(root().tracks.tracks[0]?.devices[0]?.deviceState))
-                .toEqual(bacteriaStore.value?.['bacteria-1']?.patch.snapshots);
+            expect(fromBacteriaSnapshotsState(root().tracks.tracks[0]?.devices[0]?.deviceState)).toEqual(
+                bacteriaStore.value?.['bacteria-1']?.patch.snapshots
+            );
         });
     });
 
     it('propagates an unrelated conflict without retrying', async () => {
         const race = startRace('unrelated');
-        await vi.waitFor(() => expect(race.errors).toHaveBeenCalledWith(expect.objectContaining({
-            message: 'Failed to persist Bacteria device state',
-        })));
+        await vi.waitFor(() =>
+            expect(race.errors).toHaveBeenCalledWith(
+                expect.objectContaining({ message: 'Failed to persist Bacteria device state' })
+            )
+        );
         expect(race.attempts()).toBe(1);
         expect(root().tracks.tracks[0]?.devices[0]?.deviceState).toEqual(race.before);
     });
@@ -436,17 +460,21 @@ describe('Bacteria factory publication version race', () => {
         const before = { version: 1, data: { modAssignments: [], futureKey: 'original' } };
         const rows = [{ sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true }];
         trackStore.set({
-            tracks: [{
-                ...track,
-                devices: [{
-                    id: 'bacteria-1',
-                    type: 'bacteria',
-                    name: 'Bacteria',
-                    bypassed: false,
-                    parameterValues: {},
-                    deviceState: before,
-                }],
-            }],
+            tracks: [
+                {
+                    ...track,
+                    devices: [
+                        {
+                            id: 'bacteria-1',
+                            type: 'bacteria',
+                            name: 'Bacteria',
+                            bypassed: false,
+                            parameterValues: {},
+                            deviceState: before,
+                        },
+                    ],
+                },
+            ],
             selectedTrackId: 'owner',
         });
         flushAutomergeStorageWrites();
@@ -508,13 +536,17 @@ describe('Bacteria factory publication version race', () => {
         const beforeMutation = vi.fn((document: Parameters<NonNullable<typeof guard.beforeMutation>>[0]) =>
             guard.beforeMutation?.(document) ?? null
         );
-        transaction.validateDocument('root', (document) => {
-            const failure = guard.validateDocument(document);
-            if (failure) {
-                throw new Error(failure);
-            }
-            return null;
-        }, beforeMutation);
+        transaction.validateDocument(
+            'root',
+            (document) => {
+                const failure = guard.validateDocument(document);
+                if (failure) {
+                    throw new Error(failure);
+                }
+                return null;
+            },
+            beforeMutation
+        );
         try {
             if (!lateMutation) {
                 installPeer();

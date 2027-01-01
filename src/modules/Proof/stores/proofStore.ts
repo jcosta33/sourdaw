@@ -10,7 +10,7 @@ import { type ProofPatch, DEFAULT_PATCH, cloneProofPatch } from '../models/Proof
 /**
  * Real-time metering data shape pushed from the WASM audio engine.
  *
- * Defined locally to avoid importing from AudioEngine/engine/ (private internal).
+ * Defined locally instead of importing the engine's private metering type.
  * Must remain structurally compatible with the ProofMeterData type in AudioEngine.
  */
 export type ProofMeterData = {
@@ -32,7 +32,6 @@ export type ProofState = {
     projectPatchHydrated: boolean;
     uiLevel: 1 | 2 | 3 | 4 | 5;
 
-    // Real-time metering from WASM
     inputLufs: number;
     outputLufs: number;
     outputStLufs: number;
@@ -214,12 +213,10 @@ function areMetersUnchanged(state: ProofState, meters: ProofMeterData): boolean 
 }
 
 /**
- * RT-no-alloc exception (AGENTS.md §Architecture): kept as positional `(deviceId, meters)`
- * rather than a single object param. This is the ~60Hz meter-update sink driven
- * by ProofNode's 16ms SAB poll (ProofNode.ts:137) via wasmDeviceRegistry.ts:535;
- * wrapping the args in a fresh `{ deviceId, meters }` object on every frame would
- * allocate per meter frame on a hot path, which AGENTS.md's RT-no-alloc rule
- * takes precedence over. The `meters` payload is already a single object.
+ * RT-no-alloc: kept as positional `(deviceId, meters)` rather than a single
+ * object param. This is the ~60Hz meter-update sink; wrapping the args in a
+ * fresh `{ deviceId, meters }` object on every frame would allocate per meter
+ * frame on a hot path. The `meters` payload is already a single object.
  */
 export function updateProofMeters(deviceId: string, meters: ProofMeterData): void {
     const instances = proofStore.value ?? {};

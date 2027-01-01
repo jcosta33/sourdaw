@@ -16,24 +16,21 @@ test.use({ launchOptions: { args: ['--mute-audio'] } });
 async function captureMix(page: Page, info: TestInfo, label: string): Promise<Float32Array> {
     const capture = await installFilePickerCapture(page, info.outputPath(`${label}.wav`));
     try {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project' }).check();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         const autoTail = dialog.getByLabel('Auto-detect');
         await autoTail.uncheck();
         await dialog.getByLabel('Tail seconds').fill('0');
         await expect(dialog.getByLabel('Tail seconds')).toHaveValue('0');
-        await dialog.getByRole('button', { name: '44.1k', exact: true }).click();
-        await expect(dialog.getByRole('button', { name: '44.1k', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
-        await dialog.getByRole('button', { name: '24-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'Off', exact: true }).click();
+        await dialog.getByRole('radio', { name: '44.1k', exact: true }).click();
+        await expect(dialog.getByRole('radio', { name: '44.1k', exact: true })).toBeChecked();
+        await dialog.getByRole('radio', { name: '24-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'Off', exact: true }).click();
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();
         await expect(dialog.getByText(/Export complete/)).toBeVisible({ timeout: 120_000 });
         await capture.waitForClose();

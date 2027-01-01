@@ -191,12 +191,10 @@ export type PianoRollEditorProjection = {
 export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInput): PianoRollEditorProjection {
     const { props, beatWidth, scrollRef } = input;
     const { onBeatWidthChange, onContentWidthChange } = props;
-    // ── Store subscriptions ──────────────────────────────────────────
     const baseNotes = useStoreSelector(midiStore, (state: MidiStoreState | null) => {
         const source = props;
         return state?.notesByClipId[source.clipId] ?? EMPTY_NOTES;
     });
-    // A9: build notes map for all simultaneously-open clips (excludes primary clipId)
     const baseOpenedClipNotes = useStoreSelector(
         midiStore,
         (state: MidiStoreState | null) => {
@@ -219,13 +217,12 @@ export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInp
     });
     const notes = visibleNotes(props.clipId, baseNotes, takeProjections);
     const openedClipNotes = buildOpenedClipNotes(baseOpenedClipNotes, takeProjections);
-    // Length of the primary clip plus every clip opened alongside it, read
-    // from the Arrangement module's own store (foreign modules may read
-    // another module's store directly — see AGENTS.md §Architecture). Drives
-    // the grid extent below so the piano roll spans everything actually
-    // drawn, not just the clip it was opened on. An opened clip may live on
-    // any track, so this searches every track's clips rather than only
-    // `trackId`'s.
+    // Length of the primary clip plus every clip opened alongside it, read from
+    // the Arrangement module's own store (foreign modules may read another
+    // module's store directly). Drives the grid extent below so the piano roll
+    // spans everything actually drawn, not just the clip it was opened on. An
+    // opened clip may live on any track, so this searches every track's clips
+    // rather than only `trackId`'s.
     const clipLengthsBeats = useStoreSelector(
         trackStore,
         (state: TrackStoreState | null) => {
@@ -245,10 +242,10 @@ export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInp
         },
         areDeviceTypesEqual
     );
-    // Extent is derived from the primary clip and every opened clip together
-    // — see `getPianoRollExtentBeats` in pianoRollConstants.ts. Opened clips'
-    // notes are drawn in this same coordinate space and are editable, not
-    // read-only, so their content must also grow the extent.
+    // Extent is derived from the primary clip and every opened clip together —
+    // see `getPianoRollExtentBeats`. Opened clips' notes are drawn in this same
+    // coordinate space and are editable, not read-only, so their content must
+    // also grow the extent.
     //
     // This is a CSS layout measurement and nothing else: it is the width of
     // the scroll wrapper below and of the expression lane's content. It is
@@ -263,7 +260,6 @@ export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInp
         beatWidth,
     });
 
-    // ── Report layout to parent ──────────────────────────────────────
     useLayoutEffect(() => {
         onBeatWidthChange?.(beatWidth);
     }, [beatWidth, onBeatWidthChange]);

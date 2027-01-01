@@ -212,7 +212,7 @@ describe('Edit command focus in the workspace', () => {
             await commandUseCases.executeUserAppAction({ type: 'cutClip' });
             expect(clipIds()).toEqual(['clip-two']);
             expect(undoHistoryStore.value?.past).toHaveLength(1);
-            const undo = vi.spyOn(commandUseCases, 'undo');
+            const undo = vi.spyOn(commandUseCases, 'executeUserUndo');
             const dispatch = vi.spyOn(commandUseCases, 'executeUserAppAction');
             render(<DeviceHistoryHost />);
             const control = screen.getByRole('button', { name: 'Device control' });

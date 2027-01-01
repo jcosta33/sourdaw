@@ -15,9 +15,8 @@ type StoredDrumVoicesReader = {
 let registeredReader: StoredDrumVoicesReader | null = null;
 
 /**
- * Project may not import a device module, so the composition root
- * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before anything
- * can infer a track's role.
+ * Project may not import a device module, so the composition root fills this
+ * once at boot, before anything can infer a track's role.
  */
 export const storedDrumVoices = {
     /**

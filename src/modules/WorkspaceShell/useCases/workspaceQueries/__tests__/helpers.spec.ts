@@ -22,10 +22,9 @@ describe('workspaceQueries helpers', () => {
         expect(TOOL_SHORTCUTS.e).toBe('marquee');
     });
 
-    // The keyboard path reads this constant (via `useCases/index.ts`), while the
-    // toolbar tooltip reads TOOL_LABELS. Asserting one against the other catches a
-    // tool whose UI promises a letter the keyboard map does not bind — the exact
-    // shape of the divergence that left `e` / Marquee unreachable.
+    // The keyboard path reads this constant, while the toolbar tooltip reads
+    // TOOL_LABELS. Asserting one against the other catches a tool whose UI
+    // promises a letter the keyboard map does not bind.
     it('binds every letter its own tool label advertises to that tool', () => {
         const advertised = Object.entries(TOOL_LABELS).flatMap(([tool, label]) =>
             advertisedLetters(label).map((letter) => ({ letter, tool }))

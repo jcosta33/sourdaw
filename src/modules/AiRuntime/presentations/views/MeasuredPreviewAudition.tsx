@@ -79,10 +79,27 @@ function ComparisonNotes({ target }: { target: ReturnType<typeof useAuditionCont
     if (target?.available !== true) {
         return null;
     }
+    const range = target.measuredRange;
+    let rangeNote: string | null = null;
+    if (range !== null) {
+        const bounds = `beats ${String(range.startBeat)}–${String(range.endBeat)}`;
+        const label = range.sectionName ?? 'measured range';
+        if (target.excerptSeconds === null) {
+            const extent = range.sectionName === null ? 'full' : 'complete';
+            rangeNote = `Plays the ${extent} ${label} (${bounds})`;
+        } else {
+            const excerptLabel = range.sectionName ?? 'the measured range';
+            const seconds = Math.round(target.excerptSeconds);
+            const duration = `${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`;
+            const excerpt = `Plays an excerpt of ${excerptLabel} (${bounds}).`;
+            rangeNote = `${excerpt} The baseline excerpt lasts about ${duration}.`;
+        }
+    }
     return (
         <>
             <p>{`Loudness matched at ${target.matchedLufs.toFixed(1)} LUFS`}</p>
-            {target.excerptSeconds === null ? null : (
+            {rangeNote !== null ? <p>{rangeNote}</p> : null}
+            {rangeNote !== null || target.excerptSeconds === null ? null : (
                 <p>{`Plays the loudest ${String(Math.round(target.excerptSeconds))} seconds of the measured part`}</p>
             )}
         </>
@@ -105,7 +122,7 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
             data-confirmation-id={input.confirmationId}
             className="flex flex-col gap-1"
         >
-            <p>Hear the measured proposal before confirming</p>
+            <p className="text-text-name">Hear the measured proposal before confirming</p>
             <label>
                 <span>Audition target</span>
                 <DawCompactSelect

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../../hooks/usePreviewAudio', () => ({
@@ -40,6 +40,28 @@ describe('OnlineSampleBrowser — source links', () => {
     it('renders the intro paragraph', () => {
         render(<OnlineSampleBrowser preview={makePreview()} />);
         expect(screen.getByText(/External collections/i)).toBeInTheDocument();
+    });
+});
+
+describe('OnlineSampleBrowser — source rows', () => {
+    it('draws each source as a one-line row link under its group title, described by its tooltip text', () => {
+        render(<OnlineSampleBrowser preview={makePreview()} />);
+
+        const group = screen.getByRole('group', { name: 'Drums & Percussion' });
+        const link = within(group).getByRole('link', { name: 'LMMS Drum Samples' });
+
+        expect(link).toHaveAttribute('href', 'https://github.com/LMMS/assets/tree/master/Samples');
+        expect(link).toHaveAttribute('target', '_blank');
+        expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(link).toHaveAccessibleDescription('Kicks, snares, hats, toms, percussion. FLAC 44.1kHz.');
+        expect(link).toHaveClass('h-8', 'pl-3', 'pr-2.5');
+        expect(link.firstElementChild).toHaveTextContent('LMMS Drum Samples');
+    });
+
+    it('states the licence note in the solid muted colour at the panel small text size', () => {
+        render(<OnlineSampleBrowser preview={makePreview()} />);
+
+        expect(screen.getByText(/Terms vary by item/)).toHaveClass('text-[11px]', 'text-muted-foreground');
     });
 });
 

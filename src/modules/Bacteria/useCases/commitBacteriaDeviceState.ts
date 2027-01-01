@@ -185,8 +185,9 @@ export async function commitBacteriaDeviceState(
         frozen: track.frozen,
         deviceIds: track.devices.map((device) => device.id),
     };
-    const isLiveStateCurrent = (): boolean =>
-        isCommitStateCurrent({ deviceId, projectRoot, options, expectedModAssignments, expectedSnapshots });
+    function isLiveStateCurrent(): boolean {
+        return isCommitStateCurrent({ deviceId, projectRoot, options, expectedModAssignments, expectedSnapshots });
+    }
 
     return dispatchBacteriaDeviceState({
         deviceId,

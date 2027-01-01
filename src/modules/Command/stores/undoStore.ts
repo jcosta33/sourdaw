@@ -122,11 +122,10 @@ export function clearUndoStoreOwner(): void {
     owner = undefined;
 }
 
-// Coalesce persistence writes: prior to this, every pushUndo triggered
-// an immediate full JSON.stringify(trimmed) + sessionStorage write
-// (§85.2). Rapid undo pushes (AI action batches, drag gestures) produced
-// hundreds of writes per second. Defer the write to a microtask flush so
-// successive pushes in the same turn produce exactly one serialize.
+// Coalesce persistence writes: rapid undo pushes (AI action batches, drag
+// gestures) would otherwise each trigger a full JSON.stringify and
+// sessionStorage write. Defer the write to a microtask flush so successive
+// pushes in the same turn produce exactly one serialize.
 //
 // This flush's captured witness can be stale: it runs before the animation
 // frame that lands the action-history entry's own deferred CRDT write, so
@@ -171,9 +170,9 @@ function writeCurrentSessionMirror(nextOwner: UndoStoreOwner | undefined): void 
  * Re-mirrors the live stacks against the document witness `owner.captureWitness()`
  * reports at this exact moment. CRDT persistence calls this once it has force-flushed its own
  * deferred writes and before it serializes bytes for IndexedDB, so the witness this
- * writes matches what actually becomes durable — see the microtask-flush comment
- * above for why that flush alone cannot make this guarantee. A no-op when the live
- * stacks carry no project/document owner.
+ * writes matches what actually becomes durable; the microtask flush alone cannot
+ * make that guarantee. A no-op when the live stacks carry no project/document
+ * owner.
  */
 export function stampSessionUndoWitness(): void {
     if (!owner) {
@@ -185,7 +184,7 @@ export function stampSessionUndoWitness(): void {
 /**
  * Raw setter. Pushes an entry onto the past stack and clears future.
  * Callers that also need branching-undo-tree mirroring should use
- * `commitUndoEntry` from `#/modules/Command/useCases` instead.
+ * `commitUndoEntry` from the use-case surface instead.
  */
 export function pushUndo(entry: UndoEntry): void {
     pushUndoEntries([entry]);

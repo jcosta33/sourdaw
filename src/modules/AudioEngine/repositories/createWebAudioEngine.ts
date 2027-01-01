@@ -7,6 +7,7 @@ import { createDeviceReadinessDiagnostics } from '../engine/deviceReadinessDiagn
 import { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
 import { createAudioPreview } from './webAudioEngine/createAudioPreview';
 import { createAuditionOutput } from './webAudioEngine/createAuditionOutput';
+import { createCrumbsRootRetirement } from './webAudioEngine/createCrumbsRootRetirement';
 import { createEngineDeviceCollaborators } from './webAudioEngine/createEngineDeviceCollaborators';
 import { createEngineDiagnostics } from './webAudioEngine/createEngineDiagnostics';
 import { createEngineLifecycle } from './webAudioEngine/createEngineLifecycle';
@@ -178,11 +179,15 @@ export function composeWebAudioEngine(
     });
     const { trackNodes, busNodes } = strips;
 
+    const crumbsRetirement = createCrumbsRootRetirement({ trackNodes, mutateRuntimeGraph: runtimeGraph.mutate });
+
     const runtimeGraphDeltas = createRuntimeGraphDeltaApplication({
         readRevision: () => runtimeGraph.current(),
         readProjectRevisionValidator: () => runtimeGraph.projectRevisionValidator(),
         readTopologyValidator: () => runtimeGraph.topologyValidator(),
         mutateRuntimeGraph: runtimeGraph.mutate,
+        recordRuntimeGraphMutation: runtimeGraph.recordMutation,
+        isCurrentCrumbsRetirement: crumbsRetirement.isCurrent,
         isFallback,
         readTrackNode: (trackId) => trackNodes.get(trackId),
         readToasterPadBinding: (trackId) => toasterPads.routes.get(trackId),
@@ -235,6 +240,7 @@ export function composeWebAudioEngine(
     }
 
     function resetProjectGraph(): void {
+        crumbsRetirement.reset();
         runtimeGraphDeltas.forgetWithheldDeviceNotices();
         // The carried set names tracks of the project being torn down; a strip
         // ensured for the next one must not inherit a closed gate from it.
@@ -391,6 +397,9 @@ export function composeWebAudioEngine(
         setUseCaseDeviceCollaborators: deviceCollaborators.setUseCaseCollaborators,
         applyRuntimeGraphDelta: (input) => runtimeGraphDeltas.apply(input),
         initializeTrackStripFromSnapshot: (input) => runtimeGraphDeltas.initializeTrackStripFromSnapshot(input),
+        retireCrumbsWorkletsForRootReplacement: crumbsRetirement.retire,
+        initializeRetiredCrumbsFromSnapshot: (input, token) =>
+            crumbsRetirement.initialize(input, token, runtimeGraphDeltas.initializeRetiredCrumbsFromSnapshot),
 
         ensureTrackStrip: strips.ensureTrackStrip,
         removeTrackStrip: strips.removeTrackStrip,

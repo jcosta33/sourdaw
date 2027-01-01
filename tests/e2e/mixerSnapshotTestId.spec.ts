@@ -24,36 +24,40 @@ test.describe('Mixer snapshots & AI health — test-id targeted', () => {
         await openMixer(page);
     });
 
-    test('mixer save snapshot button is present via test ID', async ({ page }) => {
+    const openOptions = async (page: import('@playwright/test').Page): Promise<void> => {
+        await page.getByRole('button', { name: 'Mixer options' }).click();
+    };
+
+    test('mixer save snapshot entry is present via test ID', async ({ page }) => {
+        await openOptions(page);
         const save = page.getByTestId('mixer-save-snapshot');
         await expect(save).toBeVisible({ timeout: 10_000 });
     });
 
-    test('mixer AI health button is present via test ID', async ({ page }) => {
+    test('mixer AI health entry is present via test ID', async ({ page }) => {
+        await openOptions(page);
         const health = page.getByTestId('mixer-ai-health');
         await expect(health).toBeVisible({ timeout: 10_000 });
     });
 
-    test('mixer recall snapshot button is present via test ID', async ({ page }) => {
+    test('mixer recall snapshot entry is present via test ID', async ({ page }) => {
+        await openOptions(page);
         const recall = page.getByTestId('mixer-recall-snapshot');
         await expect(recall).toBeVisible({ timeout: 10_000 });
     });
 
-    test('clicking save snapshot creates a snapshot entry', async ({ page }) => {
-        const save = page.getByTestId('mixer-save-snapshot');
-        await save.click();
-        await page.waitForTimeout(500);
+    test('saving a snapshot creates a snapshot entry', async ({ page }) => {
+        await openOptions(page);
+        await page.getByTestId('mixer-save-snapshot').click();
 
-        // The snapshot should have been saved — the recall button list should show it.
-        const recall = page.getByTestId('mixer-recall-snapshot');
-        await recall.click();
-        await page.waitForTimeout(300);
+        await openOptions(page);
+        await page.getByTestId('mixer-recall-snapshot').click();
 
-        // At minimum, the save didn't crash.
-        await expect(save).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Snapshot 1', exact: true })).toBeVisible();
     });
 
-    test('all 3 mixer header buttons are visible simultaneously', async ({ page }) => {
+    test('the save, health and recall entries sit in the menu together', async ({ page }) => {
+        await openOptions(page);
         await expect(page.getByTestId('mixer-save-snapshot')).toBeVisible({ timeout: 10_000 });
         await expect(page.getByTestId('mixer-ai-health')).toBeVisible({ timeout: 10_000 });
         await expect(page.getByTestId('mixer-recall-snapshot')).toBeVisible({ timeout: 10_000 });

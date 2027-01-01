@@ -1497,9 +1497,9 @@ describe('wasmDeviceRegistry descriptors', () => {
             expect(result.destroy).toHaveBeenCalledTimes(1);
             expect(externalLatencyRegistry.has('bac-fault')).toBe(false);
             expect(updateBacteriaMeters).toHaveBeenCalledWith('bac-fault', {
-                inputDb: 0,
-                outputDb: 0,
-                bandLevels: [0, 0, 0, 0, 0, 0],
+                inputDb: -100,
+                outputDb: -100,
+                bandLevels: [-100, -100, -100, -100, -100, -100],
                 latency: 0,
             });
             expect(onRuntimeRecovery).not.toHaveBeenCalled();
@@ -2048,6 +2048,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             keyOn: ReturnType<typeof vi.fn>;
             keyOff: ReturnType<typeof vi.fn>;
             destroy: ReturnType<typeof vi.fn>;
+            keyOnAvailable?: boolean;
         };
 
         function makeFaustResult(): { controls: FaustControls; result: Record<string, unknown> } {
@@ -2078,6 +2079,8 @@ describe('wasmDeviceRegistry descriptors', () => {
             const deps = createDeps({ deviceType: 'faust-flanger', deviceId: 'faust-1' });
 
             const { placeholder, loadPromise } = requireDescriptor('faust-flanger').create(deps);
+            const loadingController = placeholder.controller;
+            expect(loadingController?.ready).toBe(false);
             placeholder.controller?.setParam('depth', 0.5);
             placeholder.controller?.scheduleParam?.('rate', 2, 1.25);
             placeholder.controller?.keyOn?.(0, 60, 100, 0.5);
@@ -2089,6 +2092,25 @@ describe('wasmDeviceRegistry descriptors', () => {
             expect(controls.keyOn).toHaveBeenCalledWith(0, 60, 100, 0.5);
             expect(controls.keyOff).toHaveBeenCalledWith(0, 60, 0, 1.0);
             expect(emitDeviceLoaded).toHaveBeenCalledWith({ deviceId: 'faust-1', deviceType: 'faust-flanger' });
+            const loaded = lastLoadedNode(deps.onLoaded);
+            expect(loaded.controller?.ready).toBe(true);
+            expect(loaded.controller?.keyOn).toBe(controls.keyOn);
+        });
+
+        it('withholds the loaded controller keyOn when the controls report no key-on capability', async () => {
+            const { controls, result } = makeFaustResult();
+            controls.keyOnAvailable = false;
+            factoryMocks.createFaustDeviceNode.mockResolvedValue(result);
+            const deps = createDeps({ deviceType: 'faust-flanger', deviceId: 'faust-no-keyon' });
+
+            const { placeholder, loadPromise } = requireDescriptor('faust-flanger').create(deps);
+            expect(placeholder.controller?.ready).toBe(false);
+            expect(controls.keyOn).toEqual(expect.any(Function));
+            await loadPromise;
+
+            const loaded = lastLoadedNode(deps.onLoaded);
+            expect(loaded.controller?.ready).toBe(true);
+            expect(loaded.controller?.keyOn).toBeUndefined();
         });
 
         it('destroys a delayed result after cancellation without replaying queued events', async () => {
@@ -2209,7 +2231,7 @@ describe('wasmDeviceRegistry descriptors', () => {
         // Knead buffers a whole 2048-sample analysis frame before emitting, so it
         // delays its track by 2047 samples even at zero shift. It reported nothing
         // to PDC, so the vocal on three shipped templates sat ~43 ms behind the mix
-        // with every other device compensated. ADR 0016 ruling 3: report it.
+        // with every other device compensated. Report it.
         it('reports the ready-handshake latency to PDC in milliseconds and retracts it on destroy', async () => {
             const result: KneadNodeResult = {
                 workletNode: makeWorkletNode(),

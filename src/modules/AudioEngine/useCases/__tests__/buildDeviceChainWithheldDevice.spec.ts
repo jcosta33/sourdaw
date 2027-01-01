@@ -94,9 +94,6 @@ describe('a withheld device in the offline chain', () => {
 
         // Both entries are present — the withheld one is a silent stand-in, not
         // a drop — and the note surface is on exactly the device that voices.
-        // `scheduleTrackClips` takes the FIRST entry carrying `instrumentControls`,
-        // so a withheld effect declaring one would shadow the Fermenter here and
-        // swallow the track's MIDI into a no-op (MD-4).
         expect(
             entries.map((entry) => ({
                 deviceType: entry.deviceType,

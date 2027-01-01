@@ -31,6 +31,7 @@ liveMidiProcessor.configure({
     readRackProcessors: (rackId) => {
         throw new Error(`scheduleMidiNotes read the rack of ${rackId}`);
     },
+    acceptPreparedOutputNotes: () => {},
 });
 kitSwing.configure({ currentSwing: (deviceId) => toasterStore.value?.[deviceId]?.kit.swing });
 
@@ -69,6 +70,11 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     findActiveVcaTrack: vi.fn(),
     getHeldClips: vi.fn(() => []),
     isFrozenTrackRefusingRecording: vi.fn(() => false),
+    readSoloWithheldPadTrackIds: () => new Set<string>(),
+    readSoloPadWithholding: () => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    }),
     activeRecordingRef: { current: [] },
     timelineEditingStore: { value: null },
     trackStore: { value: { tracks: [] } },
@@ -153,6 +159,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
@@ -165,6 +173,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: () => synthVoices },

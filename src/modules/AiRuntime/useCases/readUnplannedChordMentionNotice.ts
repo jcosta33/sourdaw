@@ -6,7 +6,7 @@ export const UNPLANNED_CHORD_MENTION_NOTICE =
     'Note: the request mentions a chord-like term, and this batch did not add a chord.';
 
 /**
- * Retired chord-mention prose scraper (ADR 0076): returns null without scanning English prompt text.
+ * Returns null; prose chord-mention scraping is retired.
  */
 export function readUnplannedChordMentionNotice(_input: {
     prompt: string;

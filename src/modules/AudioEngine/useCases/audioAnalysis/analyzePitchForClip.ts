@@ -5,15 +5,13 @@ import { analyzeNativePitch } from '../../repositories/audioAnalysis/analyze-nat
 import { listenPitchAnalysisProgress } from '../../repositories/audioAnalysis/listen-pitch-analysis-progress';
 import { audioBufferCache } from '../../stores/audioBufferCache';
 
-// `daw_dsp.js` is a wasm-bindgen module whose glue (`__wbindgen_free` etc.) is a
-// realm singleton. The GrandBoule AudioWorklet inits its own copy in the
-// worklet realm; the main thread never did, so `analyze_pitch_wasm` (and
-// `commit_pitch_edit_wasm`) read `undefined.__wbindgen_free` and threw on every
-// browser-side Knead analysis — the editor then hung on the "Analyzing…"
-// spinner because the throw propagated without resetting `isAnalyzing`. The
-// default export is the standard wasm-bindgen async init (`__wbg_init`);
-// load the module only at call time so the AudioEngine useCases barrel (and
-// Project/useCases recovery) can evaluate after a failed WASM graph.
+// The generated WASM glue is a realm singleton: the worklet realm initializes
+// its own copy, so the main thread must initialize before reading any analysis
+// export — an uninitialized glue throws, and the editor would hang on the
+// "Analyzing…" spinner when the throw skips resetting `isAnalyzing`. The
+// default export is the standard wasm-bindgen async init; load the module only
+// at call time so the AudioEngine use-case entry point (and Project's use-case
+// recovery) can evaluate after a failed WASM graph.
 type DawDspPitchModule = typeof import('#/modules/AudioEngine/wasm/daw_dsp.js');
 let mainThreadPitchWasmPromise: Promise<DawDspPitchModule> | null = null;
 function loadDawDspPitchModule(): Promise<DawDspPitchModule> {
@@ -104,7 +102,7 @@ async function analyzePitchWithWasm({ targetClip, onProgress }: AnalyzePitchWith
     }
 
     // The wasm-bindgen glue must be initialized on the main thread before any
-    // `daw_dsp` export is read — see `loadDawDspPitchModule` above.
+    // `daw_dsp` export is read.
     const { analyze_pitch_wasm } = await loadDawDspPitchModule();
 
     // Artificial progress steps to keep UI somewhat responsive.

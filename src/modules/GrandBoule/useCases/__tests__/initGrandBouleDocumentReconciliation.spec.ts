@@ -13,16 +13,16 @@ const mocks = vi.hoisted(() => ({
     syncMidiCalibration: vi.fn(),
 }));
 
-// Exhaustive over this spec's own graph, which imports only these three names
+// Exhaustive over this test's own graph, which imports only these three names
 // from the barrel. The real module is deliberately not loaded: its projection
-// registry evaluates every projected store, far beyond what this spec needs.
-// `DOC_PREFIX_ROOT` is the storage key constant (`models/CrdtDocumentTypes`).
+// registry evaluates every projected store, far beyond what this test needs.
+// `DOC_PREFIX_ROOT` is the storage key constant.
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     DOC_PREFIX_ROOT: 'root',
     captureProjectRootIdentity: () => mocks.rootIdentity,
     subscribeToCrdtChanges: mocks.subscribe,
 }));
-// Exhaustive over this spec's own graph: the sweep and the hydrate read
+// Exhaustive over this test's own graph: the sweep and the hydrate read
 // `trackStore` and nothing else from this barrel.
 vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: mocks.trackStore }));
 vi.mock('../resolveGrandBouleEngine', () => ({ resolveGrandBouleEngine: () => ({ isReady: mocks.isReady }) }));
@@ -228,7 +228,7 @@ describe('initGrandBouleDocumentReconciliation', () => {
         expect(createGrandBouleStore(DEVICE_A).value?.temperament).toBe(5);
     });
 
-    // The deferral's whole reason (#4894): the repository fires its listeners
+    // The deferral's whole reason: the repository fires its listeners
     // in registration order — reconciliation registers at bootstrap, the
     // projection bridge at session start — so the bridge's synchronous
     // re-projection of the same change lands in the track store before the
@@ -327,7 +327,7 @@ describe('reconcileGrandBouleDevicesFromProject — the stale-mirror oracle', ()
         // The store holds what the session loaded; the document holds what the
         // peer committed. `captureOfflineGrandBoule` is store-wins, so before the
         // reconcile the capture follows the stale store — exactly the window
-        // `projectNativeDeviceState`'s grand-boule arm documents for #4894.
+        // that store-wins capture leaves open before reconciliation.
         seedStaleStore(DEVICE_A);
         expect(captureOfflineGrandBoule({ deviceId: DEVICE_A, deviceState: CHUNK_AT_5 }).voicing.temperament).toBe(1);
         expect(toGrandBouleDeviceState(readGrandBouleDeviceState(CHUNK_AT_5)).data.temperament).toBe(5);

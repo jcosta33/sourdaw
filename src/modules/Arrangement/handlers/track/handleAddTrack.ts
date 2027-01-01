@@ -4,7 +4,8 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerMaterializationContext } from '#/utils/handlerContract';
 
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
-import { sanitizeTrackSnapshot, type Track } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
+import { type Track } from '../../stores/trackStore';
 import { addTrack } from '../../useCases/addTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';

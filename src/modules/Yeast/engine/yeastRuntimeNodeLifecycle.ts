@@ -8,29 +8,29 @@ import {
     transportForRuntime,
 } from './yeastRuntimeContinuity';
 import {
+    collectActiveOutputNotes,
     emitNotesOff,
     recordAcceptedOutputNotes,
     recordWorkerNotesOff,
     settleRuntimeOutputNotes,
 } from './yeastRuntimeOutputNotes';
 import { clearAppliedProjection, markProjectionApplied, type ProjectionRecord } from './yeastRuntimeProjection';
-import { isLiveRuntime, type PendingAllNotesOff, yeastRuntimeSession as session } from './yeastRuntimeSession';
+import {
+    isLiveRuntime,
+    yeastRuntimeSession as session,
+    type BrowserPlayStartup,
+    type PreparedWorker,
+    type ProcessYeastRuntimeBlockInput,
+} from './yeastRuntimeSession';
 import { createYeastWorker, type YeastWorkerResult } from './YeastWorkerClient';
 
-import type { MidiEvent, TransportInfo } from '../models/MidiEvent';
+import type { MidiEvent } from '../models/MidiEvent';
 import type { YeastProcessorProjectionItem } from '../models/YeastProcessorProjection';
 
-type YeastRuntimeBlockInput = {
-    context: BaseAudioContext;
-    rackId?: string;
-    routeId?: string;
-    trackId: string;
-    events: readonly MidiEvent[];
-    blockStartSamples: number;
-    blockEndSamples: number;
-    transport: TransportInfo;
-    preserveInputTrackIds?: boolean;
-};
+// Browser playback can spend one bounded pre-roll on a cold Worker handshake.
+const BROWSER_PLAY_STARTUP_TIMEOUT_MS = 250;
+
+type YeastRuntimeBlockInput = ProcessYeastRuntimeBlockInput;
 
 type YeastRuntimeNodeInput = {
     context: BaseAudioContext;
@@ -47,6 +47,18 @@ type RuntimeProjectionInitialization = RuntimeInitialization & {
     initializationProjection: ProjectionRecord | undefined;
 };
 
+type RuntimeInitializationGuard = {
+    current: (() => boolean) | undefined;
+};
+
+type InitialYeastProjection = {
+    context: BaseAudioContext;
+    generation: number;
+    preparedRaw: YeastWorkerResult | undefined;
+    initializationGuard: RuntimeInitializationGuard;
+    initializationProjection: ProjectionRecord | undefined;
+};
+
 function isInitializationCurrent(input: YeastRuntimeNodeInput, generation: number): boolean {
     return session.generation === generation && session.context === input.context;
 }
@@ -60,18 +72,69 @@ function destroyStaleNode(node: YeastWorkerResult): null {
     return null;
 }
 
+function retirePreparedWorker(): void {
+    const stage = session.preparedWorker;
+    if (!stage) {
+        return;
+    }
+    session.preparedWorker = null;
+    stage.controller.abort();
+    try {
+        stage.raw?.destroy();
+    } catch (error: unknown) {
+        logger.warn('[Yeast] Prepared Worker destroy failed:', error);
+    }
+    const pendingAllNotesOff = session.pendingAllNotesOff;
+    if (
+        session.node === null &&
+        pendingAllNotesOff &&
+        pendingAllNotesOff.context === stage.context &&
+        pendingAllNotesOff.generation === stage.generation
+    ) {
+        session.pendingAllNotesOff = null;
+    }
+    if (
+        session.generation === stage.generation &&
+        session.context === stage.context &&
+        session.status === 'initializing'
+    ) {
+        session.status = 'uninitialized';
+        session.error = undefined;
+    }
+}
+
+function retireOrdinaryStartup(): void {
+    const controller = session.startupController;
+    session.startupController = null;
+    controller?.abort();
+}
+
+function retireStalePreparedNode(
+    node: YeastWorkerResult,
+    preparedRaw: YeastWorkerResult | undefined,
+    generation: number
+): void {
+    if (node === preparedRaw && isLiveRuntime(node, generation)) {
+        invalidateCurrentRuntime(node);
+        session.status = 'uninitialized';
+        session.error = undefined;
+    }
+}
+
 function prepareRuntimeContext(context: BaseAudioContext): void {
     if (session.context !== null && session.context !== context) {
+        retirePreparedWorker();
+        retireOrdinaryStartup();
         const previousNode = session.node;
         if (previousNode) {
             invalidateCurrentRuntime(previousNode);
         } else {
-            settleRuntimeOutputNotes(session.generation);
+            settleRuntimeOutputNotes(session, session.generation);
             retirePreviewBindings(null);
             advanceRuntimeDiscontinuityEpoch();
             session.generation += 1;
             session.processTail = Promise.resolve();
-            clearAppliedProjection();
+            clearAppliedProjection(session);
         }
         session.pendingAllNotesOff = null;
         destroyCurrentNode();
@@ -113,14 +176,16 @@ function invalidateCurrentRuntime(node: YeastWorkerResult): boolean {
     if (session.node !== node) {
         return false;
     }
-    settleRuntimeOutputNotes(session.generation);
+    retirePreparedWorker();
+    retireOrdinaryStartup();
+    settleRuntimeOutputNotes(session, session.generation);
     retirePreviewBindings(node);
     advanceRuntimeDiscontinuityEpoch();
     session.generation += 1;
     destroyCurrentNode();
     session.nodePromise = null;
     session.processTail = Promise.resolve();
-    clearAppliedProjection();
+    clearAppliedProjection(session);
     session.pendingAllNotesOff = null;
     return true;
 }
@@ -139,6 +204,7 @@ async function trySendAllNotesOff(node: YeastWorkerResult, nowSamples: number, g
         if (!isLiveRuntime(node, generation)) {
             return false;
         }
+        emitNotesOff(session, collectActiveOutputNotes(session, generation, nowSamples));
         return true;
     } catch (error: unknown) {
         if (isLiveRuntime(node, generation)) {
@@ -148,10 +214,19 @@ async function trySendAllNotesOff(node: YeastWorkerResult, nowSamples: number, g
     }
 }
 
-function installRuntimeTerminalHandler(node: YeastWorkerResult, generation: number): boolean {
+function installRuntimeTerminalHandler(
+    node: YeastWorkerResult,
+    generation: number,
+    preparedRaw: YeastWorkerResult | undefined,
+    initializationGuard: RuntimeInitializationGuard
+): boolean {
     node.onTerminalError((error) => {
         if (isLiveRuntime(node, generation)) {
-            failCurrentRuntime(node, error);
+            if (initializationGuard.current && !initializationGuard.current()) {
+                retireStalePreparedNode(node, preparedRaw, generation);
+            } else {
+                failCurrentRuntime(node, error);
+            }
         }
     });
     return isLiveRuntime(node, generation);
@@ -162,8 +237,7 @@ function installRuntimeEventHandlers(node: YeastWorkerResult, generation: number
         if (!isLiveRuntime(node, generation)) {
             return;
         }
-        recordWorkerNotesOff(notes, generation);
-        emitNotesOff(notes);
+        emitNotesOff(session, recordWorkerNotesOff(session, notes, generation));
     });
     node.onPreview((preview) => {
         if (!isLiveRuntime(node, generation)) {
@@ -177,19 +251,6 @@ function installRuntimeEventHandlers(node: YeastWorkerResult, generation: number
     });
 }
 
-function takePendingAllNotesOff(input: YeastRuntimeNodeInput, generation: number): PendingAllNotesOff | null {
-    const pendingAllNotesOff = session.pendingAllNotesOff;
-    session.pendingAllNotesOff = null;
-    if (
-        !pendingAllNotesOff ||
-        pendingAllNotesOff.context !== input.context ||
-        pendingAllNotesOff.generation !== generation
-    ) {
-        return null;
-    }
-    return pendingAllNotesOff;
-}
-
 function markRuntimeReady(nodePromise: Promise<YeastWorkerResult | null>): void {
     session.status = 'ready';
     session.error = undefined;
@@ -198,42 +259,93 @@ function markRuntimeReady(nodePromise: Promise<YeastWorkerResult | null>): void 
     }
 }
 
-async function initializeRuntimeNode(
+async function settleInitialYeastPanic(node: YeastWorkerResult, state: InitialYeastProjection): Promise<boolean> {
+    const { context, generation, preparedRaw, initializationGuard } = state;
+    if (!isLiveRuntime(node, generation) || session.context !== context) {
+        destroyStaleNode(node);
+        return false;
+    }
+    const pendingAllNotesOff = session.pendingAllNotesOff;
+    session.pendingAllNotesOff = null;
+    if (pendingAllNotesOff && pendingAllNotesOff.context === context && pendingAllNotesOff.generation === generation) {
+        if (!(await trySendAllNotesOff(node, pendingAllNotesOff.nowSamples, generation))) {
+            return false;
+        }
+    }
+    if (!isLiveRuntime(node, generation) || session.context !== context) {
+        return false;
+    }
+    if (initializationGuard.current && !initializationGuard.current()) {
+        retireStalePreparedNode(node, preparedRaw, generation);
+        return false;
+    }
+    return true;
+}
+
+async function completeInitialYeastProjection(
     node: YeastWorkerResult,
-    initialization: RuntimeProjectionInitialization
-): Promise<YeastWorkerResult | null> {
-    const { input, generation, initializationProjection, nodePromise } = initialization;
-    if (!isInitializationCurrent(input, generation)) {
-        return destroyStaleNode(node);
-    }
-    session.node = node;
-    if (!installRuntimeTerminalHandler(node, generation)) {
-        return null;
-    }
-    installRuntimeEventHandlers(node, generation);
+    state: InitialYeastProjection
+): Promise<boolean> {
+    const { context, generation, preparedRaw, initializationGuard, initializationProjection } = state;
     try {
         const projectionToApply = initializationProjection ?? {
             projection: session.projection,
             revision: session.projectionRevision,
         };
         await node.setProjection(projectionToApply.projection);
-        markProjectionApplied(projectionToApply);
+        if (initializationGuard.current && !initializationGuard.current()) {
+            retireStalePreparedNode(node, preparedRaw, generation);
+            return false;
+        }
+        if (isLiveRuntime(node, generation) && session.context === context) {
+            markProjectionApplied(session, projectionToApply);
+        }
     } catch (error: unknown) {
         if (session.node === node && session.generation === generation) {
-            failCurrentRuntime(node, error);
+            if (initializationGuard.current && !initializationGuard.current()) {
+                retireStalePreparedNode(node, preparedRaw, generation);
+            } else {
+                failCurrentRuntime(node, error);
+            }
         }
+        return false;
+    }
+    return settleInitialYeastPanic(node, state);
+}
+
+async function initializeRuntimeNode(
+    node: YeastWorkerResult,
+    initialization: RuntimeProjectionInitialization,
+    preparedRaw: YeastWorkerResult | undefined,
+    initializationGuard: RuntimeInitializationGuard
+): Promise<YeastWorkerResult | null> {
+    const { input, generation, initializationProjection } = initialization;
+    if (!isInitializationCurrent(input, generation)) {
+        return destroyStaleNode(node);
+    }
+    session.node = node;
+    if (!installRuntimeTerminalHandler(node, generation, preparedRaw, initializationGuard)) {
+        return null;
+    }
+    installRuntimeEventHandlers(node, generation);
+    if (
+        !(await completeInitialYeastProjection(node, {
+            context: input.context,
+            generation,
+            preparedRaw,
+            initializationGuard,
+            initializationProjection,
+        }))
+    ) {
         return null;
     }
     if (!isInitializationCurrent(input, generation) || session.node !== node) {
         return destroyStaleNode(node);
     }
-    const pendingAllNotesOff = takePendingAllNotesOff(input, generation);
-    if (pendingAllNotesOff) {
-        if (!(await trySendAllNotesOff(node, pendingAllNotesOff.nowSamples, generation))) {
-            return null;
-        }
+    if (initializationGuard.current && !initializationGuard.current()) {
+        retireStalePreparedNode(node, preparedRaw, generation);
+        return null;
     }
-    markRuntimeReady(nodePromise);
     return node;
 }
 
@@ -257,9 +369,17 @@ function handleRuntimeInitializationFailure(error: unknown, initialization: Runt
 
 async function ensureRuntimeNode(
     input: YeastRuntimeNodeInput,
-    initializationProjection?: ProjectionRecord
+    initializationProjection?: ProjectionRecord,
+    preparedRaw?: YeastWorkerResult,
+    preparedIsCurrent?: () => boolean
 ): Promise<YeastWorkerResult | null> {
     prepareRuntimeContext(input.context);
+    if (session.preparedWorker && !session.preparedWorker.owner.isCurrent()) {
+        retirePreparedWorker();
+    }
+    if (session.preparedWorker) {
+        return null;
+    }
     if (session.nodePromise) {
         return session.nodePromise;
     }
@@ -268,25 +388,114 @@ async function ensureRuntimeNode(
     }
 
     const generation = session.generation;
+    const initializationGuard: RuntimeInitializationGuard = { current: preparedIsCurrent };
     session.status = 'initializing';
     session.error = undefined;
 
-    const nodePromise: Promise<YeastWorkerResult | null> = createYeastWorker(input.context)
-        .then((node) =>
-            initializeRuntimeNode(node, {
-                input,
-                generation,
-                initializationProjection,
-                nodePromise,
-            })
-        )
-        .catch((error: unknown) => handleRuntimeInitializationFailure(error, { input, generation, nodePromise }));
+    let controller: AbortController | null = null;
+    if (!preparedRaw) {
+        controller = new AbortController();
+    }
+    if (preparedRaw) {
+        session.node = preparedRaw;
+    }
+    if (controller) {
+        session.startupController = controller;
+    }
+    let startup: Promise<YeastWorkerResult>;
+    if (preparedRaw) {
+        startup = Promise.resolve(preparedRaw);
+    } else {
+        startup = createYeastWorker(input.context, { signal: controller?.signal });
+    }
+
+    const nodePromise: Promise<YeastWorkerResult | null> = startup
+        .then(async (node) => {
+            if (session.startupController === controller) {
+                session.startupController = null;
+            }
+            if (session.generation !== generation || session.context !== input.context) {
+                return destroyStaleNode(node);
+            }
+            const initialized = await initializeRuntimeNode(
+                node,
+                { input, generation, initializationProjection, nodePromise },
+                preparedRaw,
+                initializationGuard
+            );
+            if (!initialized) {
+                return null;
+            }
+            initializationGuard.current = undefined;
+            markRuntimeReady(nodePromise);
+            return initialized;
+        })
+        .catch((error: unknown) => {
+            if (controller && session.startupController === controller) {
+                session.startupController = null;
+            }
+            return handleRuntimeInitializationFailure(error, { input, generation, nodePromise });
+        });
 
     session.nodePromise = nodePromise;
     return nodePromise;
 }
 
-async function deliverYeastRuntimeBlock(
+async function prepareRawWorker(
+    context: BaseAudioContext,
+    generation: number,
+    ticket: BrowserPlayStartup,
+    projection: readonly YeastProcessorProjectionItem[]
+): Promise<YeastWorkerResult | null> {
+    const controller = new AbortController();
+    const stage: PreparedWorker = {
+        context,
+        generation,
+        owner: ticket,
+        controller,
+        raw: null,
+    };
+    session.preparedWorker = stage;
+    session.status = 'initializing';
+    session.error = undefined;
+    const isStageCurrent = () =>
+        session.preparedWorker === stage &&
+        ticket.isCurrent() &&
+        session.generation === generation &&
+        session.context === context;
+    try {
+        const options: NonNullable<Parameters<typeof createYeastWorker>[1]> = { signal: controller.signal };
+        if (usesExtendedStartup(ticket, projection)) {
+            options.timeoutMs = BROWSER_PLAY_STARTUP_TIMEOUT_MS;
+        }
+        const raw = await createYeastWorker(context, options);
+        if (!isStageCurrent()) {
+            raw.destroy();
+            if (session.preparedWorker === stage) {
+                retirePreparedWorker();
+            }
+            return null;
+        }
+        stage.raw = raw;
+        return raw;
+    } catch (error: unknown) {
+        if (session.preparedWorker === stage) {
+            const current = isStageCurrent();
+            retirePreparedWorker();
+            if (current) {
+                setRuntimeUnavailable(error);
+                logger.warn('[Yeast] Worker runtime unavailable:', error);
+            }
+        }
+        return null;
+    }
+}
+
+function usesExtendedStartup(ticket: BrowserPlayStartup, projection: readonly YeastProcessorProjectionItem[]): boolean {
+    return ticket.allowExtendedStartup && projection.some((processor) => !processor.bypassed);
+}
+
+async function processRuntimeBlockOnNode(
     node: YeastWorkerResult,
     generation: number,
     input: YeastRuntimeBlockInput
@@ -310,7 +519,16 @@ async function deliverYeastRuntimeBlock(
     if (!isLiveRuntime(node, generation)) {
         throw new Error('Yeast Worker runtime changed during MIDI processing');
     }
-    recordAcceptedOutputNotes(processedEvents, generation, input.trackId);
+    return processedEvents;
+}
+
+async function deliverYeastRuntimeBlock(
+    node: YeastWorkerResult,
+    generation: number,
+    input: YeastRuntimeBlockInput
+): Promise<MidiEvent[]> {
+    const processedEvents = await processRuntimeBlockOnNode(node, generation, input);
+    recordAcceptedOutputNotes(session, processedEvents, generation, input.trackId);
     return processedEvents;
 }
 
@@ -320,8 +538,14 @@ export {
     ensureRuntimeNode,
     failCurrentRuntime,
     invalidateCurrentRuntime,
+    prepareRawWorker,
     prepareRuntimeContext,
+    processRuntimeBlockOnNode,
+    retireOrdinaryStartup,
+    retirePreparedWorker,
+    retireStalePreparedNode,
     trySendAllNotesOff,
+    usesExtendedStartup,
     type YeastRuntimeBlockInput,
     type YeastRuntimeNodeInput,
 };

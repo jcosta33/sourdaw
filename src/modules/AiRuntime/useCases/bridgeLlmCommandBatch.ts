@@ -517,10 +517,10 @@ function readWithheldRejection(calls: readonly ToolCallResult[]): LlmActionRejec
 }
 
 /**
- * Deterministic execution-side command-batch bridge (ADR 0076 Option 1).
- * Validates batch/creation budgets, transform proofs, compiler evidence, `$binding` creation
- * references, target ID existence & capabilities, parameter/automation/clip/MIDI bounds, and
- * structured `protectionFacts` without scraping English prompt text.
+ * Deterministic execution-side command-batch bridge. Validates batch/creation budgets,
+ * transform proofs, compiler evidence, `$binding` creation references, target ID existence
+ * and capabilities, parameter/automation/clip/MIDI bounds, and structured `protectionFacts`
+ * without scraping English prompt text.
  */
 export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): BridgeLlmCommandBatchResult {
     const { calls, context, compilerEvidence, workflowCapabilityId, creativeAuthority, midiNoteEditClipId } = input;

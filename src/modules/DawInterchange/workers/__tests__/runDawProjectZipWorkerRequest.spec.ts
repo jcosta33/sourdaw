@@ -6,9 +6,8 @@ import { runDawProjectZipWorkerRequest } from '../runDawProjectZipWorkerRequest'
 
 /**
  * Specs for the pure DAWproject ZIP worker-request core. This is the logic
- * that actually runs inside `dawProjectZipWorker.ts` off the main thread;
- * it is tested directly here (no real Worker needed) the same way
- * `runGuardedZipWorkerRequest.spec.ts` tests its shared-infra counterpart.
+ * that actually runs inside the ZIP worker off the main thread; it is tested
+ * directly here (no real Worker needed).
  */
 
 function makeZip(entries: Record<string, Uint8Array>): ArrayBuffer {
@@ -18,8 +17,7 @@ function makeZip(entries: Record<string, Uint8Array>): ArrayBuffer {
 /**
  * Patches the declared "uncompressed size" field of each central-directory
  * record (in archive order) without touching the actual entry payload,
- * mirroring the technique `extractGuardedZip.spec.ts` uses to fake a
- * declared-size mismatch: scan for the central-directory signature
+ * to fake a declared-size mismatch: scan for the central-directory signature
  * (`PK\x01\x02`) and rewrite the uncompressed-size field at its +24 offset.
  * This lets the DAW_PROJECT_ZIP_LIMITS byte-ceiling specs assert against
  * archives that *declare* themselves above 64 MiB without allocating any

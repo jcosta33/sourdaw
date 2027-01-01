@@ -9,7 +9,7 @@ import { releaseTouchAutomation } from './releaseTouchAutomation';
 export function releaseTouchAutomationForTrack(trackId: string): void {
     for (const [key, session] of activeRecording) {
         if (session.trackId === trackId && session.touchGesture === true && touchActive.has(key)) {
-            releaseTouchAutomation(trackId, session.parameterId);
+            releaseTouchAutomation(trackId, session.parameterId, undefined, key);
         }
     }
 }

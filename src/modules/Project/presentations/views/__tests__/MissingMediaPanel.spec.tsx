@@ -1,7 +1,10 @@
+import { type ComponentProps } from 'react';
+
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { revealClip } from '#/modules/Arrangement/useCases';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { readRelinkAudioSourceEligibility, revealClip } from '#/modules/Arrangement/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
@@ -18,8 +21,17 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 }));
 vi.mock('../../../useCases/locateMissingMedia', () => ({ locateMissingMedia: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+// The popover's offset does not reach the DOM, so the drawn panel carries it.
+vi.mock('#/components/ui/popover', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/components/ui/popover')>();
+    const PopoverContent = (props: ComponentProps<typeof actual.PopoverContent>) => (
+        <actual.PopoverContent data-asked-offset={props.sideOffset} {...props} />
+    );
 
-function clipItem(overrides: Partial<MissingMediaItem> = {}): MissingMediaItem {
+    return { ...actual, PopoverContent };
+});
+
+function clipItem(overrides: Partial<Exclude<MissingMediaItem, { kind: 'loopStationSlot' }>> = {}): MissingMediaItem {
     return {
         bufferId: 'buf-gone',
         clipId: 'clip-1',
@@ -40,6 +52,30 @@ describe('MissingMediaPanel', () => {
     afterEach(() => {
         cleanup();
         missingMediaStore.set(defaultMissingMediaStoreState);
+        trackStore.set(defaultTrackState);
+        vi.mocked(readRelinkAudioSourceEligibility).mockImplementation(() => 'eligible');
+    });
+
+    it('lists missing Loop Station slots without offering clip repair controls', () => {
+        missingMediaStore.set({
+            items: [
+                {
+                    kind: 'loopStationSlot',
+                    slotId: 'slot-3',
+                    bufferId: 'loop-gone',
+                    label: 'Loop Station slot 3',
+                    trackId: 'track-1',
+                    trackName: 'Guitars',
+                },
+            ],
+        });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button'));
+        expect(screen.getByRole('listitem').textContent).toContain('Loop Station slot 3');
+        expect(screen.getByRole('listitem').textContent).toContain('Guitars');
+        expect(screen.getByRole('listitem').textContent).toContain('cannot be relinked here');
+        expect(screen.queryByRole('button', { name: 'Locate…' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Reveal clip' })).toBeNull();
     });
 
     it('renders nothing when the load resolved every referenced buffer', () => {
@@ -56,7 +92,7 @@ describe('MissingMediaPanel', () => {
 
         render(<MissingMediaPanel />);
 
-        expect(screen.getByRole('button').textContent).toBe('1 missing file');
+        expect(screen.getByRole('button').textContent).toBe('1 file missing');
     });
 
     it('pluralises the count across multiple unresolved references', () => {
@@ -74,7 +110,7 @@ describe('MissingMediaPanel', () => {
 
         render(<MissingMediaPanel />);
 
-        expect(screen.getByRole('button').textContent).toBe('2 missing files');
+        expect(screen.getByRole('button').textContent).toBe('2 files missing');
     });
 
     it('keeps the detail list closed until the count is activated', () => {
@@ -84,6 +120,15 @@ describe('MissingMediaPanel', () => {
 
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('opens 4px under the project bar, which its 26px key stops 6px short of', () => {
+        missingMediaStore.set({ items: [clipItem()] });
+        render(<MissingMediaPanel />);
+
+        fireEvent.click(screen.getByRole('button'));
+
+        expect(screen.getByRole('dialog', { name: 'Missing media' })).toHaveAttribute('data-asked-offset', '10');
     });
 
     it('lists each unresolved reference with its track and its repair route', () => {
@@ -105,21 +150,39 @@ describe('MissingMediaPanel', () => {
 
         const rows = screen.getAllByRole('listitem');
         expect(rows).toHaveLength(2);
-        expect(rows[0]?.textContent).toContain('Drop a replacement file on the clip to relink it');
+        expect(rows[0]?.textContent).toContain('Drop a replacement file on its waveform in the Editor to relink it');
+        expect(screen.getByRole('dialog', { name: 'Missing media' })).toHaveTextContent(
+            'Playback is silent where this audio is used.'
+        );
+        expect(screen.queryByRole('heading')).toBeNull();
         expect(rows[1]?.textContent).toBe('Frozen track PadPadUnfreeze the track to re-render its audio');
         expect(screen.getByRole('button', { name: 'Locate…' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Reveal clip' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: '2 missing files — show details' })).toHaveAttribute(
+        expect(screen.getByRole('button', { name: '2 files missing — show details' })).toHaveAttribute(
             'aria-expanded',
             'true'
         );
+    });
+
+    it('lets a long file name and track name wrap instead of cutting them off', () => {
+        const label = 'Lead_Vocal_comp_from_the_second_tracking_session_take_07.wav';
+        const trackName = 'Lead vocal doubles, second verse and final chorus';
+        missingMediaStore.set({ items: [clipItem({ label, trackName })] });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
+
+        // Nothing is laid out here, so the classes that decide wrapping are what can be read.
+        expect(screen.getByText(label)).toHaveClass('break-words');
+        expect(screen.getByText(label)).not.toHaveClass('truncate');
+        expect(screen.getByText(trackName)).toHaveClass('break-words');
+        expect(screen.getByText(trackName)).not.toHaveClass('truncate');
     });
 
     it('locates a missing source through the recovery use case', async () => {
         vi.mocked(locateMissingMedia).mockResolvedValue();
         missingMediaStore.set({ items: [clipItem()] });
         render(<MissingMediaPanel />);
-        fireEvent.click(screen.getByRole('button', { name: /1 missing file/ }));
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
 
         fireEvent.click(screen.getByRole('button', { name: 'Locate…' }));
 
@@ -136,9 +199,11 @@ describe('MissingMediaPanel', () => {
         const item = clipItem();
         missingMediaStore.set({ items: [item] });
         render(<MissingMediaPanel />);
-        fireEvent.click(screen.getByRole('button', { name: /1 missing file/ }));
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Locate…' }));
-        expect(screen.getByRole('button', { name: 'Locating…' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Locating…' })).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Locating…' }));
+        expect(locateMissingMedia).toHaveBeenCalledTimes(1);
         await act(async () => locating.reject(new Error('Source publication failed')));
 
         await waitFor(() =>
@@ -148,8 +213,115 @@ describe('MissingMediaPanel', () => {
             )
         );
         expect(screen.getByRole('button', { name: 'Locate…' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Locate…' })).toHaveAttribute('aria-disabled', 'false');
         expect(screen.getByText('Lost Guitar')).toBeInTheDocument();
         expect(missingMediaStore.value?.items).toEqual([item]);
+    });
+
+    // A cancelled file picker resolves the use case with nothing changed.
+    it.each(['cancelled', 'failed'])('keeps focus on the Locate key when relinking is %s', async (outcome) => {
+        const locating = Promise.withResolvers<void>();
+        vi.mocked(locateMissingMedia).mockReturnValueOnce(locating.promise);
+        missingMediaStore.set({
+            items: [clipItem(), clipItem({ bufferId: 'other-gone', clipId: 'clip-2', label: 'Other' })],
+        });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /2 files missing/ }));
+        const [key, otherKey] = screen.getAllByRole('button', { name: 'Locate…' });
+        key!.focus();
+        fireEvent.click(key!);
+
+        // A browser drops the focus of a button that becomes `disabled`; this environment does not.
+        expect(key).not.toBeDisabled();
+        expect(key).toHaveAttribute('aria-disabled', 'true');
+        expect(otherKey).toBeDisabled();
+
+        await act(async () => {
+            if (outcome === 'failed') {
+                locating.reject(new Error('Source publication failed'));
+                return;
+            }
+            locating.resolve();
+        });
+
+        await waitFor(() => expect(key).toHaveTextContent('Locate…'));
+        expect(key).toHaveAttribute('aria-disabled', 'false');
+        expect(key).toHaveFocus();
+    });
+
+    it('moves focus to the workspace landmark when the last file is relinked and the panel goes', async () => {
+        vi.mocked(locateMissingMedia).mockImplementationOnce(async () => {
+            missingMediaStore.set({ items: [] });
+        });
+        missingMediaStore.set({ items: [clipItem()] });
+        render(
+            <>
+                <div data-focus-landmark="" data-testid="workspace" tabIndex={-1} />
+                <MissingMediaPanel />
+            </>
+        );
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
+        const key = screen.getByRole('button', { name: 'Locate…' });
+        key.focus();
+        fireEvent.click(key);
+
+        await waitFor(() => expect(screen.getByTestId('workspace')).toHaveFocus());
+        expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps focus in the panel when a relinked row leaves and others remain', async () => {
+        const remaining = clipItem({ bufferId: 'other-gone', clipId: 'clip-2', label: 'Other' });
+        vi.mocked(locateMissingMedia).mockImplementationOnce(async () => {
+            missingMediaStore.set({ items: [remaining] });
+        });
+        missingMediaStore.set({ items: [clipItem(), remaining] });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /2 files missing/ }));
+        const [key] = screen.getAllByRole('button', { name: 'Locate…' });
+        key!.focus();
+        fireEvent.click(key!);
+
+        await waitFor(() => expect(screen.getByRole('dialog', { name: 'Missing media' })).toHaveFocus());
+    });
+
+    it('keeps focus in the panel when the relinked key goes before its row does', async () => {
+        const tracksBeforeRelink = trackStore.value;
+        vi.mocked(readRelinkAudioSourceEligibility).mockImplementation((bufferId, state) =>
+            bufferId === 'buf-gone' && state !== tracksBeforeRelink ? 'missing' : 'eligible'
+        );
+        // The relink writes the tracks, then asks about other files while every row is still listed.
+        const asking = Promise.withResolvers<void>();
+        vi.mocked(locateMissingMedia).mockImplementationOnce(async () => {
+            trackStore.set({ ...defaultTrackState, tracks: [] });
+            await asking.promise;
+        });
+        missingMediaStore.set({
+            items: [clipItem(), clipItem({ bufferId: 'other-gone', clipId: 'clip-2', label: 'Other' })],
+        });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /2 files missing/ }));
+        const [key] = screen.getAllByRole('button', { name: 'Locate…' });
+        key!.focus();
+        fireEvent.click(key!);
+
+        await waitFor(() => expect(key).not.toBeInTheDocument());
+        expect(screen.getAllByRole('listitem')).toHaveLength(2);
+        expect(screen.getByRole('dialog', { name: 'Missing media' })).toHaveFocus();
+        await act(async () => asking.resolve());
+    });
+
+    it('leaves focus on a key in the panel when the tracks change for another reason', () => {
+        missingMediaStore.set({ items: [clipItem()] });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
+        const reveal = screen.getByRole('button', { name: 'Reveal clip' });
+        reveal.focus();
+
+        act(() => {
+            trackStore.set({ ...defaultTrackState, tracks: [] });
+        });
+
+        expect(reveal).toHaveFocus();
     });
 
     it('does not add failure feedback when Locate resolves with its own committed warning', async () => {
@@ -158,7 +330,7 @@ describe('MissingMediaPanel', () => {
         });
         missingMediaStore.set({ items: [clipItem()] });
         render(<MissingMediaPanel />);
-        fireEvent.click(screen.getByRole('button', { name: /1 missing file/ }));
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Locate…' }));
         expect(await screen.findByRole('button', { name: 'Locate…' })).toBeEnabled();
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith('Relink committed with a history warning', 'warning');
@@ -172,7 +344,7 @@ describe('MissingMediaPanel', () => {
             ],
         });
         render(<MissingMediaPanel />);
-        fireEvent.click(screen.getByRole('button', { name: /1 missing file/ }));
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
 
         expect(screen.getAllByRole('button', { name: 'Locate…' })).toHaveLength(1);
         const revealButtons = screen.getAllByRole('button', { name: 'Reveal clip' });
@@ -194,7 +366,7 @@ describe('MissingMediaPanel', () => {
             ],
         });
         render(<MissingMediaPanel />);
-        fireEvent.click(screen.getByRole('button', { name: /1 missing file/ }));
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
 
         expect(screen.queryByRole('button', { name: 'Locate…' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Reveal clip' })).toBeNull();
@@ -214,7 +386,7 @@ describe('MissingMediaPanel', () => {
 
         render(<MissingMediaPanel />);
 
-        expect(screen.getByRole('button').textContent).toBe('1 missing file');
+        expect(screen.getByRole('button').textContent).toBe('1 file missing');
         fireEvent.click(screen.getByRole('button'));
         expect(screen.getAllByRole('listitem')).toHaveLength(2);
         expect(screen.getByText(/Used by 2 clips and tracks/).textContent).toBe(
@@ -229,21 +401,19 @@ describe('MissingMediaPanel', () => {
 
         render(<MissingMediaPanel />);
 
-        expect(screen.getByRole('button').textContent).toBe('2 missing files');
+        expect(screen.getByRole('button').textContent).toBe('2 files missing');
         fireEvent.click(screen.getByRole('button'));
         expect(screen.queryByText(/Used by/)).toBeNull();
     });
 
-    it('keeps the full sentence on the key, with the count and the words marked apart', () => {
+    it('keeps the full sentence on the key, as its words and as its title', () => {
         missingMediaStore.set({ items: [clipItem()] });
 
         render(<MissingMediaPanel />);
 
-        const key = screen.getByRole('button', { name: '1 missing file — show details' });
-        expect(key).toHaveAttribute('title', '1 missing file');
-        expect(key).toHaveAttribute('data-missing-media', 'key');
-        expect(key.querySelector('[data-missing-media="label"]')?.textContent).toBe('1 missing file');
-        expect(key.querySelector('[data-missing-media="words"]')?.textContent).toBe(' missing file');
+        const key = screen.getByRole('button', { name: '1 file missing — show details' });
+        expect(key).toHaveAttribute('title', '1 file missing');
+        expect(key).toHaveTextContent('1 file missing');
     });
 
     it('gives split clips distinct react keys', () => {
@@ -297,7 +467,7 @@ describe('MissingMediaPanel', () => {
     it('drops the surface when a later clean load clears the record', () => {
         missingMediaStore.set({ items: [clipItem()] });
         const { container } = render(<MissingMediaPanel />);
-        expect(screen.getByRole('button').textContent).toBe('1 missing file');
+        expect(screen.getByRole('button').textContent).toBe('1 file missing');
 
         act(() => {
             missingMediaStore.set({ items: [] });

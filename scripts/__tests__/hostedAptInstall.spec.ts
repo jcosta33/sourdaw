@@ -27,7 +27,6 @@ const routes = [
     ['validation.yml', 'Install ALSA development headers', '8m'],
     ['nightly.yml', 'Install ALSA development headers', '8m'],
     ['cargo-dependency-seed.yml', 'Install ALSA development headers', '8m'],
-    ['quantum-measurements.yml', 'Install Google Chrome', '5m'],
 ];
 
 type Event = { event: string; pid?: number; cgroup?: string; sid?: number; pgid?: number };

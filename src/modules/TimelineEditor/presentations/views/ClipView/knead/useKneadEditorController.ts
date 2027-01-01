@@ -1,14 +1,14 @@
-import { type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useLayoutEffect } from 'react';
 
-import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
-import { type TempoMapStoreState, type TransportState } from '#/modules/Transport/stores';
+import { type KneadClipState, type NoteBlob, type PitchContour } from '#/modules/Knead/stores';
 
+import { type PianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
 import { type KneadDragState } from '../kneadWindowGeometry';
 
 import { createKneadEditorGestures } from './kneadEditorGestures';
-import { createKneadEditorNavigation, type KneadEditorNavigation } from './kneadEditorNavigation';
+import { type KneadView } from './kneadEditorModel';
+import { type KneadEditorNavigation, useKneadEditorNavigation } from './kneadEditorNavigation';
 import { useKneadEditorAnalysis, type UseKneadEditorAnalysisResult } from './useKneadEditorAnalysis';
-import { useKneadEditorRenderer, useKneadEditorStateRef } from './useKneadEditorRenderer';
 
 type KneadEditorControllerOptions = {
     canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -19,16 +19,14 @@ type KneadEditorControllerOptions = {
     hasKnead: boolean;
     kneadState: KneadClipState | undefined;
     contour: PitchContour | undefined;
-    zoom: number;
-    transportState: TransportState;
-    tempoChanges: TempoMapStoreState['changes'];
-    clipStartBeat: number;
-    windowStartSeconds: number;
-    windowDurationSeconds: number;
+    view: KneadView;
+    revealBlob: (blob: NoteBlob) => void;
     hoveredBlobId: string | null;
     isDragging: boolean;
     setIsDragging: Dispatch<SetStateAction<boolean>>;
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
+    /** The row under the pointer, for the keys beside the rows. */
+    pointed: PianoRollPointedSignal;
 };
 
 export type UseKneadEditorControllerResult = ReturnType<typeof createKneadEditorGestures> &
@@ -36,22 +34,6 @@ export type UseKneadEditorControllerResult = ReturnType<typeof createKneadEditor
     KneadEditorNavigation;
 
 export const useKneadEditorController = (options: KneadEditorControllerOptions): UseKneadEditorControllerResult => {
-    const stateRef = useKneadEditorStateRef({
-        kneadState: options.kneadState,
-        zoom: options.zoom,
-        transportState: options.transportState,
-        contour: options.contour,
-        hoveredBlobId: options.hoveredBlobId,
-        tempoChanges: options.tempoChanges,
-        clipStartBeat: options.clipStartBeat,
-        windowStartSeconds: options.windowStartSeconds,
-        windowDurationSeconds: options.windowDurationSeconds,
-    });
-    const visibleSourceWindow = {
-        startSeconds: options.windowStartSeconds,
-        endSeconds: options.windowStartSeconds + options.windowDurationSeconds,
-    };
-    const pixelsPerSecond = 300 * options.zoom;
     const { analysisStatus, retryAnalysis } = useKneadEditorAnalysis({
         hasKnead: options.hasKnead,
         kneadState: options.kneadState,
@@ -60,34 +42,62 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
         audioBufferId: options.audioBufferId,
         fileId: options.fileId,
     });
-    useKneadEditorRenderer({
-        canvasRef: options.canvasRef,
-        hasKnead: options.hasKnead,
-        stateRef,
-        dragStartRef: options.dragStartRef,
-        zoom: options.zoom,
-        windowDurationSeconds: options.windowDurationSeconds,
-    });
+    const { dragStartRef, setIsDragging } = options;
+    // A window that loses focus may never report the release; what was written stays, as on release.
+    useEffect(() => {
+        const endDrag = (): void => {
+            dragStartRef.current = null;
+            setIsDragging(false);
+        };
+        window.addEventListener('blur', endDrag);
+        return () => window.removeEventListener('blur', endDrag);
+    }, [dragStartRef, setIsDragging]);
+
+    // With Knead off the notes are not on the display, so there is nothing to point at or drag.
+    const editableState = options.hasKnead ? options.kneadState : undefined;
+
+    const { clipId } = options;
+    // A drag belongs to one note of one clip, and ends as soon as either is no longer on the display.
+    useLayoutEffect(() => {
+        const drag = dragStartRef.current;
+        if (!drag) {
+            return;
+        }
+        if (drag.clipId !== clipId || !editableState?.blobs.some((blob) => blob.id === drag.blobId)) {
+            dragStartRef.current = null;
+            setIsDragging(false);
+        }
+    }, [clipId, editableState, dragStartRef, setIsDragging]);
+
+    const { pointed } = options;
+    const { scrollTop, rowHeight, height } = options.view;
+    const hasNotes = (editableState?.blobs.length ?? 0) > 0;
+    // A row that may have moved from under a resting pointer, or has lost its notes, is no longer pointed at.
+    useLayoutEffect(() => {
+        pointed.set(null);
+    }, [pointed, clipId, hasNotes, scrollTop, rowHeight, height]);
+
     return {
         ...createKneadEditorGestures({
             canvasRef: options.canvasRef,
             clipId: options.clipId,
-            kneadState: options.kneadState,
-            visibleSourceWindow,
-            pixelsPerSecond,
+            kneadState: editableState,
+            view: options.view,
             dragStartRef: options.dragStartRef,
-            isDragging: options.isDragging,
             setIsDragging: options.setIsDragging,
             setHoveredBlobId: options.setHoveredBlobId,
+            pointed,
         }),
-        ...createKneadEditorNavigation({
+        ...useKneadEditorNavigation({
             canvasRef: options.canvasRef,
-            kneadState: options.kneadState,
-            visibleSourceWindow,
-            pixelsPerSecond,
+            kneadState: editableState,
+            visibleSourceWindow: options.view.window,
+            pixelsPerSecond: options.view.pixelsPerSecond,
             hoveredBlobId: options.hoveredBlobId,
             isDragging: options.isDragging,
             setHoveredBlobId: options.setHoveredBlobId,
+            revealBlob: options.revealBlob,
+            pointed,
         }),
         analysisStatus,
         retryAnalysis,

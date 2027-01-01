@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sanitizeTrackSnapshot } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
 
 /**
  * `sanitizeTrackSnapshot` is the projection both a project load

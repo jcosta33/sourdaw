@@ -10,7 +10,7 @@ import {
 } from '../telemetryAllocator';
 
 /**
- * Audit RT-2 — the shared seqlock reader for telemetry slots.
+ * The shared seqlock reader for telemetry slots.
  *
  * The worklet writes a multi-field snapshot with plain (non-atomic) float
  * stores. A main-thread poll that lands between two of those stores reads a
@@ -55,8 +55,8 @@ const projectAB = (view: Float32Array): Snapshot => ({ a: view[0]!, b: view[1]! 
 
 describe('createTelemetryReader — telemetry seqlock reader (audit RT-2)', () => {
     it('tears when the counter is ignored: fields split across two generations', () => {
-        // Control case — this is the pre-fix reader in Gluten/Grinder/Bacteria/
-        // Scoring: read slot floats straight, no counter, no retry.
+        // Control case — a reader that reads slot floats straight, with no
+        // counter and no retry.
         const slot = makeSlot();
         publish(slot, 1, 10);
 
@@ -213,8 +213,8 @@ describe('createTelemetryReader — telemetry seqlock reader (audit RT-2)', () =
         publish(slot, 5, 50);
         bumpSeq(slot.seqView); // writer stuck open from the very first poll
 
-        // Scoring's projection is branch-valued: a zeroed slot means "inactive",
-        // which is exactly the neutral reading a never-written slot should give.
+        // A branch-valued projection: a zeroed slot means "inactive", which is
+        // exactly the neutral reading a never-written slot should give.
         const read = createTelemetryReader({
             slot,
             project: (view): { active: boolean; note: number } => {

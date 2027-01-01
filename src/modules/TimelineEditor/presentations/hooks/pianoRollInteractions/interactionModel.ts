@@ -17,7 +17,13 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../../helpers/editPianoRollTakeNote';
-import { type DragState, type PianoRollLassoPath, type PianoRollMenu } from '../../helpers/pianoRollConstants';
+import {
+    type DragState,
+    type PianoRollLassoPath,
+    type PianoRollMenu,
+    getPianoRollRowTop,
+} from '../../helpers/pianoRollConstants';
+import { type PianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 
 export type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 
@@ -49,6 +55,8 @@ export type PianoRollInteractionArgs = {
      * turned into content space through `contentX` below.
      */
     scrollRef: RefObject<HTMLElement | null>;
+    /** Takes the row and note under the pointer. */
+    pointed: Pick<PianoRollPointedSignal, 'set'>;
     clipId: string;
     trackId: string;
     notes: MidiNote[];
@@ -89,6 +97,7 @@ export type PianoRollInteractionArgs = {
         isDuplicate?: boolean;
         durationOverride?: Map<string, number>;
         beatOverride?: Map<string, { beat: number; duration: number }>;
+        isHeld?: (note: Pick<MidiNote, 'pitch' | 'startBeat'>) => boolean;
     } | null>;
 };
 
@@ -303,6 +312,32 @@ export function toContentX(scrollRef: RefObject<HTMLElement | null>, clientX: nu
     return clientX - rect.left + (scrollRef.current?.scrollLeft ?? 0);
 }
 
+/** A press released within this many pixels of where it began, on each axis, is a click. */
+export const CLICK_TOLERANCE_PX = 2;
+
+/**
+ * The selection box stops at the ruler, so a drag up from just under it stays the size of a click.
+ * Only then does the pointer itself say the press was not one, and the pending note is dropped.
+ */
+export function dropStampIfRulerHeldPointer(
+    ctx: PianoRollInteractionContext,
+    drag: DragState,
+    event: MouseEvent<HTMLCanvasElement>
+): void {
+    const canvas = ctx.args.canvasRef.current;
+    if (!canvas) {
+        return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const x = toContentX(ctx.args.scrollRef, event.clientX, rect);
+    const y = event.clientY - rect.top - getPianoRollRowTop(0);
+    const firstShownY = ctx.args.scrollRef.current?.scrollTop ?? 0;
+    const moved = Math.abs(x - drag.startX) > CLICK_TOLERANCE_PX || Math.abs(y - drag.startY) > CLICK_TOLERANCE_PX;
+    if (y < firstShownY && moved) {
+        ctx.refs.pendingStampRef.current = null;
+    }
+}
+
 export function snapToGrid(gridSnap: number, value: number): number {
     if (gridSnap <= 0) {
         return value;
@@ -416,8 +451,8 @@ export function insertFrozenNote(input: InsertFrozenNoteInput): boolean {
 
 export function resolveInteractionTargets(args: PianoRollInteractionArgs): PianoRollInteractionTargets {
     // A9: every note-creation gesture — step input, chord stamp, paint, draw,
-    // click-stamp — lands in the focused clip, because the toolbar selector
-    // promises "Focused clip for note input". Each gesture's undo closures
+    // click-stamp — lands in the focused clip, because the clip slot's list
+    // says "New notes go to" that clip. Each gesture's undo closures
     // must retract from this same target or undo would miss the clip the note
     // actually went to.
     //

@@ -135,10 +135,9 @@ fn a_duplicate_sample_id_refuses() {
     );
 }
 
-/// The three string encodings, pair by pair, against the worklet's own
-/// tables: `LEGATO_TRANSITION_TYPE_IDS` and `LEGATO_DYNAMIC_IDS` at
-/// `src/modules/AudioEngine/worklets/levainProcessor.ts` lines 48-59, and
-/// the loop-mode arm of `addZone` at lines 535-543 of the same file.
+/// The three string encodings, pair by pair, against the worklet's own tables:
+/// `LEGATO_TRANSITION_TYPE_IDS`, `LEGATO_DYNAMIC_IDS`, and the loop-mode arm of
+/// `addZone`.
 ///
 /// A name is what crosses the wire, so a table that shifted by one here
 /// would loop a zone the wrong way or pick a neighbouring dynamic layer —

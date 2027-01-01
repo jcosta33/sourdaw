@@ -1,11 +1,10 @@
 /**
  * The engine's own name for each Bacteria parameter the worklet forwards.
  *
- * Every entry is the identity today: `set_param` in
- * `crates/daw-dsp/src/bacteria/engine.rs` matches camelCase, and a band or
- * step parameter (`band0_drive`, `stepSeqVal_3`) passes through unnamed. It
+ * Every entry is the identity today: `set_param` matches camelCase, and a band
+ * or step parameter (`band0_drive`, `stepSeqVal_3`) passes through unnamed. It
  * lives here rather than in the processor so the worklet and the offline
- * latency capture (`repositories/deviceLatency/`) hand the engine one spelling.
+ * latency capture hand the engine one spelling.
  */
 export const BACTERIA_DSP_PARAM_NAMES: Readonly<Record<string, string>> = {
     mix: 'mix',

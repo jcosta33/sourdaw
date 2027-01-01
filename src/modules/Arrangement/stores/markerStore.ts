@@ -5,9 +5,9 @@ import { type ArrangementSection, type Marker } from '../models/Marker';
 
 const DOC_PREFIX_ROOT = 'root';
 
-// F14: `Marker`/`ArrangementSection` are the single source of truth in
-// `models/Marker.ts` — re-exported here (rather than redeclared) so a field
-// added to one no longer compiles independently of the other.
+// `Marker` and `ArrangementSection` are the single source of truth in the
+// Marker model — re-exported here (rather than redeclared) so a field added
+// cannot compile independently of the other.
 export type { ArrangementSection, Marker };
 
 export type MarkerStoreState = {
@@ -157,8 +157,8 @@ export function sanitize_marker_store_state(value: unknown): MarkerStoreState {
 
 export const markerStore = createStore<MarkerStoreState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'markers', {
-        // Audit CC-2 — projection default for a document without this slot, so
-        // hydrate never writes the previous project's cache back into truth.
+        // Projection default for a document without this slot, so hydrate never
+        // writes the previous project's cache back into truth.
         hydrateMissing: () => defaultMarkerStoreState,
     }),
     initialData: defaultMarkerStoreState,

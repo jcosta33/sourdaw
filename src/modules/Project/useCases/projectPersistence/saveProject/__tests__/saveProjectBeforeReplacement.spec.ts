@@ -69,6 +69,19 @@ describe('saveProjectBeforeReplacement', () => {
         expect(mocks.saveProject).toHaveBeenCalledTimes(1);
     });
 
+    it('saves without asking again when the route already approved the branch loss', async () => {
+        mocks.projectStoreValue.value = openProject({ dirty: false });
+        branchStore.set(branchListFixture('Idea'));
+        mocks.saveProject.mockResolvedValue(true);
+
+        await expect(saveProjectBeforeReplacement({ branchLossAlreadyApproved: true })).resolves.toBe(
+            'save-closed-takes'
+        );
+
+        expect(mocks.saveProject).toHaveBeenCalledOnce();
+        expect(confirmUser).not.toHaveBeenCalled();
+    });
+
     // After a failed load the store still names a project whose session is
     // gone, and saveProject refuses early. Discarding there would compact over
     // the copy a reload restores, so the refusal stands without a question.
@@ -136,7 +149,8 @@ describe('saveProjectBeforeReplacement', () => {
         expect(confirmUser).toHaveBeenCalledWith(
             expect.objectContaining({
                 title: expect.stringContaining('Night Session'),
-                confirmLabel: "Don't Save",
+                fate: { removes: { what: 'Your unsaved changes' }, undo: 'Not possible' },
+                confirmLabel: 'Don’t save',
                 cancelLabel: 'Cancel',
                 variant: 'danger',
             })

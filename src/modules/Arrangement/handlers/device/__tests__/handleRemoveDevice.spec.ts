@@ -157,7 +157,7 @@ describe('handleRemoveDevice', () => {
 
     describe('freeze guard', () => {
         function chainWith(frozen: boolean) {
-            return { tracks: [{ id: 't1', frozen, devices: [{ id: 'd1' }] }] };
+            return { tracks: [{ id: 't1', frozen, devices: [{ id: 'd1', type: 'builtin-eq' }] }] };
         }
         const planned = {
             type: 'removeDevice',

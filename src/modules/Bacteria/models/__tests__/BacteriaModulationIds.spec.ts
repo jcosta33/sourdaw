@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
     bacteriaModSourceId,
     bacteriaModTargetId,
+    bacteriaModTargetModule,
     bacteriaModulationTargetChoices,
     bacteriaModulationTargetLabel,
     mapBacteriaModAssignments,
@@ -22,6 +23,18 @@ describe('bacteriaModSourceId', () => {
 
     it('maps an unknown source to null rather than to a nearest guess', () => {
         expect(bacteriaModSourceId('vibrato')).toBeNull();
+    });
+});
+
+describe('bacteriaModTargetModule', () => {
+    it.each([
+        { targetParam: 'band0_drive', target: { band: 0, module: 'distortion' } },
+        { targetParam: 'band5_filterCutoff', target: { band: 5, module: 'filter' } },
+        { targetParam: 'band1_gain', target: null },
+        { targetParam: 'mix', target: null },
+        { targetParam: 'band6_drive', target: null },
+    ])('finds the module $targetParam moves', ({ targetParam, target }) => {
+        expect(bacteriaModTargetModule(targetParam)).toEqual(target);
     });
 });
 

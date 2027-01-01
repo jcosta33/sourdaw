@@ -5,8 +5,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
  * admitted AI backend without hardware or network.
  *
  * `configureCloudProvider` admits an unauthenticated `http://127.0.0.1` base URL
- * on every platform (see `docs/architecture/09-ai-stack.md`), so a runner with
- * no WebGPU adapter still reaches a genuinely admitted backend: the app resolves
+ * on every platform, so a runner with no WebGPU adapter still reaches a genuinely
+ * admitted backend: the app resolves
  * `cloud`, and every request it makes is served here rather than stubbed inside
  * the page. Nothing leaves the machine.
  */

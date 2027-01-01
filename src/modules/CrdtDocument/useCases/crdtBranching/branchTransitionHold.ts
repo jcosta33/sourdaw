@@ -8,6 +8,7 @@ const BUSY_NOTICE_DELAY_MS = 2000;
 type TransitionHold = { users: number; isGranted: boolean; granted: Promise<void>; release: () => void };
 
 let currentHold: TransitionHold | null = null;
+const settlementWaiters: Array<() => void> = [];
 
 /** Request the lock now, settle `granted` with what came of it, and hold until `released`. */
 async function holdTransitionLock(
@@ -56,6 +57,9 @@ function releaseHoldUser(hold: TransitionHold): void {
         hold.isGranted = false;
         currentHold = null;
         hold.release();
+        for (const resolve of settlementWaiters.splice(0)) {
+            resolve();
+        }
     }
 }
 
@@ -64,6 +68,19 @@ export const branchTransitionHold = Object.freeze({
     /** Whether this tab currently holds the exclusive branch transition lock. */
     hasActiveHold(): boolean {
         return currentHold !== null && currentHold.isGranted;
+    },
+
+    /**
+     * Settle once this tab's branch transition hold is released, or `null` when none is held.
+     * A waiter must recheck after settling: another transition may start before it resumes.
+     */
+    whenSettled(): Promise<void> | null {
+        if (currentHold === null) {
+            return null;
+        }
+        return new Promise<void>((resolve) => {
+            settlementWaiters.push(resolve);
+        });
     },
 
     /**

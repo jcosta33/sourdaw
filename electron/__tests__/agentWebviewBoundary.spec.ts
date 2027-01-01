@@ -1,6 +1,5 @@
 /**
- * The packaged renderer's security boundary, as one entry point (AC-057 of
- * #2372).
+ * The packaged renderer's security boundary, as one entry point.
  *
  * Pins the cross-file properties these cases observe: that the exposed
  * command surface and the shell's named channels never collide on a wire
@@ -32,11 +31,11 @@ import type { NativeHost } from '../native.js';
 import type { EditorWindowOptions } from '../pluginGui.js';
 import type { CommandStream, IpcMainLike, SenderFrameCarrier } from '../router.js';
 
-// `pluginEditorWindow.ts`'s only Electron import is the `BaseWindow`
-// constructor, so mocking `electron` here (unlike `main.ts`'s whole native
-// surface) needs no more than the two window constructors the case below
-// tells apart. `vi.mock` is hoisted above the imports above, so
-// `createEditorWindow` resolves against this mock, not the real module.
+// `createEditorWindow` imports only Electron's `BaseWindow` constructor, so
+// mocking `electron` here (unlike the main process's whole native surface)
+// needs no more than the two window constructors the case below tells apart.
+// `vi.mock` is hoisted above the imports above, so `createEditorWindow`
+// resolves against this mock, not the real module.
 const { baseWindowCalls, browserWindowCalls } = vi.hoisted(() => ({
     baseWindowCalls: [] as Record<string, unknown>[],
     browserWindowCalls: [] as Record<string, unknown>[],
@@ -99,9 +98,10 @@ describe('the exposed command surface and the shell channels stay disjoint', () 
     });
 
     it('gives no named shell channel the same wire name as an exposed command channel', () => {
-        // Every runtime export of `channels.ts` is a channel string; its type
-        // exports do not survive to runtime, so this needs no hand-kept list.
-        // Widened to `unknown` first: the module's own inferred literal-union
+        // Every runtime export of `shellChannels` is a channel string; its
+        // type exports do not survive to runtime, so this needs no hand-kept
+        // list.
+        // Widened to `unknown` first: the namespace's inferred literal-union
         // type would make a `value is string` guard narrower than its input.
         const shellChannelValues: readonly unknown[] = Object.values(shellChannels);
         const namedChannels = shellChannelValues.filter((value): value is string => typeof value === 'string');
@@ -314,10 +314,10 @@ describe('the Rust to renderer event bound matches the renderer figure it claims
     const PROVIDER_GATEWAY_PATH = 'src/modules/AiRuntime/repositories/providerGateway.ts';
 
     const rendererMaxProviderEvents = (): number => {
-        // The renderer cannot be imported from the electron test tree
-        // (`electron/tsconfig.json` carries no path alias into `src/`), so its
-        // own constant is read as text instead of hardcoding a duplicate
-        // literal that could silently drift from it.
+        // The renderer cannot be imported from the electron test tree (there is
+        // no path alias into the renderer), so its own constant is read as text
+        // instead of hardcoding a duplicate literal that could silently drift
+        // from it.
         const source = readFileSync(resolve(PROVIDER_GATEWAY_PATH), 'utf8');
         const match = /const MAX_PROVIDER_EVENTS = (\d+);/u.exec(source);
         if (match?.[1] === undefined) {

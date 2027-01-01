@@ -15,7 +15,8 @@ import {
 } from '../../models/StoredDeviceParameterMigration';
 import { createTrack, type Track } from '../../models/Track';
 import { getPluginById } from '../../useCases/getPluginById';
-import { sanitizeTrackSnapshot, trackStore } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
+import { trackStore } from '../trackStore';
 
 /**
  * The Brick-Wall Limiter's `release` was redeclared from seconds (0.01..1,

@@ -45,6 +45,13 @@ fn project_open_panic_refuses_request_and_owner_accepts_next() {
             super::stream::answer_project_or_capture::<Backend>(
                 &mut take,
                 48_000.0,
+                Some(crate::device::EngineClockObservation {
+                    domain_id: 1,
+                    domain_frame: 20,
+                    engine_frame: 20,
+                    engine_epoch: 1,
+                    valid: true,
+                }),
                 &mut capture,
                 &mut pending_capture,
                 command,
@@ -95,8 +102,8 @@ fn project_open_panic_refuses_request_and_owner_accepts_next() {
 #[test]
 fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
     use crate::device::{
-        CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, NegotiatedInput, OpenInput,
-        SourceQualification, StreamErrorFn,
+        CaptureFn, InputBackend, InputClockObservation, InputOpenRefusal, InputOpenRequest,
+        NegotiatedInput, OpenInput, StreamErrorFn,
     };
     use std::sync::{Mutex, OnceLock};
     struct StopGate {
@@ -112,7 +119,6 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
         }
     }
     struct Open {
-        epoch: u64,
         gate: StopGate,
     }
     impl OpenInput for Open {
@@ -124,13 +130,12 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
                 period_frames: 64,
             }
         }
-        fn qualification(&self) -> Option<SourceQualification> {
-            Some(SourceQualification {
+        fn qualification(&self) -> Option<InputClockObservation> {
+            Some(InputClockObservation {
                 domain_id: 1,
-                engine_epoch: self.epoch,
+                domain_frame: 10,
+                source_frame: 10,
                 stream_epoch: 1,
-                source_anchor_frame: 0,
-                engine_anchor_frame: 0,
                 valid: true,
             })
         }
@@ -147,7 +152,7 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
         fn open_project_input(
             _: InputOpenRequest,
             _: &str,
-            epoch: u64,
+            _epoch: u64,
         ) -> Result<Open, InputOpenRefusal> {
             let gate = GATE
                 .get()
@@ -156,7 +161,7 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
                 .unwrap()
                 .take()
                 .ok_or(InputOpenRefusal::UnqualifiedClock)?;
-            Ok(Open { epoch, gate })
+            Ok(Open { gate })
         }
     }
     struct Release(Option<mpsc::Sender<()>>);
@@ -177,6 +182,8 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
     let mut take = None;
     let mut capture = None;
     let mut pending_capture = None;
+    let (mut engine, _commands, _retired) = crate::engine_handle_for_command_capture(8).unwrap();
+    let engine_epoch = engine.instance_id();
     let owner = spawn_owned_audio_stream(
         || Ok::<(), AudioThreadError>(()),
         move |_: &mut (), command| {
@@ -184,6 +191,13 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
             super::stream::answer_project_or_capture::<Backend>(
                 &mut take,
                 48_000.0,
+                Some(crate::device::EngineClockObservation {
+                    domain_id: 1,
+                    domain_frame: 20,
+                    engine_frame: 20,
+                    engine_epoch,
+                    valid: true,
+                }),
                 &mut capture,
                 &mut pending_capture,
                 command,
@@ -195,7 +209,6 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
         new_render_liveness(),
     )
     .unwrap();
-    let (mut engine, _commands, _retired) = crate::engine_handle_for_command_capture(8).unwrap();
     engine.audio_thread = owner;
     let ticket = engine
         .request_project_take(crate::ProjectTakeRequest {

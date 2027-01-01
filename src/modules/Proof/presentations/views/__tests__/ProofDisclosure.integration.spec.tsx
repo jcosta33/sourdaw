@@ -64,7 +64,6 @@ import { unregisterProofDevice } from '../../../useCases/proofParamBridge/unregi
 import { PROOF_PRESETS } from '../../../useCases/proofPresets';
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
 import { selectProofPatch } from '../../../useCases/selectProofPatch';
-import { setProofPanelUiLevel } from '../../../useCases/setProofPanelUiLevel';
 import { ProofPanel } from '../ProofPanel';
 
 const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn() }));
@@ -805,7 +804,12 @@ describe('Proof cumulative disclosure in project truth', () => {
             expect(getProofState('a').patch).toBe(patch);
             expect(captureUndoHistory()).toEqual(history);
         }
-        await act(() => setProofPanelUiLevel('a', 4));
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'a', state: { version: 1, data: { disclosureTier: 'route' } } },
+            });
+        });
         expect(getProofState('a').uiLevel).toBe(4);
         await act(() =>
             executeUserAppAction({

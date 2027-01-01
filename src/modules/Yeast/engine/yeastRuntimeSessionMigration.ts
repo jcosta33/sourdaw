@@ -1,9 +1,34 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { advanceRuntimeDiscontinuityEpoch, retirePreviewBindings } from './yeastRuntimeContinuity';
+import { retireOrdinaryStartup, retirePreparedWorker } from './yeastRuntimeNodeLifecycle';
 import { collectActiveOutputNotes } from './yeastRuntimeOutputNotes';
 import { clearAppliedProjection } from './yeastRuntimeProjection';
 import { YEAST_RUNTIME_SESSION_VERSION, yeastRuntimeSession as session } from './yeastRuntimeSession';
+
+function retainedRuntimeNeedsRebind(): boolean {
+    return (
+        session.version === YEAST_RUNTIME_SESSION_VERSION &&
+        (session.node !== null || session.nodePromise !== null || session.preparedWorker !== null)
+    );
+}
+
+function collectRetainedOutputState(isCurrentVersion: boolean): {
+    pendingNotesOff: ReturnType<typeof collectActiveOutputNotes>;
+    pendingOutputPanic: boolean;
+} {
+    const priorNotesOff = isCurrentVersion && Array.isArray(session.pendingNotesOff) ? session.pendingNotesOff : [];
+    const priorPanic = isCurrentVersion && session.pendingOutputPanic === true;
+    const activeNotesOff = collectActiveOutputNotes(session, session.generation);
+    const pendingNotesOff = [...priorNotesOff, ...activeNotesOff];
+    const hadActiveOutputNotes = activeNotesOff.length > 0;
+    const retainedRuntimeMayOwnOutput =
+        session.context !== null || session.nodePromise !== null || session.node !== null;
+    return {
+        pendingNotesOff,
+        pendingOutputPanic: priorPanic || retainedRuntimeMayOwnOutput || hadActiveOutputNotes,
+    };
+}
 
 /**
  * Retained pre-v9 sessions either use the pitch-only host note-off contract,
@@ -14,15 +39,14 @@ import { YEAST_RUNTIME_SESSION_VERSION, yeastRuntimeSession as session } from '.
  */
 function migrateRetainedYeastRuntimeSession(): void {
     const isCurrentVersion = session.version === YEAST_RUNTIME_SESSION_VERSION;
-    const retainedRuntimeNeedsRebind = isCurrentVersion && (session.node !== null || session.nodePromise !== null);
-    if (isCurrentVersion && !retainedRuntimeNeedsRebind) {
+    if (isCurrentVersion && !retainedRuntimeNeedsRebind()) {
         return;
     }
 
+    retirePreparedWorker();
+    retireOrdinaryStartup();
     const staleNode = session.node;
-    const retainedRuntimeMayOwnOutput = session.context !== null || session.nodePromise !== null || staleNode !== null;
-    const pendingNotesOff = collectActiveOutputNotes(session.generation);
-    const hadActiveOutputNotes = pendingNotesOff.length > 0;
+    const retainedOutputState = collectRetainedOutputState(isCurrentVersion);
     advanceRuntimeDiscontinuityEpoch();
     retirePreviewBindings(staleNode);
     session.version = YEAST_RUNTIME_SESSION_VERSION;
@@ -34,15 +58,17 @@ function migrateRetainedYeastRuntimeSession(): void {
     session.context = null;
     session.node = null;
     session.nodePromise = null;
+    session.preparedWorker = null;
+    session.startupController = null;
     session.processTail = Promise.resolve();
     session.projectionRevision = 0;
-    clearAppliedProjection();
+    clearAppliedProjection(session);
     session.status = 'uninitialized';
     session.error = undefined;
     session.onNotesOff = null;
-    session.pendingNotesOff = pendingNotesOff;
+    session.pendingNotesOff = retainedOutputState.pendingNotesOff;
     session.onOutputPanic = null;
-    session.pendingOutputPanic = retainedRuntimeMayOwnOutput || hadActiveOutputNotes;
+    session.pendingOutputPanic = retainedOutputState.pendingOutputPanic;
     session.pendingAllNotesOff = null;
     session.activeOutputNotes = new Map();
     session.activeOutputVoiceCount = 0;

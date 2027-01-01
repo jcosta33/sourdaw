@@ -5,17 +5,14 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 
 /**
  * Per-parameter guidance for the shared compression, level, timing, stereo and
- * stage-two controls of Gluten, taken from `crates/daw-dsp/src/gluten`.
+ * stage-two controls of Gluten.
  *
  * Gluten's engine answers the device-level names itself and forwards every
  * other name to all four topology structs, each of which drops what it has no
- * arm for. The topology facts repeated below are the ones
- * `GlutenTopologyGating.ts` and `gluten_topology_param_reach.rs` pin: Opto
- * reads only threshold, limitMode and its own cell; Diode owns its release
- * through recovery and has a fixed 4 dB knee and 40 dB range; FET has a fixed
- * 3 dB knee, 60 dB range and a 2 ms attack ceiling; VCA is the only topology
- * with knee, range, auto-release and no oversampler. The sidechain filters,
- * character controls and FET and VCA voicing live in the companion file.
+ * arm for. Opto reads only threshold, limitMode and its own cell; Diode owns
+ * its release through recovery and has a fixed 4 dB knee and 40 dB range; FET
+ * has a fixed 3 dB knee, 60 dB range and a 2 ms attack ceiling; VCA is the only
+ * topology with knee, range, auto-release and no oversampler.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;

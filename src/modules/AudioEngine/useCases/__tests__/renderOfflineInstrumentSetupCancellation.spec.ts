@@ -52,12 +52,10 @@ vi.mock('../../engine/LevainNode', () => ({
 }));
 
 /**
- * Render-level cancellation across instrument preparation (#4440). Unlike
- * `renderOfflineCancellation.spec.ts`, `createOfflineTrackStrip` is NOT mocked:
- * the real strip builder runs the real `buildDeviceChain`, and only the WASM
- * node construction is faked — so the acceptance's "verify real preparation
- * wiring" holds end to end from `renderOffline` through the backend command to
- * `runOfflineInstrumentSetup`.
+ * Render-level cancellation across instrument preparation. `createOfflineTrackStrip`
+ * is NOT mocked: the real strip builder runs the real `buildDeviceChain`, and only
+ * the WASM node construction is faked — so the real preparation wiring holds end
+ * to end from `renderOffline` through the backend command to `runOfflineInstrumentSetup`.
  */
 class FakeOfflineContext {
     static latest: FakeOfflineContext | null = null;
@@ -173,9 +171,9 @@ describe('renderOffline — cancelling during offline instrument setup (#4440)',
         vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode);
         mocks.sidechainStore.value.routes = [];
         mocks.resolveRenderContext.mockReturnValue(makeContext());
-        // The capture restructure reads runtime inputs (calibration, loaded
-        // instances) per device; an empty runtime keeps the mixdown on the
-        // plain captured-setup path this spec drives.
+        // Capture reads runtime inputs (calibration, loaded instances) per
+        // device; an empty runtime keeps the mixdown on the plain
+        // captured-setup path this spec drives.
         mocks.captureOfflineRenderRuntimeInput.mockReturnValue({
             calibrationByDevice: new Map(),
             soloMode: 'sip',
@@ -195,13 +193,40 @@ describe('renderOffline — cancelling during offline instrument setup (#4440)',
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
+    it('reports a failed Levain setup through the export warning', async () => {
+        const onWarning = vi.fn();
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: () => () => Promise.reject(new Error('sample unavailable')),
+        });
+
+        const rendered = await renderOffline({ durationBeats: 4, sampleRate: SAMPLE_RATE, onWarning });
+
+        expect(rendered).toBeTypeOf('object');
+        expect(onWarning).toHaveBeenCalledTimes(1);
+        expect(onWarning).toHaveBeenCalledWith(expect.stringMatching(/Levain track.*levain.*sample unavailable/));
+    });
+
+    it('does not warn for a healthy Levain setup', async () => {
+        const onWarning = vi.fn();
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: () => () => Promise.resolve(),
+        });
+
+        const rendered = await renderOffline({ durationBeats: 4, sampleRate: SAMPLE_RATE, onWarning });
+
+        expect(rendered).toBeTypeOf('object');
+        expect(onWarning).not.toHaveBeenCalled();
+    });
+
     it('aborts a pending instrument setup at cancellation, releases the lock, and never reports success', async () => {
         let setupSignal: AbortSignal | undefined;
         const settleSetups: Array<(value: void) => void> = [];
-        // The mixdown path now drives each instrument through the CAPTURED setup
-        // the restructured capture returns, not the sink's live
-        // prepareOfflineInstrument — so the controllable pending setup rides the
-        // capture seam, exercising the same chain wiring end to end.
+        // The mixdown path drives each instrument through the captured setup the
+        // capture returns, not the sink's live prepareOfflineInstrument — so the
+        // controllable pending setup rides the capture seam, exercising the same
+        // chain wiring end to end.
         setAudioDeviceRuntimeSink({
             ...createNoopAudioDeviceRuntimeSink(),
             captureOfflineInstrument:
@@ -218,9 +243,8 @@ describe('renderOffline — cancelling during offline instrument setup (#4440)',
 
         const rendering = renderOffline({ durationBeats: 4, sampleRate: SAMPLE_RATE });
 
-        // Drive the render until the instrument setup is genuinely in flight —
-        // through the real backend command, the real strip builder, and the
-        // real chain build, not a mocked seam.
+        // Drive the render until the instrument setup is genuinely in flight
+        // through the real backend command, strip builder and chain build.
         for (let attempt = 0; attempt < 200 && setupSignal === undefined; attempt += 1) {
             await new Promise((resolve) => setTimeout(resolve, 1));
         }

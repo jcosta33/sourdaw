@@ -23,16 +23,14 @@ import { WebAudioDeviceStrategy } from '../../deviceStrategy/WebAudioDeviceStrat
 import { scheduleTrackAutomationFixture } from './scheduleTrackAutomationFixture';
 
 // The convolution-reverb factory renders its bundled impulse with the
-// `new AudioBuffer(...)` constructor form, which jsdom omits. Same stub
-// offlineDeviceCoverage.spec.ts installs: it adds a capability the
-// environment lacks and stands in for no device code.
+// `new AudioBuffer(...)` constructor form, which jsdom omits. This stub adds a
+// capability the environment lacks and stands in for no device code.
 vi.stubGlobal('AudioBuffer', MockAudioBuffer);
 
 /**
  * Controls whose DSP has no AudioParam home and no frame-addressed write. Each
- * row is a reasoned structural exception (issue #3739), not a silent drop: the
- * parameter drives a rendered buffer or curve, which automation cannot schedule
- * onto.
+ * row is a reasoned structural exception, not a silent drop: the parameter
+ * drives a rendered buffer or curve, which automation cannot schedule onto.
  */
 const STRUCTURAL_EXCEPTIONS: Readonly<Record<string, string>> = {
     // The reverb tail IS the rendered impulse; these re-render it.
@@ -155,15 +153,15 @@ describe('offline automation binding census (#3739)', () => {
             node.dispose?.();
         }
 
-        // Presence pins (ADR 0015 rule 4): a walk that went blind reaches zero
-        // and cannot produce these counts. 70 automatable pairs across the 19
-        // Web Audio device descriptors, 64 of them bound — 63 to real AudioParams
-        // and the limiter ceiling to its frame-addressed curve write (#4437);
-        // the six structural exceptions above account for the rest. Binding a
+        // Presence pins: a walk that went blind reaches zero and cannot produce
+        // these counts. 70 automatable pairs across the 19 Web Audio device
+        // descriptors, 64 of them bound — 63 to real AudioParams and the
+        // limiter ceiling to its frame-addressed curve write; the six
+        // structural exceptions above account for the rest. Binding a
         // previously exempt control moves both numbers by the same amount.
         expect(covered).toBe(64);
         expect(exempt).toBe(6);
-        // The issue's named examples are individually bound, not just counted.
+        // The named example controls are individually bound, not just counted.
         for (const pair of [
             'builtin-eq:eq-low-q',
             'builtin-eq:eq-high-q',
@@ -190,7 +188,7 @@ describe('offline automation binding census (#3739)', () => {
         // Automation cannot move the cap through an AudioParam — the advertised
         // cap lives in the clipper's WaveShaper curve — so the pair resolves the
         // ceiling and the shaper themselves, and the scheduler rebuilds the
-        // curve at every automation frame (#4437).
+        // curve at every automation frame.
         expect(resolveDeviceParamTargets('builtin-limiter', 'lim-ceiling', node)).toHaveLength(0);
         const curveTargets = resolveDeviceCurveWriteTargets('builtin-limiter', 'lim-ceiling', node);
         expect(curveTargets?.ceiling).toBe(node.namedNodes?.ceiling);
@@ -286,8 +284,7 @@ describe('offline automation binding census (#3739)', () => {
         const wetRamps = rampValues(namedGain(node, 'wet').gain);
         const dryRamps = rampValues(namedGain(node, 'dry').gain);
         // The mix rides to fully wet: the wet lane arrives at 1 and the dry
-        // lane — bound since #3739 — arrives at 0 instead of freezing at its
-        // pre-render level.
+        // lane arrives at 0 instead of freezing at its pre-render level.
         expect(wetRamps.at(-1)).toBeCloseTo(1, 9);
         expect(dryRamps.at(-1)).toBeCloseTo(0, 9);
     });

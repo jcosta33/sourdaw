@@ -2,10 +2,10 @@
 //! dropping it, an abort does the same with the staged bank, and
 //! `release_retired_bank` frees it later in bounded steps.
 //!
-//! `device_process_rt.rs` proves the commit and the abort trip no allocation
-//! guard. This file proves the other half of the claim, that the frees did not
-//! vanish: a counting allocator sees none during the commit or abort and sees
-//! them during the release, one bounded step at a time.
+//! The allocation guards cover the commit and the abort. These tests prove the
+//! other half of the claim, that the frees did not vanish: a counting
+//! allocator sees none during the commit or abort and sees them during the
+//! release, one bounded step at a time.
 //!
 //! Disposal uses the same slot: `retire_sample_bank` moves the sounding bank
 //! into it, so a disposed instance drains in bounded steps and is freed with

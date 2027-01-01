@@ -64,12 +64,14 @@ function startGuardedWrite(action: DeviceStateAction, owningTrack: Track | undef
     if (owningTrack.id !== precondition?.trackId || owningTrack.frozen) {
         return null;
     }
-    return captureDevicePatchCommitValidation({
-        deviceId,
-        trackId: owningTrack.id,
-        parameterIds: [],
-        requireCurrentProjection: true,
-    })?.start() ?? null;
+    return (
+        captureDevicePatchCommitValidation({
+            deviceId,
+            trackId: owningTrack.id,
+            parameterIds: [],
+            requireCurrentProjection: true,
+        })?.start() ?? null
+    );
 }
 
 function describeDeviceStateWrite(before: Track, deviceId: string, proof: ReturnType<typeof startGuardedWrite>) {
@@ -78,7 +80,9 @@ function describeDeviceStateWrite(before: Track, deviceId: string, proof: Return
     if (!after || !projectedBankKeyChanged(before, after, deviceId)) {
         return commitValidation ? { status: 'written' as const, commitValidation } : { status: 'written' as const };
     }
-    const mirror = (): void => mirrorNativeBankSwap(before, after);
+    function mirror(): void {
+        mirrorNativeBankSwap(before, after);
+    }
     const result = { status: 'written' as const, afterCommit: mirror, afterAmbiguousCommit: mirror };
     return commitValidation ? { ...result, commitValidation } : result;
 }

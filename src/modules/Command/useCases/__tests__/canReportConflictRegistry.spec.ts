@@ -59,6 +59,7 @@ import {
 } from '#/modules/MIDI/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+import { loopStationStore } from '#/modules/SessionLauncher/stores';
 import { getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import {
@@ -73,6 +74,7 @@ import { clearHandlerRegistry, getHandlerMap, registerHandlerMap } from '../../s
 import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { executeAppAction } from '../executeAppAction';
+import { getAppActionPreviewExecution } from '../getAppActionPreviewExecution';
 import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
@@ -862,6 +864,100 @@ function createToasterConflictFixture(actionType: 'setToasterFactoryKit' | 'setT
     };
 }
 
+function createMidiFxConflictFixture(
+    actionType: 'addMidiFx' | 'removeMidiFx' | 'bypassMidiFx' | 'updateMidiFxParam'
+): DivergedFixture {
+    let previousTrackState: NonNullable<typeof trackStore.value> | null = null;
+    let verifyNonEffects: (() => void) | undefined;
+    return {
+        title: `${actionType} refuses to write against a diverged MIDI FX chain`,
+        actionType,
+        createDivergedAction: () => {
+            const current = trackStore.value ?? { ...defaultTrackState, tracks: [] };
+            previousTrackState = structuredClone(current);
+            const midiTrack: Track = {
+                ...createTrack({ id: 'midi-fx-live', name: 'MIDI FX Live', kind: 'midi', withoutDefaultDevice: true }),
+                midiFx: [
+                    {
+                        id: 'fx-live',
+                        name: 'Arpeggiator',
+                        type: 'arp',
+                        bypassed: false,
+                        parameterValues: { rate: 0.25 },
+                    },
+                ],
+            };
+            const seededState = {
+                ...current,
+                tracks: [...current.tracks, midiTrack],
+            };
+            setTrackStoreState(seededState);
+            const expectedAfterRefusal = structuredClone(trackStore.value);
+            verifyNonEffects = () => {
+                expect(trackStore.value).toEqual(expectedAfterRefusal);
+            };
+            if (actionType === 'addMidiFx') {
+                return {
+                    type: 'addMidiFx',
+                    payload: {
+                        trackId: 'midi-fx-live',
+                        fxType: 'velocity',
+                        name: 'Velocity',
+                        fxId: 'fx-new',
+                        expectedMidiFxIds: [],
+                    },
+                };
+            }
+            if (actionType === 'removeMidiFx') {
+                return {
+                    type: 'removeMidiFx',
+                    payload: {
+                        trackId: 'midi-fx-live',
+                        fxId: 'fx-live',
+                        expectedMidiFxIds: ['fx-live'],
+                        expectedFx: {
+                            id: 'fx-live',
+                            name: 'Renamed elsewhere',
+                            type: 'arp',
+                            bypassed: false,
+                            parameterValues: { rate: 0.25 },
+                        },
+                    },
+                };
+            }
+            if (actionType === 'bypassMidiFx') {
+                return {
+                    type: 'bypassMidiFx',
+                    payload: {
+                        trackId: 'midi-fx-live',
+                        fxId: 'fx-live',
+                        bypassed: false,
+                        expectedBypassed: true,
+                    },
+                };
+            }
+            return {
+                type: 'updateMidiFxParam',
+                payload: {
+                    trackId: 'midi-fx-live',
+                    fxId: 'fx-live',
+                    paramId: 'rate',
+                    value: 0.5,
+                    expectedValue: 0.75,
+                    expectedValuePresent: true,
+                },
+            };
+        },
+        verifyRefusalNonEffects: () => verifyNonEffects?.(),
+        cleanup: () => {
+            if (previousTrackState) {
+                setTrackStoreState(previousTrackState);
+                previousTrackState = null;
+            }
+        },
+    };
+}
+
 function createBacteriaConflictFixture(): DivergedFixture {
     type BacteriaRoot = { tracks: { tracks: Track[] } };
     const deviceId = 'bacteria-conflict';
@@ -1379,6 +1475,42 @@ function createProofConflictFixture(): DivergedFixture {
     };
 }
 
+function createLoopSlotConflictFixture(): DivergedFixture {
+    let previousState: typeof loopStationStore.value = null;
+    let installedSlots: NonNullable<typeof loopStationStore.value>['slots'] | undefined;
+    return {
+        title: 'editLoopStationSlot refuses an already created pad on a live track',
+        actionType: 'editLoopStationSlot',
+        reason: 'The loop slot already exists or its track changed.',
+        createDivergedAction: async () => {
+            previousState = loopStationStore.value;
+            if (!previousState) {
+                throw new Error('Expected the live Loop Station store');
+            }
+            const pad = { id: 'pad-already-created', trackId: 'track-live', row: 0, column: 0 };
+            const action: AppAction = { type: 'editLoopStationSlot', payload: { kind: 'create', pad } };
+            const result = await getCommandHandler(action)?.execute(action);
+            if (result?.status !== 'written' || !result.afterCommit) {
+                throw new Error('Expected the first pad creation to publish');
+            }
+            await result.afterCommit();
+
+            const slots = loopStationStore.value?.slots;
+            expect(slots).toContainEqual(expect.objectContaining({ ...pad, state: 'empty' }));
+            installedSlots = structuredClone(slots);
+            return action;
+        },
+        verifyRefusalNonEffects: () => {
+            expect(loopStationStore.value?.slots).toEqual(installedSlots);
+        },
+        cleanup: () => {
+            if (previousState) {
+                loopStationStore.set(previousState);
+            }
+        },
+    };
+}
+
 const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     {
         title: 'setDeviceState refuses a guarded write after its source diverges',
@@ -1423,6 +1555,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     createGrinderConflictFixture(),
     createLevainConflictFixture(),
     createProofConflictFixture(),
+    createLoopSlotConflictFixture(),
     ...(['source', 'owner'] as const).map((edit) => ({
         title: `relinkClipAudioSources refuses an otherwise valid replay after its ${edit} changes`,
         actionType: 'relinkClipAudioSources',
@@ -2047,6 +2180,10 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     ...TRACK_STATE_FREEZE_CONFLICT_FIXTURES,
     ...MARKER_SCRATCH_PAD_CONFLICT_FIXTURES,
     ...MIDI_CONFLICT_FIXTURES,
+    createMidiFxConflictFixture('addMidiFx'),
+    createMidiFxConflictFixture('removeMidiFx'),
+    createMidiFxConflictFixture('bypassMidiFx'),
+    createMidiFxConflictFixture('updateMidiFxParam'),
     ...SLICE_1_CONFLICT_FIXTURES,
     ...TRACK_LIFECYCLE_ROUTING_CONFLICT_FIXTURES,
     ...TRANSPORT_CONFLICT_FIXTURES,
@@ -2635,6 +2772,9 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
         expect(flagged).toEqual(FIXTURE_PROVEN_ACTION_TYPES);
     });
 
+    it('declares live Loop Station edits unsupported for isolated project preview', () => {
+        expect(getAppActionPreviewExecution('editLoopStationSlot')).toBe('unsupported-external');
+    });
     it.each(CONFLICT_CAPABLE_FIXTURES)(
         '$title',
         async ({

@@ -15,6 +15,7 @@ import {
     wait_for_workspace_ready,
 } from './e2eUtils';
 import { attach_first_paint_console, first_paint_boot_progress } from './firstPaintDiagnostics';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 import type { FirstPaintBootProgress } from './firstPaintDiagnostics';
 
@@ -24,9 +25,8 @@ const MAX_SCHEDULED_OSCILLATOR_LEAD_SECONDS = 0.1;
 const MANUAL_SAVE_PREFERENCES = superjsonStringify({ autoSave: false });
 const CRDT_MODULE_DOCUMENT = '/src/modules/CrdtDocument/models/CrdtRootLineage.ts';
 const CRDT_DATABASE_NAME = 'sourdaw-crdt-docs';
-// Restated from src: Project/repositories/project/storageSupport.ts (DB_NAME/STORE_NAME),
-// Project/models/ProjectData.ts (RECENT_PROJECTS_KEY) and the private binding schema in
-// Project/repositories/project/projectDirectoryBinding.ts.
+// The fresh-realm setup reads the app's recent-project index from localStorage and clears its saved
+// project record and last folder binding from IndexedDB; these names must match that storage.
 const PROJECT_DATABASE_NAME = 'sourdaw-projects';
 const PROJECT_STORE_NAME = 'projects';
 const RECENT_PROJECTS_KEY = 'sourdaw-recent-projects';
@@ -259,24 +259,22 @@ async function createPlayableMidiClip(page: Page): Promise<Locator> {
     await expect(pianoRoll).toBeVisible();
     await openBottomTab(page, 'Editor');
 
-    const paint = page.getByRole('button', { name: 'Toggle paint mode' });
-    if ((await paint.getAttribute('aria-pressed')) !== 'true') {
-        await paint.click();
-    }
+    await pianoRollTool(page, 'Paint').click();
     await pianoRoll.click({ position: { x: 40, y: 130 } });
     await expect(page.getByTestId('selected-clip-note-count')).toHaveText('1 note');
     return pianoRoll;
 }
 
 async function renameProject(page: Page, name: string, previousName = 'Untitled Project'): Promise<void> {
-    await page.getByRole('button', { name: previousName, exact: true }).click();
+    await page.getByRole('button', { name: `Project menu: ${previousName}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const projectNameInput = page.locator('input:focus');
     await projectNameInput.fill(name);
     await projectNameInput.press('Enter');
 }
 
 async function startBlankProject(page: Page): Promise<void> {
-    await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+    await page.getByTestId('project-name').click();
     await page.getByRole('menuitem', { name: 'New Project', exact: true }).click();
     await expect(page.getByTestId('project-name')).toHaveText('Untitled Project');
     await expect(page.getByText('Add your first track')).toBeVisible();
@@ -618,8 +616,8 @@ async function clearCrdtDatabase(page: Page): Promise<void> {
 async function recentProjectKey(page: Page, name: string): Promise<string> {
     return page.evaluate(
         ({ name, recentProjectsKey }) => {
-            // The project adapter stores the list through superjson, so the entry array is
-            // `{ json: [...] }`; a raw array stays readable for completeness.
+            // The app persists the recent-projects index with superjson, which
+            // wraps the entry array as `{ json: [...] }`.
             const raw = localStorage.getItem(recentProjectsKey);
             const stored: unknown = raw === null ? null : JSON.parse(raw);
             const entries: unknown =
@@ -786,8 +784,8 @@ async function openSavedProjectInFreshPage(
         await installLostFolderGrant(reopenedPage, stage ? FOLDER_PERMISSION_MESSAGE : null);
     }
     const assertOffline = await blockExternalRequests(reopenedPage);
-    // Attached before the navigation so a first-paint timeout here — the wait
-    // that red in #4781's second case — diagnoses itself from the console.
+    // Attached before the navigation so a first-paint timeout here diagnoses
+    // itself from the console.
     const bootTimeline = attach_first_paint_console(reopenedPage);
     stage?.('navigation-start');
     await reopenedPage.goto(appRootUrl);

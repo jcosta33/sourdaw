@@ -8,7 +8,7 @@ import { updatePad } from '../../stores/toasterStore';
 import { enter16Levels } from '../enter16Levels';
 import { exit16Levels } from '../exit16Levels';
 import { get16LevelsTarget } from '../get16LevelsTarget';
-import { is16LevelsActive } from '../is16LevelsActive';
+import { activeSessions } from '../sixteenLevels';
 import { trigger16Level } from '../trigger16Level';
 import { triggerToasterPad } from '../triggerPad';
 
@@ -66,8 +66,8 @@ describe('trigger16Level', () => {
     it('scopes the active session to its deviceId', () => {
         enter16Levels('d1', 5);
 
-        expect(is16LevelsActive('d1')).toBe(true);
-        expect(is16LevelsActive('d2')).toBe(false);
+        expect(activeSessions.has('d1')).toBe(true);
+        expect(activeSessions.has('d2')).toBe(false);
         expect(get16LevelsTarget('d1')).toEqual({ deviceId: 'd1', padIndex: 5, target: 'velocity' });
         expect(get16LevelsTarget('d2')).toBeNull();
 
@@ -80,7 +80,7 @@ describe('trigger16Level', () => {
         expect(triggerToasterPad).toHaveBeenCalledWith('d1', 5, expect.any(Number));
 
         exit16Levels('d1');
-        expect(is16LevelsActive('d1')).toBe(false);
+        expect(activeSessions.has('d1')).toBe(false);
         expect(get16LevelsTarget('d1')).toBeNull();
     });
 

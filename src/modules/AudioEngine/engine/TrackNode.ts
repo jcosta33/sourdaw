@@ -1,11 +1,13 @@
 import { runAllEffects } from '#/utils/runEffects';
 
 import { channelPeak } from './analyserFallbackMeter';
+import { createTrackCrumbsWorkletLifecycle } from './createTrackCrumbsWorkletLifecycle';
 import { TrackChannelStripOwner, type TrackChannelStripHost } from './trackChannelStrip';
 import { TrackDeviceChainOwner, type TrackDeviceChainHost } from './trackDeviceChain';
 import { TrackDeviceLoadsOwner, type DeviceLoadState, type TrackDeviceLoadsHost } from './trackDeviceLoads';
 import { TrackOutputRoutingOwner, type TrackOutputRoutingHost } from './trackOutputRouting';
 import { captureGrinderPresetReceipts } from './trackPendingParameterWrites';
+import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected } from './trackRuntimeGraphMutation';
 
 import type { BuiltinDeviceNode, DeviceController, SendNode, TrackChannelStrip } from '../models/AudioEngineState';
 import type { DeviceParameterWriteReceipt, EngineDeviceCollaborators } from '../models/EngineDeviceCollaborators';
@@ -71,6 +73,7 @@ export class TrackNode {
     private readonly _loads: TrackDeviceLoadsOwner;
     private readonly _chain: TrackDeviceChainOwner;
     private _disposed = false;
+    private readonly _crumbsLifecycle: ReturnType<typeof createTrackCrumbsWorkletLifecycle>;
 
     constructor(
         public trackId: string,
@@ -82,6 +85,24 @@ export class TrackNode {
         this._routing.routeOutput();
         this._loads = new TrackDeviceLoadsOwner(this.createLoadsHost());
         this._chain = new TrackDeviceChainOwner(this.createChainHost());
+        const retirement = this._loads.crumbsRetirementState();
+        this._crumbsLifecycle = createTrackCrumbsWorkletLifecycle({
+            isDisposed: () => this._disposed,
+            readDeviceNodes: () => this.strip.deviceNodes,
+            createGain: () => this.deps.context.createGain(),
+            readinessTokens: retirement.readinessTokens,
+            graphReadinessTokens: retirement.graphReadinessTokens,
+            pendingLoads: retirement.pendingLoads,
+            failedLoads: retirement.failedLoads,
+            diagnostics: () => this.deps.readinessDiagnostics,
+            invalidate: (input) => this._loads.invalidatePendingDeviceLoad(input),
+            disconnect: (device) => this._chain.disconnectRetiredDeviceNode(device),
+            rebuild: () => this.rebuildChain(),
+            addDevice: (slot, preceding) =>
+                this.addDevice(slot.deviceId, slot.type, slot.externalInstanceId, preceding, slot.parameterIds),
+            MutationFailure: RuntimeGraphMutationFailure,
+            MutationRejected: RuntimeGraphMutationRejected,
+        });
     }
 
     public addMidiFx(fxId: string, fxType: 'arp' | 'velocity' | 'probability'): void {
@@ -92,7 +113,6 @@ export class TrackNode {
             parameterValues: {},
         });
 
-        // Notify native engine if bridge is active
         const nativeDevice = this.strip.deviceNodes.find((d) => d.type === 'external-plugin');
         if (nativeDevice?.nativeDspControls) {
             // TODO: Send command to native bridge
@@ -170,11 +190,10 @@ export class TrackNode {
             rightAnalyser.getFloatTimeDomainData(rightBuffer);
             return Math.max(channelPeak(leftBuffer), channelPeak(rightBuffer));
         }
-        // Read-and-reset of a single f32, deliberately without Atomics (audit
-        // RT-9) — the scalar-meter exception to the Atomics discipline the
-        // multi-field telemetry slots follow. Rationale in the module header of
-        // worklets/meteringProcessor.ts (the writer); the worst case is one
-        // dropped peak frame, never a torn value.
+        // Read-and-reset of a single f32, deliberately without Atomics — the
+        // scalar-meter exception to the Atomics discipline the multi-field
+        // telemetry slots follow; the worst case is one dropped peak frame,
+        // never a torn value.
         const peak = this.strip.meterBuffer[0]!;
         this.strip.meterBuffer[0] = 0;
         return peak;
@@ -200,7 +219,7 @@ export class TrackNode {
         this._routing.routeOutput();
     }
 
-    /** Coalesce concurrent rebuild requests into a single microtask (§88.3). */
+    /** Coalesce concurrent rebuild requests into a single microtask. */
     public scheduleRebuildChain(): void {
         this._chain.scheduleRebuildChain();
     }
@@ -238,6 +257,18 @@ export class TrackNode {
             precedingDeviceIds,
             parameterIds,
         });
+    }
+
+    public retireCrumbsWorklets(token: symbol): { found: boolean; changed: boolean } {
+        return this._crumbsLifecycle.retire(token);
+    }
+
+    public hasRetiredCrumbsWorklets(token: symbol): boolean {
+        return this._crumbsLifecycle.has(token);
+    }
+
+    public rehydrateRetiredCrumbsWorklets(token: symbol): string[] {
+        return this._crumbsLifecycle.rehydrate(token);
     }
 
     public removeDevice(deviceId: string): boolean {

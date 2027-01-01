@@ -4,7 +4,7 @@ import { canonicalJson, type JsonValue } from './canonicalRecord.ts';
 import { fail } from './prContract.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
-const PACKAGE_JSON_PATHS = new Set(['package.json', 'server/package.json']);
+const PACKAGE_JSON_PATHS = new Set(['package.json']);
 const CARGO_MANIFEST_PATTERN = /^(?:crates\/[^/]+\/)?Cargo\.toml$/;
 
 const ALLOWED_PACKAGE_JSON_KEYS = new Set([

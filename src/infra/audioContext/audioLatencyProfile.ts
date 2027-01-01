@@ -7,7 +7,7 @@ export type AudioLatencyProfile = (typeof AUDIO_LATENCY_PROFILES)[number];
 export const DEFAULT_AUDIO_LATENCY_PROFILE: AudioLatencyProfile = 'lowLatency';
 
 export function isAudioLatencyProfile(value: unknown): value is AudioLatencyProfile {
-    return AUDIO_LATENCY_PROFILES.some((profile) => profile === value);
+    return typeof value === 'string' && (AUDIO_LATENCY_PROFILES as readonly string[]).includes(value);
 }
 
 export function getAudioContextLatencyHint(profile: AudioLatencyProfile): 'interactive' | 'playback' {

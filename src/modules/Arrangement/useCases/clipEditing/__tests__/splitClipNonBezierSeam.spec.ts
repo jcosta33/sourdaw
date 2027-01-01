@@ -5,15 +5,15 @@ import { getAutomationValueAtBeat, restoreAutomationSnapshot } from '#/modules/A
 import { prepareClipSplitSatellites } from '../splitClipSatellites';
 
 /**
- * #4078 — the non-bezier shaped families (`exponential`, `stairs`, `smooth`)
- * inherit the straddling segment's curve family on the seam, but their shape
- * laws are fraction functions that do not survive the split's span re-basing,
- * so no parameter assignment replays the pre-split continuation exactly (the
- * derivation lives on `seamPointFor`; `bezier` is the one exact family,
- * pinned by `splitClipBezierExactness.spec.ts`). What a split must still
- * guarantee is pinned here: the seam value is the exact pre-split sample at
- * the cut, the family fields travel, and each fragment stays inside the
- * family's documented residual envelope at every beat at or right of the cut.
+ * The non-bezier shaped families (`exponential`, `stairs`, `smooth`) inherit
+ * the straddling segment's curve family on the seam, but their shape laws are
+ * fraction functions that do not survive the split's span re-basing, so no
+ * parameter assignment replays the pre-split continuation exactly (the
+ * derivation lives on `seamPointFor`; `bezier` is the one exact family). What a
+ * split must still guarantee is pinned here: the seam value is the exact
+ * pre-split sample at the cut, the family fields travel, and each fragment
+ * stays inside the family's documented residual envelope at every beat at or
+ * right of the cut.
  */
 
 /**

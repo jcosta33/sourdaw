@@ -214,6 +214,24 @@ export function readAllYeastRacks(): YeastState[] {
 }
 
 /**
+ * Retire the racks stored under `deviceIds` from the document slot. The caller says which racks no
+ * track, device or undo entry can reach any more; the write records no device edit and authors no
+ * undo entry, so it only drops stored truth the musician can no longer see or restore.
+ */
+export function removeYeastRacks(deviceIds: readonly string[]): void {
+    if (deviceIds.length === 0) {
+        return;
+    }
+    const state = yeastStore.value;
+    if (!state) {
+        return;
+    }
+    yeastStorageView.withRacksRemoved(deviceIds, () => {
+        yeastStore.set(state);
+    });
+}
+
+/**
  * {@link readAllYeastRacks} with each rack's device id, so a caller can tell the racks of the
  * project's devices from the leftover rack of a deleted device. A parked legacy rack that the
  * project's first device adopts is the same rack as that device's, so it is listed once, under

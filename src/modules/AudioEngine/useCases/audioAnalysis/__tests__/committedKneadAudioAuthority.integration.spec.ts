@@ -154,7 +154,7 @@ function sourceChannels(): Float32Array<ArrayBuffer>[] {
     );
 }
 
-/** Independent sample-domain oracle from pitch_edit.rs's commit test. */
+/** Independent sample-domain oracle for the pitch-shift commit. */
 function estimateFundamental(samples: Float32Array): number {
     let bestCorrelation = Number.NEGATIVE_INFINITY;
     let bestLag = 0;
@@ -214,7 +214,7 @@ beforeAll(async () => {
         module: new WebAssembly.Module(readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm'))),
     });
     setupComplete = true;
-    // The first load of this module graph measured 47 s at a load average of 88.
+    // The first load of this module graph is slow, so the timeout is generous.
 }, 180_000);
 
 beforeEach(() => {
@@ -476,7 +476,7 @@ describe('Knead committed pitch audio and project authority', () => {
         expect(originalAnalysis.contour.points.some((point) => point.voiced)).toBe(true);
 
         // addClip accepts a cache id but no source file identity. Use the actual
-        // typed restore handler to seed that initial fixture without patching
+        // typed restore handler to seed that initial state without patching
         // the raw document or bypassing the owning mutation path.
         await runtime.command.executeAppAction({
             type: 'restoreClipFileId',

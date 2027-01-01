@@ -4,10 +4,9 @@
  * The doubles are the four things the comparison actually reads and writes:
  * Command's revert and redo, the undo stacks they move the group through, the
  * transport's play state, and the master trim — plus stand-ins for the
- * AudioEngine metering classes, restated here because a spec must not
- * deep-import a foreign module's internals. The real metering path is driven
- * end-to-end in agentChangeComparisonLoudnessPath.spec.ts. Each case names,
- * above itself, the single mutation that turns it red.
+ * AudioEngine metering classes, restated here because a test must not
+ * deep-import a foreign module's internals. Each case names, above itself, the
+ * single mutation that turns it red.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -235,13 +234,13 @@ afterEach(async () => {
 });
 
 describe('agentChangeComparison.availability', () => {
-    // T1. Turns red if the newest-undoable check is dropped: `later-edits`
+    // Turns red if the newest-undoable check is dropped: `later-edits`
     // would never be reachable and this would report the group unavailable.
     it('admits the newest committed project group', () => {
         expect(agentChangeComparison.availability({ groupId: GROUP_ID })).toEqual({ available: true });
     });
 
-    // T1. Turns red if `pastEndsWithGroup` compares against any entry rather
+    // Turns red if `pastEndsWithGroup` compares against any entry rather
     // than the last one: this would report `{ available: true }`.
     it('refuses a group that later edits have buried', () => {
         doubles.undoHistoryStore.set({ past: [{ id: 'e1', groupId: GROUP_ID }, { id: 'e2' }], future: [] });
@@ -252,7 +251,7 @@ describe('agentChangeComparison.availability', () => {
         });
     });
 
-    // T1. Turns red if the `executionKind` guard is dropped: a runtime receipt
+    // Turns red if the `executionKind` guard is dropped: a runtime receipt
     // owns no undo entries, so this would report it available.
     it('refuses a runtime execution receipt', () => {
         doubles.aiActionHistoryStore.set({ groups: [makeGroup({ executionKind: 'runtime' })], panelOpen: false });
@@ -263,7 +262,7 @@ describe('agentChangeComparison.availability', () => {
         });
     });
 
-    // T1. Turns red if the `reverted` guard is dropped: this would report
+    // Turns red if the `reverted` guard is dropped: this would report
     // available for a group whose change is already gone.
     it('refuses a group the musician already reverted', () => {
         doubles.aiActionHistoryStore.set({ groups: [makeGroup({ reverted: true })], panelOpen: false });
@@ -274,7 +273,7 @@ describe('agentChangeComparison.availability', () => {
         });
     });
 
-    // T1. Turns red if the active-session guard compares nothing, or compares
+    // Turns red if the active-session guard compares nothing, or compares
     // the wrong id: this would report the second group available while the
     // first one still owns the trim.
     it('refuses a second group while another comparison is running', () => {
@@ -291,7 +290,7 @@ describe('agentChangeComparison.availability', () => {
         });
     });
 
-    // T1. Turns red if the group lookup keys off `id` rather than `groupId`.
+    // Turns red if the group lookup keys off `id` rather than `groupId`.
     it('refuses a group the history does not hold', () => {
         expect(agentChangeComparison.availability({ groupId: 'missing' })).toEqual({
             available: false,
@@ -301,7 +300,7 @@ describe('agentChangeComparison.availability', () => {
 });
 
 describe('agentChangeComparison.toggle', () => {
-    // T2. Turns red if the B side reverts more than the group, or if
+    // Turns red if the B side reverts more than the group, or if
     // `settleOnSide` reports the side it came from: the call count or the
     // reported side changes.
     it('reverts the group once to reach side A and redoes it once to return to B', async () => {
@@ -314,7 +313,7 @@ describe('agentChangeComparison.toggle', () => {
         expect(mocks.redo).toHaveBeenCalledTimes(1);
     });
 
-    // T2. Turns red if `transitioning` is marked inside the queued work rather
+    // Turns red if `transitioning` is marked inside the queued work rather
     // than before it: the second press would queue behind the revert and
     // resolve to `{ status: 'B' }` instead of refusing.
     it('refuses a second press while the revert is still in flight', async () => {
@@ -339,7 +338,7 @@ describe('agentChangeComparison.toggle', () => {
         await expect(first).resolves.toEqual({ status: 'A' });
     });
 
-    // T11. Turns red if the queued work moves the project on the session the
+    // Turns red if the queued work moves the project on the session the
     // press captured rather than on the one standing when it runs: the revert
     // would land on a comparison the ending in front of it had already closed,
     // leaving the project on side A with nothing to bring it back.
@@ -354,7 +353,7 @@ describe('agentChangeComparison.toggle', () => {
         expect(mocks.revertActionGroup).not.toHaveBeenCalled();
     });
 
-    // T12. Turns red if a rejected revert is left to propagate: the press would
+    // Turns red if a rejected revert is left to propagate: the press would
     // reject, and the comparison would stand with `transitioning` set, its trim
     // on the output and no press able to move it.
     it('closes the comparison when the revert to side A rejects', async () => {
@@ -371,7 +370,7 @@ describe('agentChangeComparison.toggle', () => {
         expect(agentChangeComparison.availability({ groupId: 'g2' })).toEqual({ available: true });
     });
 
-    // T12. The same on the way back, where the move is a redo.
+    // The same on the way back, where the move is a redo.
     it('closes the comparison when the redo back to side B rejects', async () => {
         await agentChangeComparison.start({ groupId: GROUP_ID });
         await agentChangeComparison.toggle();
@@ -390,7 +389,7 @@ describe('agentChangeComparison.toggle', () => {
 });
 
 describe('agentChangeComparison loudness match', () => {
-    // T3. Turns red if `matchDb` is computed as `a - b`, or if the per-side
+    // Turns red if `matchDb` is computed as `a - b`, or if the per-side
     // meter is not reset on a side change: the trim would be asked for -6, or
     // for the average of both sides.
     it('offsets side A by the difference between the two sides', async () => {
@@ -410,7 +409,7 @@ describe('agentChangeComparison loudness match', () => {
         expect(trimCalls().at(-1)).toBe(0);
     });
 
-    // T10. Turns red if a block reaches the accumulator without carrying a
+    // Turns red if a block reaches the accumulator without carrying a
     // whole 400 ms of programme: its eight blocks would then be tick-sized,
     // and the quiet opening would still be sitting in the window when the
     // trusted reading lands — recorded loud where the whole side was quiet.
@@ -426,7 +425,7 @@ describe('agentChangeComparison loudness match', () => {
         expect(getAgentChangeComparisonView().active?.loudness.b).toBeCloseTo(-15.89, 2);
     });
 
-    // T4. Turns red if the trim's `limited` answer is discarded: the view would
+    // Turns red if the trim's `limited` answer is discarded: the view would
     // claim a match the fader ceiling never delivered.
     it('reports a match the fader had no headroom to deliver', async () => {
         mocks.setMasterComparisonTrimDb.mockReturnValue({ appliedDb: 2, limited: true });
@@ -437,7 +436,7 @@ describe('agentChangeComparison loudness match', () => {
         expect(getAgentChangeComparisonView().active?.matchLimited).toBe(true);
     });
 
-    // T7. Turns red if the sampler pushes without checking the measurement: the
+    // Turns red if the sampler pushes without checking the measurement: the
     // stopped transport's silence would be recorded as side B's loudness.
     it('measures nothing while the transport is stopped and resumes when it rolls', async () => {
         doubles.transportStore.set({ isPlaying: false });
@@ -454,7 +453,7 @@ describe('agentChangeComparison loudness match', () => {
         expect(getAgentChangeComparisonView().active?.loudness.b).toBeCloseTo(-14, 6);
     });
 
-    // T8. Turns red if the native-carrier check is dropped: the Web Audio tap
+    // Turns red if the native-carrier check is dropped: the Web Audio tap
     // hears none of a natively carried mix, so it would match the two sides on
     // a reading of silence and put a bogus offset on the output.
     it('declines to measure a mix a native session is carrying', async () => {
@@ -473,7 +472,7 @@ describe('agentChangeComparison loudness match', () => {
 });
 
 describe('agentChangeComparison ending', () => {
-    // T5. Turns red if the divergence watch does not end the comparison, or
+    // Turns red if the divergence watch does not end the comparison, or
     // ends it by redoing: `active` would survive, or `redo` would be called
     // over an edit that already took the group's place.
     it('ends without redoing when another edit takes the group position', async () => {
@@ -491,7 +490,7 @@ describe('agentChangeComparison ending', () => {
         expect(mocks.redo).not.toHaveBeenCalled();
     });
 
-    // T6. Turns red if `end` leaves side A standing: the project would keep the
+    // Turns red if `end` leaves side A standing: the project would keep the
     // group reverted after a comparison the musician only wanted to hear.
     it('returns the committed project when the musician ends on side A', async () => {
         await agentChangeComparison.start({ groupId: GROUP_ID });
@@ -508,7 +507,7 @@ describe('agentChangeComparison ending', () => {
         expect(view.lastEnded).toEqual({ groupId: GROUP_ID, side: 'A', reason: 'user-ended' });
     });
 
-    // T12. Turns red if a rejected redo is left to propagate out of the ending:
+    // Turns red if a rejected redo is left to propagate out of the ending:
     // the comparison would stand with its trim on the output after the musician
     // closed it.
     it('closes the comparison when the redo the ending runs rejects', async () => {
@@ -527,7 +526,7 @@ describe('agentChangeComparison ending', () => {
         expect(agentChangeComparison.availability({ groupId: 'g2' })).toEqual({ available: true });
     });
 
-    // T13. Turns red if the ending reports `user-ended` without checking what
+    // Turns red if the ending reports `user-ended` without checking what
     // the redo landed on: the comparison would read as a return to the
     // committed project while side A is what the musician is still hearing.
     it('says the ending left side A standing when the redo did not return the group', async () => {
@@ -545,7 +544,7 @@ describe('agentChangeComparison ending', () => {
         expect(trimCalls()).toEqual([0]);
     });
 
-    // T9. Turns red if the history watch is not subscribed: the comparison
+    // Turns red if the history watch is not subscribed: the comparison
     // would keep offsetting a side the Revert control has already removed.
     it('ends when the group is reverted from the history panel', async () => {
         await agentChangeComparison.start({ groupId: GROUP_ID });

@@ -3,14 +3,13 @@
  *
  * Extracted to keep EffectsTab focused on routing/view logic.
  */
-import { type ReactElement } from 'react';
+import { type DragEvent, Fragment, type ReactElement } from 'react';
 
 import {
     Waves,
     Plus,
     Sliders,
     Music2,
-    ChevronRight,
     Activity,
     Zap,
     BarChart3,
@@ -19,12 +18,11 @@ import {
     TriangleRight,
     GitBranch,
     AlertCircle,
+    type LucideIcon,
 } from 'lucide-react';
-import { type LucideIcon } from 'lucide-react';
 
-import { DawChooserCard } from '#/components/daw/DawChooserCard';
+import { DawBrowserRow } from '#/components/daw/DawBrowserRow';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
-import { Row, Stack } from '#/components/layout';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { PLUGIN_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 
@@ -58,7 +56,6 @@ export type EffectGroup = {
     label: string;
     description: string;
     icon: LucideIcon;
-    color: string;
     categories: string[];
 };
 
@@ -68,53 +65,64 @@ export const EFFECT_GROUPS: EffectGroup[] = [
     {
         id: 'eq-filter',
         label: 'EQ & Filter',
-        description: 'Frequency shaping, cuts & boosts',
+        description: 'Cuts, boosts & sweeps',
         icon: BarChart3,
-        color: 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]',
         categories: ['eq', 'filter', 'proof'],
     },
     {
         id: 'dynamics',
         label: 'Dynamics',
-        description: 'Compression, limiting & gating',
+        description: 'Compress, limit, gate',
         icon: Activity,
-        color: 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]',
         categories: [
             'compressor',
             'sidechain-compressor',
             'limiter',
             'gate',
             'expander',
+            'deesser',
             'de-esser',
             'gluten',
             'crust',
+            'transient-shaper',
         ],
     },
     {
         id: 'time-space',
         label: 'Time & Space',
-        description: 'Reverb, delay & modulation FX',
+        description: 'Reverb, delay, chorus',
         icon: Waves,
-        color: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
         categories: ['reverb', 'delay', 'chorus', 'flanger', 'phaser', 'tremolo', 'echo', 'dutch-oven'],
     },
     {
         id: 'distortion',
         label: 'Saturation & Drive',
-        description: 'Overdrive, saturation & waveshaping',
+        description: 'Overdrive & bitcrush',
         icon: Zap,
-        color: 'bg-[var(--color-state-danger)]/20 text-[var(--color-state-danger)]',
         categories: ['distortion', 'bitcrusher', 'saturation', 'overdrive', 'grinder', 'bacteria'],
     },
     {
         id: 'utility',
         label: 'Utility',
-        description: 'Gain, panning & routing tools',
+        description: 'Gain, pan & width',
         icon: Settings2,
-        color: 'bg-gray-500/20 text-gray-400',
-        categories: ['gain', 'autopan', 'auto-pan', 'meter', 'dc', 'widener', 'native-scoring'],
+        categories: ['gain', 'autopan', 'auto-pan', 'meter', 'dc', 'widener', 'native-scoring', 'knead'],
     },
 ];
+
+export const OTHER_EFFECTS_ICON: LucideIcon = Settings2;
+
+export function findEffectGroup(pluginId: string): EffectGroup | undefined {
+    const fullId = pluginId.toLowerCase();
+    const idKey = fullId.replace(/^builtin-/, '').replace(/^native-/, '');
+
+    // A category key may name the full catalog id (`native-scoring`), so
+    // the unstripped id joins the comparison; `builtin-` ids keep
+    // classifying by their stripped key.
+    return EFFECT_GROUPS.find((group) =>
+        group.categories.some((key) => fullId === key || fullId.includes(key) || idKey === key || idKey.includes(key))
+    );
+}
 
 // ── Modulator source → icon/color ────────────────────────────────────────────
 
@@ -146,54 +154,16 @@ export const MODULATOR_SOURCE_META: Record<string, { icon: LucideIcon; color: st
     },
 };
 
-// ── NavCard ──────────────────────────────────────────────────────────────────
-
-export const NavCard = ({
-    icon: Icon,
-    label,
-    description,
-    count,
-    color,
-    dimmed = false,
-    badge,
-    onClick,
-}: {
-    icon: LucideIcon;
-    label: string;
-    description: string;
-    count: number;
-    color: string;
-    dimmed?: boolean;
-    badge?: ReactElement;
-    onClick: () => void;
-}): ReactElement => (
-    <DawChooserCard
-        compact
-        dimmed={dimmed}
-        className="group relative overflow-hidden bg-gradient-to-br from-surface-raised to-surface-base border border-border/20 hover:border-border/40 hover:from-surface-overlay hover:to-surface-raised px-3 py-3 rounded-lg shadow-sm"
-        title={label}
-        description={description}
-        badge={badge}
-        startSlot={
-            <div
-                className={`flex h-8 w-8 items-center justify-center rounded-md ${color} ${dimmed ? 'opacity-60' : ''}`}
-            >
-                <Icon className="size-4" aria-hidden="true" />
-            </div>
-        }
-        endSlot={
-            <Row gap={1} shrink={false}>
-                <span className="text-[10px] text-muted-foreground group-hover:text-foreground/70 transition-colors tabular-nums">
-                    {count}
-                </span>
-                <ChevronRight className="size-3.5 text-muted-foreground opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
-            </Row>
-        }
-        onClick={onClick}
-    />
-);
-
 // ── EffectItem ───────────────────────────────────────────────────────────────
+
+function describeDevice(plugin: EffectPlugin, selectedTrackId: string | null): string {
+    const category = `${plugin.category.charAt(0).toUpperCase()}${plugin.category.slice(1)}`;
+    const facts = `${category} · ${plugin.parameters.length} params`;
+    if (selectedTrackId) {
+        return `${facts}. Add "${plugin.name}" to selected track`;
+    }
+    return `${facts}. Drag to a track or select a track first`;
+}
 
 /**
  * Adds by `plugin.id`: the id is the key a device is stored under. Catalog names
@@ -220,51 +190,81 @@ export const EffectItem = ({
         });
     };
 
+    const startDrag = (event: DragEvent<HTMLButtonElement>): void => {
+        event.dataTransfer.setData(PLUGIN_DRAG_MIME_TYPE, JSON.stringify({ name: plugin.name, id: plugin.id }));
+        event.dataTransfer.effectAllowed = 'copy';
+    };
+
     return (
-        <Stack
-            justify="center"
-            className="group rounded-md px-3 py-2.5 bg-gradient-to-br from-surface-raised to-surface-base border border-border/20 hover:border-border/40 hover:from-surface-overlay transition-all cursor-grab active:cursor-grabbing relative overflow-hidden shadow-sm"
-            draggable
-            onDragStart={(event) => {
-                event.dataTransfer.setData(PLUGIN_DRAG_MIME_TYPE, JSON.stringify({ name: plugin.name, id: plugin.id }));
-                event.dataTransfer.effectAllowed = 'copy';
-            }}
+        <DawBrowserRow
+            icon={findEffectGroup(plugin.id)?.icon ?? OTHER_EFFECTS_ICON}
+            label={plugin.name}
+            description={describeDevice(plugin, selectedTrackId)}
+            hoverMark={selectedTrackId ? Plus : undefined}
+            onDragStart={startDrag}
+            isSinglePress
             onClick={addPlugin}
-            title={
-                selectedTrackId ? `Add "${plugin.name}" to selected track` : 'Drag to a track or select a track first'
-            }
-            role="button"
-            tabIndex={0}
-            onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    addPlugin();
-                }
-            }}
-        >
-            <Row justify="between">
-                <Stack className="min-w-0">
-                    <span className="text-[12px] font-semibold text-foreground/90 leading-tight block truncate drop-shadow-sm">
-                        {plugin.name}
-                    </span>
-                    <span className="text-[10px] text-muted-foreground/70 mt-0.5 capitalize">
-                        {plugin.category || 'Effect'}
-                    </span>
-                </Stack>
-                <Stack align="end" gap={1} shrink={false} className="ml-2">
-                    {selectedTrackId ? (
-                        <Plus
-                            className="size-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-                            aria-hidden="true"
-                        />
-                    ) : null}
-                    <span className="text-[9px] font-medium text-muted-foreground/60 tabular-nums bg-surface-base/50 px-1 rounded">
-                        {plugin.parameters.length} params
-                    </span>
-                </Stack>
-            </Row>
-        </Stack>
+        />
     );
 };
+
+// ── EffectDeviceList ─────────────────────────────────────────────────────────
+
+type EffectBlock =
+    { kind: 'card'; id: string; card: ReactElement } | { kind: 'rows'; id: string; plugins: EffectPlugin[] };
+
+/** The premium cards and the unbroken runs of plain devices between them, in the order the devices came. */
+function splitIntoBlocks(
+    plugins: readonly EffectPlugin[],
+    renderCard: (id: string) => ReactElement | null
+): EffectBlock[] {
+    const blocks: EffectBlock[] = [];
+    for (const plugin of plugins) {
+        const card = renderCard(plugin.id);
+        const previous = blocks.at(-1);
+        if (card) {
+            blocks.push({ kind: 'card', id: plugin.id, card });
+        } else if (previous?.kind === 'rows') {
+            previous.plugins.push(plugin);
+        } else {
+            blocks.push({ kind: 'rows', id: plugin.id, plugins: [plugin] });
+        }
+    }
+    return blocks;
+}
+
+/** A category's or a search's devices. Cards keep the route's card gap; plain rows lie against each other. */
+export const EffectDeviceList = ({
+    plugins,
+    renderCard,
+    selectedTrackId,
+    panelActions,
+}: {
+    plugins: readonly EffectPlugin[];
+    renderCard: (id: string) => ReactElement | null;
+    selectedTrackId: string | null;
+    panelActions?: SidebarPanelActions;
+}): ReactElement => (
+    <>
+        {splitIntoBlocks(plugins, renderCard).map((block) => {
+            if (block.kind === 'card') {
+                return <Fragment key={block.id}>{block.card}</Fragment>;
+            }
+            return (
+                <div key={block.id} className="flex flex-col">
+                    {block.plugins.map((plugin) => (
+                        <EffectItem
+                            key={plugin.id}
+                            plugin={plugin}
+                            selectedTrackId={selectedTrackId}
+                            panelActions={panelActions}
+                        />
+                    ))}
+                </div>
+            );
+        })}
+    </>
+);
 
 // ── UnimplementedBadge ───────────────────────────────────────────────────────
 

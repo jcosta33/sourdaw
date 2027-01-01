@@ -12,10 +12,11 @@ use super::recovery::{RecoveryInterleaving, RecoveryStep, TeardownWitness};
 use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::ui_thread::{UiThread, UiThreadError};
 use daw_plugin_host::{
-    signal_pending_process_refusal, HostedPluginRuntime, HostedRuntime, PluginError,
-    PluginParameter, ProcessingGate,
+    signal_pending_process_refusal, HostParameterOrigin, HostedPluginRuntime, HostedRuntime,
+    PluginError, PluginParameter, ProcessingGate,
 };
 use std::cell::UnsafeCell;
+use std::collections::HashSet;
 use std::sync::atomic::{fence, AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 #[cfg(test)]
 use std::sync::OnceLock;
@@ -157,12 +158,20 @@ pub struct LatencyChange {
     pub latency_frames: usize,
 }
 
+/// Snapshot of a plugin's parameters alongside the host write epoch captured
+/// under the control gate before the plugin was polled.
+pub(crate) struct PolledParameters {
+    pub(crate) parameters: Vec<PluginParameter>,
+    pub(crate) write_epoch: u64,
+}
+
 /// Runtime owner for a hosted plugin shared by the RT processor and non-RT
 /// control path.
 ///
 /// Generic over the backend, defaulted to `HostedRuntime` — see the module note
 /// for why this is a type parameter and not a trait object.
 pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
+    parameter_event_generation: u64,
     pub(super) name: String,
     wrapper: UnsafeCell<Runtime>,
     /// Runtime-only provenance, shared with the replacement owner when a
@@ -171,6 +180,10 @@ pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
     // State writes can outlive unload or a newer write's admission. Only the
     // latest turn may publish state provenance or its parameter snapshot.
     restore_ticket: AtomicU64,
+    /// Monotonic counter incremented when a host parameter write is queued or
+    /// invalidated by state restoration under the control gate, used to detect
+    /// writes that drained on the audio thread before a poll's cache write-back.
+    parameter_write_epoch: AtomicU64,
     pub(super) access_state: AtomicU8,
     pub(super) lifecycle: PluginRuntimeLifecycle,
     pub(super) non_rt_control_lock: Mutex<()>,
@@ -247,11 +260,15 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         let activated = wrapper.is_activated();
         let accepts_midi = wrapper.accepts_midi();
         let processing = wrapper.processing_gate();
+        let parameter_event_generation = wrapper
+            .parameter_event_queue()
+            .map_or(0, |queue| queue.generation());
         Self {
             name,
             wrapper: UnsafeCell::new(wrapper),
             reload_receipt: None,
             restore_ticket: AtomicU64::new(0),
+            parameter_write_epoch: AtomicU64::new(0),
             access_state: AtomicU8::new(PLUGIN_ACCESS_IDLE),
             lifecycle: PluginRuntimeLifecycle::new(),
             non_rt_control_lock: Mutex::new(()),
@@ -260,6 +277,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             activated,
             accepts_midi,
             processing,
+            parameter_event_generation,
             pending_parameters: PendingParameterQueue::new(),
             editor_parameter_writes: PendingParameterQueue::new(),
             dropped_note_events: AtomicU64::new(0),
@@ -368,6 +386,10 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         self.accepts_midi
     }
 
+    pub fn parameter_event_generation(&self) -> u64 {
+        self.parameter_event_generation
+    }
+
     /// Queue one parameter write for this plugin's next process call, from the
     /// audio thread.
     ///
@@ -426,7 +448,12 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         }
 
         self.pending_parameters
-            .enqueue(param_id, value, sample_offset)
+            .enqueue_with_origin(
+                param_id,
+                value,
+                sample_offset,
+                HostParameterOrigin::Scheduled,
+            )
             .is_ok()
     }
 
@@ -454,6 +481,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             .map_err(|()| ParameterWriteError::QueueFull {
                 plugin: self.name.clone(),
             })?;
+        self.parameter_write_epoch.fetch_add(1, Ordering::AcqRel);
 
         // The processor learns about this write from the audio thread. The
         // editor is a different object in some formats and has to be told
@@ -553,6 +581,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             plugin.set_state(plugin_state)?;
             self.pending_parameters.clear();
             self.editor_parameter_writes.clear();
+            self.parameter_write_epoch.fetch_add(1, Ordering::AcqRel);
             Ok(Some(plugin.get_parameters()))
         })
     }
@@ -673,8 +702,20 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         &self,
         timeout: Duration,
     ) -> Result<Option<Vec<PluginParameter>>, PluginControlRefusal> {
+        self.poll_parameters_with_epoch(timeout)
+            .map(|polled| polled.map(|snapshot| snapshot.parameters))
+    }
+
+    /// Read the plugin's current parameter values alongside the host write
+    /// epoch captured under the control gate, or `None` while writes remain
+    /// queued for the audio thread.
+    pub(crate) fn poll_parameters_with_epoch(
+        &self,
+        timeout: Duration,
+    ) -> Result<Option<PolledParameters>, PluginControlRefusal> {
         let _non_rt_control_guard = self.lock_non_rt_control()?;
         self.ensure_active_lifecycle()?;
+        let write_epoch = self.parameter_write_epoch.load(Ordering::Acquire);
 
         self.with_control_locked(timeout, |plugin| -> Result<_, std::convert::Infallible> {
             // The regular control-path visit, and so the place a write that
@@ -686,7 +727,10 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
                 return Ok(None);
             }
 
-            Ok(Some(plugin.get_parameters()))
+            Ok(Some(PolledParameters {
+                parameters: plugin.get_parameters(),
+                write_epoch,
+            }))
         })
         .map_err(PluginControlError::into_refusal)
     }
@@ -804,6 +848,17 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     /// and storing it would revert the write.
     pub fn has_pending_parameter_writes(&self) -> bool {
         self.pending_parameters.has_pending()
+    }
+
+    pub(crate) fn parameter_write_epoch(&self) -> u64 {
+        self.parameter_write_epoch.load(Ordering::Acquire)
+    }
+
+    /// Control-only pending IDs. The caller must hold this owner's control
+    /// gate and the landed wrapper access seam, excluding clear, other control
+    /// enqueues and audio drains while the queue is observed.
+    pub(crate) fn pending_parameter_ids(&self) -> HashSet<u32> {
+        self.pending_parameters.published_parameter_ids().collect()
     }
 
     pub fn with_control<ResultValue, OperationError>(

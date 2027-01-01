@@ -8,12 +8,10 @@ const mocks = vi.hoisted(() => ({
     startPlayback: vi.fn(),
 }));
 
-// Mock the repository file directly as used in togglePlayback.ts
 vi.mock('#/modules/Transport/repositories/transport/getTransportState', () => ({
     getTransportState: mocks.getTransportState,
 }));
 
-// Mock the controls files directly
 vi.mock('../pausePlayback', () => ({ pausePlayback: mocks.pausePlayback }));
 vi.mock('../startPlayback', () => ({ startPlayback: mocks.startPlayback }));
 
@@ -37,7 +35,6 @@ describe('togglePlayback', () => {
     });
 
     it('is a no-op when no transport state exists', () => {
-        // Defensive guard: an absent snapshot must not start or pause.
         mocks.getTransportState.mockReturnValue(undefined);
         togglePlayback();
         expect(mocks.startPlayback).not.toHaveBeenCalled();

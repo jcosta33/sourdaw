@@ -16,14 +16,11 @@ use std::ops::RangeInclusive;
 /// (`build_instance`).
 pub(super) const BANK_SAMPLE_RATE_HZ: RangeInclusive<u32> = 8_000..=192_000;
 
-// ── Wire layout ─────────────────────────────────────────────────────────────
-
 /// One zone of a committed bank, in the worklet's `addZone` vocabulary.
 ///
 /// `zoneId` is absent on purpose: the worklet numbers zones by the order it
-/// posts them (`loadInstrumentFromManifest.ts` increments a local counter), so
-/// the array's own order is the numbering and a second copy of it on the wire
-/// could only disagree with itself.
+/// posts them, so the array's own order is the numbering and a second copy of it
+/// on the wire could only disagree with itself.
 ///
 /// `tuneCents`, `isRelease` and `loopMode` default because the worklet's own
 /// message type marks them optional and reads an absent one as `0`, `false` and
@@ -84,10 +81,10 @@ pub struct LevainBankLayout {
     pub(super) velocity_fallback: bool,
 }
 
-/// `LoopMode` as the worklet encodes it (`levainProcessor.ts`, the `addZone`
-/// arm): the name crosses rather than the discriminant, so a mismatch is a
-/// name rather than a silently wrong loop. An unrecognised name is "no loop",
-/// which is the worklet's own fallthrough.
+/// `LoopMode` as the worklet encodes it in the `addZone` arm: the name crosses
+/// rather than the discriminant, so a mismatch is a name rather than a silently
+/// wrong loop. An unrecognised name is "no loop", which is the worklet's own
+/// fallthrough.
 pub(super) fn loop_mode_id(name: &str) -> u8 {
     match name {
         "forward" => 1,
@@ -96,8 +93,8 @@ pub(super) fn loop_mode_id(name: &str) -> u8 {
     }
 }
 
-/// `LEGATO_TRANSITION_TYPE_IDS`, ported verbatim from `levainProcessor.ts`.
-/// An unrecognised name is `slurred`, the worklet's own `?? 0`.
+/// `LEGATO_TRANSITION_TYPE_IDS`, ported verbatim from the worklet. An
+/// unrecognised name is `slurred`, the worklet's own `?? 0`.
 pub(super) fn legato_transition_type_id(name: &str) -> u8 {
     match name {
         "portamento" => 1,
@@ -105,8 +102,8 @@ pub(super) fn legato_transition_type_id(name: &str) -> u8 {
     }
 }
 
-/// `LEGATO_DYNAMIC_IDS`, ported verbatim from `levainProcessor.ts`. An
-/// unrecognised name is `pp`, the worklet's own `?? 0`.
+/// `LEGATO_DYNAMIC_IDS`, ported verbatim from the worklet. An unrecognised name
+/// is `pp`, the worklet's own `?? 0`.
 pub(super) fn legato_dynamic_id(name: &str) -> u8 {
     match name {
         "p" => 1,
@@ -117,8 +114,6 @@ pub(super) fn legato_dynamic_id(name: &str) -> u8 {
         _ => 0,
     }
 }
-
-// ── Errors ──────────────────────────────────────────────────────────────────
 
 /// Why the bank store refused a step. `Display` is the text the renderer
 /// receives.

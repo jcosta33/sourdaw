@@ -1,12 +1,12 @@
 //! The Windows COM plumbing behind the device seam: IAudioClient3 shared
-//! low-latency by default, WASAPI Exclusive on explicit opt-in (ADR 0027).
+//! low-latency by default, WASAPI Exclusive on explicit opt-in.
 //!
 //! A per-stream MTA owner negotiates and owns the COM objects. The render
 //! thread borrows the mandatory interfaces in the same MTA while optional
 //! clock observations run on the owner, outside the render deadline. The
-//! decisions themselves (period arithmetic,
-//! format ladder, HRESULT taxonomy, exclusive degrade) are the pure
-//! `policy` module's; this file only carries them to the API.
+//! decisions themselves (period arithmetic, format ladder, HRESULT taxonomy,
+//! exclusive degrade) are pure policy, and this plumbing only carries them to
+//! the API.
 
 use super::clock::{clock_pair, ClockConsumer, ClockPosition, ClockProducer, StreamContext};
 use super::policy::{
@@ -45,9 +45,9 @@ use windows::Win32::System::Threading::{
     SetThreadPriority, WaitForSingleObject, THREAD_PRIORITY_TIME_CRITICAL,
 };
 
-/// `mmreg.h` format tags and `ksmedia.h` subformat GUIDs, restated here so
-/// the crate does not pull two extra Windows feature families for three
-/// constants that have been ABI-frozen since Windows 2000.
+/// The Windows ABI format tags and subformat GUIDs, restated here so the
+/// crate does not pull two extra Windows feature families for three constants
+/// that have been ABI-frozen since Windows 2000.
 const WAVE_FORMAT_TAG_PCM: u16 = 0x0001;
 const WAVE_FORMAT_TAG_IEEE_FLOAT: u16 = 0x0003;
 const WAVE_FORMAT_TAG_EXTENSIBLE: u16 = 0xFFFE;
@@ -719,8 +719,7 @@ impl DeviceNegotiation for LiveNegotiation {
         let client = self.activate_client()?;
         // The engine rungs offer a non-mix format, which shared mode
         // refuses without the system converter. Plain `Initialize` is the
-        // only shared init that may carry these flags — see
-        // `policy::shared_mode_needs_autoconvert` — which is why the
+        // only shared init that may carry these flags, which is why the
         // ladder routes converting rungs here.
         let mut stream_flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
         if policy::shared_mode_needs_autoconvert(candidate) {
@@ -877,7 +876,6 @@ struct LeaseState {
 // The owner keeps the counted COM references and event alive until this lease
 // is dropped. Both threads enter the process MTA; COM permits direct interface
 // pointers within that apartment. No reference is acquired or released here.
-// https://learn.microsoft.com/en-us/windows/win32/com/multithreaded-apartments
 struct RenderLease {
     client: *mut core::ffi::c_void,
     render_client: *mut core::ffi::c_void,
@@ -1383,9 +1381,9 @@ fn sample_clock(owner: &OwnerResources, mut producer: ClockProducer, sample_inte
 }
 
 /// The native-side diagnostics line for which path this stream actually
-/// runs on — the report ADR 0027 requires (IAudioClient3 low-latency vs
-/// plain shared vs Exclusive), plus every recorded refusal and any
-/// exclusive-claim degrade. Control-side only, never in the buffer loop.
+/// runs on — IAudioClient3 low-latency vs plain shared vs Exclusive — plus
+/// every recorded refusal and any exclusive-claim degrade. Control-side only,
+/// never in the buffer loop.
 fn report_negotiated_plan(plan: &NegotiatedPlan) {
     let path = match plan.path {
         WindowsStreamPath::Exclusive => "WASAPI Exclusive".to_string(),

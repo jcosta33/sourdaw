@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, setDeviceState } from '#/modules/Arrangement/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { DEFAULT_PATCH } from '../../../models/BacteriaPatch';
 import { toBacteriaSnapshotsState } from '../../../models/BacteriaSnapshotsState';
@@ -20,6 +21,7 @@ import { captureBacteriaSnapshot } from '../captureBacteriaSnapshot';
 import { pushBacteriaModAssignmentsToEngine } from '../pushBacteriaModAssignmentsToEngine';
 import { selectBacteriaFactoryPreset } from '../selectBacteriaFactoryPreset';
 import { setBacteriaModAssignmentsWithAudio } from '../setBacteriaModAssignmentsWithAudio';
+import { writeBacteriaModRoutes } from '../writeBacteriaModRoutes';
 
 const mocks = vi.hoisted(() => ({
     execute: vi.fn(),
@@ -139,6 +141,19 @@ describe('unsupported Bacteria device state', () => {
     it.each([0, 2])('preserves version %i on preset selection', async (version) => {
         const original = seed(version);
         await selectBacteriaFactoryPreset(deviceId, 'bac-warm-tape');
+        expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(original);
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each([0, 2])('preserves version %i on factory route edits', async (version) => {
+        const original = seed(version);
+        const edit = vi.fn(() => [{ sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true }]);
+        await writeBacteriaModRoutes(deviceId, 'Add Bacteria modulation', edit);
+        expect(edit).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith(
+            'This Bacteria device state version is unsupported. Routing was not saved.',
+            'warning'
+        );
         expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(original);
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
     });
@@ -345,9 +360,7 @@ describe('unsupported Bacteria device state', () => {
         const malformed = { version: 1, data: { modAssignments: [null], futureKey: 42 } };
         setDeviceState({ deviceId, state: malformed });
         markBacteriaPatchHydrated(deviceId, malformed);
-        const rows = [
-            { sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true },
-        ];
+        const rows = [{ sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true }];
         setBacteriaModAssignmentsWithAudio(deviceId, rows);
 
         expect(getBacteriaState(deviceId).patch.modAssignments).toBe(rows);

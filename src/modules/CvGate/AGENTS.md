@@ -8,7 +8,6 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 
 ## Key Subsystems
 
-- **CV Conversion** (`useCases/cvConversion/`): Pitch-to-voltage conversion (`midiNoteToCv`) supporting `1v-per-octave` (1/12 V per semitone) and `hz-per-volt` standards.
 - **Output Management** (`useCases/cvOutputOperations/`): Output channel configuration, normalized values, clock division, trigger pulse width (`triggerPulseMs`), and gate threshold configuration.
 - **Command handlers** (`handlers/cvOutput/`): `addCvOutput` and its undo inverse `removeCvOutput`, registered with Command through `getCvGateHandlers`. An add the use case refuses (duplicate channel, unknown type) records no undo entry.
 - **Persistence** (`stores/cvGate.ts`): Automerge CRDT document storage for persistent CV/Gate output configuration and calibration.
@@ -18,7 +17,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 - `setCvValue` bounds the configured normalized value to `[0, 1]`; it does not emit voltage.
 - A future physical output must respect each channel's `minVoltage` and `maxVoltage` and schedule clock divisions and trigger pulses (`triggerPulseMs`) on audio frames.
 - Hydration from CRDT project state uses strict shape validation (`hydrateCvGateState`).
-
-## Verification
-
-- PR CI checks module boundaries; inspect that result after cross-module changes.

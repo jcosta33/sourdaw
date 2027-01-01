@@ -7,6 +7,7 @@ import { createAutomationLane } from '../../../models/Automation';
 import { type Modulator } from '../../../models/Modulator';
 import { automationStore } from '../../../stores/automationStore';
 import { modulationStore } from '../../../stores/modulationStore';
+import { registerModulationDisplayTestDependencies } from '../../modulation/__tests__/registerModulationDisplayTestDependencies';
 import { handleAddMapping } from '../../modulation/handleAddMapping';
 import { handleRemoveMapping } from '../../modulation/handleRemoveMapping';
 import { handleRemoveModulator } from '../../modulation/handleRemoveModulator';
@@ -70,6 +71,7 @@ function modulatorData(): Omit<ModulatorSnapshot, 'id'> {
 }
 
 beforeEach(() => {
+    registerModulationDisplayTestDependencies();
     automationStore.set({ lanes: [{ ...BASE_LANE, id: LANE_ID, enabled: false }] });
     modulationStore.set({ modulators: [makeModulator()] });
 });

@@ -1,11 +1,11 @@
 //! The two ways a Gluten control reaches nothing that a `set_param` arm scan
 //! cannot see.
 //!
-//! `gluten_topology_param_reach.rs` measures one population: names the topology
-//! structs have no arm for. That census is derived from the arms, which makes
-//! it blind by construction to anything the *engine* drops on the floor after
-//! accepting the name. Two whole classes live in that blind spot, and both are
-//! measured here.
+//! The topology arm scan measures one population: names the topology structs
+//! have no arm for. That census is derived from the arms, which makes it blind
+//! by construction to anything the *engine* drops on the floor after accepting
+//! the name. Two whole classes live in that blind spot, and both are measured
+//! here.
 //!
 //! * **Detector routing.** `process_block` filters the detector signal — SC
 //!   HPF, SC LPF, the SC EQ, Thrust and the external sidechain — and every
@@ -52,9 +52,8 @@ fn a_bare_sidechain_chain_uses_the_declared_hpf_default() {
     assert_eq!(bare.process(0.5, -0.5), declared.process(0.5, -0.5));
 }
 
-/// See `gluten_topology_param_reach.rs` — a steady sine settles every envelope
-/// follower and would make timing controls measure as inert on the topologies
-/// that do implement them.
+/// A steady sine settles every envelope follower and would make timing
+/// controls measure as inert on the topologies that do implement them.
 fn stimulus(index: usize) -> (f32, f32) {
     let t = index as f32 / SAMPLE_RATE;
     let loud = (index / (SAMPLE_RATE as usize / 1000 * 60)).is_multiple_of(2);
@@ -596,8 +595,6 @@ fn diode_lookahead_drives_detection_from_the_undelayed_program() {
     );
 }
 
-// ── Patch state ──────────────────────────────────────────────────────────────
-
 /// The plain configuration the patch-state guards vary one field of.
 fn patch_base(topology: f32) -> impl Fn(&mut GlutenInstance) {
     move |i: &mut GlutenInstance| {
@@ -617,10 +614,10 @@ fn patch_base(topology: f32) -> impl Fn(&mut GlutenInstance) {
 
 #[test]
 fn link_does_nothing_under_dual_mono() {
-    // `apply_detector_settings` (`engine.rs`) forces the link to 0 whenever the
-    // stereo mode is Dual mono, because dual mono *is* an unlinked detector.
-    // Nothing in any topology's `set_param` says so, which is why the arm-scan
-    // census cannot see this row.
+    // `apply_detector_settings` forces the link to 0 whenever the stereo mode
+    // is Dual mono, because dual mono *is* an unlinked detector. Nothing in any
+    // topology's `set_param` says so, which is why the arm-scan census cannot
+    // see this row.
     let under_dual_mono = |link: f32| {
         render(|i| {
             patch_base(TOPOLOGY_VCA)(i);
@@ -675,7 +672,7 @@ fn stage_two_does_nothing_while_both_stages_name_one_topology() {
 fn the_sc_eq_frequency_and_width_do_nothing_at_zero_gain() {
     // A bell at 0 dB is a wire. Measured on the diode, the only topology whose
     // detector reads the SC EQ at all, so the null is the flat bell and not the
-    // routing gap the first half of this file establishes.
+    // routing gap the first half of these tests establishes.
     let flat = |name: &'static str, value: f32| {
         render(|i| {
             detector_base(TOPOLOGY_DIODE)(i);
@@ -693,8 +690,6 @@ fn the_sc_eq_frequency_and_width_do_nothing_at_zero_gain() {
     assert!(detector_delta(TOPOLOGY_DIODE, "sc_eq_freq", 200.0, 5000.0) > 0.0);
     assert!(detector_delta(TOPOLOGY_DIODE, "sc_eq_q", 0.5, 8.0) > 0.0);
 }
-
-// ── The Character card's own controls, on a blend stage ───────────────────────
 
 #[test]
 fn a_stage_two_topology_hears_its_own_character_controls() {

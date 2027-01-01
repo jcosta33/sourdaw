@@ -287,9 +287,20 @@ describe('track row rules in main.css', () => {
             'margin-left': 'calc(-10px - var(--track-indent-level, 0) * 7px)',
             'margin-right': '-5px',
         });
+        // More's 20px key has a 24px square, which ends 4px inside the row, clear of the column's resize handle.
+        expect(declared('.track-row-folder')).toMatchObject({ 'padding-right': '6px' });
         // The badge would cut its own square short, and stands 2px from More's.
         expect(clipped?.selector).toContain('[data-freeze-error]');
         expect(declared('.track-row-folder > [data-freeze-error]')).toEqual({ 'margin-right': '2px' });
+    });
+
+    it('ends a narrow row with no meter where a metered row’s keys end', () => {
+        const withoutMeter = rulesNaming('.track-row-line:not(:has(> canvas))');
+
+        expect(withoutMeter.map((rule) => rule.conditional)).toEqual([['@container track-header (max-width: 196px)']]);
+        expect(withoutMeter[0]?.declarations.map(({ property, value }) => [property, value])).toEqual([
+            ['margin-right', '-2px'],
+        ]);
     });
 
     it('sets a narrow row’s keys 4px apart wherever they are drawn', () => {
@@ -307,13 +318,12 @@ describe('track row rules in main.css', () => {
 
     it('lets the name give way before the meter only in a column narrower than the narrowest', () => {
         const inColumn = stylesheetRules().filter((rule) =>
-            rule.conditional.includes('@container track-column (width < 135px)')
+            rule.conditional.includes('@container track-column (width < 136px)')
         );
         const declared = inColumn.flatMap((rule) =>
             rule.declarations.map(({ property, value }) => `${property}: ${value}`)
         );
 
-        // The column's content is its 136px less the 1px border.
         expect(declared).toEqual(expect.arrayContaining(['--track-name-min: 0px', 'display: block']));
     });
 
@@ -323,13 +333,27 @@ describe('track row rules in main.css', () => {
         );
 
         expect(clipsNameParts.map((rule) => rule.selector.replaceAll(/\s+/gu, ' '))).toContainEqual(
-            expect.stringContaining(':not([data-track-name], input, button, :focus-visible)')
+            expect.stringContaining(':not([data-track-name], input, button, [data-disabled-mark], :focus-visible)')
         );
         expect(
             rulesNaming('.track-row-name').flatMap((rule) =>
                 rule.declarations.filter(({ property }) => property === 'overflow-clip-margin')
             )
         ).toEqual([]);
+    });
+
+    it('lowers a narrow row’s name floor beside the disabled mark, and keeps the floor’s override', () => {
+        const besideMark = stylesheetRules()
+            .filter((rule) => rule.selector.includes('.track-row-name:has(> [data-disabled-mark])'))
+            .map((rule) => [rule.selector, rule.conditional, rule.declarations]);
+
+        expect(besideMark).toEqual([
+            [
+                '.track-row-channel .track-row-name:has(> [data-disabled-mark]) > :is([data-track-name], input)',
+                ['@container track-header (max-width: 196px)'],
+                [{ property: 'min-width', value: 'var(--track-name-min, min(20px, calc(100% - 1rem)))' }],
+            ],
+        ]);
     });
 
     it('styles no channel row from inside its own size query, which an element cannot ask', () => {

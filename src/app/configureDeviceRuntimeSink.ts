@@ -1,9 +1,14 @@
-import { configureAudioDeviceRuntimeSink, isTunerTelemetryNativelyOwned } from '#/modules/AudioEngine/useCases';
+import {
+    configureAudioDeviceRuntimeSink,
+    isNativeDeviceTelemetryOwned,
+    isTunerTelemetryNativelyOwned,
+} from '#/modules/AudioEngine/useCases';
 import { updateBacteriaMeters } from '#/modules/Bacteria/stores';
-import { prepareCrumbsEngine } from '#/modules/Crumbs/useCases';
+import { acquireCrumbsTelemetry, prepareCrumbsEngine } from '#/modules/Crumbs/useCases';
 import { updateCrustMeters, deleteCrustMeters } from '#/modules/Crust/stores';
 import { acquireFermenterTelemetry, updateNativeFermenterTelemetry } from '#/modules/Fermenter/stores';
 import { updateGlutenMeters, deleteGlutenMeters } from '#/modules/Gluten/stores';
+import { clearGlutenDevicePreviews } from '#/modules/Gluten/useCases';
 import { updateGrinderTelemetry } from '#/modules/Grinder/stores';
 import { setEngineReady } from '#/modules/Levain/stores';
 import { registerLevainDevice, unregisterLevainDevice } from '#/modules/Levain/useCases';
@@ -20,8 +25,8 @@ import { eventBus } from './registerDependencies';
 
 /**
  * Fills AudioEngine's device runtime sink. The sink throws when read unfilled, and App can
- * render before bootstrap runs, so `main.tsx` calls this before the first App render and
- * bootstrap calls it again; each call installs the same implementations.
+ * render before bootstrap runs, so this is called before the first App render and again by
+ * bootstrap; each call installs the same implementations.
  */
 export function configureDeviceRuntimeSink(): void {
     configureAudioDeviceRuntimeSink({
@@ -41,7 +46,7 @@ export function configureDeviceRuntimeSink(): void {
         // The offline render builds device nodes through a different registry than
         // live playback, so nothing here ran for an export and Levain bounced
         // silence. Dispatch stays in the composition root; each module owns what its
-        // own device needs. See `prepareOfflineDeviceSetup`.
+        // own device needs.
         prepareOfflineInstrument: prepareOfflineDeviceSetup,
         captureOfflineInstrument: (device, source) => {
             const captured = captureOfflineDeviceSetup(device, source);
@@ -50,34 +55,32 @@ export function configureDeviceRuntimeSink(): void {
             return ({ port, applyPatch, signal }) =>
                 prepareOfflineDeviceSetup({ deviceId, deviceType, captured, port, applyPatch, signal });
         },
-        // The live/offline-via-native mirror of the row above: a device's
-        // `deviceState` never crosses the wire to the native engine, so this is
-        // where its kit (or any state a `parameterValues` table cannot carry)
-        // gets folded into the record `projectDeviceForNativeBody` sends. See
-        // `projectNativeDeviceState`.
+        // A device's `deviceState` never crosses the wire to the native engine, so
+        // this folds its kit (or any state a `parameterValues` table cannot carry)
+        // into the record `projectDeviceForNativeBody` sends.
         projectNativeDeviceState,
-        // The modulation-assignment mirror of the row above: Bacteria's routing
-        // table also never crosses the wire on its own, so this is where it gets
-        // folded into the record `projectDeviceForNativeBody` sends, at build and
-        // on every edit alike. See `nativeModAssignments`.
+        // Bacteria's routing table also never crosses the wire on its own, so it
+        // is folded into the record `projectDeviceForNativeBody` sends, at build
+        // and on every edit alike.
         nativeModAssignments,
-        // The bank door beside the row above. One body is built from staged
-        // material rather than from its record, so the same opaque state that is
-        // projected into `parameterValues` also names the bank the engine must
-        // already hold; the graph backends stage it before the batch that maps the
-        // device. See `nativeSampleBanks`.
+        // A sampler body is built from staged material rather than from its
+        // record, so the same opaque state that is projected into
+        // `parameterValues` also names the bank the engine must already hold; the
+        // graph backends stage it before the batch that maps the device.
         nativeSampleBankKey,
         acquireNativeSampleBank,
-        // And the vocabulary that staged body answers to. A module writing to the
+        // The vocabulary that staged body answers to. A module writing to the
         // engine directly imports AudioEngine, so AudioEngine asks here for its
-        // parameter names rather than importing it back. See
-        // `nativeBuiltinParameterNames`.
+        // parameter names rather than importing it back.
         nativeBuiltinParameterName,
         // The live registry's Crumbs descriptor calls this, and the offline chain
-        // reaches the same use case through the `builtin-crumbs` row of
-        // `OFFLINE_DEVICE_HYDRATION`. One shared call is what stops the two
+        // reaches the same use case. One shared call is what stops the two
         // registries from configuring two differently loaded engines.
         prepareCrumbsDevice: (input) => prepareCrumbsEngine(input),
+        acquireCrumbsTelemetry: (deviceId) => ({
+            ...acquireCrumbsTelemetry(deviceId),
+            isNativeOwned: () => isNativeDeviceTelemetryOwned(deviceId),
+        }),
         acquireFermenterTelemetry,
         // The store is where the Web Audio lease and the native transport poll
         // meet: a native reading wins for its device while present, and the
@@ -85,8 +88,11 @@ export function configureDeviceRuntimeSink(): void {
         // reveals it without a gap.
         updateNativeFermenterTelemetry,
         updateGlutenMeters,
-        deleteGlutenMeters,
-        // Crust's patch and meter stores are per-device maps (#3672): the engine
+        deleteGlutenMeters: (deviceId) => {
+            deleteGlutenMeters(deviceId);
+            clearGlutenDevicePreviews(deviceId);
+        },
+        // Crust's patch and meter stores are per-device maps: the engine
         // registry emits each frame with its device id, and a second Crust instance
         // ticking must not move the first one's readout. The device id travels
         // through; the store scopes every write to that slice.

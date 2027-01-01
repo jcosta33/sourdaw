@@ -405,6 +405,50 @@ mod tests {
     use super::{FermenterInstance, FERMENTER_BLOCK_FRAMES, MAX_BLOCK_EVENTS};
     use crate::primitives::ProcessLifecycle;
 
+    #[test]
+    fn attack_long_held_note_reaches_silent_sustain_through_instance() {
+        let mut instance = FermenterInstance::new(48_000.0, 8);
+        instance.set_param("reverb_mix", 0.0);
+        instance.set_param("amp_attack", 2.0);
+        instance.set_param("amp_decay", 0.2);
+        instance.set_param("amp_sustain", 0.0);
+        for _ in 0..100 {
+            instance.process(FERMENTER_BLOCK_FRAMES as u32);
+        }
+        instance.note_on(60, 100);
+
+        let mut early_energy = 0.0;
+        let mut peak_energy = 0.0;
+        let mut last_energy = 0.0;
+        let blocks = 20 * 48_000 / FERMENTER_BLOCK_FRAMES;
+        for block in 0..blocks {
+            assert_no_alloc(|| {
+                instance.process(FERMENTER_BLOCK_FRAMES as u32);
+            });
+            let block_energy = energy(&instance.left_buf);
+            if block < 48_000 / FERMENTER_BLOCK_FRAMES {
+                early_energy += block_energy;
+            }
+            if (10 * 48_000 / FERMENTER_BLOCK_FRAMES..11 * 48_000 / FERMENTER_BLOCK_FRAMES)
+                .contains(&block)
+            {
+                peak_energy += block_energy;
+            }
+            if block >= 19 * 48_000 / FERMENTER_BLOCK_FRAMES {
+                last_energy += block_energy;
+            }
+        }
+        assert!(early_energy > 0.001, "early note was silent");
+        assert!(
+            peak_energy > early_energy,
+            "near-peak signal was not stronger"
+        );
+        assert!(
+            last_energy < 0.00001,
+            "held note did not decay to silence: {last_energy}"
+        );
+    }
+
     /// Index of the first sample the instance rendered as non-zero.
     fn first_sounding_sample(instance: &FermenterInstance, size: usize) -> Option<usize> {
         (0..size).find(|&index| instance.left_buf[index] != 0.0 || instance.right_buf[index] != 0.0)

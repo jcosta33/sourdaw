@@ -12,17 +12,21 @@ import {
     renameSync,
     writeFileSync,
 } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 
 import {
+    cleanupBackoff,
+    cleanupFailureReason,
+    collectCleanupRecords,
     ensureCleanupExclusionFile,
     finishRemovedWorktree,
     ownedGuardReceipt,
     readCleanupFile,
+    REPLACED_IDENTITY_REASON,
+    removedWorktreeAbsent,
+    type CleanupSelection,
     type GuardReceiptFingerprint,
 } from './cleanupLaneBookkeeping.ts';
-import { canonicalDestination, readCustomLaneId } from './customLanePath.ts';
-import { unsafeCredentialReason } from './evidenceSafety.ts';
 import {
     assertRequiredRepository,
     authenticateRole,
@@ -32,25 +36,22 @@ import {
     spawnCapture,
     spawnRun,
 } from './githubAppIdentity.ts';
-import { folderIsAbsent } from './laneOperationProbe.ts';
 import {
     capture as captureRemoval,
-    inside,
     isValidLaneIdentity,
     LaneSafetyRefusal,
-    laneIdentity,
     removeLane,
-    sameLaneIdentity,
     parseWorktrees,
     shellPort,
     type LaneIdentity,
     type LaneRemovalPort,
     type ShellCaptureOptions,
     type ShellRunner,
-    type Worktree,
 } from './removeLane.ts';
 
 import type { FailedRemovalOwnershipRecord } from './laneRemovalOwnership.ts';
+
+export { cleanupBackoff, cleanupCandidate, cleanupFailureReason } from './cleanupLaneBookkeeping.ts';
 
 export const CLEANUP_DIRECTORY = '.agents/lane-cleanup';
 const LOCK_REF = 'refs/sourdaw/lane-cleanup/lock';
@@ -62,7 +63,7 @@ export type CleanupRecord = {
     repository: string;
     primaryRoot: string;
     identity: LaneIdentity;
-    status: 'pending' | 'protected' | 'removed';
+    status: 'pending' | 'protected' | 'removed' | 'reconciled';
     attempts: number;
     nextAttemptAt: number;
     reason: string;
@@ -76,20 +77,6 @@ export type CleanupPort = {
     serialize: <Value>(operation: () => Value) => Value;
     log: (message: string) => void;
 };
-
-export function cleanupFailureReason(error: unknown): string {
-    const message = (error instanceof Error ? error.message : String(error))
-        .replaceAll(/[\r\n\u2028\u2029]/g, ' ')
-        .trim();
-    if (unsafeCredentialReason(message) !== undefined) {
-        return 'inspection failed (private details withheld)';
-    }
-    return message.slice(0, 512);
-}
-
-export function cleanupBackoff(attempts: number): number {
-    return Math.min(24 * 60 * 60_000, 5 * 60_000 * 2 ** Math.min(9, Math.max(0, attempts - 1)));
-}
 
 /** The primary may remain on an older tracked .gitignore after delivery. */
 export function ensureCleanupExcluded(primaryRoot: string): void {
@@ -122,6 +109,40 @@ export function cleanupDirectory(primaryRoot: string): string {
     return join(root, CLEANUP_DIRECTORY);
 }
 
+function existingCleanupDirectory(primaryRoot: string): string | undefined {
+    const root = realpathSync(primaryRoot);
+    for (const part of ['.agents', CLEANUP_DIRECTORY]) {
+        const path = join(root, part);
+        const stat = lstatSync(path, { throwIfNoEntry: false });
+        if (stat === undefined) {
+            return undefined;
+        }
+        if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(path) !== path) {
+            throw new Error('cleanup state directory is not owned by this primary checkout');
+        }
+    }
+    return join(root, CLEANUP_DIRECTORY);
+}
+
+function readCleanupBackoff(directory: string): number {
+    const file = readCleanupFile(join(directory, CIRCUIT_FILE));
+    if (file === undefined) {
+        return 0;
+    }
+    const value: unknown = JSON.parse(file.bytes.toString('utf8'));
+    if (
+        value === null ||
+        typeof value !== 'object' ||
+        !('nextAttemptAt' in value) ||
+        typeof value.nextAttemptAt !== 'number' ||
+        !Number.isSafeInteger(value.nextAttemptAt) ||
+        value.nextAttemptAt < 0
+    ) {
+        throw new TypeError('cleanup inspection backoff is invalid');
+    }
+    return value.nextAttemptAt;
+}
+
 function atomicJson(path: string, value: unknown): void {
     // Callers choose fixed state names or hashes of local lane identity. Remote facts and errors
     // remain JSON data; they never choose a destination or become executable source.
@@ -142,6 +163,10 @@ function recordKey(identity: LaneIdentity): string {
 
 export function readCleanupRecords(primaryRoot: string): CleanupRecord[] {
     const directory = cleanupDirectory(primaryRoot);
+    return readCleanupRecordsInDirectory(primaryRoot, directory);
+}
+
+function readCleanupRecordsInDirectory(primaryRoot: string, directory: string): CleanupRecord[] {
     return readdirSync(directory)
         .filter((name) => /^[a-f0-9]{64}\.json$/.test(name))
         .map((name) => {
@@ -162,12 +187,23 @@ export function readCleanupRecords(primaryRoot: string): CleanupRecord[] {
                 !Number.isSafeInteger(record.nextAttemptAt) ||
                 record.nextAttemptAt < 0 ||
                 !validRemovalCheckpoint(record.removal) ||
-                !['pending', 'protected', 'removed'].includes(record.status)
+                !['pending', 'protected', 'removed', 'reconciled'].includes(record.status)
             ) {
                 throw new Error('cleanup record identity is invalid');
             }
             return record;
         });
+}
+
+export function readCleanupStatusState(primaryRoot: string): { records: CleanupRecord[]; backoffUntil: number } {
+    const directory = existingCleanupDirectory(primaryRoot);
+    if (directory === undefined) {
+        return { records: [], backoffUntil: 0 };
+    }
+    return {
+        records: readCleanupRecordsInDirectory(primaryRoot, directory),
+        backoffUntil: readCleanupBackoff(directory),
+    };
 }
 
 function validRemovalCheckpoint(removal: CleanupRecord['removal']): boolean {
@@ -187,6 +223,74 @@ function validRemovalCheckpoint(removal: CleanupRecord['removal']): boolean {
 
 function writeRecord(directory: string, record: CleanupRecord): void {
     atomicJson(join(directory, `${recordKey(record.identity)}.json`), record);
+}
+
+function protectedReplacedIdentity(record: CleanupRecord): boolean {
+    const supportedAdministrationDetail = `${REPLACED_IDENTITY_REASON}: cannot locate the administration directory of the absent worktree ${record.identity.path}`;
+    return (
+        record.status === 'protected' &&
+        (record.reason === REPLACED_IDENTITY_REASON || record.reason === supportedAdministrationDetail)
+    );
+}
+
+function reconciliationOutcome(record: CleanupRecord): CleanupOutcome {
+    return { lane: record.identity.path, status: record.status, reason: record.reason };
+}
+
+export function reconcileCleanupRecord(port: CleanupPort, key: string): CleanupOutcome {
+    if (!/^[a-f0-9]{64}$/.test(key)) {
+        throw new LaneSafetyRefusal('cleanup record key is invalid');
+    }
+    return port.serialize(() => {
+        const primaryRoot = realpathSync(port.primaryRoot);
+        const state = readCleanupStatusState(primaryRoot);
+        const directory = join(primaryRoot, CLEANUP_DIRECTORY);
+        const record = state.records.find((candidate) => recordKey(candidate.identity) === key);
+        if (record === undefined) {
+            throw new LaneSafetyRefusal('cleanup record key was not found');
+        }
+        if (record.primaryRoot !== primaryRoot || record.repository !== REQUIRED_REPOSITORY) {
+            throw new LaneSafetyRefusal('cleanup record does not belong to this repository or primary checkout');
+        }
+        if (!protectedReplacedIdentity(record)) {
+            return {
+                ...reconciliationOutcome(record),
+                reason: 'record is not an eligible replaced identity',
+            };
+        }
+        if (record.removal !== undefined) {
+            return {
+                ...reconciliationOutcome(record),
+                reason: 'record retains a removal checkpoint; custody preserved',
+            };
+        }
+        assertRequiredRepository(port.removal.repository());
+        const registered = port.removal.worktrees();
+        if (registered[0]?.path !== primaryRoot) {
+            throw new LaneSafetyRefusal('cleanup primary does not match the live worktree registry');
+        }
+        try {
+            if (!removedWorktreeAbsent(record, port)) {
+                return {
+                    ...reconciliationOutcome(record),
+                    status: 'protected',
+                    reason: 'path is live or registered; custody preserved',
+                };
+            }
+        } catch (error) {
+            return {
+                ...reconciliationOutcome(record),
+                status: 'protected',
+                reason: `terminal reconciliation refused: ${cleanupFailureReason(error)}`,
+            };
+        }
+        record.status = 'reconciled';
+        record.reason =
+            `${record.reason}; terminal reconciliation confirmed the exact path is absent and unregistered; ` +
+            'preserved guard, branch, index, archive, and lock custody';
+        writeRecord(directory, record);
+        return reconciliationOutcome(record);
+    });
 }
 
 function attemptCleanupRemoval(record: CleanupRecord, port: CleanupPort, directory: string): void {
@@ -226,28 +330,6 @@ function attemptCleanupRemoval(record: CleanupRecord, port: CleanupPort, directo
     }
     record.reason = finishRemovedWorktree(record, port);
     record.status = 'removed';
-}
-
-/** Only exact registered roots qualify; symlink aliases do not expand automatic deletion authority. */
-export function cleanupCandidate(primaryRoot: string, lane: Worktree): boolean {
-    if (lane.path === primaryRoot || lane.bare || lane.prunable) {
-        return false;
-    }
-    for (const name of ['worktrees', 'review-worktrees']) {
-        const root = join(primaryRoot, '.agents', name);
-        if (lane.path === root || !inside(root, lane.path) || relative(root, lane.path).split('/').includes('..')) {
-            continue;
-        }
-        const canonicalLane = folderIsAbsent(lane.path) ? canonicalDestination(lane.path) : realpathSync(lane.path);
-        const canonicalRoot = folderIsAbsent(root) ? canonicalDestination(root) : realpathSync(root);
-        if (canonicalLane === lane.path && canonicalRoot === root) {
-            return (
-                name === 'worktrees' ||
-                (lane.detached && lane.branch === undefined && relative(root, lane.path).split('/').length === 1)
-            );
-        }
-    }
-    return readCustomLaneId(primaryRoot, lane.path) !== undefined;
 }
 
 type CleanupLockOwner = { version: 1; pid: number; token: string; startedAt: string };
@@ -341,98 +423,9 @@ export function withCleanupLock<Value>(primaryRoot: string, shell: ShellRunner, 
     }
 }
 
-function queueCleanupCandidates(
-    port: CleanupPort,
-    primaryRoot: string,
-    directory: string,
-    registered: Worktree[],
-    records: CleanupRecord[],
-    onlyHead?: string
-): { candidates: CleanupRecord[]; outcomes: CleanupOutcome[] } {
-    const candidates: CleanupRecord[] = [];
-    const outcomes: CleanupOutcome[] = [];
-    for (const lane of registered) {
-        if (onlyHead !== undefined && lane.head !== onlyHead) {
-            continue;
-        }
-        let identity: LaneIdentity;
-        try {
-            if (!cleanupCandidate(primaryRoot, lane)) {
-                port.log(`protected ${lane.path}: outside managed cleanup roots or no removable worktree`);
-                continue;
-            }
-            identity = laneIdentity(
-                lane,
-                readCustomLaneId(primaryRoot, lane.path),
-                port.removal.administrationDirectory
-            );
-        } catch (error) {
-            const reason = cleanupFailureReason(error);
-            outcomes.push({ lane: lane.path, status: 'protected', reason });
-            port.log(`protected ${lane.path}: ${reason}`);
-            continue;
-        }
-        const record = records.find((item) => sameLaneIdentity(item.identity, identity));
-        // A different registered directory or HEAD never inherits a stale cleanup request.
-        const reused = records.some(
-            (item) => item.identity.path === lane.path && !sameLaneIdentity(item.identity, identity)
-        );
-        const current: CleanupRecord = record ?? {
-            version: 1,
-            repository: REQUIRED_REPOSITORY,
-            primaryRoot,
-            identity,
-            status: 'pending',
-            attempts: 0,
-            nextAttemptAt: 0,
-            reason: 'awaiting live merged-head and inactivity proof',
-        };
-        if (onlyHead !== undefined && record !== undefined && record.status !== 'removed') {
-            current.nextAttemptAt = 0;
-        }
-        if (reused && record === undefined) {
-            current.status = 'protected';
-            current.reason =
-                'registered path or HEAD replaced a previous cleanup identity; awaiting independent fresh proof';
-            current.nextAttemptAt = port.now() + cleanupBackoff(1);
-        }
-        writeRecord(directory, current);
-        candidates.push(current);
-    }
-    return { candidates, outcomes };
-}
+type CleanupPass = { outcomes: CleanupOutcome[]; due: boolean };
 
-function queueUnregisteredRecords(
-    records: CleanupRecord[],
-    registered: Worktree[],
-    candidates: CleanupRecord[],
-    outcomes: CleanupOutcome[],
-    directory: string,
-    onlyHead?: string
-): void {
-    for (const record of records) {
-        if (
-            record.status === 'removed' ||
-            (onlyHead !== undefined && record.identity.head !== onlyHead) ||
-            candidates.some((current) => sameLaneIdentity(current.identity, record.identity))
-        ) {
-            continue;
-        }
-        if (registered.some((lane) => lane.path === record.identity.path)) {
-            // Seeing a replacement permanently retires the old receipt authority, even if that
-            // replacement later disappears before another scan.
-            delete record.removal;
-            record.status = 'protected';
-            record.reason = 'queued worktree identity was replaced; old bookkeeping authority retired';
-            writeRecord(directory, record);
-            outcomes.push({ lane: record.identity.path, status: record.status, reason: record.reason });
-            continue;
-        }
-        candidates.push(record);
-    }
-}
-
-export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = false): CleanupOutcome[] {
+function cleanupPass(port: CleanupPort, selection: CleanupSelection, queueOnly: boolean): CleanupPass {
     return port.serialize(() => {
         const primaryRoot = realpathSync(port.primaryRoot);
         const directory = cleanupDirectory(primaryRoot);
@@ -442,16 +435,14 @@ export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = f
         }
         assertRequiredRepository(port.removal.repository());
         const records = readCleanupRecords(primaryRoot);
-        const { candidates, outcomes } = queueCleanupCandidates(
+        const { candidates, outcomes, replaced } = collectCleanupRecords(
             port,
             primaryRoot,
-            directory,
             registered,
             records,
-            onlyHead
+            selection,
+            (record) => writeRecord(directory, record)
         );
-        const replaced: CleanupOutcome[] = [];
-        queueUnregisteredRecords(records, registered, candidates, replaced, directory, onlyHead);
         // Persist every candidate before network access or removal, including a killed first attempt.
         candidates.sort((left, right) => left.nextAttemptAt - right.nextAttemptAt);
         let attempted = 0;
@@ -463,6 +454,8 @@ export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = f
         if (!Number.isSafeInteger(circuit.nextAttemptAt)) {
             throw new TypeError('cleanup inspection backoff is invalid');
         }
+        const due =
+            circuit.nextAttemptAt <= port.now() && candidates.some((record) => record.nextAttemptAt <= port.now());
         let unavailable = queueOnly || circuit.nextAttemptAt > port.now();
         for (const record of candidates) {
             if (!unavailable && record.nextAttemptAt <= port.now() && attempted < MAX_ATTEMPTS_PER_RUN) {
@@ -494,8 +487,16 @@ export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = f
             outcomes.push(outcome);
             port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
         }
-        return [...outcomes, ...replaced];
+        return { outcomes: [...outcomes, ...replaced], due };
     });
+}
+
+export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = false): CleanupOutcome[] {
+    return cleanupPass(port, { kind: 'discovery', onlyHead }, queueOnly).outcomes;
+}
+
+export function retryQueuedLanes(port: CleanupPort): CleanupOutcome[] {
+    return cleanupPass(port, { kind: 'queued' }, false).outcomes;
 }
 
 export function authenticateCleanup(primaryRoot: string, authenticate: typeof authenticateRole = authenticateRole) {
@@ -503,6 +504,47 @@ export function authenticateCleanup(primaryRoot: string, authenticate: typeof au
 }
 
 export async function runCleanup(primaryRoot: string, onlyHead?: string): Promise<CleanupOutcome[]> {
+    return runCleanupSelection(primaryRoot, { kind: 'discovery', onlyHead });
+}
+
+export async function retryQueuedCleanup(primaryRoot: string): Promise<CleanupOutcome[]> {
+    return runCleanupSelection(primaryRoot, { kind: 'queued' });
+}
+
+export function runReconcileCleanupRecord(primaryRoot: string, key: string): CleanupOutcome {
+    const root = realpathSync(primaryRoot);
+    const gitEnv = githubAuthorizationGitEnv();
+    const localShell: ShellRunner = {
+        capture: (command, args, options?: ShellCaptureOptions) => {
+            if (command === 'lsof' || command === 'ps') {
+                return captureRemoval(command, args, options);
+            }
+            return spawnCapture(command, args, {
+                cwd: root,
+                env: command === 'git' ? gitEnv : process.env,
+                trim: options?.preserveStdout !== true,
+            });
+        },
+        run: (command, args) => spawnRun(command, args, { cwd: root, env: command === 'git' ? gitEnv : process.env }),
+    };
+    const remote = localShell.capture('git', ['remote', 'get-url', 'origin']);
+    if (!['https://github.com/jcosta33/sourdaw.git', 'git@github.com:jcosta33/sourdaw.git'].includes(remote)) {
+        throw new Error('cleanup origin is not the required repository');
+    }
+    const removal = { ...shellPort(localShell, root), repository: () => REQUIRED_REPOSITORY };
+    return reconcileCleanupRecord(
+        {
+            primaryRoot: root,
+            removal,
+            now: Date.now,
+            serialize: (operation) => withCleanupLock(root, localShell, operation),
+            log: () => {},
+        },
+        key
+    );
+}
+
+async function runCleanupSelection(primaryRoot: string, selection: CleanupSelection): Promise<CleanupOutcome[]> {
     const root = realpathSync(primaryRoot);
     const gitEnv = githubAuthorizationGitEnv();
     const localShell: ShellRunner = {
@@ -530,13 +572,19 @@ export async function runCleanup(primaryRoot: string, onlyHead?: string): Promis
         serialize: (operation) => withCleanupLock(root, localShell, operation),
         log: () => {},
     };
-    cleanupLanes(queuedPort, onlyHead, true);
+    const prepass = cleanupPass(queuedPort, selection, true);
+    if (selection.kind === 'queued' && !prepass.due) {
+        for (const outcome of prepass.outcomes) {
+            console.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
+        }
+        return prepass.outcomes;
+    }
     const circuitPath = join(cleanupDirectory(root), CIRCUIT_FILE);
     if (
         existsSync(circuitPath) &&
         (JSON.parse(readFileSync(circuitPath, 'utf8')) as { nextAttemptAt: number }).nextAttemptAt > Date.now()
     ) {
-        return cleanupLanes({ ...queuedPort, log: console.log }, onlyHead, true);
+        return cleanupPass({ ...queuedPort, log: console.log }, selection, true).outcomes;
     }
     // Use the author App's independent, read-only quota; no shared operator REST dependency.
     let auth: Awaited<ReturnType<typeof authenticateRole>>;
@@ -562,7 +610,7 @@ export async function runCleanup(primaryRoot: string, onlyHead?: string): Promis
         };
         const removal = { ...shellPort(shell, root), repository: () => REQUIRED_REPOSITORY };
         let fetched = false;
-        return cleanupLanes(
+        return cleanupPass(
             {
                 primaryRoot: root,
                 removal: {
@@ -579,8 +627,9 @@ export async function runCleanup(primaryRoot: string, onlyHead?: string): Promis
                 serialize: (operation) => withCleanupLock(root, shell, operation),
                 log: console.log,
             },
-            onlyHead
-        );
+            selection,
+            false
+        ).outcomes;
     } finally {
         auth.session.dispose();
     }

@@ -319,7 +319,7 @@ async function playAndStop(page: Page) {
 
 async function saveAndReload(page: Page, projectId: string) {
     await chooseProjectDirectory(page);
-    await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+    await page.getByTestId('project-name').click();
     await page.getByRole('menuitem', { name: /^Save/ }).click();
     await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
     const headers = await page.evaluate(async (id) => {
@@ -403,6 +403,7 @@ for (const { toasterIndex, kit, padIndex } of [
             await page.getByRole('button', { name: 'Close Toaster', exact: true }).click();
             await open_browser_instrument({ page, instrument: 'Toaster' });
         }
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         const kitPreset = page.getByRole('button', { name: `Load kit ${kit}`, exact: true });
         await kitPreset.click();
         await expect(kitPreset).toHaveAttribute('aria-pressed', 'true');

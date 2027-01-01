@@ -12,11 +12,10 @@ import { type Clip, type DeviceStateChunk } from '../models/Track';
  * consumes directly or through `projectOfflineAudioClipPlaybacks` and the
  * MIDI note projection to decide what a clip sounds like. An edit to any of
  * them must change the freeze source signature, or a frozen track keeps
- * playing its stale buffer (audit #4591: mute, fades, slip and reverse all
- * left the old id/start/duration/hash/gain signature untouched). The loop
- * anchor belongs here because it can differ alone: a trim chain can return
- * every other listed field to its frozen value while `loopOriginBeat` — and
- * with it the loop region the render reads — moved (#4988).
+ * playing its stale buffer. The loop anchor belongs here because it can differ
+ * alone: a trim chain can return every other listed field to its frozen value
+ * while `loopOriginBeat` — and with it the loop region the render reads —
+ * moved.
  */
 type RenderAffectingClipFields = Pick<
     Clip,
@@ -166,21 +165,22 @@ function clipSignatureEntry(clip: RenderAffectingClipFields): string {
 /*
  * GRAND-BOULE CHUNK CANONICALIZATION — LOCAL PROJECTION.
  *
- * Source of truth: `src/modules/GrandBoule/models/GrandBouleDeviceState.ts` —
- * `fromGrandBouleDeviceState` (decode, absent-leaf defaults, wholesale-default
- * rejection) followed by `toGrandBouleDeviceState` (canonical leaf set). The
- * signature folds exactly that round-trip so a chunk carrying absent optional
- * leaves and the defaulted-present chunk a commit or undo writes back hash the
- * same — the offline render hydrates both identically, so they must not mark a
- * frozen track stale.
+ * Source of truth: `fromGrandBouleDeviceState` (decode,
+ * absent-leaf defaults, wholesale-default rejection) followed by
+ * `toGrandBouleDeviceState` (canonical leaf set). The signature folds exactly
+ * that round-trip so a chunk carrying absent optional leaves and the
+ * defaulted-present chunk a commit or undo writes back hash the same — the
+ * offline render hydrates both identically, so they must not mark a frozen
+ * track stale.
  *
  * This file cannot import the decoder: a cross-module import must target a
- * contract-folder barrel, `models/` is not one, and the `GrandBoule/useCases`
- * barrel transitively imports Arrangement stores (`commitGrandBouleDeviceState`
- * reads `trackStore`), so the edge would close an Arrangement→GrandBoule→
- * Arrangement cycle. The mirror below is therefore a standing drift risk: if
- * the decoder's leaf set, ranges, or defaults change, change them here in the
- * same commit or absent and defaulted leaves fold differently again.
+ * contract-folder barrel, the model exports are not one, and the use-case
+ * barrel transitively imports Arrangement stores
+ * (`commitGrandBouleDeviceState` reads `trackStore`), so the edge would close a
+ * cycle back into Arrangement. The mirror below is therefore a
+ * standing drift risk: if the decoder's leaf set, ranges, or defaults change,
+ * change them here in the same commit or absent and defaulted leaves fold
+ * differently again.
  */
 const GRAND_BOULE_CHUNK_VERSION = 1;
 const GRAND_BOULE_MODEL_IDS = new Set(['balanced-grand', 'mellow-grand', 'clear-grand', 'singing-grand']);
@@ -302,7 +302,7 @@ function decodedBacteriaProjection(
  * temperament and preset voicing from the chunk), so a chunk edit must mark
  * a frozen track stale exactly like a parameter edit. Absent stays absent —
  * a device that never wrote a chunk produces the signature it always did, so
- * pre-chunk tracks do not churn stale on this change.
+ * pre-chunk tracks do not churn stale.
  *
  * `deviceStateSignatureKind` discriminates by the device entry's exact type
  * because `DeviceStateChunk` is a generic `{version, data}` envelope that
@@ -344,15 +344,15 @@ function deviceStateSignature(
  * its clips' render-affecting fields and its devices.
  *
  * The clip field list above is restated from the renderers' reads, not
- * derived from them, and that restatement is this file's standing drift
+ * derived from them, and that restatement is the standing drift
  * risk: the offline render's one extraction
  * (`projectOfflineAudioClipPlaybacks`) folds region bounds, the tempo map
  * and buffer duration into destination-timeline seconds, so it cannot seed
  * a context-free content hash, and it covers audio clips only. A
  * render-affecting clip field added to a scheduler without extending the
- * list here re-opens audit #4591 — the frozen track silently replays its
- * stale buffer again; one context-free projection feeding both renderers
- * and this signature is the route that would close that for good.
+ * list here makes the frozen track silently replay its stale buffer again;
+ * one context-free projection feeding both renderers and this signature is the
+ * route that would close that for good.
  *
  * Deliberately outside: MIDI note content, clip gain envelopes
  * (`gainEnvelopeStore`) and warp markers (`warpStates`) live in stores

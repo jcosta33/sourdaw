@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import {
     GITHUB_HTTPS_REMOTE,
@@ -20,6 +20,13 @@ import {
     type PublicReviewComment,
 } from './reconstructReviewRounds.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
+import {
+    assertBundleSwapTargetAbsent,
+    bundleSiblingPid,
+    hasCanonicalBundle,
+    recoverInterruptedBundle,
+    type ReviewBundleContext,
+} from './reviewBundleRecovery.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from './reviewDiffSummary.ts';
 import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 import { planReviewRisk } from './reviewRiskPolicy.ts';
@@ -78,7 +85,7 @@ export type PrepareReviewPort = {
     listDecisionFiles: (sha: string) => string[];
     reviews?: (number: number) => PublicReview[];
     reviewComments?: (number: number) => PublicReviewComment[];
-    installBundle: (destination: string, files: Record<string, string | Buffer>) => void;
+    installBundle: (destination: string, files: Record<string, string | Buffer>) => 'recovered' | void;
     log: (message: string) => void;
 };
 
@@ -98,12 +105,7 @@ export function parsePrepareReviewArgs(args: string[]): { number?: number; help:
 
 export { reviewBundlePath };
 
-export type ReviewBundleContext = {
-    pr: number;
-    baseRefName: string;
-    baseSha: string;
-    headSha: string;
-};
+export type { ReviewBundleContext } from './reviewBundleRecovery.ts';
 
 export function parseReviewBundleContext(contents: string, label: string): ReviewBundleContext {
     let value: unknown;
@@ -148,7 +150,7 @@ function hasCallerReviewDocuments(destination: string): boolean {
 }
 
 function assertReusableBundleContext(destination: string, expected: ReviewBundleContext): void {
-    if (!existsSync(destination) || !hasCallerReviewDocuments(destination)) {
+    if (!hasCanonicalBundle(destination) || !hasCallerReviewDocuments(destination)) {
         return;
     }
     let current: ReviewBundleContext;
@@ -285,6 +287,16 @@ export function readLivePullRequestBase(
     label: string
 ): LivePullRequestBase {
     return parseLivePullRequestBaseRecord(queryPullRequestRecord(gh, number, '', label), number, label);
+}
+
+export function readLivePullRequestApprovalBase(
+    gh: (args: string[]) => string,
+    number: number,
+    label: string
+): LivePullRequestBase & { mergeable: unknown } {
+    const record = queryPullRequestRecord(gh, number, 'mergeable ', label);
+    const base = parseLivePullRequestBaseRecord(record, number, label);
+    return { ...base, mergeable: record.mergeable };
 }
 
 export function readReviewPullRequest(gh: (args: string[]) => string, number: number): ReviewPullRequest {
@@ -429,7 +441,12 @@ export function prepareReview(number: number, port: PrepareReviewPort): string {
         baseSha,
         headSha: pullRequest.headRefOid,
     });
-    port.installBundle(destination, files);
+    const installation = port.installBundle(destination, files);
+    if (installation === 'recovered') {
+        port.log(
+            'Restored the original review bundle intact. Rerun review:prepare to refresh generated PR details if needed.'
+        );
+    }
     // The escalation warning is advisory at both prepare and publish time. An unreadable public
     // history is logged, never a refusal. Reaching the threshold warns the agent to ask the user;
     // it does not block a later publication.
@@ -524,18 +541,18 @@ export function sweepStaleBundleSiblings(
     checkProcessAlive: (pid: number) => boolean = isProcessAlive
 ): void {
     const parentDir = dirname(destination);
-    if (!existsSync(parentDir)) {
+    if (!hasCanonicalBundle(destination)) {
         return;
     }
+    const prefix = `${basename(destination)}.staging-`;
     for (const entry of readdirSync(parentDir, { withFileTypes: true })) {
-        if (!entry.isDirectory()) {
+        if (!entry.isDirectory() || !entry.name.startsWith(prefix)) {
             continue;
         }
-        const match = entry.name.match(/\.(?:staging|previous)-(\d+)-\d+$/);
-        if (!match) {
+        const pid = bundleSiblingPid(entry.name, prefix);
+        if (pid === undefined) {
             continue;
         }
-        const pid = Number(match[1]);
         if (!checkProcessAlive(pid)) {
             try {
                 rmSync(join(parentDir, entry.name), { recursive: true, force: true });
@@ -546,32 +563,37 @@ export function sweepStaleBundleSiblings(
     }
 }
 
-/**
- * Preservation reads directly from the live `destination` before either rename, so a failure there
- * leaves `destination` exactly as it was — it was never touched. That makes the swap itself two
- * adjacent renames with nothing between them, the same shape the base had before this function
- * existed: no window where the bundle directory is provably absent, and no rollback branch to keep
- * correct, because none is reachable.
- */
 export function installBundleAtomically(
     destination: string,
     files: Record<string, string | Buffer>,
-    checkProcessAlive?: (pid: number) => boolean
-): void {
-    sweepStaleBundleSiblings(destination, checkProcessAlive);
+    checkProcessAlive: (pid: number) => boolean = isProcessAlive
+): 'recovered' | void {
+    if (
+        recoverInterruptedBundle(destination, files, checkProcessAlive, {
+            parseContext: parseReviewBundleContext,
+            readGeneratedSet: readBundleGeneratedSet,
+        })
+    ) {
+        return 'recovered';
+    }
     const staging = `${destination}.staging-${process.pid}-${Date.now()}`;
     const previous = `${destination}.previous-${process.pid}-${Date.now()}`;
-    mkdirSync(staging, { recursive: true });
+    assertBundleSwapTargetAbsent(previous, 'replacement');
+    assertBundleSwapTargetAbsent(staging, 'staging');
+    sweepStaleBundleSiblings(destination, checkProcessAlive);
+    mkdirSync(dirname(destination), { recursive: true });
+    mkdirSync(staging);
     try {
         for (const [relative, contents] of Object.entries(files)) {
             const target = join(staging, relative);
             mkdirSync(join(target, '..'), { recursive: true });
             writeFileSync(target, contents);
         }
-        if (existsSync(destination)) {
+        if (hasCanonicalBundle(destination)) {
             const previousGenerated = readBundleGeneratedSet(destination);
             const generated = new Set([...(previousGenerated ?? []), ...Object.keys(files)]);
             preserveCallerFiles(destination, staging, generated, previousGenerated === undefined);
+            assertBundleSwapTargetAbsent(previous, 'replacement');
             renameSync(destination, previous);
             renameSync(staging, destination);
             rmSync(previous, { recursive: true, force: true });
@@ -582,6 +604,7 @@ export function installBundleAtomically(
         rmSync(staging, { recursive: true, force: true });
         throw error;
     }
+    return undefined;
 }
 
 export function shellPort(session: GhSession, cwd: string = process.cwd()): PrepareReviewPort {

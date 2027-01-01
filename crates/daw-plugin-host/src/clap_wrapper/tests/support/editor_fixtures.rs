@@ -200,7 +200,7 @@ pub(crate) unsafe extern "C" fn resizable_get_extension(
     ptr::null()
 }
 
-/// The same editor without the three calls gui.h defines the host-driven
+/// The same editor without the three calls the CLAP GUI contract defines the host-driven
 /// resize sequence in terms of — which is how a fixed-size CLAP editor
 /// declares itself.
 pub(crate) unsafe extern "C" fn fixed_size_get_extension(

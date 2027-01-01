@@ -953,36 +953,28 @@ minimum determines the Auto WAV length for this fixture.
 
 ### Listening tests
 
-Rendered and played audio is judged through measurements and spectrogram images, not by ear. Capture
-with `pnpm listen:run <scenario.json...> --out <dir outside the checkout>` (macOS, BlackHole 2ch, an
-unpackaged lane build; one live run at a time host-wide). Analyze a WAV with
-`pnpm listen <wav> --out <dir>`. The [listening-tests skill](../.agents/skills/listening-tests/SKILL.md)
-holds the scenario format, safety invariants, expectation rules and the defect-versus-owner-audition line.
-Live runs are not CI-collectable.
+Listening evidence is optional human verification by the owner, never a CI-collectable or agent-run
+check or delivery gate. It judges rendered and played audio through measurements and spectrogram
+images, not by ear. The owner runs it on macOS with BlackHole 2ch against a prepared unpacked lane
+build, with one live run at a time host-wide. The
+[listening-tests skill](../.agents/skills/listening-tests/SKILL.md) holds the scenario format, safety
+invariants, expectation rules and the defect-versus-owner-audition line.
 
-### Hosted browser quantum measurements
+### Committed browser quantum cost table
 
-Changes to the browser quantum harness, its measured DSP closure, or the committed WASM it loads trigger
-`quantum-measurements.yml`. The workflow measures the complete reference project on a standard Ubuntu runner,
-checks the resulting JSON and Markdown against the checked-out pull-request head, and returns a one-day artifact
-containing those two data files, the raw log, and a receipt bound to the repository, pull request, head, run, and
-attempt. It never commits measurement data.
-
-Treat the returned artifact as a candidate, not repository evidence. Before installing its JSON and Markdown,
-independently obtain the workflow run and artifact metadata, verify the receipt identity and file hashes, and
-compare the recorded source revision, source digests, and full device population with the clean consumer head.
-Failed runs produce no qualified artifact; their Actions log is diagnostic evidence and must not be retried
-unchanged into a passing record.
+The committed reference-machine quantum cost table
+(`crates/daw-dsp/benches/quantum-cost-table.json` and `crates/daw-dsp/benches/quantum-cost-table.md`)
+remains the measurement evidence. Nightly's `pnpm test:release-inventory` and the release proof
+enforce it (ADR 0038). Pull-request CI runs no hosted quantum measurement.
 
 ---
 
 ## 9. Running tests
 
-Checking is CI-owned. Push the lane and let the exact-head required `Health gates` run decide the
-result; Nightly runs the complete unit suite, end-to-end train and coverage. Do not run local test,
-lint, typecheck, format, build, preflight or resource-guard checks, and do not reproduce a CI
-failure locally. Fix the named cause and push the lane for fresh CI. Optional human verification may
-be recorded in the PR as context and is never a delivery gate.
+PR CI owns automated checking; Nightly runs the complete unit suite, end-to-end train and coverage.
+Follow the [delivery workflow](../.agents/skills/delivery-orchestration/SKILL.md) for local-check and
+manual-testing guidance. Optional human verification may be recorded in the PR as context and is
+never a delivery gate.
 
 [Required artifact generation](../.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication)
 is scoped to affected packages.
@@ -1022,13 +1014,13 @@ WebGPU hardware proof.
 The deterministic selector in `scripts/prValidationScope.ts` reads the complete Git diff between
 immutable base/head revisions, including both rename paths. It publishes `pr-validation-scope`
 with the selected profile and lint plan and the reasons per path. Documentation and known
-review tooling take the narrow profiles: a documentation-only pull request runs the standing static
-and security jobs; explicitly known review tooling also runs script types, lint, static contracts
-and security checks. Application builds and native checks require a product or unclassified
-change; Nightly owns the complete application unit suite. Unknown scripts, build configuration and mixed product changes keep
-broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still runs lint
-and boundaries. Required validation also runs the bounded `Affected unit tests` job: an affected
-selection executes the sealed changed product unit specs and fails `Gate` when it fails;
+review tooling take the narrow profiles: a documentation-only pull request runs the standing
+script-type and contract checks plus the security jobs; explicitly known review tooling also runs
+script types, lint, static contracts and security checks. Nightly owns the complete application
+build, native checks and unit suite. Unknown scripts, build configuration and mixed product changes
+keep broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still selects
+lint. Required validation also runs the bounded `Affected unit tests` job: an affected selection
+executes the sealed changed product unit specs and fails `Gate` when it fails;
 `not-applicable` and `full` run no unit tests, and `full` explicitly states that Nightly owns the
 complete unit suite. A forced full validation run and the nightly retain their full scope. An AI judgment
 cannot waive deterministic coverage. Missing selected files and malformed plans fail.
@@ -1038,16 +1030,22 @@ merge. The PR secret scan and dependency review remain in required validation.
 
 ### Required PR lint
 
-The lint job reads the plan for the tested GitHub merge commit and checks it against its own
-checkout. It can record that the JavaScript and TypeScript lint engines are skipped for deltas
-confined to regular Rust files under crate source or test directories, and for a change that passes
-the body-eligibility proof (up to 20 existing regular files) it runs all lint engines on the exact
-changed files. The
-[body-eligibility proof](guard-reference.md#required-pr-lint-body-eligibility-proof) is in the
-reference.
+The lint job reads the plan for the tested GitHub merge commit and re-verifies it against its own
+checkout. A focused plan carries the checkout, its source diff evidence, the canonical change
+records and the selected files or declared skips. Changed and added lint-target files are
+selected regardless of Oxlint and ESLint ignore configuration, and the engines decide what to
+ignore; an edit does not need to be isolated to a function body. Selection is not a claim that
+an engine linted a file, so a file every engine ignores can be selected and passed, and the
+check still passes if no engine processes it. Only deletions and declared non-targets are
+skipped.
 
-Structural edits, unrecognized file paths, lint configuration and ledger changes, and unavailable
-or unrecognized lint plans take the full lint route. Nightly always runs full lint.
+The only ordinary full-lint exception is a lint rule, configuration or baseline change. It
+requires an explicit full lint whose result decides the check. The runner refuses a focused plan
+that differs from its diff evidence, is stale or malformed, cannot be verified, or contains such a
+change, and runs full lint instead. The
+[lint scope contract](guard-reference.md#required-pr-lint-scope) is in the reference.
+
+Nightly always runs full lint.
 
 ### Nightly unit coverage
 
@@ -1080,8 +1078,8 @@ suite's measured baseline. To raise them, review `measured-floors.json` in the u
 artifact and commit the desired increases. A successful change must meet the proposed floors
 as well as the changed-line minimum.
 
-The native render-invariance suite is nightly-only: its `render_invariance_*` cases are `#[ignore]`d, so
-pull-request CI reports them ignored and spends nothing on them. See the
+The native render-invariance suite is nightly-only: its `render_invariance_*` cases are `#[ignore]`d.
+Pull-request CI does not run the native crate matrix; Nightly's `native-macos` leg runs them. See the
 [reference](guard-reference.md#render-invariance-suite) for what it proves and where it runs.
 
 The export conformance suites

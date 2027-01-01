@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { installProviderHostGuard } from '#/helpers/__tests__/providerHostGuard';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -69,7 +70,6 @@ import {
     failedAgentAcceptanceThresholds,
     scoreAgentAcceptanceCase,
 } from '../services/agentAcceptanceScorer';
-import { formatAnswerNumber, quoteSourceData } from '../services/answerSourceFormat';
 import { clearAiHistory } from '../stores/aiActionHistoryStore';
 import { chatStore } from '../stores/chatStore';
 import {
@@ -120,7 +120,6 @@ import { sendChatMessage } from '../useCases/sendChatMessage';
 import { skipPendingVibeBatch } from '../useCases/skipPendingVibeBatch';
 
 import { completeAcceptanceResults, createAcceptanceFixtureLifetime } from './acceptanceFixtureLifetime';
-import { installProviderHostGuard } from './acceptanceProviderHostGuard';
 import { createAcceptanceRenderLaw } from './acceptanceRenderLaw';
 
 beforeEach(() => {
@@ -4694,6 +4693,20 @@ function textStatesValue(text: string, value: Fact): boolean {
     const wordAfter = typeof value === 'number' ? '(?![\\p{L}\\p{N}_/])' : '(?![\\p{L}\\p{N}_])';
     const decimalAfter = '(?![.,]\\p{N})';
     return new RegExp(`${wordBefore}${decimalBefore}${escaped}${wordAfter}${decimalAfter}`, 'u').test(text);
+}
+
+/** Names are attributed data, including digits, units and Markdown metacharacters. */
+function quoteSourceData(value: string): string {
+    return `“${value.replaceAll(/[\\`*_{}[\]()<>!#|~]/g, '\\$&').replaceAll(/[\r\n]/g, ' ')}”`;
+}
+
+/** Answer figures round to two decimals; negative zero reads as 0. */
+function formatAnswerNumber(value: number): string {
+    if (!Number.isFinite(value)) {
+        return 'unavailable';
+    }
+    const rounded = Math.round(value * 100) / 100;
+    return String(Object.is(rounded, -0) ? 0 : rounded);
 }
 
 /**

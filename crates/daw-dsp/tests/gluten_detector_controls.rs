@@ -404,12 +404,12 @@ fn a_gluten_that_is_sent_no_detector_settings_uses_the_ones_it_declares() {
     // Every other guard states `detection` and `stereo_link` explicitly, which
     // leaves the *shipped* configuration untested — a mutation that dropped the
     // constructor's push of the declared defaults down into the topologies
-    // passed the entire rest of this file.
+    // passed the entire rest of these tests.
     //
     // The declared defaults are `detection: 0` (rms) and `stereoLink: 1`
-    // (GlutenDescriptor.ts, DEFAULT_GLUTEN_PATCH). A device that is added and
-    // never patched has to render as those, not as whatever the topologies
-    // happened to be constructed with.
+    // (`DEFAULT_PATCH`). A device that is added and never patched has to
+    // render as those, not as whatever the topologies happened to be
+    // constructed with.
     let untouched = render(
         |i| {
             i.set_param("topology", TOPOLOGY_VCA);

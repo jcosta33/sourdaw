@@ -1,18 +1,18 @@
 /**
  * The store binding for the live automation projection, and specifically what
  * it does with the composition-root seam that carries Arrangement's
- * hosted-plugin law (#3568).
+ * hosted-plugin law.
  *
- * AudioEngine may not import `Arrangement/useCases`, so the law arrives through
- * `offlineDeviceParameterLawState`, which the composition root fills. An unset
- * seam is not "no law to apply" — it is a projection that cannot tell an
- * automatable plugin parameter from one the plugin never declared, and cannot
- * clamp what it stamps to the instance's published bounds. Admitting a
+ * AudioEngine may not import Arrangement's use cases, so the law arrives
+ * through `offlineDeviceParameterLawState`, which the composition root fills.
+ * An unset seam is not "no law to apply" — it is a projection that cannot tell
+ * an automatable plugin parameter from one the plugin never declared, and
+ * cannot clamp what it stamps to the instance's published bounds. Admitting a
  * parameter on that footing sends the engine a value nobody bounded, for an id
  * nobody accepted.
  *
- * The projection arithmetic itself belongs to `projectLiveAutomationWrites` and
- * is pinned there; what this file owns is which law reaches it.
+ * The projection arithmetic itself belongs to `projectLiveAutomationWrites`;
+ * what this test owns is which law reaches it.
  */
 
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
@@ -140,8 +140,8 @@ const PUBLISHED_CEILING = 0.5;
 /**
  * A seam that can say no.
  *
- * An accept-all predicate and an identity clamp would let every case in this
- * file pass whether the projection consulted the law or ignored it — the whole
+ * An accept-all predicate and an identity clamp would let every case here pass
+ * whether the projection consulted the law or ignored it — the whole
  * point of the seam is that Arrangement, not AudioEngine, decides which ids are
  * automatable and what bounds their values are held to. So this one accepts a
  * single declared id and publishes a ceiling the lane's own curve exceeds.
@@ -296,7 +296,7 @@ describe('readLiveAutomationWrites', () => {
         const shifted = hostedTimes(readOneRegion(), '7');
 
         // The opening write is held at the region's first frame whatever the delay, and stated
-        // again where the delay ends (#7610); the rest move.
+        // again where the delay ends; the rest move.
         const [opening = 0, ...later] = unshifted;
         expect(later.length).toBeGreaterThan(0);
         expect(shifted).toEqual([opening, opening + 0.25, ...later.map((time) => time + 0.25)]);
@@ -404,7 +404,7 @@ describe('readLiveAutomationWrites', () => {
 });
 
 /**
- * The other family the engine can be stamped for (#3893): a built-in whose body
+ * The other family the engine can be stamped for: a built-in whose body
  * `daw-engine` builds, admitted on the device *type*'s declared law rather than
  * on a plugin instance's, and addressed in the vocabulary that body answers to
  * rather than the one project truth stores.
@@ -730,7 +730,7 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
     // The descriptor law fails open on a name its descriptor never declares —
     // Knead's own descriptor declares no parameters at all — so an accept-all
     // law is exactly the case that would let a lane the device does not hold
-    // through if the presence check were missing (#3893).
+    // through if the presence check were missing.
     it('refuses a carried Knead lane the device does not hold', () => {
         const KNEAD_WITHOUT_PARAMETERS: Device = { ...KNEAD_DEVICE, parameterValues: {} };
         fillBuiltinSeam();
@@ -745,10 +745,9 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
     // the body still cannot resolve. For Knead that key would fail
     // `DeviceParam::from_name` and refuse the whole `write-device-parameter`
     // batch it travels in; for the Fermenter fixture used here, `bogus` is
-    // shape-valid (`builtin_named_parameter` in
-    // `crates/sourdaw-native/src/commands/graph.rs` only checks shape), so the
-    // wire accepts it and this body silently drops it instead — neither is a
-    // write the lane meant.
+    // shape-valid (`builtin_named_parameter` only checks shape), so the wire
+    // accepts it and this body silently drops it instead — neither is a write
+    // the lane meant.
     it('refuses a parameter the body does not resolve even when the device holds it', () => {
         const FERMENTER_WITH_BOGUS: Device = {
             ...FERMENTER_DEVICE,

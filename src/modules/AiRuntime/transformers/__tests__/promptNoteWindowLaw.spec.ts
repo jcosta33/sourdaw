@@ -12,12 +12,9 @@ type StatedNote = { startBeat: number; duration: number };
  * The note law the system prompt states, transcribed literally: this is the
  * rule a model following the prompt implements. The paragraph pin below holds
  * the prompt to this exact text, so no clause can be added, removed, or
- * reworded into it (#5198 review: a contradicting clause appended to the
- * prompt sentence passed the sentence pins while the validator played notes
- * it forbade). The agreement tests then hold the transcription against the
+ * reworded into it. The agreement tests then hold the transcription against the
  * validator, so the prompt can never teach a window the application then
- * refuses (#5198: the pre-anchor sentence admitted notes the anchored
- * validator rejects and forbade the wrapped head it plays).
+ * refuses.
  */
 function promptAdmits(note: StatedNote, clip: ClipContentWindowInput): boolean {
     const offsetBeats = clip.midiOffsetBeats ?? 0;
@@ -86,9 +83,7 @@ const TRIMMED_LOOPED_CLIP: ClipContentWindowInput = {
 /**
  * An anchored clip whose span stops short of its loop: the window runs [0, 8)
  * but each pass sounds only its first three beats, so the window-opening phase
- * basis and the validator's offset basis disagree inside the same clip (#5198
- * review: the old clause forbade the pass's own opening note and admitted the
- * silent wrapped head).
+ * basis and the validator's offset basis disagree inside the same clip.
  */
 const SPAN_BELOW_LOOP_ANCHORED_CLIP: ClipContentWindowInput = {
     startBeat: 5,
@@ -100,11 +95,11 @@ const SPAN_BELOW_LOOP_ANCHORED_CLIP: ClipContentWindowInput = {
 };
 
 /**
- * The negative-advance anchored populations midiStrategy.spec.ts exercises: a
- * clip extended left of its anchor (advance -2), and one extended a whole loop
- * left (advance -4, its window lifted a full loop above the head). Both spans
- * reach the full loop, so the two phase bases coincide on them — the sweep
- * holds the agreement across the advance signs, not the divergence.
+ * The negative-advance anchored populations exercised below: a clip extended left
+ * of its anchor (advance -2), and one extended a whole loop left (advance -4, its
+ * window lifted a full loop above the head). Both spans reach the full loop, so
+ * the two phase bases coincide on them — the sweep holds the agreement across the
+ * advance signs, not the divergence.
  */
 const NEGATIVE_ADVANCE_ANCHORED_CLIP: ClipContentWindowInput = {
     startBeat: 2,
@@ -198,10 +193,9 @@ describe('the system prompt note-window law agrees with the validator', () => {
     it('admits the pass-opening note and refuses the silent wrapped head on the span-below-loop clip', () => {
         // Start 5, offset 5, anchor 0: the anchored window is [0, 8) but each
         // pass sounds only its first 3 beats. Media 5 sits at phase 0 from the
-        // offset — the validator plays it; the old window-opening basis read 5
-        // and forbade it. Media 1 sits inside the window but at phase 4 from
-        // the offset — silently wrapped past the span, so the validator
-        // refuses it; the old basis read 1 and admitted it.
+        // offset — the validator plays it. Media 1 sits inside the window but at
+        // phase 4 from the offset — silently wrapped past the span, so the
+        // validator refuses it.
         const openingNote = { startBeat: 5, duration: 1 };
         expect(promptAdmits(openingNote, SPAN_BELOW_LOOP_ANCHORED_CLIP)).toBe(true);
         expect(validateNotesWithinClipWindow([openingNote], SPAN_BELOW_LOOP_ANCHORED_CLIP, 'note')).toBeNull();
@@ -223,8 +217,8 @@ describe('the system prompt note-window law agrees with the validator', () => {
     });
 
     it('forbids the past-window note the sliding law admitted, which the validator refuses', () => {
-        // Content 5.5 is a full window past the anchored ceiling (4): the exact
-        // drift the old sentence taught, refused with the window it names.
+        // Content 5.5 is a full window past the anchored ceiling (4):
+        // refused with the window it names.
         const note = { startBeat: 5.5, duration: 1 };
         expect(promptAdmits(note, TRIMMED_LOOPED_CLIP)).toBe(false);
         expect(validateNotesWithinClipWindow([note], TRIMMED_LOOPED_CLIP, 'note')).toBe(

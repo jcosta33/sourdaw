@@ -206,13 +206,13 @@ vi.mock('../../../useCases/togglePanel/zoomOperations/zoomToSelection', () => ({
 }));
 const command = vi.hoisted(() => ({
     executeUserAppAction: vi.fn(async () => undefined),
-    undo: vi.fn(),
-    redo: vi.fn(),
+    executeUserUndo: vi.fn(),
+    executeUserRedo: vi.fn(),
 }));
 vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: command.executeUserAppAction,
-    undo: command.undo,
-    redo: command.redo,
+    executeUserUndo: command.executeUserUndo,
+    executeUserRedo: command.executeUserRedo,
 }));
 const commandInterface = vi.hoisted(() => ({
     dispatchCanvasEditorCommand: vi.fn(
@@ -283,8 +283,8 @@ describe('useNativeApplicationMenu', () => {
         arrangement.clearClipSelection.mockClear();
         arrangement.selectAllClips.mockClear();
         command.executeUserAppAction.mockClear();
-        command.undo.mockClear();
-        command.redo.mockClear();
+        command.executeUserUndo.mockClear();
+        command.executeUserRedo.mockClear();
         commandInterface.dispatchCanvasEditorCommand.mockClear();
         onboarding.startOnboardingTour.mockClear();
         for (const action of Object.values(workspace)) {
@@ -515,8 +515,8 @@ describe('useNativeApplicationMenu', () => {
 
         await Promise.resolve();
         expect(command.executeUserAppAction).not.toHaveBeenCalled();
-        expect(command.undo).not.toHaveBeenCalled();
-        expect(command.redo).not.toHaveBeenCalled();
+        expect(command.executeUserUndo).not.toHaveBeenCalled();
+        expect(command.executeUserRedo).not.toHaveBeenCalled();
         input.remove();
     });
 
@@ -553,8 +553,8 @@ describe('useNativeApplicationMenu', () => {
             }
 
             expect(command.executeUserAppAction).not.toHaveBeenCalled();
-            expect(command.undo).not.toHaveBeenCalled();
-            expect(command.redo).not.toHaveBeenCalled();
+            expect(command.executeUserUndo).not.toHaveBeenCalled();
+            expect(command.executeUserRedo).not.toHaveBeenCalled();
             expect(arrangement.selectAllClips).not.toHaveBeenCalled();
             expect(arrangement.clearClipSelection).not.toHaveBeenCalled();
             expect(projectActions.saveProject).toHaveBeenCalledTimes(2);
@@ -597,7 +597,7 @@ describe('useNativeApplicationMenu', () => {
         expect(commandInterface.dispatchCanvasEditorCommand).toHaveBeenNthCalledWith(3, canvasEditor, 'edit:undo');
         expect(arrangement.selectAllClips).not.toHaveBeenCalled();
         expect(arrangement.clearClipSelection).not.toHaveBeenCalled();
-        expect(command.undo).not.toHaveBeenCalled();
+        expect(command.executeUserUndo).not.toHaveBeenCalled();
         dialog.remove();
     });
 
@@ -624,8 +624,8 @@ describe('useNativeApplicationMenu', () => {
             desktop.listener?.({ action });
         }
 
-        expect(command.undo).toHaveBeenCalledOnce();
-        expect(command.redo).toHaveBeenCalledOnce();
+        expect(command.executeUserUndo).toHaveBeenCalledOnce();
+        expect(command.executeUserRedo).toHaveBeenCalledOnce();
         expect(command.executeUserAppAction).toHaveBeenCalledTimes(3);
         expect(command.executeUserAppAction).toHaveBeenNthCalledWith(1, { type: 'cutClip' });
         expect(command.executeUserAppAction).toHaveBeenNthCalledWith(2, { type: 'copyClip' });
@@ -802,7 +802,7 @@ describe('useNativeApplicationMenu', () => {
         desktop.listener?.({ action: 'edit:undo' });
 
         await Promise.resolve();
-        expect(command.undo).toHaveBeenCalledOnce();
+        expect(command.executeUserUndo).toHaveBeenCalledOnce();
         expect(command.executeUserAppAction).not.toHaveBeenCalled();
         expect(commandInterface.dispatchCanvasEditorCommand).toHaveBeenNthCalledWith(1, pianoRoll, 'edit:undo');
         pianoRoll.remove();

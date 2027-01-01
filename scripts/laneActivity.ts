@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 
 import { canonicalPath, containsPath } from './prContract.ts';
 
-import type { ShellRunner } from './removeLane.ts';
+import type { ShellRunner } from './lane-removal/contracts.ts';
 
 /**
  * On a busy host a single census is often inconclusive: a sample can be unreadable, a young
@@ -21,7 +21,10 @@ type Shell = Pick<ShellRunner, 'capture'>;
 
 type CensusClock = { now: () => number; wait: (milliseconds: number) => void };
 
-const INCOMPLETE = 'open-file inspection was incomplete';
+const INCOMPLETE =
+    'open-file inspection was incomplete: malformed lsof catalog; preserve the lane and inspect lsof compatibility';
+const UNREADABLE =
+    'open-file inspection was incomplete: unreadable lsof descriptor; preserve the lane until same-user visibility is complete';
 const PROCESS_INSPECTION_INCOMPLETE = 'open-file process inspection was incomplete';
 const UNCOVERED_SUCCESSOR = 'open-file inspection has an uncovered successor process';
 const MAX_CREDIT_WAIT_MS = 1_000;
@@ -102,9 +105,9 @@ function isValidLsofDescriptor(fields: string[]): boolean {
     return true;
 }
 
-function parseLsofPids(output: string): Set<number> | undefined {
+function parseLsofPids(output: string): Set<number> | typeof INCOMPLETE | typeof UNREADABLE {
     if (!output.endsWith('\0\n')) {
-        return undefined;
+        return INCOMPLETE;
     }
     const pids = new Set<number>();
     let currentPid: number | undefined;
@@ -113,30 +116,37 @@ function parseLsofPids(output: string): Set<number> | undefined {
         const fields = record.split('\0');
         const first = fields[0];
         if (first === undefined) {
-            return undefined;
+            return INCOMPLETE;
         }
         if (first.startsWith('p')) {
             if (currentPid !== undefined && currentDescriptors === 0) {
-                return undefined;
+                return INCOMPLETE;
             }
             if (fields.length !== 1 || !/^p[1-9]\d*$/.test(first)) {
-                return undefined;
+                return INCOMPLETE;
             }
             const pid = Number(first.slice(1));
             if (!Number.isSafeInteger(pid) || pids.has(pid)) {
-                return undefined;
+                return INCOMPLETE;
             }
             currentPid = pid;
             currentDescriptors = 0;
             pids.add(pid);
             continue;
         }
-        if (currentPid === undefined || !isValidLsofDescriptor(fields)) {
-            return undefined;
+        if (currentPid === undefined) {
+            return INCOMPLETE;
+        }
+        if (!isValidLsofDescriptor(fields)) {
+            const unreadable =
+                first === 'ferr' ||
+                first === 'fNOFD' ||
+                fields.some((field) => field.startsWith('n') && hasRefusalDiagnostic(field.slice(1)));
+            return unreadable ? UNREADABLE : INCOMPLETE;
         }
         currentDescriptors += 1;
     }
-    return currentPid !== undefined && currentDescriptors > 0 ? pids : undefined;
+    return currentPid !== undefined && currentDescriptors > 0 ? pids : INCOMPLETE;
 }
 
 function parseSameUserProcesses(output: string, uid: number, supervisorPid: number): SameUserProcesses | undefined {
@@ -221,8 +231,8 @@ function inspectDirectly(target: string, pids: number[], shell: Shell, omission:
         return { kind: 'conclusive', active: true };
     }
     const catalog = output === '' ? new Set<number>() : parseLsofPids(output);
-    if (catalog === undefined) {
-        return { kind: 'inconclusive', reason: INCOMPLETE };
+    if (typeof catalog === 'string') {
+        return { kind: 'inconclusive', reason: catalog };
     }
     const { live, gone } = uncataloged(pids, catalog);
     if (live.length > 0) {
@@ -360,8 +370,8 @@ function inspectCohortDirectly(
         return { kind: 'conclusive', active: true };
     }
     const catalog = output === '' ? new Set<number>() : parseLsofPids(output);
-    if (catalog === undefined) {
-        return { kind: 'inconclusive', reason: INCOMPLETE };
+    if (typeof catalog === 'string') {
+        return { kind: 'inconclusive', reason: catalog };
     }
     const after = identitySample(shell, uid);
     if (after === undefined) {
@@ -403,8 +413,8 @@ function inspectDarwinCohort(target: string, uid: number, shell: Shell, clock: C
         return { kind: 'conclusive', active: true };
     }
     const catalog = parseLsofPids(output);
-    if (catalog === undefined) {
-        return { kind: 'inconclusive', reason: INCOMPLETE };
+    if (typeof catalog === 'string') {
+        return { kind: 'inconclusive', reason: catalog };
     }
     const after = identitySample(shell, uid);
     if (after === undefined) {
@@ -448,8 +458,8 @@ function inspectOnce(target: string, uid: number, shell: Shell, clock: CensusClo
         return { kind: 'conclusive', active: true };
     }
     const pids = parseLsofPids(output);
-    if (pids === undefined) {
-        return { kind: 'inconclusive', reason: INCOMPLETE };
+    if (typeof pids === 'string') {
+        return { kind: 'inconclusive', reason: pids };
     }
     const after = sameUserProcesses(shell, uid);
     const omitted = uncataloged([...before.pids, ...after.pids], pids, after.defunct);

@@ -9,8 +9,11 @@ const MINIMUM_AUDIO_CLIP_BEATS = 4;
 
 type ImportDroppedLaunchFilesInput = {
     files: readonly File[];
-    /** Runs once the user has agreed to what replacing the open project deletes. */
-    onReplacementApproved?: () => void;
+    /**
+     * Runs once there is something to import and the user has agreed to what replacing the open project
+     * deletes. The project is not replaced until it resolves.
+     */
+    onReplacementApproved?: () => Promise<void>;
 };
 
 type ImportDroppedLaunchFilesOutput =
@@ -50,11 +53,11 @@ function getSupportedDroppedFiles(files: readonly File[]): SupportedDroppedFile[
     return supportedFiles;
 }
 
-async function approveReplacement(onReplacementApproved: (() => void) | undefined): Promise<boolean> {
+async function approveReplacement(onReplacementApproved: (() => Promise<void>) | undefined): Promise<boolean> {
     if ((await confirmBranchLoss()) === 'stay') {
         return false;
     }
-    onReplacementApproved?.();
+    await onReplacementApproved?.();
     return true;
 }
 

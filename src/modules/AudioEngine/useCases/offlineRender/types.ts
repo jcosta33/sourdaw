@@ -208,6 +208,8 @@ export type OfflineRenderOptions = {
     ) => Promise<void>;
     durationBeats: number;
     sampleRate?: number;
+    /** Single-rate browser WAV mixdown prepares unity-playback clip PCM at the render rate. */
+    bandLimitUnityAudioClips?: boolean;
     /** Beat at which the render starts (project beat 0 by default). */
     startBeat?: number;
     /** Extra seconds rendered after the region end so reverb/delay tails can ring out. */

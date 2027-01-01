@@ -94,8 +94,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     projectCrdtToStores: vi.fn(),
     projectRevisionMatchesLiveIgnoringCommandCheckpoint: vi.fn(() => true),
     // The live revision is the fixed label 'revision-1' with no document behind it, so the
-    // save-insensitive question is answered as equality with it; answerAfterSave.spec.ts asks it over
-    // a real save.
+    // save-insensitive question is answered as equality with it.
     projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(
         (expectedRevision: string) => expectedRevision === 'revision-1'
     ),

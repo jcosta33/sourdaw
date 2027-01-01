@@ -1,9 +1,9 @@
 //! Proves the plugin-scan leaf helper's process contract without a real
 //! plugin: the safety refusal for a process started with no worker marker,
 //! and a bounded, cleanly-failing extraction attempt against a path with
-//! nothing at it. `crates/sourdaw-native/src/host/plugin_scan_worker.rs`
-//! owns the contract these assert against; this only proves the standalone
-//! `sourdaw-plugin-scan-helper` binary actually runs it.
+//! nothing at it. The scan worker owns the contract these assert against; this
+//! only proves the standalone `sourdaw-plugin-scan-helper` binary actually runs
+//! it.
 
 #![allow(
     clippy::unwrap_used,

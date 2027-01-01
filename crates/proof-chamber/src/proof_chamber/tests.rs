@@ -13,8 +13,8 @@ const BLOCK: usize = 128;
 /// the point. Dropping the square is a *scale* error: every band still
 /// lengthens when dragged up and shortens when dragged down, still moves
 /// only its own part of the spectrum, and still tracks the Decay knob — so
-/// every render-delta assertion in `decay_eq_parameter_surface.rs` stays
-/// green while a declared 4.0x delivers about 1.6x. The only thing that can
+/// a render-delta measurement stays green while a declared 4.0x delivers
+/// about 1.6x. The only thing that can
 /// catch it is the derivation, so the derivation is what is asserted.
 ///
 /// The count: a sample entering the left half is multiplied by `decay`
@@ -53,17 +53,17 @@ fn the_decay_eq_is_told_the_tanks_gain_per_half_traversal() {
 
 /// What `DelayLine::read` returns, pinned directly on the primitive.
 ///
-/// `wet_onset_follows_predelay.rs` is the right instrument for #1547 — it
-/// listens to the engine and notices the reverb is not there yet — and it
+/// A rendered-onset measurement — listening to the engine and noticing the
+/// reverb is not there yet — is the right instrument for that symptom, but it
 /// is blind to everything on this line that is not half a second long. A
-/// one-sample shift in the argument's meaning does not move a rendered
-/// onset past a 20 ms budget, and it is exactly what #1547 turned out to
-/// be. So the contract is pinned where it is written.
+/// one-sample shift in the argument's meaning does not move a rendered onset
+/// past a 20 ms budget, and that is exactly the defect here. So the contract
+/// is pinned where it is written.
 ///
 /// Nothing here reads a delay-length constant. The line is fed a counting
 /// ramp and asked what came back, which is the only way to distinguish
 /// "`read(n)` means n" from "`read(n)` means n + 1" — the distinction the
-/// whole issue was.
+/// defect turned on.
 #[test]
 fn read_counts_back_from_the_most_recently_written_sample() {
     let mut line = DelayLine::new(8);
@@ -104,8 +104,8 @@ fn a_full_length_line_still_returns_the_newest_sample_at_zero() {
     let len = (SR * 0.5) as usize;
     let mut line = DelayLine::new(len);
 
-    // Fill the line more than once so `write_pos` has wrapped and the
-    // slot `read(0)` used to land on holds something distinguishable.
+    // Fill the line more than once so `write_pos` has wrapped and the slot
+    // `read(0)` lands on holds something distinguishable.
     for step in 0..(len + 137) {
         line.write(step as f32 + 1.0);
     }
@@ -176,20 +176,20 @@ fn run_a_block(chamber: &mut ProofChamber) {
 /// The input bandwidth filter's authority, measured on the **running**
 /// engine.
 ///
-/// #1546 decided that `bandwidth_filter: OnePole::new(1.0 - 0.9995)` stays
-/// where the tank's `damping` moved, and the comment beside that line rests
-/// the decision on a magnitude: applied once, outside any feedback path,
-/// this filter takes a hundredth of a decibel off the top of the spectrum,
-/// so it is not a voicing choice at all.
+/// `bandwidth_filter: OnePole::new(1.0 - 0.9995)` stays where the tank's
+/// `damping` moved, and the comment beside that line rests the decision on a
+/// magnitude: applied once, outside any feedback path, this filter takes a
+/// hundredth of a decibel off the top of the spectrum, so it is not a voicing
+/// choice at all.
 ///
-/// The first revision of this guard proved that by parsing the constructor
-/// literal out of the source text — which proves nothing about the engine.
-/// This file's own `left_damp: OnePole::new(0.3)` is the counter-example:
-/// `process()` overwrites `.coeff` from `self.damping` at the top of every
-/// block, so that literal is dead and a source parse would still have
-/// vouched for it. Anything that gave the input filter a live coefficient
-/// — a `process()`-time assignment, a new `set_param` arm — would have left
-/// the parse green.
+/// A source-text parse of the constructor literal would prove nothing
+/// about the running engine. This file's own `left_damp: OnePole::new(0.3)`
+/// is the counter-example: `process()` overwrites `.coeff` from
+/// `self.damping` at the top of every block, so that literal is dead and a
+/// source parse would still have vouched for it. Anything that gave the
+/// input filter a live coefficient — a `process()`-time assignment, a new
+/// `set_param` arm — would have left the parse green, which is why the
+/// measurement below drives the engine instead of reading its source.
 ///
 /// So the coefficient is read out of the engine after it has rendered, and
 /// after every parameter the engine advertises has been driven across its
@@ -214,8 +214,8 @@ fn the_input_bandwidth_filter_has_no_audible_authority_on_the_running_engine() {
          needs one."
     );
 
-    // And no advertised parameter can hand it authority. This is the arm
-    // the source parse could not see.
+    // And no advertised parameter can hand it authority. The sweep below
+    // covers every name the engine advertises.
     let names: Vec<String> = chamber
         .param_names()
         .into_iter()
@@ -267,9 +267,9 @@ fn the_authority_measurement_reports_a_filter_that_is_actually_closed() {
 }
 
 /// The tank's damping seeds are dead literals, and the guard set depends on
-/// knowing that: it is why `plate_default_damping.rs` measures the rendered
-/// tail rather than reading `left_damp.coeff`, and why the guard above
-/// reads its coefficient *after* a render instead of before one.
+/// knowing that: the rendered-tail measurement cannot rely on those fields,
+/// which is why the guard above reads its coefficient *after* a render
+/// rather than before one.
 #[test]
 fn process_overwrites_the_tank_damp_coefficients_and_leaves_the_input_filter_alone() {
     let mut chamber = ProofChamber::new(SR);

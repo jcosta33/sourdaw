@@ -83,6 +83,7 @@ import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRende
 import { channelMessagesInSpan } from './channelMessagesInSpan';
 import { chaseHostedChannelState } from './chaseHostedChannelState';
 import { chaseRegisteredParameterState } from './chaseRegisteredParameterState';
+import { collectDestinationSourceTracks } from './collectDestinationSourceTracks';
 import { compareMidiEventsOnFrames } from './compareMidiEventsOnFrames';
 import { firstAdmittedSeconds } from './firstAdmittedSeconds';
 import { type ResolutionTempoTimeline } from './liveTempoTimeline';
@@ -140,6 +141,11 @@ export type LiveMidiSpan = Readonly<{ startSeconds: number; endSeconds: number }
 export type LiveMidiProgrammeInput = Readonly<{
     /** Every track and bus the session builds a strip for, in project order. */
     stripTracks: readonly Track[];
+    /**
+     * Whether a source track's mute withholds its routed MIDI. Isolated
+     * freeze/bounce renders pass false, matching their force-unmuted audio.
+     */
+    honorMuted?: boolean;
     /** The instances the native engine currently owns, from {@link readAttachedEngineInstanceIds}. */
     attachedInstanceIds: ReadonlySet<string>;
     /** The strips whose device chain the audio programme replaces with a bake. */
@@ -743,8 +749,35 @@ function scheduledTarget(
     };
 }
 
+function projectDestinationClipNotes(
+    sourceTracks: readonly Track[],
+    deviceType: string,
+    input: LiveMidiProgrammeInput,
+    projectBeatToSeconds: (beat: number) => number
+): { clips: ResolvedClip[]; notes: ProjectedNote[] } {
+    const clips: ResolvedClip[] = [];
+    const notes: ProjectedNote[] = [];
+    for (const sourceTrack of sourceTracks) {
+        const sourceClips = resolveTrackClipsWithComping(
+            sourceTrack.id,
+            sourceTrack.clips,
+            input.takeLanes,
+            input.tempoTimeline
+        )
+            // Muted clips render nothing, exactly as `scheduleMidiNotes` skips
+            // them on the Web Audio path.
+            .filter((clip) => clip.type === 'midi' && !clip.muted);
+        for (const clip of sourceClips) {
+            clips.push(clip);
+            notes.push(...projectClipNotes({ clip, track: sourceTrack, deviceType, input, projectBeatToSeconds }));
+        }
+    }
+    return { clips, notes };
+}
+
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {
     const { stripTracks, attachedInstanceIds, bakedStripIds, carriedStripIds, sampleRate, span } = input;
+    const honorMuted = input.honorMuted !== false;
 
     function projectBeatToSeconds(beat: number): number {
         return input.projectPpqEndpoints({
@@ -780,12 +813,17 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         }
         nativeVoicedStripIds.add(track.id);
 
-        const clips = resolveTrackClipsWithComping(track.id, track.clips, input.takeLanes, input.tempoTimeline)
-            // Muted clips render nothing, exactly as `scheduleMidiNotes` skips
-            // them on the Web Audio path.
-            .filter((clip) => clip.type === 'midi' && !clip.muted);
-        const notes = clips.flatMap((clip) =>
-            projectClipNotes({ clip, track, deviceType: sink.device.type, input, projectBeatToSeconds })
+        const sourceTracks = collectDestinationSourceTracks({
+            destinationTrack: track,
+            stripTracks,
+            bakedStripIds,
+            honorMuted,
+        });
+        const { clips, notes } = projectDestinationClipNotes(
+            sourceTracks,
+            sink.device.type,
+            input,
+            projectBeatToSeconds
         );
 
         // A hosted instrument reports no body here and always takes its

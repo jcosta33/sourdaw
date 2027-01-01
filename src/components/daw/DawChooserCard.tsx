@@ -81,9 +81,7 @@ export const DawChooserCard = ({
 
             <div className="min-w-0 flex-1">
                 <Row gap={1.5}>
-                    <span className={cn('leading-tight', compact ? 'text-caption font-medium' : 'text-xs font-medium')}>
-                        {title}
-                    </span>
+                    <span className={cn('leading-tight', compact ? 'text-caption' : 'text-xs')}>{title}</span>
                     {badge}
                 </Row>
                 {description ? (

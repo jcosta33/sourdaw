@@ -2,13 +2,14 @@ import { type AutomationPoint } from '../../models/Automation';
 
 import { captureLaneBaseline } from './captureLaneBaseline';
 import { clearPointsInRange } from './clearPointsInRange';
-import { findLaneId } from './findLaneId';
+import { findRecordingLaneId } from './findRecordingLaneId';
 import { flushPendingPoints } from './flushPendingPoints';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
+import { retireRecordingSession } from './retireRecordingSession';
+import { withdrawWithheldTouchAutomation } from './withdrawWithheldTouchAutomation';
 
-// Automation-local mode union (docs/architecture/03-typescript-module.md
-// §Model isolation across modules). Mirrors Arrangement's AutomationMode;
+// Automation-local mode union. Mirrors Arrangement's AutomationMode;
 // touch reaches this call too, and only the write/latch pair overwrites.
 type PassMode = 'write' | 'latch' | 'touch';
 
@@ -39,6 +40,28 @@ function flushRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number 
     flushPendingPoints(key);
 }
 
+function prepareRecordedPass(key: string) {
+    withdrawWithheldTouchAutomation(key);
+    const session = activeRecording.get(key);
+    if (!session) {
+        return null;
+    }
+
+    const laneId = findRecordingLaneId(session);
+    if (!laneId && session.lanePin) {
+        retireRecordingSession(key);
+        return null;
+    }
+    if (laneId) {
+        // Write mode buffers everything until the pass ends, so its lanes reach
+        // here with no baseline yet. First capture wins, so a lane already
+        // baselined by an earlier release or pass keeps its true pre-session state.
+        captureLaneBaseline(laneId);
+    }
+
+    return { session, laneId };
+}
+
 /**
  * Land one recorded pass into its lane and empty the buffer behind it.
  *
@@ -56,30 +79,22 @@ function flushRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number 
  * lane the whole way (`applyAutomation` skips it while the session records), so
  * the user heard the held value, not the old curve. Committing only through the
  * last buffered gesture left the old points beyond it alive, and replay jumped
- * back onto a curve the pass had silenced (#3798). The boundary extends the
+ * back onto a curve the pass had silenced. The boundary extends the
  * overwritten span and lands one held-value point at it, so replay equals what
  * was heard. `null` means no boundary is known and the pass commits through its
  * last gesture alone. Touch never holds: its release returns to the curve
  * through the AutoMatch glide, which keeps its own separate behavior.
  *
- * The clear happens once per pass rather than once per recorded value — the old
- * per-value `clearPointsInRange` ran a full lane re-map at roughly 100 Hz.
+ * The clear happens once per pass rather than once per recorded value: a
+ * per-value clear would run a full lane re-map on every recorded value.
  */
 export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number | null): void {
-    const session = activeRecording.get(key);
-    if (!session) {
+    const prepared = prepareRecordedPass(key);
+    if (prepared === null) {
         return;
     }
-
+    const { session, laneId } = prepared;
     const overwrites = mode === 'write' || mode === 'latch';
-
-    const laneId = findLaneId(session.trackId, session.parameterId);
-    if (laneId) {
-        // Write mode buffers everything until the pass ends, so its lanes reach
-        // here with no baseline yet. First capture wins, so a lane already
-        // baselined by an earlier release or pass keeps its true pre-session state.
-        captureLaneBaseline(laneId);
-    }
 
     // A session and its buffer are created together; the pair is kept whole so
     // the held point below can land in the buffer the flush empties.

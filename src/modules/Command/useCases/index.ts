@@ -1,5 +1,5 @@
-// Command/useCases — public contract surface for cross-module use-case access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Public contract surface for cross-module use-case access.
+// Re-exports only from files within this folder.
 
 export { describeAction } from './actionLabels';
 export { setActionHistoryMetadataPort } from './actionHistoryMetadataPort';
@@ -112,9 +112,11 @@ export { stopMacroRecording } from './macro/recording/stopMacroRecording';
 export { macroCoreReads } from './macro/macroCoreReads';
 
 export { undo } from './undo';
+export { executeUserUndo } from './executeUserUndo';
 export { UNDO_CONFLICT } from './undoResult';
 export { readUndoEntryForInverse } from './readUndoEntryForInverse';
 export { redo } from './redo';
+export { executeUserRedo } from './executeUserRedo';
 export { REDO_NOT_APPLIED } from './redoResult';
 export { revertActionGroup } from './revertActionGroup';
 export { revertActionGroupAtomically } from './revertActionGroupAtomically';
@@ -134,13 +136,12 @@ export { commitActionUndoEntry } from './commitActionUndoEntry';
 export { commitUndoEntry } from './commitUndoEntry';
 export { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 export { legacyInverseReplayAdmission } from './legacyInverseReplayAdmission';
-// Pitch-edit dispatch (`getPitchHandlers`) now lives in Knead/useCases — Knead
-// owns the pitch aggregate. See ADR 0011 Wave 3.
+// Pitch-edit dispatch (`getPitchHandlers`) belongs to Knead, which owns the
+// pitch aggregate.
 // Command palette + keyboard-shortcut orchestration (`setShortcutMapping`,
 // `resetShortcutMappings`, the command registry, selection helpers and the
-// shortcut store) now live in CommandInterface/* — that module owns the
-// palette/shortcut interface and depends on this dispatch kernel. See ADR
-// 0011 Wave 3.
+// shortcut store) belongs to CommandInterface, which owns the palette/shortcut
+// interface and depends on this dispatch kernel.
 
 export { commitRedoInverseCapture } from './commitRedoInverseCapture';
 export { isYeastProcessorActionType } from './isYeastProcessorActionType';

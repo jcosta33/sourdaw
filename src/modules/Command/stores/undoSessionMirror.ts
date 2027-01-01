@@ -1,5 +1,5 @@
 import { createRawSessionStorage } from '#/infra/store/storage/createRawSessionStorage';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type ForwardOrigin } from '#/utils/handlerContract';
 
 import { type ActionUndoEntry, isActionEntry, type UndoEntry, type UndoSource } from '../models/UndoEntry';
 
@@ -9,8 +9,8 @@ const MAX_UNDO_PERSIST = 100;
 /**
  * What the live command registry says one action type currently is: the
  * operation version it executes at, and whether a stored argument payload
- * still matches its argument contract. Injected at hydration because
- * `stores/` may not import `useCases/`, where the generated schemas live.
+ * still matches its argument contract. Injected at hydration because the store
+ * layer may not import the use-case layer, where the generated schemas live.
  */
 export type SessionActionContract = {
     readonly actionType: string;
@@ -32,7 +32,7 @@ export type SessionActionContract = {
     readonly restoreEntry?: (entry: SessionActionEntry) => void;
 };
 
-export type SessionActionEntry = Pick<ActionUndoEntry, 'action' | 'inverseAction' | 'redoAction'>;
+export type SessionActionEntry = Pick<ActionUndoEntry, 'action' | 'inverseAction' | 'redoAction' | 'forwardOrigin'>;
 
 export type UndoSessionStacks = {
     past: UndoEntry[];
@@ -40,8 +40,8 @@ export type UndoSessionStacks = {
     /** The project these stacks were hydrated against, or `undefined` for a
      *  mirror written before identity tagging existed or with no known owner. */
     projectId: string | undefined;
-    /** The document witness (see `CrdtDocument`'s `captureDurableDocumentWitness`)
-     *  recorded alongside `projectId`; `undefined` under the same conditions. */
+    /** The document witness recorded alongside `projectId`; `undefined` under
+     *  the same conditions. */
     witness: string | undefined;
 };
 
@@ -66,6 +66,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isUndoSource(value: unknown): value is UndoSource {
     return value === 'manual' || value === 'prompt' || value === 'voice' || value === 'ai';
+}
+
+function readForwardOrigin(value: unknown): ForwardOrigin | undefined | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    if (value.forwardOrigin === undefined) {
+        return undefined;
+    }
+    return value.forwardOrigin === 'revert' ? 'revert' : null;
+}
+
+function isSerializableActionEntry(entry: UndoEntry): entry is ActionUndoEntry {
+    return isActionEntry(entry) && readForwardOrigin(entry) !== null;
 }
 
 function getActionContract(action: unknown): SessionActionContract | null {
@@ -128,7 +142,7 @@ function actionMatchesCurrentContract(
 }
 
 function serializeSessionActionEntry(entry: UndoEntry): SerializedActionUndoEntry | null {
-    if (!isActionEntry(entry)) {
+    if (!isSerializableActionEntry(entry)) {
         return null;
     }
     const actionOperationVersion = getCurrentOperationVersion(entry.action, true);
@@ -176,6 +190,34 @@ function getOptionalString(value: Record<string, unknown>, key: string): string 
     return maybeString;
 }
 
+type StoredActionEntryFields = {
+    readonly record: Record<string, unknown>;
+    readonly id: string;
+    readonly label: string;
+    readonly timestamp: number;
+    readonly forwardOrigin: ForwardOrigin | undefined;
+};
+
+function readStoredActionEntryFields(value: unknown): StoredActionEntryFields | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    if (value.kind !== undefined && value.kind !== 'action') {
+        return null;
+    }
+    if (typeof value.id !== 'string' || typeof value.label !== 'string') {
+        return null;
+    }
+    if (typeof value.timestamp !== 'number' || !Number.isFinite(value.timestamp)) {
+        return null;
+    }
+    const forwardOrigin = readForwardOrigin(value);
+    if (forwardOrigin === null) {
+        return null;
+    }
+    return { record: value, id: value.id, label: value.label, timestamp: value.timestamp, forwardOrigin };
+}
+
 function getPersistedGroupId(value: unknown): string | undefined {
     return isRecord(value) && typeof value.groupId === 'string' ? value.groupId : undefined;
 }
@@ -193,27 +235,20 @@ function getReachableUnitEnd(values: readonly unknown[], start: number): number 
 }
 
 function sanitizeStoredEntry(value: unknown): ActionUndoEntry | null {
-    if (!isRecord(value)) {
+    const fields = readStoredActionEntryFields(value);
+    if (fields === null) {
         return null;
     }
-    if (value.kind !== undefined && value.kind !== 'action') {
-        return null;
-    }
-    if (typeof value.id !== 'string' || typeof value.label !== 'string') {
-        return null;
-    }
-    if (typeof value.timestamp !== 'number' || !Number.isFinite(value.timestamp)) {
-        return null;
-    }
+    const { record, id, label, timestamp, forwardOrigin } = fields;
 
-    const action = value.action;
-    const actionOperationVersion = getStoredOperationVersion(value, 'actionOperationVersion');
+    const action = record.action;
+    const actionOperationVersion = getStoredOperationVersion(record, 'actionOperationVersion');
     if (actionOperationVersion === null || !actionMatchesCurrentContract(action, actionOperationVersion, true)) {
         return null;
     }
 
-    const storedInverseAction = value.inverseAction;
-    const inverseActionOperationVersion = getStoredOperationVersion(value, 'inverseActionOperationVersion');
+    const storedInverseAction = record.inverseAction;
+    const inverseActionOperationVersion = getStoredOperationVersion(record, 'inverseActionOperationVersion');
     if (inverseActionOperationVersion === null) {
         return null;
     }
@@ -229,8 +264,8 @@ function sanitizeStoredEntry(value: unknown): ActionUndoEntry | null {
         return null;
     }
 
-    const storedRedoAction = value.redoAction;
-    const redoActionOperationVersion = getStoredOperationVersion(value, 'redoActionOperationVersion');
+    const storedRedoAction = record.redoAction;
+    const redoActionOperationVersion = getStoredOperationVersion(record, 'redoActionOperationVersion');
     if (redoActionOperationVersion === null) {
         return null;
     }
@@ -246,28 +281,28 @@ function sanitizeStoredEntry(value: unknown): ActionUndoEntry | null {
         return null;
     }
 
-    const source = value.source ?? 'manual';
+    const source = record.source ?? 'manual';
     if (!isUndoSource(source)) {
         return null;
     }
 
-    const groupId = getOptionalString(value, 'groupId');
+    const groupId = getOptionalString(record, 'groupId');
     if (groupId === null) {
         return null;
     }
 
-    const groupLabel = getOptionalString(value, 'groupLabel');
+    const groupLabel = getOptionalString(record, 'groupLabel');
     if (groupLabel === null) {
         return null;
     }
 
     const entry: ActionUndoEntry = {
-        id: value.id,
+        id,
         kind: 'action',
-        label: value.label,
+        label,
         action,
         inverseAction,
-        timestamp: value.timestamp,
+        timestamp,
         source,
     };
 
@@ -279,6 +314,9 @@ function sanitizeStoredEntry(value: unknown): ActionUndoEntry | null {
     }
     if (redoAction !== undefined) {
         entry.redoAction = redoAction;
+    }
+    if (forwardOrigin !== undefined) {
+        entry.forwardOrigin = forwardOrigin;
     }
 
     const forwardContract = getActionContract(action);
@@ -438,10 +476,10 @@ function discardSessionMirror(): void {
 /**
  * Mirrors the live stacks, observing the write. `setItem` throws before it
  * mutates, so a refused write leaves the previous, smaller mirror intact —
- * serving that after a reload replays an inverse over edits made since, the
- * failure class ADR 0013 retired. A refusal therefore shrinks the mirror until
- * one fits, and removes it outright when none does. Every entry a surviving
- * mirror holds is from this state; an absent mirror hydrates to nothing.
+ * serving that after a reload would replay an inverse over edits made since.
+ * A refusal therefore shrinks the mirror until one fits, and removes it
+ * outright when none does. Every entry a surviving mirror holds is from this
+ * state; an absent mirror hydrates to nothing.
  *
  * Only the failing path re-serializes: a mirror that fits is written once.
  */

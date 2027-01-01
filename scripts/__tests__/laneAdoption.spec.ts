@@ -41,9 +41,10 @@ import {
     type LaneAdoption,
 } from '../prContract.ts';
 import { localAdoptionPort, parsePublishLaneArgs } from '../publishLane.ts';
-import { resolveTrustedExecutable, trustedDependencyGraphs } from '../trustedGithubWriteBootstrap.ts';
+import { trustedDependencyGraphs } from '../trusted-github/command-closures.ts';
+import { resolveTrustedExecutable } from '../trustedGithubWriteBootstrap.ts';
 
-import { writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import { writeLocalLauncher, writeTrustedLauncherRuntime } from './fixtures/trustedLauncherOrigin.ts';
 
 const ARG_SEPARATOR = '\u001F';
 
@@ -485,9 +486,10 @@ function nativeFixture() {
     }
     // The launcher pins the fixture remote's main, the same remote the publisher reaches.
     writeLocalLauncher(join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'), remote);
+    writeTrustedLauncherRuntime(primary);
     const publisher = source('scripts/publishLane.ts');
     const contract = source('scripts/prContract.ts');
-    const identity = source('scripts/githubAppIdentity.ts');
+    const authorization = source('scripts/github-app/authorization.ts');
     const manifest: { scripts: Record<string, string> } = JSON.parse(source('package.json'));
     writeFileSync(
         join(primary, 'package.json'),
@@ -513,10 +515,12 @@ function nativeFixture() {
     writeFileSync(join(primary, 'scripts', 'publishLane.ts'), publisher);
     writeFileSync(join(primary, 'scripts', 'prContract.ts'), contract);
     const declaration = 'export async function authenticatePublishingAuthor(';
-    expect(identity).toContain(declaration);
+    expect(authorization).toContain(declaration);
     writeFileSync(
-        join(primary, 'scripts', 'githubAppIdentity.ts'),
-        `${identity.replace(declaration, 'export async function unusedFixtureAuthenticatePublishingAuthor(')}
+        join(primary, 'scripts', 'github-app', 'authorization.ts'),
+        `import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+${authorization.replace(declaration, 'export async function unusedFixtureAuthenticatePublishingAuthor(')}
 export async function authenticatePublishingAuthor(input) {
     writeFileSync(join(input.primaryRoot, 'auth-attempted'), 'ordinary author gate');
     throw new Error('controlled ordinary author authentication');

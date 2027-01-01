@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
+import { installProviderHostGuard } from '#/helpers/__tests__/providerHostGuard';
+
+installProviderHostGuard();
+
 const createStorageShim = (): Storage => {
     const values = new Map<string, string>();
 
@@ -68,7 +72,7 @@ if (typeof globalThis.ImageData === 'undefined') {
     } as any;
 }
 
-// Mock matchMedia for JSDOM
+// JSDOM does not provide matchMedia.
 if (typeof window !== 'undefined') {
     Object.defineProperty(window, 'matchMedia', {
         writable: true,
@@ -76,8 +80,8 @@ if (typeof window !== 'undefined') {
             matches: false,
             media: query,
             onchange: null,
-            addListener: vi.fn(), // deprecated
-            removeListener: vi.fn(), // deprecated
+            addListener: vi.fn(),
+            removeListener: vi.fn(),
             addEventListener: vi.fn(),
             removeEventListener: vi.fn(),
             dispatchEvent: vi.fn(),
@@ -85,7 +89,7 @@ if (typeof window !== 'undefined') {
     });
 }
 
-// Canvas2D used by `src/components/daw/visualizers/*` — jsdom does not implement drawing.
+// Canvas2D for canvas-drawn components — jsdom does not implement drawing.
 const gradientStub = {
     addColorStop: (): void => {},
 };

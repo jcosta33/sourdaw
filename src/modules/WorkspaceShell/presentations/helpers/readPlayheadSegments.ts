@@ -1,10 +1,11 @@
+import { readSecondsAtBeat } from '#/modules/Transport/stores';
 import { type createMusicalPositionProjector } from '#/modules/Transport/useCases';
 
 export type PlayheadSegments = [string, string, string];
 
 type PlayheadReading = {
     position: number;
-    tempo: number;
+    clock: NonNullable<Parameters<typeof readSecondsAtBeat>[0]['clock']>;
     isMusical: boolean;
     projectMusicalPosition: ReturnType<typeof createMusicalPositionProjector>;
 };
@@ -12,7 +13,7 @@ type PlayheadReading = {
 /** Bar, beat and tick in musical mode; minutes, seconds and milliseconds otherwise. */
 export function readPlayheadSegments({
     position,
-    tempo,
+    clock,
     isMusical,
     projectMusicalPosition,
 }: PlayheadReading): PlayheadSegments {
@@ -25,7 +26,7 @@ export function readPlayheadSegments({
         return [String(barIndex + 1), String(beatIndex + 1), String(tick).padStart(3, '0')];
     }
 
-    const seconds = position / (tempo / 60);
+    const seconds = readSecondsAtBeat({ beat: position, clock });
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
     const ms = Math.floor((seconds % 1) * 1000);

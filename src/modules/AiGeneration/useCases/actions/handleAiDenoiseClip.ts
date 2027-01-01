@@ -11,11 +11,9 @@ import { denoiseAudio } from '../nativeAiBridge/denoiseAudio';
 import { addTask } from './addTask';
 import { updateTask } from './updateTask';
 
-// The browser-fallback expander below is mirrored sample-for-sample by the
-// native implementation in crates/sourdaw-native/src/commands/ai_audio.rs:
-// the same Denoise action must render the same audio in every runtime.
-// Change the two in lockstep. The curve, its invariants, and the pinned
-// depth/THD numbers are documented there.
+// The browser-fallback expander below must match the native implementation
+// sample-for-sample: the same Denoise action must render the same audio in
+// every runtime. Change both in lockstep.
 const EXPANSION_EXPONENT_SCALE = 5;
 const ENVELOPE_ATTACK_SECONDS = 0.002;
 const ENVELOPE_RELEASE_SECONDS = 0.1;

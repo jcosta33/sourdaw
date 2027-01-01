@@ -12,7 +12,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Real-Time Invariants (Hard)
 
-- **Zero Allocation & Zero Locks**: Audio render callbacks (`audio_thread.rs`) must execute with zero heap allocations, zero mutex locks, and zero blocking syscalls (`assert_no_alloc` in debug tests).
+- **Zero Allocation & Zero Locks**: Audio render callbacks (`audio_thread/`) must execute with zero heap allocations, zero mutex locks, and zero blocking syscalls (`assert_no_alloc` in debug tests).
 - **Headroom over Latency**: SPSC ring buffers must decouple the audio callback from asynchronous command processing, so control-thread work never blocks the callback and no queued command is silently dropped.
 - **One clock**: every plugin the engine hosts runs inline on the audio callback, inside the chain that holds it. A hosted instance is registered homed detached — releasing it from a chain returns it to a placement that runs nowhere — and nothing renders it on a second cadence.
 - **Teardown Order**: Audio streams must stop and drain before dropping downstream DSP nodes or CLAP plugin instances.
@@ -57,9 +57,10 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
   still, moves away from it, turns back before reaching it, or the clear takes that frame out of the
   arrangement altogether — so nothing is going to render that note-off, and the instrument would
   hold the key until something unrelated happened to release it. The release is a note-off at the
-  head of whatever renders next, on the seam for a loop wrap. A note played live is not released: it
-  has no timeline position and no scheduled note-off, so a key the player is holding stays held
-  exactly as it does on hardware.
+  head of whatever renders next, on the seam for a loop wrap. A stop while rolling or a deliberate
+  locate while playing also releases live notes at the head of the next block. A loop wrap leaves
+  live notes held because the player's hands have not moved. A clear answers only stored notes
+  after the drain settles. Live pedals likewise remain under the player's foot across these edges.
 - **A clear releases once the drain has settled, and only against what the store then holds**: a
   producer rewrites a bar by clearing it and scheduling the replacement in one drain, so a note-off
   a clear strips is as often a release being moved as one being deleted, and a release taken at the

@@ -1,11 +1,10 @@
 /**
- * What a native engine retire leaves behind, from this process's side (#3960).
+ * What a native engine retire leaves behind, from this process's side.
  *
  * The observable is the load repository: `activateExternalPlugin`
  * short-circuits on `loadedExternalInstances`, so an instance the retire
  * destroyed is reloaded only if this use case actually dropped that record. The
- * IPC repositories are the doubled boundary, exactly as in
- * `activateExternalPlugin.spec.ts`.
+ * IPC repositories are the doubled boundary.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';

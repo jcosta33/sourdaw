@@ -1,7 +1,6 @@
 //! The cpal implementation of the device seam — the default backend for
-//! macOS and Linux, byte-for-byte the behavior the engine had before the
-//! seam existed: same device choice, same period negotiation, same error
-//! strings, same f32-only format stance.
+//! macOS and Linux — preserves the engine's device choice, period negotiation,
+//! error strings and f32-only format stance.
 
 use super::InputOpenRefusal;
 #[cfg(not(windows))]
@@ -72,9 +71,9 @@ impl OutputBackend for CpalOutputBackend {
         request: DeviceOpenRequest,
     ) -> Result<CpalOpenOutput, OutputDeviceError> {
         if request.exclusive {
-            // Exclusive endpoint access is a WASAPI-only mode (ADR 0027).
-            // This backend opens the shared route and says so — a mode the
-            // platform does not have must degrade observably, not silently.
+            // Exclusive endpoint access is a WASAPI-only mode. This backend
+            // opens the shared route and says so — a mode the platform does
+            // not have must degrade observably, not silently.
             eprintln!("[Engine] Exclusive device access is a Windows-only mode; opening shared");
         }
 
@@ -91,9 +90,8 @@ impl OutputBackend for CpalOutputBackend {
         let sample_rate = config.sample_rate() as f32;
 
         // Ask the device for a period the callback and the plugin bridge can
-        // carry, but only where the device could otherwise exceed it (see
-        // `audio_thread::negotiated_buffer_size`), or not at all on the
-        // fallback build.
+        // carry, but only where the device could otherwise exceed it, or not
+        // at all on the fallback build.
         let mut stream_config: cpal::StreamConfig = config.into();
         stream_config.buffer_size =
             effective_buffer_size(config.buffer_size(), request.force_default_period);
@@ -199,7 +197,7 @@ impl PresentationEpoch {
 }
 
 // CPAL's playback instant predicts delivery to the device; it is not a measured
-// driver-error bound: https://docs.rs/cpal/0.18.2/cpal/struct.OutputStreamTimestamp.html
+// driver-error bound.
 fn presentation_end(
     at: Instant,
     timestamp: &cpal::OutputStreamTimestamp,
@@ -250,8 +248,6 @@ impl OpenOutput for CpalOpenOutput {
         mut render: RenderFn,
         mut on_error: StreamErrorFn,
     ) -> Result<cpal::Stream, OutputDeviceError> {
-        // We strictly use f32 streams.
-        //
         // The backend runs the error callback on the real-time thread — ALSA
         // reports from its xrun path and WASAPI from inside the output run
         // loop — so it does the one wait-free thing open to it and nothing
@@ -396,13 +392,10 @@ impl OpenInput for CpalOpenInput {
         mut on_error: StreamErrorFn,
     ) -> Result<cpal::Stream, InputOpenRefusal> {
         // The two refusals left here are both stream-build failures cpal can
-        // only report once it tries to build or run the stream — the format
-        // check that used to live here moved to `open_default_input`, which
-        // already knows `config.sample_format()` before this is ever called.
-        //
-        // Wait-free, like the output stream's: map the error onto a fixed
-        // `Copy` kind and hand it to the seam's error sink. No formatting, no
-        // stderr lock, no allocation.
+        // only report once it tries to build or run the stream. Wait-free,
+        // like the output stream's: map the error onto a fixed `Copy` kind and
+        // hand it to the seam's error sink. No formatting, no stderr lock, no
+        // allocation.
         let err_fn = move |error: cpal::Error| on_error(StreamErrorKind::from(&error));
         let channels = self.negotiated.channels;
 

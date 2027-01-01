@@ -18,7 +18,3 @@ Public surface: `events/index.ts`, `useCases/index.ts`, `stores/index.ts`, `pres
 - Oversampling factor is strictly limited to `[1, 2, 4, 8, 16, 32]`; `asCrustOversampleFactor` narrows values without silent fallbacks. The Arrangement descriptor (`PluginDescriptors/CrustDescriptor.ts`) declares the same legal set, guarded by `CrustPatch.spec.ts`.
 - Real-time gain reduction and true-peak telemetry update store state directly without triggering expensive component tree re-renders.
 - Audio DSP in `crates/daw-dsp/src/crust/` executes with zero allocations and zero locks on the render thread.
-
-## Verification
-
-- PR CI checks module boundaries; inspect that result after cross-module changes.

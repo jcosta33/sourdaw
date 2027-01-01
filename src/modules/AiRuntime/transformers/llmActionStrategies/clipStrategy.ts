@@ -17,7 +17,7 @@ export const clipStrategyRegistry = createLlmActionStrategyRegistry<
 >(clipStrategyDefinitions, clipActionNames);
 
 function isClipCallName(value: string): value is ClipCallName {
-    return clipActionNames.some((actionName) => actionName === value);
+    return (clipActionNames as readonly string[]).includes(value);
 }
 
 export function bridgeClipToolCall(input: ClipStrategyInput): RuntimeAction | LlmActionRejection | null {

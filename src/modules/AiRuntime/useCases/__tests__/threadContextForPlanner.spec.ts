@@ -22,6 +22,7 @@ import {
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
+import { buildReadonlyAnswerSystemPrompt } from '../../transformers/buildReadonlyAnswerSystemPrompt';
 import { buildThreadContext, type ThreadContextSources } from '../../transformers/buildThreadContext';
 import { fitThreadContext, MAX_THREAD_REQUEST_LENGTH } from '../../transformers/fitThreadContext';
 import { tryPresetMatch } from '../../transformers/promptParser/parsing';
@@ -486,8 +487,17 @@ describe('thread context for the planner', () => {
                 expect(text).toContain('integrated loudness');
             }
             expect(built.hostedThreadCarriesMeasurement).toBe(true);
-            for (const profile of [undefined, 'readonly-answer'] as const) {
-                const prompt = buildPlanningSystemPrompt(profile);
+            const readonlyPrompt = buildReadonlyAnswerSystemPrompt({
+                commandPalette: { title: 'Palette', exportAudio: 'Export' },
+                audioExport: {
+                    mixdown: 'Mix',
+                    outputChannels: 'Channels',
+                    stereo: 'Two',
+                    wav: 'Wave',
+                },
+                clipGain: { section: 'Gain', control: 'Clip Gain' },
+            });
+            for (const prompt of [buildPlanningSystemPrompt(), readonlyPrompt]) {
                 expect(prompt).toContain('Earlier answers are historical');
                 expect(prompt).toContain('fresh project read or measurement');
             }

@@ -5,25 +5,14 @@
  * classifies the device into a `WebGpuTier` from a measured inference
  * throughput figure.
  *
- * What the tier is derived from
- * -----------------------------
- * Until this file was fixed, `benchmarkMs` timed `navigator.gpu.requestAdapter()`
- * and the tier was a function of that. Adapter acquisition is essentially
- * constant and unrelated to whether a model renders faster than real time, so a
- * confident `webgpu-fast` could be returned on a device that cannot run a single
- * inference. That is a guard that cannot fail (ADR 0015): it reported
- * confidently and measured nothing relevant.
+ * The tier comes only from `measureInferenceThroughput()`, a real Kokoro ONNX
+ * render through the real worker: WebGPU adapter acquisition is essentially
+ * constant and says nothing about whether a model renders faster than real
+ * time. With no throughput figure the tier is `not-measured`, never a grade.
  *
- * The tier is now derived from `measureInferenceThroughput()` — a real Kokoro
- * ONNX render through the real worker — and from nothing else. When there is no
- * throughput figure the tier is `not-measured`, never a grade.
- *
- * Why the thresholds are where they are
- * -------------------------------------
  * Every inference path here is an offline render the user waits on, tagged
- * `tier: 'browser-preview'` in `RenderProvenance`. So the unit is throughput
- * against real time, and the boundaries are set by what a user will sit through
- * for a preview render of a phrase:
+ * `tier: 'browser-preview'` in `RenderProvenance`, so the boundaries are set by
+ * what a user will sit through for a preview render of a phrase:
  *
  *   >= 1.0x  `webgpu-fast`  — a phrase renders in less time than it plays. The
  *                             browser path is the primary path.
@@ -32,14 +21,11 @@
  *    < 0.2x  `unavailable`  — a 10 s phrase costs more than 50 s. Below any
  *                             reasonable patience for a scratch preview.
  *
- * Caching
- * -------
- * The report is stored in localStorage. That cache now holds a figure worth
- * reusing: a real throughput measurement costs a full model render, so it is not
- * repeated on every boot. Every detection re-reads the platform facts through
+ * The report is stored in localStorage, because a real throughput measurement
+ * costs a full model render. Every detection re-reads the platform facts through
  * the lightweight worker probe; `forceRefresh` remains accepted for caller
  * compatibility. Passing `measureInference` is what re-runs the expensive part.
- * A cached *measured* throughput is carried forward when inference is not
+ * A cached measured throughput is carried forward when inference is not
  * requested so the tier does not silently regress to `not-measured`.
  */
 
@@ -118,9 +104,8 @@ function is_plain_record(value: unknown): value is UnknownRecord {
 
 /**
  * A cached report naming a capability this build cannot produce fails
- * validation, so `read_cached_report` discards it and the platform facts are
- * re-detected. That is what retires the old `'unsupported-platform'` verdict
- * from the localStorage of anyone who ran a build that could still emit it.
+ * validation, so a cached record carrying an old verdict is discarded and the
+ * platform facts are re-detected.
  */
 function is_browser_ai_capability(value: unknown): value is BrowserAiCapability {
     return value === 'supported' || value === 'unsupported-browser';
@@ -218,14 +203,13 @@ function is_valid_capability_report(value: unknown): value is CapabilityReport {
 }
 
 /**
- * Only a `measured` throughput is ever reused (see the last branch of
- * `detectCapabilities`), and a measurement is only ever produced while that
- * same run's WebGPU probe read `supported`. Requiring `supported` here makes
- * that provenance explicit rather than relying on write-time discipline: a
- * cached record whose own probe outcome was anything else — a settled
- * hardware rejection or a bridge failure that observed no verdict at all — is
- * a runtime admission fact about a past run, not a durable property, and is
- * never reusable.
+ * Only a `measured` throughput is ever reused, and a measurement is only ever
+ * produced while that same run's WebGPU probe read `supported`. Requiring
+ * `supported` here makes that provenance explicit rather than relying on
+ * write-time discipline: a cached record whose own probe outcome was anything
+ * else — a settled hardware rejection or a bridge failure that observed no
+ * verdict at all — is a runtime admission fact about a past run, not a durable
+ * property, and is never reusable.
  */
 function is_reusable_current_report(value: unknown): value is CapabilityReport & {
     inference: MeasuredInferenceThroughput;
@@ -383,7 +367,6 @@ export const detectCapabilities = inject({ logger, measureInferenceThroughput, p
 
             logger.info(`[BrowserAi] Capability ${capability}, WebGPU tier ${webGpuTier}`);
 
-            // Cache the result
             if (storage) {
                 try {
                     storage.setItem(STORAGE_KEY, JSON.stringify(report));

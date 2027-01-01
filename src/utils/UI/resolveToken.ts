@@ -15,12 +15,11 @@ const resolvedTokens = new Map<string, string>();
  * One observer covering both ways a resolved custom property can move.
  *
  * 1. An attribute change on `documentElement` — the element the tokens are read
- *    from. The theme switch in `Preferences/…/AppearanceSection.tsx` toggles the
- *    `dark` / `light` classes, and any future accent-colour control would write
- *    through `style` (`setProperty('--color-…')`).
+ *    from. The theme switch toggles the `dark` / `light` classes, and any future
+ *    accent-colour control would write through `style`
+ *    (`setProperty('--color-…')`).
  * 2. A stylesheet change inside `<head>` — a `<style>` whose contents are
- *    swapped, or a sheet appended after first paint. This is what Vite's CSS
- *    HMR does when `tokens.css` is edited under `pnpm dev`: it rewrites the
+ *    swapped, or a sheet appended after first paint. Vite's CSS HMR rewrites the
  *    injected `<style>` element's text and touches no attribute on
  *    `documentElement` at all. Without this target, editing the palette in dev
  *    would leave every canvas painting the previous colours until a full
@@ -77,10 +76,17 @@ export function resetResolvedTokenCache(): void {
  * they are cached and invalidated on exactly those signals.
  *
  * Falls back to the provided `fallback` when `document` is unavailable (SSR / test).
+ *
+ * With a `scope`, the value is the one in effect on that element, for a surface that re-scopes the
+ * tokens. Those reads are not cached.
  */
-export function resolveToken(property: string, fallback: string): string {
+export function resolveToken(property: string, fallback: string, scope?: Element): string {
     if (typeof document === 'undefined') {
         return fallback;
+    }
+
+    if (scope) {
+        return getComputedStyle(scope).getPropertyValue(property).trim() || fallback;
     }
 
     const cached = resolvedTokens.get(property);

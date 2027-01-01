@@ -1,4 +1,5 @@
-import { type Clip, type Track, sanitizeTrackSnapshot } from './trackStore';
+import { sanitizeTrackSnapshot } from './trackSnapshotDecode';
+import { type Clip, type Track } from './trackStore';
 
 const CLIP_NUMBER_FIELDS = [
     'startBeat',

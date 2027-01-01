@@ -50,7 +50,7 @@ type PlanInput<Parent extends ParentMaterial> = Readonly<{
     keyOf: MaterialKey;
 }>;
 
-// Fenced native prepare limits in timeline_sample_lifecycle.rs.
+// The native prepare fence refuses a batch beyond these limits.
 const MAX_MATERIALS = 8_192;
 const MAX_MATERIAL_FRAMES = 48_000 * 600;
 // The native mapper rounds both the source/device ratio and the composed rate

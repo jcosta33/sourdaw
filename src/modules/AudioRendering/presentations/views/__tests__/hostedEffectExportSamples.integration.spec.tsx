@@ -320,11 +320,11 @@ async function exportWav(sampleRate: number, autoTail: boolean) {
     const dialog = render(<ExportDialog open onClose={() => {}} />);
     try {
         fireEvent.click(screen.getByRole('radio', { name: /^Loop region/ }));
-        fireEvent.click(screen.getByRole('button', { name: `${(sampleRate / 1_000).toFixed(1)}k` }));
-        fireEvent.click(screen.getByRole('button', { name: '32-bit' }));
+        fireEvent.click(screen.getByRole('radio', { name: `${(sampleRate / 1_000).toFixed(1)}k` }));
+        fireEvent.click(screen.getByRole('radio', { name: '32-bit' }));
         const auto = screen.getByLabelText('Auto-detect');
         expect(auto).toBeChecked();
-        expect(screen.getByText('2.00s minimum (0.01s detected)')).toBeVisible();
+        expect(document.getElementById('export-tail-notice')).toHaveTextContent('2.00 s minimum (0.01 s detected)');
         if (!autoTail) {
             fireEvent.click(auto);
             fireEvent.change(screen.getByLabelText('Tail seconds'), { target: { value: '0' } });

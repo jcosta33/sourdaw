@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -15,6 +16,8 @@ import { saveProject } from '../projectPersistence/saveProject/saveProject';
 import type { ProjectStoreState } from '../../stores/projectStore';
 import type { BuiltProjectData } from '../projectPersistence/fileIO/buildProjectData';
 import type { ExternalPluginCaptureOutcome } from '../projectPersistence/saveProject/captureExternalPluginStates';
+
+fillCommittedLoopSlotsPort();
 
 const { emit } = vi.hoisted(() => ({
     emit: vi.fn(),
@@ -60,7 +63,6 @@ const mocks = vi.hoisted(() => ({
     ),
 }));
 
-// Mock the dependencies of the use cases we are testing
 vi.mock('../../stores/projectStore', () => ({
     projectStore: {
         get value() {
@@ -69,11 +71,6 @@ vi.mock('../../stores/projectStore', () => ({
         set: mocks.projectStoreSet,
     },
 }));
-
-// For saveProject.ts (nested two levels down from projectPersistence/)
-// it imports from ../../../stores/projectStore which is correct.
-// But when we test it from __tests__/, it's different.
-// Vitest mocks should use the same path as the import in the source file.
 
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
@@ -256,20 +253,19 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 
-// Relative to saveProject.ts: ../../recentProjects/addToRecentProjects
 vi.mock('../recentProjects/addToRecentProjects', () => ({
     addToRecentProjects: mocks.addToRecentProjects,
 }));
 
-// captureExternalPluginStates has its own dedicated spec; stub it here so this
-// suite stays focused on persist / recent-projects behaviour.
+// Stub plugin-state capture so this suite stays focused on persist /
+// recent-projects behaviour.
 vi.mock('../projectPersistence/saveProject/captureExternalPluginStates', () => ({
     captureExternalPluginStates: mocks.captureExternalPluginStates,
 }));
 
 // The snapshot serializer needs a hydrated arrangement to produce anything, and
-// since ADR 0013 saveProject reports failure when it produces nothing. Stub it
-// so this suite exercises the persistence sequencing rather than serialization.
+// saveProject reports failure when it produces nothing. Stub it so this suite
+// exercises the persistence sequencing rather than serialization.
 vi.mock('../projectPersistence/saveProject/buildPreparedProjectSaveData', () => ({
     buildPreparedProjectSaveData: async () => {
         const project = mocks.projectStoreValue.value;
@@ -443,9 +439,8 @@ describe('Project Persistence Use Cases', () => {
 
             const savePromise = saveProject();
 
-            // Native plugin state is captured into project truth before persistence,
-            // so persistCrdtProject() now runs after that async capture step rather
-            // than synchronously. Wait for the save to settle, then assert effects.
+            // Native plugin state is captured into project truth before
+            // persistence, so persistCrdtProject() runs after that async capture.
             await savePromise;
 
             expect(mocks.captureExternalPluginStates).toHaveBeenCalled();
@@ -462,10 +457,10 @@ describe('Project Persistence Use Cases', () => {
             );
         });
 
-        // Regression companion (issue 3694): a capture rejected before commit
-        // leaves the plugin's live edit out of the persisted truth. The save
-        // still persists everything else, but it must not read as a clean
-        // success for that edit — dirty stays set so the next save retries.
+        // A capture rejected before commit leaves the plugin's live edit out of
+        // the persisted truth. The save still persists everything else, but it
+        // must not read as a clean success for that edit — dirty stays set so
+        // the next save retries.
         it('keeps the project dirty when a plugin capture was rejected precommit', async () => {
             mocks.projectStoreValue.value = {
                 ...mocks.projectStoreValue.value,

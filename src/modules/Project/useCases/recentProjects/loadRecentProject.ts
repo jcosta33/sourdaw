@@ -147,11 +147,8 @@ export async function loadRecentProject(
     }
     let raw: string | null;
     try {
-        // Reads IndexedDB, the only store project content is written to. A
-        // pre-ADR-0013 localStorage mirror wins only when it proves it is newer
-        // by `meta.updatedAt` — never merely by being present, which is what
-        // used to hand back a snapshot frozen at the moment the project first
-        // exceeded quota.
+        // Reads IndexedDB, the only store project content is written to; legacy
+        // localStorage mirrors are not consulted.
         raw = await readNamedProjectJson(key);
     } catch (error) {
         logger.error(new Error('Failed to read recent project', { cause: error }));

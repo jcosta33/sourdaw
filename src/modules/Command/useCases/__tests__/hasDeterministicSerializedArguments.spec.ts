@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type AppActionType } from '#/utils/handlerContract';
+import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { undoEntryStoresCommandIdByActionType } from '../../models/UndoEntryCommandIdPolicy';
 import { hasDeterministicSerializedArguments } from '../hasDeterministicSerializedArguments';
@@ -13,8 +13,10 @@ const actionTypesRefusingEmptyArguments = [
     'duplicateClip',
     'duplicateClipToNextBar',
     'duplicateTrack',
+    'editLoopStationSlot',
     'editMixerSnapshot',
     'applyMixerSnapshot',
+    'recordHostedParameterTouch',
 ];
 
 describe('hasDeterministicSerializedArguments', () => {
@@ -24,7 +26,7 @@ describe('hasDeterministicSerializedArguments', () => {
         expect(hasDeterministicSerializedArguments(operation, {})).toBe(true);
     });
 
-    it('refuses exactly the action types requiring minted arguments or unavailable for serialization', () => {
+    it('refuses empty arguments for exactly the action types that need minted arguments or have no portable arguments', () => {
         const refusing = allActionTypes.filter((type) => !hasDeterministicSerializedArguments(type, {}));
 
         expect(new Set(refusing)).toEqual(new Set(actionTypesRefusingEmptyArguments));
@@ -67,9 +69,28 @@ describe('hasDeterministicSerializedArguments', () => {
         ).toBe(false);
     });
 
+    it('refuses a complete Loop Station Create payload whose pad belongs to the open project', () => {
+        const payload: Extract<AppAction, { type: 'editLoopStationSlot' }>['payload'] = {
+            kind: 'create',
+            pad: { id: 'loop-1', trackId: 'track-1', row: 0, column: 0 },
+        };
+
+        expect(hasDeterministicSerializedArguments('editLoopStationSlot', payload)).toBe(false);
+    });
+
     it('never accepts a duplicate, whatever it carries', () => {
         for (const type of ['duplicateClip', 'duplicateClipToNextBar', 'duplicateTrack'] as const) {
             expect(hasDeterministicSerializedArguments(type, { id: 'x', clipId: 'y' }), type).toBe(false);
         }
+    });
+    it('never turns a serialized hosted receipt index into replay authority', () => {
+        expect(
+            hasDeterministicSerializedArguments('recordHostedParameterTouch', {
+                receiptId: 1,
+                trackId: 'track',
+                parameterId: 'device:4',
+                laneId: 'lane',
+            })
+        ).toBe(false);
     });
 });

@@ -13,17 +13,14 @@
  * excluded — the Electron router appends its own emitter, and the seam routes
  * a channel-carrying call through `stream` instead.
  *
- * Two pins keep this honest: `electron/__tests__/commands.spec.ts` proves this
- * table equal to the one derived from the addon's `#[napi]` signatures, and
- * `src/utils/__tests__/desktopBridge.spec.ts` proves the seam orders arguments
- * by it.
+ * Two pins keep this honest: the table must stay equal to the one derived from
+ * the addon's `#[napi]` signatures, and the seam must order arguments by it.
  *
  * The keys restate the command names the shell owns: no import route crosses
- * from `src/` into `electron/`, so this table is the renderer realm's copy of
- * the surface `electron/commands.ts` defines. The shell branches on
- * `apply_graph_commands`, `retire_native_engine`, and `scan_plugins` by name
- * (consts there); those names appear here as keys, and the Rust-derived pin
- * above is what keeps the two realms equal.
+ * from renderer code into the shell, so this table is the renderer realm's copy
+ * of the shell's surface. The shell branches on `apply_graph_commands`,
+ * `retire_native_engine`, and `scan_plugins` by name; those names appear here
+ * as keys, and the Rust-derived pin above is what keeps the two realms equal.
  */
 export const SOURDAW_COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['abort_export_files', ['tokens']],

@@ -35,8 +35,7 @@ describe('dynamicsCompressorHiddenMakeupDb', () => {
     });
 
     it('reproduces the figure Chromium renders at the descriptor defaults', () => {
-        // Measured in compressorAutoMakeupRender.spec.ts: a -80 dBFS sine leaves
-        // the uncompensated node 7.8515 dB louder.
+        // A -80 dBFS sine leaves the uncompensated node 7.8515 dB louder.
         expect(dynamicsCompressorHiddenMakeupDb({ thresholdDb: -20, kneeDb: 6, ratio: 4 })).toBeCloseTo(7.8517, 3);
     });
 

@@ -16,6 +16,7 @@ const EMPTY_MIDI_EVENT: MidiNoteEvent = MidiNoteEvent {
     frame_offset: 0,
     articulation_id: None,
     message: MidiChannelMessage::Note,
+    voice_id: None,
 };
 
 pub struct MidiEventBuffer {

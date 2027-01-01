@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { checkTrustedSnapshotClosures, findComputedDynamicSpecifiers } from '../checkTrustedSnapshotClosure.ts';
-import { bareModuleSpecifiers, snapshotImportSpecifiers } from '../trustedGithubWriteBootstrap.ts';
+import { bareModuleSpecifiers, snapshotImportSpecifiers } from '../trusted-github/import-scan.ts';
 
 describe('snapshotImportSpecifiers', () => {
     it('ignores from, import, and dynamic-import shapes inside comments', () => {

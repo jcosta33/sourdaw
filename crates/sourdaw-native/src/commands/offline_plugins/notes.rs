@@ -21,7 +21,7 @@ pub(crate) type ScheduledNoteEvents = BTreeMap<usize, usize>;
 /// The note store an offline instrument is registered with for `events`
 /// scheduled events: the live reserve, or more when the batch needs it.
 ///
-/// Built on the control thread, ahead of the first block (ADR 0020).
+/// Built on the control thread, ahead of the first block.
 pub(crate) fn offline_note_store(events: usize) -> Box<MidiNoteStore> {
     MidiNoteStore::with_capacity(events.max(MIDI_NOTE_STORE_CAPACITY))
 }

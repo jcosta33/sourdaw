@@ -4,12 +4,14 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '#/styles/testing/readStylesheet';
+
 const sourceRoot = resolve(process.cwd(), 'src');
 const stylesDirectory = resolve(sourceRoot, 'styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 
 async function compileClass(className: string): Promise<string> {
-    const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+    const compiler = await compile(readStylesheet('src/styles/main.css'), {
         base: stylesDirectory,
         loadStylesheet: (id, base) => {
             const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);

@@ -3,7 +3,7 @@ import { type OfflineAutomationSegment } from '../deviceStrategy/AudioDeviceStra
 /**
  * The scope a lane drives its parameter from, and the whole of the resolution
  * law's input: a clip-scoped lane is the more specific owner, so it beats a
- * track-level lane on every span their streams share (#4736) — the Bitwig /
+ * track-level lane on every span their streams share — the Bitwig /
  * Studio One / Logic convention that clip automation overrides track
  * automation while the clip plays.
  */
@@ -112,7 +112,7 @@ function clipStreamToSpan(stream: AutomationSegmentStream, start: number, end: n
  *
  * A clip lane's compiled stream ends where its last point (plus slew settle)
  * lands, not where its clip does — but the scope law gives the lane every
- * frame of its clip window (#4736). A stream carrying `windowEndFrame`
+ * frame of its clip window. A stream carrying `windowEndFrame`
  * therefore has its closing terminator replaced by a hold out to that frame
  * and a fresh terminator there, so its extent covers its window and the
  * per-span resolution below hands it the whole window: a lane whose points
@@ -165,16 +165,16 @@ function extendStreamToWindowEnd(stream: AutomationSegmentStream): AutomationSeg
  * kept whole. Inside a cluster of two or more, every span between the
  * clusters' boundary frames is owned by exactly one lane: the most specific
  * scope covering the span — a clip-scoped lane over a track-level lane,
- * while the clip plays (#4736) — and, at equal scope, the lane latest in the
+ * while the clip plays — and, at equal scope, the lane latest in the
  * caller's array order. The winner's material is clipped to the span and the
  * pieces concatenate in time order, so a track lane's leading hold (before
  * its first point) and its trailing terminator are spans like any other and
- * the outcome is independent of which lane comes first in time (#4749). A
+ * the outcome is independent of which lane comes first in time. A
  * stream that compiles to a lone zero-length terminator covers only its own
  * frame; on a span another stream covers it contributes nothing.
  *
  * Before the sweep, a stream carrying a clip scope window
- * (`windowEndFrame` — see `extendStreamToWindowEnd`) is stretched to that
+ * (`windowEndFrame`) is stretched to that
  * frame, so a clip lane's extent is its window and the per-span ownership
  * above hands it every frame of the window the law gives it, however early
  * its own points stop.
@@ -190,9 +190,9 @@ function extendStreamToWindowEnd(stream: AutomationSegmentStream): AutomationSeg
  * `applyAutomation` does. A zero-width gap drops the terminator instead of
  * inserting a zero-length hold next to it. The merged stream stays
  * contiguous throughout and ends with a zero-length terminator, so every
- * accepted assertion here also holds for `isContiguousAutomationSchedule`
- * (`engine/ToasterNode.ts`) — which, since #4744, accepts streams opening at
- * any non-negative frame, as every merged stream here may.
+ * accepted assertion here also holds for `isContiguousAutomationSchedule` —
+ * which accepts streams opening at any non-negative frame, as every merged
+ * stream here may.
  *
  * A clip whose window ends exactly at the region start compiles to a
  * zero-length stream — a lone terminator sitting at frame 0, carrying nothing

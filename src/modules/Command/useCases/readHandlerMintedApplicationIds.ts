@@ -98,6 +98,9 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     setTempo: noHandlerMintedIds,
     restoreTempoEdit: noHandlerMintedIds,
     editTempoMap: (argumentsValue) => {
+        if (isRecord(argumentsValue.edit) && argumentsValue.edit.type === 'remove') {
+            return [];
+        }
         const plan = argumentsValue.rowPlan;
         if (!isRecord(plan) || !Array.isArray(plan.before) || !Array.isArray(plan.after)) {
             return [];
@@ -225,6 +228,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     removeShortMidiOverlaps: noHandlerMintedIds,
     createDrumPreviewBranches: noHandlerMintedIds,
     deleteDrumPreviewBranches: noHandlerMintedIds,
+    pruneUnreachableYeastRacks: noHandlerMintedIds,
     copyMidiArticulations: noHandlerMintedIds,
     restoreMidiClipNotes: noHandlerMintedIds,
     quantizeNoteLengths: noHandlerMintedIds,
@@ -304,6 +308,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     thinAutomation: noHandlerMintedIds,
     quantizeAutomation: noHandlerMintedIds,
     restoreAutomationLanePoints: noHandlerMintedIds,
+    recordHostedParameterTouch: noHandlerMintedIds,
     restoreAutomationPointPresence: noHandlerMintedIds,
     loadPreset: noHandlerMintedIds,
     restorePresetDeviceChain: noHandlerMintedIds,
@@ -434,6 +439,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     searchSamples: noHandlerMintedIds,
     createCompGroup: noHandlerMintedIds,
     togglePunchRecording: noHandlerMintedIds,
+    editLoopStationSlot: noHandlerMintedIds,
     toggleLoopRecord: noHandlerMintedIds,
     triggerScene: noHandlerMintedIds,
     nextSetlistItem: noHandlerMintedIds,
@@ -503,6 +509,10 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     discardRecording: noHandlerMintedIds,
     restoreRecording: noHandlerMintedIds,
     appendOverdubControllers: noHandlerMintedIds,
+    addMidiFx: noHandlerMintedIds,
+    removeMidiFx: noHandlerMintedIds,
+    bypassMidiFx: noHandlerMintedIds,
+    updateMidiFxParam: noHandlerMintedIds,
     removeOverdubControllers: noHandlerMintedIds,
 };
 
