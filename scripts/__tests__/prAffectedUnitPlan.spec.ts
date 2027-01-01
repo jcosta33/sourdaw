@@ -519,14 +519,14 @@ describe('affected unit plan classification', () => {
         expect(content.selectedSpecs).not.toContain(EXCLUDED_SPEC);
         expect(content.selectedCount).toBe(content.affectedCount);
         expect(content.selectedCount).toBe(2);
-        expect(calls.affected).toEqual([[proofDescriptor, modifiedProofSpec, addedProofSpec].sort()]);
+        expect(calls.affected).toEqual([[proofDescriptor, proofDocs, modifiedProofSpec, addedProofSpec].sort()]);
         expect(calls.affected[0]).not.toContain(EXCLUDED_SPEC);
         expect(content.reasons).toContainEqual({ code: 'existing-runner-excluded', path: EXCLUDED_SPEC });
         expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: modifiedProofSpec });
         expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: addedProofSpec });
         expect(content.reasons).toContainEqual({ code: 'graph-affected', path: proofDescriptor });
         expect(content.reasons).toContainEqual({ code: 'outside-v1-scope', path: lintBaseline });
-        expect(content.reasons).toContainEqual({ code: 'outside-v1-scope', path: proofDocs });
+        expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: proofDocs });
 
         const sealed = sealAffectedUnitPlan(content);
         const summary = renderAffectedUnitStepSummary(sealed);
@@ -2290,11 +2290,10 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(run.manifest.totalUnitSpecs).toBeNull();
         expect(run.manifest.affectedCount).toBeNull();
         expect(run.manifest.selectedSpecs).toEqual([]);
-        expect(run.manifest.reasons).toContainEqual({
-            code: 'selector-self-change',
-            path: 'scripts/prAffectedUnitRules.ts',
-        });
-        expect(run.manifest.reasons).toContainEqual({ code: 'existing-runner-excluded', path: EXCLUDED_SPEC });
+        expect(run.manifest.reasons).toEqual([
+            { code: 'selector-self-change', path: 'scripts/prAffectedUnitRules.ts' },
+            { code: 'existing-runner-excluded', path: EXCLUDED_SPEC },
+        ]);
     });
 
     it('routes a resolved outside-v1 Vite config dependency to full through the planner entry point', async () => {
