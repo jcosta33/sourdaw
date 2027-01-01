@@ -39,9 +39,9 @@ describe('computeHiddenTabIndexes', () => {
     });
 
     it('shows only the selected tab when nothing else can fit', () => {
-        expect(layout({ tabWidths: [100, 100, 100], availableWidth: 50, moreKeyWidth: 40, selectedIndex: 1 })).toEqual(
-            [0, 2]
-        );
+        expect(layout({ tabWidths: [100, 100, 100], availableWidth: 50, moreKeyWidth: 40, selectedIndex: 1 })).toEqual([
+            0, 2,
+        ]);
     });
 
     it('hides every tab but the selected one when the row is narrower than the key', () => {
