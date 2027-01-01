@@ -3,11 +3,7 @@ import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerDescribeResult, type HandlerExecutionResult } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
-import {
-    isCommittedLoopSlot,
-    readCommittedLoopSlot,
-    type CommittedLoopSlot,
-} from '#/utils/loopStationProjectData';
+import { isCommittedLoopSlot, readCommittedLoopSlot, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { committedLoopStationStore } from '../../stores/committedLoopStationStore';
@@ -85,11 +81,7 @@ function stageSlotEdit(
     }
     let published = false;
     const reconcile = () => {
-        if (
-            published ||
-            root !== captureProjectRootIdentity() ||
-            !jsonValuesEqual(readCommitted(slotId), normalized)
-        ) {
+        if (published || root !== captureProjectRootIdentity() || !jsonValuesEqual(readCommitted(slotId), normalized)) {
             return;
         }
         published = true;

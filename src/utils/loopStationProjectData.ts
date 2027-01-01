@@ -227,12 +227,12 @@ function discardRetiredLoopLayerRawFields(layer: unknown): unknown {
     if (!dropMuted && !dropVolume) {
         return layer;
     }
-    const next: Record<string, unknown> = { ...layer };
-    if (dropMuted) {
-        delete next.muted;
-    }
-    if (dropVolume) {
-        delete next.volume;
+    const next: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(layer)) {
+        if ((key === 'muted' && dropMuted) || (key === 'volume' && dropVolume)) {
+            continue;
+        }
+        next[key] = value;
     }
     return next;
 }
@@ -259,12 +259,12 @@ function discardRetiredLoopSlotRawFields(slot: unknown): unknown {
     if (!dropFadeBeats && nextLayers === undefined) {
         return slot;
     }
-    const next: Record<string, unknown> = { ...slot };
-    if (dropFadeBeats) {
-        delete next.fadeBeats;
-    }
-    if (nextLayers !== undefined) {
-        next.layers = nextLayers;
+    const next: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(slot)) {
+        if (key === 'fadeBeats' && dropFadeBeats) {
+            continue;
+        }
+        next[key] = key === 'layers' && nextLayers !== undefined ? nextLayers : value;
     }
     return next;
 }

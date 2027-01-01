@@ -2,12 +2,7 @@ import { type CommittedLoopLayer, type CommittedLoopSlot } from '#/utils/loopSta
 
 import { type LoopLayer, type LoopSlot } from '../../stores/loopStationStore';
 
-function describeCommittedLoopLayer({
-    id,
-    layerIndex,
-    recordedAt,
-    mixedOverdub,
-}: LoopLayer): CommittedLoopLayer {
+function describeCommittedLoopLayer({ id, layerIndex, recordedAt, mixedOverdub }: LoopLayer): CommittedLoopLayer {
     const layer: CommittedLoopLayer = { id, layerIndex, recordedAt };
     if (mixedOverdub === true) {
         layer.mixedOverdub = true;
