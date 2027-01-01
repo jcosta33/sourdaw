@@ -136,6 +136,14 @@ function recordGuardFailure(
     if (original !== undefined) {
         receipt.original = original;
     }
+    if (reason === 'monitor' && result.monitorStop !== undefined) {
+        receipt.monitorStop = result.monitorStop;
+    }
+    const originalMonitorStop =
+        existingReceipt === undefined ? receipt.monitorStop : existingReceipt.originalMonitorStop;
+    if (originalMonitorStop !== undefined) {
+        receipt.originalMonitorStop = originalMonitorStop;
+    }
     writeGuardFailureReceipt(lane.primaryRoot, receipt);
     options.error(
         `guard: recorded guard-failure receipt in ${GUARD_FAILURES_DIR}/${lane.laneName}.json; lane is stopped`
