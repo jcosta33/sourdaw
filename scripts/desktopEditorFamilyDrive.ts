@@ -84,6 +84,7 @@ function renderedControl(body: Locator, row: DeviceObservation): Locator {
             return body.getByRole('region', { name, exact: true });
         case 'Dutch Oven':
         case 'Bacteria':
+        case 'Proof':
             return body.getByRole('slider', { name, exact: true });
         case 'Scoring':
         case 'Toaster':
@@ -92,7 +93,6 @@ function renderedControl(body: Locator, row: DeviceObservation): Locator {
         case 'Gluten':
             return body.getByLabel(name, { exact: true });
         case 'Crumbs':
-        case 'Proof':
         case 'Yeast':
             return body.getByText(name, { exact: true });
     }
@@ -205,10 +205,12 @@ export async function addEffectTrack(page: Page): Promise<void> {
 
 export async function observeProofInstance(page: Page, dialog: Locator, id: string): Promise<void> {
     await observeShell(page, dialog);
-    const sections = dialog.getByRole('group', { name: 'Proof editor sections', exact: true });
-    const signalChain = exactButton(sections, 'Signal Chain');
-    await signalChain.press('Enter');
-    await signalChain.and(page.locator(':focus')).waitFor({ state: 'visible' });
+    const sections = dialog.getByRole('tablist', { name: 'Proof editor sections', exact: true });
+    await sections.getByRole('tab', { name: 'Metering', exact: true }).click();
+    await sections.getByRole('tab', { name: 'Metering', exact: true, selected: true }).waitFor({ state: 'visible' });
+    const chainTab = sections.getByRole('tab', { name: 'Chain', exact: true });
+    await chainTab.press('Enter');
+    await chainTab.and(page.locator(':focus')).waitFor({ state: 'visible' });
     const chain = dialog.getByRole('group', { name: 'Signal Chain Order', exact: true });
     await chain.waitFor({ state: 'visible' });
     assert.equal(await chain.getAttribute('aria-labelledby'), `${id}-chain-order-label`);

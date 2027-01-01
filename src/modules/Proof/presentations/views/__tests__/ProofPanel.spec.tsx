@@ -417,6 +417,8 @@ describe('ProofPanel', () => {
     it('opens Chain independently of the stored detail level', () => {
         render(<ProofPanel deviceId="a" />);
         const sections = screen.getByRole('tablist', { name: 'Proof editor sections' });
+        fireEvent.click(within(sections).getByRole('tab', { name: 'Metering' }));
+        expect(screen.queryByRole('group', { name: 'Signal Chain Order' })).not.toBeInTheDocument();
         fireEvent.click(within(sections).getByRole('tab', { name: 'Chain' }));
         expect(screen.getByRole('group', { name: 'Signal Chain Order' })).toHaveAttribute(
             'aria-labelledby',
