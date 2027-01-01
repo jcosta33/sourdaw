@@ -85,6 +85,38 @@ export type TopologyBatchOutcome =
  * material registration reads the batch as projected: it looks for sample
  * material, and a controller carries none.
  */
+function projectApplyCommands(commands: readonly AudioGraphCommand[]): readonly AudioGraphCommand[] {
+    const projected = commands.map((command): AudioGraphCommand => {
+        if (command.kind !== 'set-monitor-shadow') {
+            return command;
+        }
+        return { ...command, shadowed: command.shadowed || nativeLiveGraphSession.auditionOwner !== null };
+    });
+    return [...projected, ...latchedPedalCommands(builtDeviceAddresses(commands))];
+}
+
+function readCountInMaps(
+    result: Extract<AudioGraphApplyResult, { application: 'applied' }>,
+    carriesMaps: boolean
+):
+    | Readonly<{ outcome: 'none' }>
+    | Readonly<{ outcome: 'ok'; countInMaps: { loopEnabled: boolean; admittedBatch: number } }>
+    | Readonly<{ outcome: 'unreconciled'; reason: string }> {
+    if (!carriesMaps) {
+        return { outcome: 'none' };
+    }
+    const { loopEnabled, admittedBatch } = result;
+    if (
+        typeof loopEnabled !== 'boolean' ||
+        typeof admittedBatch !== 'number' ||
+        !Number.isSafeInteger(admittedBatch) ||
+        admittedBatch <= 0
+    ) {
+        return { outcome: 'unreconciled', reason: 'Native topology did not report its transport maps fence' };
+    }
+    return { outcome: 'ok', countInMaps: { loopEnabled, admittedBatch } };
+}
+
 export async function applyTopologyBatch(input: {
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
     commands: readonly AudioGraphCommand[];
@@ -92,13 +124,7 @@ export async function applyTopologyBatch(input: {
     const { backend } = input;
     const session = { backend: nativeLiveGraphSession.backend, epoch: nativeLiveGraphSession.rearmEpoch };
     const project = trackStore.value;
-    const projected = input.commands.map((command): AudioGraphCommand => {
-        if (command.kind !== 'set-monitor-shadow') {
-            return command;
-        }
-        return { ...command, shadowed: command.shadowed || nativeLiveGraphSession.auditionOwner !== null };
-    });
-    const commands = [...projected, ...latchedPedalCommands(builtDeviceAddresses(input.commands))];
+    const commands = projectApplyCommands(input.commands);
     watchNativePluginAttachments();
     const result = await backend.apply({ schemaVersion: 1, replaceTopology: true, commands });
     // A batch that starts the engine takes over the plugin instances loaded
@@ -125,18 +151,9 @@ export async function applyTopologyBatch(input: {
     if (result.application !== 'applied') {
         return { outcome: 'unreconciled', reason: result.reason };
     }
-    let countInMaps: { loopEnabled: boolean; admittedBatch: number } | undefined;
-    if (carriesMaps) {
-        const { loopEnabled, admittedBatch } = result;
-        if (
-            typeof loopEnabled !== 'boolean' ||
-            typeof admittedBatch !== 'number' ||
-            !Number.isSafeInteger(admittedBatch) ||
-            admittedBatch <= 0
-        ) {
-            return { outcome: 'unreconciled', reason: 'Native topology did not report its transport maps fence' };
-        }
-        countInMaps = { loopEnabled, admittedBatch };
+    const mapsOutcome = readCountInMaps(result, carriesMaps);
+    if (mapsOutcome.outcome === 'unreconciled') {
+        return mapsOutcome;
     }
     if (result.grinderModels?.length) {
         try {
@@ -152,5 +169,8 @@ export async function applyTopologyBatch(input: {
     // own fence, so a strip missing from these reports is a strip the engine no
     // longer has, and a mirror addressing one must find nothing.
     replaceNativeChains(result.reports);
-    return { outcome: 'applied', result, commands, ...(countInMaps ? { countInMaps } : {}) };
+    if (mapsOutcome.outcome === 'ok') {
+        return { outcome: 'applied', result, commands, countInMaps: mapsOutcome.countInMaps };
+    }
+    return { outcome: 'applied', result, commands };
 }

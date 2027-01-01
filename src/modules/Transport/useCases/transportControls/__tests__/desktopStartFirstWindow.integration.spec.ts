@@ -149,14 +149,17 @@ async function handleFakeDesktopInvoke(command: string, args: readonly unknown[]
         }
         const admittedBatch = ++desktop.batchSeq;
         desktop.afterApply?.(batch, admittedBatch);
-        return {
+        const reply: Record<string, unknown> = {
             acceptance: 'accepted',
             application: 'applied',
             runtimeRevision: 1,
             reports: [],
-            ...(maps ? { loopEnabled: false } : {}),
             admittedBatch,
         };
+        if (maps) {
+            reply.loopEnabled = false;
+        }
+        return reply;
     }
     return {};
 }
@@ -847,7 +850,10 @@ describe('desktop start first window synchronization (#9048)', () => {
         };
         desktop.onSetMaps = () => modelSubmission('maps', true);
 
-        async function runCountIn(verifyReposition: boolean): Promise<{ elapsed: number; submissions: string[] }> {
+        async function runCountIn(afterRecordingStop?: () => Promise<void>): Promise<{
+            elapsed: number;
+            submissions: string[];
+        }> {
             submissions.length = 0;
             sources.length = 0;
             notes.length = 0;
@@ -882,15 +888,7 @@ describe('desktop start first window synchronization (#9048)', () => {
             toggleRecording();
             await recordingLifecycle.waitUntilRecordingClosed();
             const startupSubmissions = [...submissions];
-            if (verifyReposition) {
-                if (transportStoreState.value) {
-                    transportStoreState.value = { ...transportStoreState.value, tempo: 100 };
-                }
-                const repositioned = await audioEngine.repositionNativeLiveGraphSession({ positionSeconds: 0.5 });
-                expect(repositioned.outcome).toBe('repositioned');
-                expect(desktop.rollCalls).toHaveLength(2);
-                expect(desktop.rollCalls[1]?.command).toMatchObject({ playing: true, positionSeconds: 0.5 });
-            }
+            await afterRecordingStop?.();
             await stopPlayback();
             const parked = await audioEngine.stopNativeLiveGraphSession({ positionSeconds: 0 });
             expect(parked.outcome).toBe('stopped');
@@ -900,169 +898,215 @@ describe('desktop start first window synchronization (#9048)', () => {
             return { elapsed, submissions: startupSubmissions };
         }
 
-        const cold = await runCountIn(false);
-        const warm = await runCountIn(true);
+        const cold = await runCountIn();
+        const warm = await runCountIn(async () => {
+            if (transportStoreState.value) {
+                transportStoreState.value = { ...transportStoreState.value, tempo: 100 };
+            }
+            const repositioned = await audioEngine.repositionNativeLiveGraphSession({ positionSeconds: 0.5 });
+            expect(repositioned.outcome).toBe('repositioned');
+            expect(desktop.rollCalls).toHaveLength(2);
+            expect(desktop.rollCalls[1]?.command).toMatchObject({ playing: true, positionSeconds: 0.5 });
+        });
         expect(cold.submissions).toEqual(['topology', 'maps', 'roll']);
         expect(warm.submissions).toEqual(['topology+maps', 'roll']);
         expect(cold.elapsed - warm.elapsed).toBeCloseTo(bridgeSeconds, 6);
     });
 
-    it.each(['rejected', 'unknown', 'cancel', 'tempo', 'record-off'] as const)(
-        'keeps count-in ownership coherent after a combined %s',
-        async (scenario) => {
-            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-            const audioEngine = await import('#/modules/AudioEngine/useCases');
-            const captureStarts = vi.mocked(audioEngine.startAudioRecording);
-            const captureStops = vi.mocked(audioEngine.stopAudioRecording);
-            await cacheCountInPcm();
-            const warming = startPlayback();
-            await vi.advanceTimersByTimeAsync(0);
-            ctxTime.now += 0.1;
-            await vi.advanceTimersByTimeAsync(100);
-            await warming;
-            await stopPlayback();
-            const parked = await audioEngine.stopNativeLiveGraphSession({ positionSeconds: 0 });
-            expect(parked.outcome).toBe('stopped');
-            expect(
-                desktop.wireCommands.findLast(({ command }) => command.kind === 'set-transport')?.command.playing
-            ).toBe(false);
+    async function setupCombinedCountInScenario(options?: {
+        disposeBeforeCountIn?: boolean;
+        onFirstSource?: () => void;
+        replyForApply?: (batch: Record<string, unknown>) => unknown;
+        afterApply?: (batch: Record<string, unknown>, fence: number) => void;
+    }) {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const audioEngine = await import('#/modules/AudioEngine/useCases');
+        const captureStarts = vi.mocked(audioEngine.startAudioRecording);
+        const captureStops = vi.mocked(audioEngine.stopAudioRecording);
+        await cacheCountInPcm();
+        const warming = startPlayback();
+        await vi.advanceTimersByTimeAsync(0);
+        ctxTime.now += 0.1;
+        await vi.advanceTimersByTimeAsync(100);
+        await warming;
+        await stopPlayback();
+        const parked = await audioEngine.stopNativeLiveGraphSession({ positionSeconds: 0 });
+        expect(parked.outcome).toBe('stopped');
+        expect(
+            desktop.wireCommands.findLast(({ command }) => command.kind === 'set-transport')?.command.playing
+        ).toBe(false);
 
-            sources.length = 0;
-            notes.length = 0;
-            clickEvents.length = 0;
-            desktop.rollCalls.length = 0;
-            desktop.wireCommands.length = 0;
-            captureStarts.mockClear();
-            captureStops.mockClear();
-            const requests: string[] = [];
-            desktop.onApply = (batch) => {
-                const commands = (batch.commands as Array<Record<string, unknown>> | undefined) ?? [];
-                if (batch.replaceTopology) {
-                    requests.push(commands.some((c) => c.kind === 'set-transport-maps') ? 'combined' : 'topology');
-                }
-            };
-            desktop.onSetMaps = () => {
-                requests.push('maps');
-            };
-            desktop.replyForApply = (batch) => {
+        sources.length = 0;
+        notes.length = 0;
+        clickEvents.length = 0;
+        desktop.rollCalls.length = 0;
+        desktop.wireCommands.length = 0;
+        captureStarts.mockClear();
+        captureStops.mockClear();
+        const requests: string[] = [];
+        desktop.onApply = (batch) => {
+            const commands = (batch.commands as Array<Record<string, unknown>> | undefined) ?? [];
+            if (batch.replaceTopology) {
+                requests.push(commands.some((c) => c.kind === 'set-transport-maps') ? 'combined' : 'topology');
+            }
+        };
+        desktop.onSetMaps = () => {
+            requests.push('maps');
+        };
+        desktop.replyForApply = options?.replyForApply ?? null;
+        desktop.afterApply = options?.afterApply ?? null;
+
+        seedDesktopProject({ countInEnabled: true, countInBars: 1, armedAudio: true, monitoringOff: true });
+        if (options?.disposeBeforeCountIn) {
+            disposePlayheadScheduler();
+        }
+        const workerCount = workers.length;
+        let emittedAt = 0;
+        onFirstSource = () => {
+            emittedAt = ctxTime.now;
+            options?.onFirstSource?.();
+        };
+        toggleRecording();
+        expect(clickEvents).toHaveLength(4);
+        const boundary = clickEvents[0]!.time + 2;
+        ctxTime.now = boundary;
+        await vi.advanceTimersByTimeAsync(2000);
+        return { emittedAt, requests, workerCount, captureStarts, captureStops };
+    }
+
+    it('keeps count-in ownership coherent after a combined rejected', async () => {
+        const { emittedAt, requests, captureStarts, captureStops } = await setupCombinedCountInScenario({
+            replyForApply: (batch) => {
                 const commands = (batch.commands as Array<Record<string, unknown>> | undefined) ?? [];
                 const combined = batch.replaceTopology && commands.some((c) => c.kind === 'set-transport-maps');
-                if (combined && scenario === 'rejected') {
+                if (combined) {
                     return { acceptance: 'rejected', reason: 'not admitted' };
                 }
                 return undefined;
-            };
-            let committedFence: number | undefined;
-            desktop.afterApply = (batch, fence) => {
+            },
+        });
+        expect(requests).toEqual(['combined', 'topology', 'maps']);
+        expect(sources).toHaveLength(1);
+        expectClickClipStart(sources[0]!, emittedAt + 0.1);
+        expectNativeCountInClip();
+        const anchor = sources[0]?.start.mock.calls[0]?.[0];
+        if (anchor === undefined) {
+            throw new Error('The fallback programme did not start');
+        }
+        ctxTime.now = anchor;
+        await vi.advanceTimersByTimeAsync(150);
+        expect(desktop.rollCalls).toHaveLength(1);
+        expect(captureStarts).toHaveBeenCalledTimes(1);
+        expect(captureStops).not.toHaveBeenCalled();
+    });
+
+    it('keeps count-in ownership coherent after a combined unknown', async () => {
+        let committedFence: number | undefined;
+        const { emittedAt, requests, captureStarts, captureStops } = await setupCombinedCountInScenario({
+            afterApply: (batch, fence) => {
                 const commands = (batch.commands as Array<Record<string, unknown>> | undefined) ?? [];
-                if (
-                    scenario === 'unknown' &&
-                    batch.replaceTopology &&
-                    commands.some((c) => c.kind === 'set-transport-maps')
-                ) {
+                if (batch.replaceTopology && commands.some((c) => c.kind === 'set-transport-maps')) {
                     committedFence = fence;
                     throw new Error('bridge reply lost after parked commit');
                 }
-            };
+            },
+        });
+        expect(requests).toEqual(['combined']);
+        expect(committedFence).toBeDefined();
+        expect(desktop.batchSeq).toBeGreaterThanOrEqual(committedFence!);
+        expect(desktop.wireCommands.some(({ command }) => command.kind === 'set-transport-maps')).toBe(true);
+        expect(sources).toHaveLength(1);
+        expectClickClipStart(sources[0]!, emittedAt + 0.1);
+        ctxTime.now = emittedAt + 0.1;
+        await vi.advanceTimersByTimeAsync(150);
+        expect(sources).toHaveLength(1);
+        expect(desktop.rollCalls).toHaveLength(0);
+        expect(captureStarts).toHaveBeenCalledTimes(1);
+        expect(captureStops).not.toHaveBeenCalled();
+    });
 
-            seedDesktopProject({ countInEnabled: true, countInBars: 1, armedAudio: true, monitoringOff: true });
-            if (scenario === 'tempo') {
-                disposePlayheadScheduler();
-            }
-            const workerCount = workers.length;
-            let emittedAt = 0;
-            let assertNoTempoNotice: (() => void) | undefined;
-            onFirstSource = () => {
-                emittedAt = ctxTime.now;
-                if (scenario === 'cancel') {
+    it('keeps count-in ownership coherent after a combined cancel', async () => {
+        try {
+            const { emittedAt, requests, captureStarts, captureStops } = await setupCombinedCountInScenario({
+                onFirstSource: () => {
                     projectRoot.current = 'replacement-root';
-                }
-            };
-            toggleRecording();
-            expect(clickEvents).toHaveLength(4);
-            const boundary = clickEvents[0]!.time + 2;
-            ctxTime.now = boundary;
-            await vi.advanceTimersByTimeAsync(2000);
-
-            if (scenario === 'tempo') {
-                expect(workers.slice(workerCount).some((worker) => worker.started)).toBe(true);
-                expect(sources).toHaveLength(1);
-                expectClickClipStart(sources[0]!, emittedAt + 0.1);
-                expect(captureStarts).toHaveBeenCalledTimes(1);
-                expect(captureStops).not.toHaveBeenCalled();
-                expect(desktop.rollCalls).toHaveLength(0);
-                if (!transportStoreState.value) {
-                    throw new Error('The count-in transport is missing');
-                }
-                const notice = vi.spyOn(await import('#/utils/Notification/notifyUser'), 'notifyUser');
-                notice.mockClear();
-                assertNoTempoNotice = function assertNoTempoNoticeAfterAnchor() {
-                    try {
-                        expect(notice).not.toHaveBeenCalledWith(
-                            expect.stringContaining('Native audio engine did not start'),
-                            expect.anything()
-                        );
-                    } finally {
-                        notice.mockRestore();
-                    }
-                };
-                transportStoreState.value = { ...transportStoreState.value, tempo: 100 };
-            }
-            if (scenario === 'record-off') {
-                toggleRecording();
-                await vi.advanceTimersByTimeAsync(0);
-                expect(captureStops).toHaveBeenCalledTimes(1);
-                expect(transportStoreState.value?.isPlaying).toBe(true);
-                expect(transportStoreState.value?.isRecording).toBe(false);
-            }
-            if (scenario === 'rejected' || scenario === 'record-off') {
-                expect(requests).toEqual(scenario === 'rejected' ? ['combined', 'topology', 'maps'] : ['combined']);
-                expect(sources).toHaveLength(1);
-                expectClickClipStart(sources[0]!, emittedAt + 0.1);
-                expectNativeCountInClip();
-                const anchor = sources[0]?.start.mock.calls[0]?.[0];
-                if (anchor === undefined) {
-                    throw new Error('The fallback programme did not start');
-                }
-                ctxTime.now = anchor;
-                await vi.advanceTimersByTimeAsync(150);
-                expect(desktop.rollCalls).toHaveLength(1);
-            } else {
-                expect(requests).toEqual(['combined']);
-                if (scenario === 'unknown') {
-                    expect(committedFence).toBeDefined();
-                    expect(desktop.batchSeq).toBeGreaterThanOrEqual(committedFence!);
-                    expect(desktop.wireCommands.some(({ command }) => command.kind === 'set-transport-maps')).toBe(
-                        true
-                    );
-                }
-                expect(sources).toHaveLength(1);
-                expectClickClipStart(sources[0]!, emittedAt + 0.1);
-                if (scenario !== 'unknown') {
-                    expectNativeCountInClip();
-                }
-                ctxTime.now = emittedAt + 0.1;
-                await vi.advanceTimersByTimeAsync(150);
-                expect(sources).toHaveLength(1);
-                expect(desktop.rollCalls).toHaveLength(0);
-                if (scenario === 'tempo') {
-                    expect(sources[0]?.stop).not.toHaveBeenCalled();
-                    expect(sources[0]?.disconnect).not.toHaveBeenCalled();
-                    expect(requests).toEqual(['combined']);
-                }
-            }
+                },
+            });
+            expect(requests).toEqual(['combined']);
+            expect(sources).toHaveLength(1);
+            expectClickClipStart(sources[0]!, emittedAt + 0.1);
+            expectNativeCountInClip();
+            ctxTime.now = emittedAt + 0.1;
+            await vi.advanceTimersByTimeAsync(150);
+            expect(sources).toHaveLength(1);
+            expect(desktop.rollCalls).toHaveLength(0);
             expect(captureStarts).toHaveBeenCalledTimes(1);
-            if (scenario === 'record-off') {
-                expect(captureStops).toHaveBeenCalledTimes(1);
-            } else {
-                expect(captureStops).not.toHaveBeenCalled();
-            }
-            if (scenario === 'tempo') {
-                assertNoTempoNotice?.();
-            }
+            expect(captureStops).not.toHaveBeenCalled();
+        } finally {
             projectRoot.current = 'desktop-start-root';
         }
-    );
+    });
+
+    it('keeps count-in ownership coherent after a combined tempo', async () => {
+        const { emittedAt, requests, workerCount, captureStarts, captureStops } = await setupCombinedCountInScenario({
+            disposeBeforeCountIn: true,
+        });
+        expect(workers.slice(workerCount).some((worker) => worker.started)).toBe(true);
+        expect(sources).toHaveLength(1);
+        expectClickClipStart(sources[0]!, emittedAt + 0.1);
+        expect(captureStarts).toHaveBeenCalledTimes(1);
+        expect(captureStops).not.toHaveBeenCalled();
+        expect(desktop.rollCalls).toHaveLength(0);
+        if (!transportStoreState.value) {
+            throw new Error('The count-in transport is missing');
+        }
+        const notice = vi.spyOn(await import('#/utils/Notification/notifyUser'), 'notifyUser');
+        notice.mockClear();
+        try {
+            transportStoreState.value = { ...transportStoreState.value, tempo: 100 };
+            expect(requests).toEqual(['combined']);
+            expect(sources).toHaveLength(1);
+            expectClickClipStart(sources[0]!, emittedAt + 0.1);
+            expectNativeCountInClip();
+            ctxTime.now = emittedAt + 0.1;
+            await vi.advanceTimersByTimeAsync(150);
+            expect(sources).toHaveLength(1);
+            expect(desktop.rollCalls).toHaveLength(0);
+            expect(sources[0]?.stop).not.toHaveBeenCalled();
+            expect(sources[0]?.disconnect).not.toHaveBeenCalled();
+            expect(requests).toEqual(['combined']);
+            expect(captureStarts).toHaveBeenCalledTimes(1);
+            expect(captureStops).not.toHaveBeenCalled();
+            expect(notice).not.toHaveBeenCalledWith(
+                expect.stringContaining('Native audio engine did not start'),
+                expect.anything()
+            );
+        } finally {
+            notice.mockRestore();
+        }
+    });
+
+    it('keeps count-in ownership coherent after a combined record-off', async () => {
+        const { emittedAt, requests, captureStarts, captureStops } = await setupCombinedCountInScenario();
+        toggleRecording();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(captureStops).toHaveBeenCalledTimes(1);
+        expect(transportStoreState.value?.isPlaying).toBe(true);
+        expect(transportStoreState.value?.isRecording).toBe(false);
+        expect(requests).toEqual(['combined']);
+        expect(sources).toHaveLength(1);
+        expectClickClipStart(sources[0]!, emittedAt + 0.1);
+        expectNativeCountInClip();
+        const anchor = sources[0]?.start.mock.calls[0]?.[0];
+        if (anchor === undefined) {
+            throw new Error('The fallback programme did not start');
+        }
+        ctxTime.now = anchor;
+        await vi.advanceTimersByTimeAsync(150);
+        expect(desktop.rollCalls).toHaveLength(1);
+        expect(captureStarts).toHaveBeenCalledTimes(1);
+        expect(captureStops).toHaveBeenCalledTimes(1);
+    });
 
     it.each([26, 133])(
         'emits beat-0 clip, metronome accent, and MIDI at a future anchor BEFORE the Worker first tick (+%i ms delay)',

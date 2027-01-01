@@ -120,66 +120,13 @@
 import { logger } from '#/infra/logger/appLogger';
 import { hasLiveNativeGraphSession, updateNativeLiveGraphSessionTransportMaps } from '#/modules/AudioEngine/useCases';
 
-import { type TempoChange, tempoMapStore } from '../../stores/tempoMapStore';
-import { type TimeSignatureChange, timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
+import { tempoMapStore } from '../../stores/tempoMapStore';
+import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { projectEngineTransportMaps } from '../tempoMap/projectEngineTransportMaps';
 
 import { captureNativeRecordingContext } from './captureNativeRecordingContext';
-
-type MapsRelevantSnapshot = Readonly<{
-    tempo: number;
-    timeSignatureNumerator: number;
-    timeSignatureDenominator: number;
-    isLooping: boolean;
-    loopStart: number;
-    loopEnd: number;
-    tempoChanges: readonly TempoChange[];
-    timeSignatureChanges: readonly TimeSignatureChange[];
-}>;
-
-/** `null` when any of the three stores has not been seeded yet. */
-function readCurrentSnapshot(): MapsRelevantSnapshot | null {
-    const transport = transportStore.value;
-    const tempoMap = tempoMapStore.value;
-    const timeSignatureMap = timeSignatureMapStore.value;
-    if (!transport || !tempoMap || !timeSignatureMap) {
-        return null;
-    }
-    return {
-        tempo: transport.tempo,
-        timeSignatureNumerator: transport.timeSignatureNumerator,
-        timeSignatureDenominator: transport.timeSignatureDenominator,
-        isLooping: transport.isLooping,
-        loopStart: transport.loopStart,
-        loopEnd: transport.loopEnd,
-        tempoChanges: tempoMap.changes,
-        timeSignatureChanges: timeSignatureMap.changes,
-    };
-}
-
-function snapshotsMatch(left: MapsRelevantSnapshot, right: MapsRelevantSnapshot): boolean {
-    return (
-        left.tempo === right.tempo &&
-        left.timeSignatureNumerator === right.timeSignatureNumerator &&
-        left.timeSignatureDenominator === right.timeSignatureDenominator &&
-        left.isLooping === right.isLooping &&
-        left.loopStart === right.loopStart &&
-        left.loopEnd === right.loopEnd &&
-        // Reference compares — see the module doc on why a writer's own
-        // array identity is a sound and cheap stand-in for its content.
-        left.tempoChanges === right.tempoChanges &&
-        left.timeSignatureChanges === right.timeSignatureChanges
-    );
-}
-
-export function captureTransportMapsWitness(): () => boolean {
-    const snapshot = readCurrentSnapshot();
-    return () => {
-        const current = readCurrentSnapshot();
-        return snapshot !== null && current !== null && snapshotsMatch(snapshot, current);
-    };
-}
+import { type MapsRelevantSnapshot, readTransportMapsSnapshot } from './readTransportMapsSnapshot';
 
 /**
  * Subscribes to `transportStore`, `tempoMapStore`, and `timeSignatureMapStore`
@@ -191,7 +138,7 @@ export function syncTransportMapsToNativeSession(): () => void {
     // fires on the *next* write, not the one already in effect, so an
     // unseeded baseline would read the first write after subscribing as a
     // change even when it touched only `isPlaying` or master gain.
-    let lastSent: MapsRelevantSnapshot | null = readCurrentSnapshot();
+    let lastSent: MapsRelevantSnapshot | null = readTransportMapsSnapshot();
     let flushScheduled = false;
     // True for the span of one round trip. See the module doc's "one round
     // trip at a time" section for why a plain lastSent diff is unsound while
@@ -209,11 +156,11 @@ export function syncTransportMapsToNativeSession(): () => void {
         if (!hasLiveNativeGraphSession()) {
             return;
         }
-        const snapshot = readCurrentSnapshot();
+        const snapshot = readTransportMapsSnapshot();
         if (!snapshot) {
             return;
         }
-        if (lastSent && snapshotsMatch(lastSent, snapshot)) {
+        if (lastSent && lastSent.matches(snapshot)) {
             return;
         }
 

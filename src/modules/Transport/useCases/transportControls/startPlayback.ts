@@ -18,12 +18,12 @@ import { prepareInitialBrowserPlayback } from '../playheadScheduler/prepareIniti
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 import { startPlayheadScheduler } from '../playheadScheduler/startPlayheadScheduler';
 
+import { captureTransportMapsWitness } from './captureTransportMapsWitness';
 import { recordingLifecycle } from './recordingLifecycle';
 import { resolveRollStartBeat } from './resolveRollStartBeat';
 import { startNativeSessionAtBeat } from './startNativeSessionAtBeat';
 import { createNativeSessionHold, type HoldRelease } from './startSchedulerWhenNativeSessionSettles';
 import { stopPlayback } from './stopPlayback';
-import { captureTransportMapsWitness } from './syncTransportMapsToNativeSession';
 
 import type { TransportState } from '../../models/TransportState';
 
@@ -185,22 +185,28 @@ async function startPlaybackRequest(
     // letting the late roll wait for or project forward from that anchor.
     const release: HoldRelease = { contextSeconds: null };
     const hold = createNativeSessionHold({ generation, requestRoot, startPosition, release, onRoll });
-    const countIn = options?.countIn
-        ? {
-              stillOwnsRequest: hold.stillOwnsRequest,
-              mapsCurrent: captureTransportMapsWitness(),
-          }
-        : undefined;
+    type HeldTransport = Extract<Parameters<typeof startNativeSessionAtBeat>[2], { kind: 'held' }>;
+    const sessionTransport: {
+        kind: 'held';
+        webAudioRollingSince: () => number | null;
+        beforeRoll: () => Promise<boolean>;
+        countIn?: HeldTransport['countIn'];
+    } = {
+        kind: 'held',
+        webAudioRollingSince: () => release.contextSeconds,
+        beforeRoll: hold.beforeRoll,
+    };
+    if (options?.countIn) {
+        sessionTransport.countIn = {
+            stillOwnsRequest: hold.stillOwnsRequest,
+            mapsCurrent: captureTransportMapsWitness(),
+        };
+    }
     try {
         const session = startNativeSessionAtBeat(
             startPosition,
             state.tempo,
-            {
-                kind: 'held',
-                webAudioRollingSince: () => release.contextSeconds,
-                beforeRoll: hold.beforeRoll,
-                ...(countIn ? { countIn } : {}),
-            },
+            sessionTransport,
             strips.hostedEffectActivations
         );
         await hold.settle(session);
