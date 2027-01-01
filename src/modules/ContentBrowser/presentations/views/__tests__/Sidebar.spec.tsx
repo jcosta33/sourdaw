@@ -300,6 +300,27 @@ describe('Sidebar panel search on the Library Folders view', () => {
 
         expect(libraryStore.value?.searchQuery).toBe('kick');
     });
+
+    it('keeps LibraryBrowser mounted when Library Folders searches with similar: prefix', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+        fireEvent.change(panelField(), { target: { value: 'similar:sample-1' } });
+
+        expect(screen.getByTestId('library-browser')).toBeInTheDocument();
+        expect(libraryStore.value?.searchQuery).toBe('similar:sample-1');
+    });
+
+    it('keeps RailBackBar and category-scoped view when searching inside a drilled-in route', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        fireEvent.click(screen.getByRole('button', { name: 'open category' }));
+
+        fireEvent.change(panelField(), { target: { value: 'yeast' } });
+
+        expect(screen.getByRole('button', { name: 'MIDI Effects, back' })).toBeInTheDocument();
+        expect(screen.getByTestId('effects-tab')).toBeInTheDocument();
+    });
 });
 
 describe('Sidebar', () => {

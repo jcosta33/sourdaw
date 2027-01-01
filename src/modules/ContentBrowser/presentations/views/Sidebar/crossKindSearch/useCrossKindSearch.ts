@@ -14,11 +14,7 @@ import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultLibraryState, libraryStore, type LibraryState } from '#/modules/SampleLibrary/stores';
-import {
-    ensureFactorySampleBuffer,
-    readNativeLibrarySampleFile,
-    searchSamples,
-} from '#/modules/SampleLibrary/useCases';
+import { ensureFactorySampleBuffer, readNativeLibrarySampleFile } from '#/modules/SampleLibrary/useCases';
 import {
     defaultTransportState,
     readTempoAtBeat,
@@ -171,7 +167,13 @@ function activateSearchItem(item: CrossKindSearchItem, context: ActivateItemCont
             activateExternalPlugin(item.pluginId, selectedTrackId);
             return;
         case 'library-sample':
-            void addBrowserSample(item.sample);
+            void addBrowserSample({
+                id: item.sample.id,
+                name: item.sample.displayName,
+                path: item.sample.relativePath,
+                libraryRootId: item.sample.libraryRootId,
+                durationSeconds: item.sample.format.durationSec,
+            });
             return;
         case 'user-sample':
             void addBrowserSample({
@@ -248,7 +250,7 @@ async function startLibrarySamplePreview({
 }
 
 function playUserSamplePreview(sample: SampleItem, preview: PreviewHandle): void {
-    let buffer: AudioBuffer | undefined;
+    let buffer: AudioBuffer | null | undefined;
     if (sample.audioBufferId) {
         buffer = getCachedAudioBuffer({ bufferId: sample.audioBufferId });
     }
@@ -284,6 +286,7 @@ function useSearchSamplePeaks(
             return undefined;
         }
         const controller = new AbortController();
+        const startedIds = startedIdsRef.current;
         const unfinishedIds = new Set<string>();
         async function loadOutline(bufferId: string, buffer: AudioBuffer): Promise<void> {
             try {
@@ -292,30 +295,30 @@ function useSearchSamplePeaks(
                     setPeaksByBufferId((prev) => ({ ...prev, [bufferId]: outline.peaks }));
                     return;
                 }
-                startedIdsRef.current.delete(bufferId);
+                startedIds.delete(bufferId);
             } catch (error: unknown) {
-                startedIdsRef.current.delete(bufferId);
+                startedIds.delete(bufferId);
                 logger.warn('Could not read sample search outline:', error);
             } finally {
                 unfinishedIds.delete(bufferId);
             }
         }
         for (const bufferId of bufferIdsKey.split('|')) {
-            if (auditioned?.id === bufferId || startedIdsRef.current.has(bufferId)) {
+            if (auditioned?.id === bufferId || startedIds.has(bufferId)) {
                 continue;
             }
             const buffer = getCachedAudioBuffer({ bufferId });
             if (!buffer) {
                 continue;
             }
-            startedIdsRef.current.add(bufferId);
+            startedIds.add(bufferId);
             unfinishedIds.add(bufferId);
             void loadOutline(bufferId, buffer);
         }
         return () => {
             controller.abort();
             for (const id of unfinishedIds) {
-                startedIdsRef.current.delete(id);
+                startedIds.delete(id);
             }
         };
     }, [bufferIdsKey, auditioned?.id]);
@@ -333,20 +336,20 @@ function handleSearchInputKeyDown({
     event: KeyboardEvent<HTMLInputElement>;
     visibleItems: readonly CrossKindSearchItem[];
     activeIndex: number;
-    setActiveIndex: (updater: (current: number) => number) => void;
+    setActiveIndex: (index: number) => void;
     activateItem: (item: CrossKindSearchItem) => void;
 }): void {
     if (event.key === 'ArrowDown') {
         if (visibleItems.length > 0) {
             event.preventDefault();
-            setActiveIndex((current) => Math.min(current + 1, visibleItems.length - 1));
+            setActiveIndex(Math.min(activeIndex + 1, visibleItems.length - 1));
         }
         return;
     }
     if (event.key === 'ArrowUp') {
         if (visibleItems.length > 0) {
             event.preventDefault();
-            setActiveIndex((current) => Math.max(current - 1, 0));
+            setActiveIndex(Math.max(activeIndex - 1, 0));
         }
         return;
     }
@@ -530,64 +533,4 @@ export function useCrossKindSearch({
         isSamplePlaying: (item) => preview.playingId === item.sample.id,
         instrumentActions,
     };
-}
-
-export function useUnifiedBrowserSearch({
-    shownView,
-    activeTab,
-    libSubTab,
-}: {
-    shownView: 'project' | 'macros' | null;
-    activeTab: BrowserSearchTab;
-    libSubTab: 'mine' | 'find' | 'folders';
-}): {
-    searchQuery: string;
-    fieldQuery: string;
-    handleSearchChange: (query: string) => void;
-    isCrossKindSearching: boolean;
-    crossKindQuery: string;
-} {
-    const [searchQuery, setSearchQuery] = useState('');
-    const [viewSearchQuery, setViewSearchQuery] = useState('');
-    const libraryState = useStore(libraryStore, defaultLibraryState);
-    const [seenLibraryQuery, setSeenLibraryQuery] = useState(libraryState.searchQuery);
-    const isLibraryFolders = shownView === null && activeTab === 'library' && libSubTab === 'folders';
-
-    if (libraryState.searchQuery !== seenLibraryQuery) {
-        setSeenLibraryQuery(libraryState.searchQuery);
-        if (isLibraryFolders) {
-            setSearchQuery(libraryState.searchQuery);
-        }
-    }
-
-    const fieldQuery = shownView ? viewSearchQuery : searchQuery;
-    const handleSearchChange = (query: string): void => {
-        if (shownView) {
-            setViewSearchQuery(query);
-            return;
-        }
-        setSearchQuery(query);
-        if (isLibraryFolders) {
-            searchSamples(query);
-        }
-    };
-
-    const isCrossKindSearching = shownView === null && fieldQuery.trim().length > 0;
-    const crossKindQuery = isCrossKindSearching ? fieldQuery : '';
-    return { searchQuery, fieldQuery, handleSearchChange, isCrossKindSearching, crossKindQuery };
-}
-
-export function shouldShowBackBar({
-    shownView,
-    isCrossKindSearching,
-    stackLength,
-}: {
-    shownView: 'project' | 'macros' | null;
-    isCrossKindSearching: boolean;
-    stackLength: number;
-}): boolean {
-    if (shownView !== null) {
-        return true;
-    }
-    return !isCrossKindSearching && stackLength > 1;
 }

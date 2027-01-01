@@ -16,11 +16,20 @@ import {
     type CrossKindSearchSection,
     type SearchKind,
 } from './buildSearchSections';
-import { SearchResultRow, SearchSampleRow, ShowAllButton } from './SearchResultRows';
+import {
+    type PresetRowControlsProps,
+    type SearchPresetControl,
+    type SearchPresetMenuOwner,
+    SearchResultRow,
+    SearchSampleRow,
+    ShowAllButton,
+} from './SearchResultRows';
 import { type CrossKindPreviewHandle } from './useCrossKindSearch';
 
 type SampleSearchItem = Extract<CrossKindSearchItem, { kind: 'library-sample' | 'user-sample' }>;
-type SavedPresetMenuState = { preset: SoundPreset; x: number; y: number };
+type PresetSearchItem = Extract<CrossKindSearchItem, { kind: 'instrument-preset' | 'fx-preset' }>;
+type PresetOpener = { button: HTMLButtonElement | null; control: SearchPresetControl };
+type SavedPresetMenuState = { preset: SoundPreset; x: number; y: number; control: SearchPresetControl };
 
 type IndexedSection = {
     section: CrossKindSearchSection;
@@ -53,6 +62,23 @@ function focusPresetRow(presetId: string): void {
     document.querySelector<HTMLElement>(`[data-preset-row="${presetId}"]`)?.focus();
 }
 
+function findPressedOpener(target: EventTarget): PresetOpener {
+    const button = target instanceof Element ? target.closest('button') : null;
+    const control = button?.closest('[data-preset-control]')?.getAttribute('data-preset-control');
+    if (control === 'preview' || control === 'favorite') {
+        return { button, control };
+    }
+    return { button: null, control: 'row' };
+}
+
+function focusOpener(presetId: string, opener: PresetOpener): void {
+    if (opener.button) {
+        opener.button.focus();
+        return;
+    }
+    focusPresetRow(presetId);
+}
+
 function findUserPresetNeighbour(sections: readonly CrossKindSearchSection[], presetId: string): string | null {
     const userPresetIds: string[] = [];
     for (const section of sections) {
@@ -66,27 +92,24 @@ function findUserPresetNeighbour(sections: readonly CrossKindSearchSection[], pr
     return userPresetIds[currentIdx + 1] ?? userPresetIds[currentIdx - 1] ?? null;
 }
 
-type PresetMenuServices = {
+type PresetControlServices = {
     favorites: ReadonlySet<string>;
     onToggleFavorite: (id: string) => void;
     preview: CrossKindPreviewHandle;
-    instrumentActions: InstrumentPresetActions;
 };
 
-function readMenuServices(props: {
+function readPresetControlServices(props: {
     favorites?: ReadonlySet<string>;
     onToggleFavorite?: (id: string) => void;
     preview?: CrossKindPreviewHandle;
-    instrumentActions?: InstrumentPresetActions;
-}): PresetMenuServices | null {
-    if (!props.favorites || !props.onToggleFavorite || !props.preview || !props.instrumentActions) {
+}): PresetControlServices | null {
+    if (!props.favorites || !props.onToggleFavorite || !props.preview) {
         return null;
     }
     return {
         favorites: props.favorites,
         onToggleFavorite: props.onToggleFavorite,
         preview: props.preview,
-        instrumentActions: props.instrumentActions,
     };
 }
 
@@ -94,18 +117,20 @@ function SavedSearchPresetMenu({
     id,
     menu,
     services,
+    instrumentActions,
     onDelete,
     onClose,
 }: {
     id: string;
     menu: SavedPresetMenuState;
-    services: PresetMenuServices;
+    services: PresetControlServices;
+    instrumentActions: InstrumentPresetActions;
     onDelete: (preset: SoundPreset) => void;
     onClose: () => void;
 }): ReactElement {
     const menuRef = useRef<HTMLDivElement>(null);
     useContextMenuDismiss(menuRef, onClose);
-    const { favorites, onToggleFavorite, preview, instrumentActions } = services;
+    const { favorites, onToggleFavorite, preview } = services;
     const { preset, x, y } = menu;
     const isPlaying = preview.playingId === preset.id;
 
@@ -156,6 +181,7 @@ export type CrossKindSearchViewProps = {
     activeIndex: number;
     expandedKinds: ReadonlySet<SearchKind>;
     selectedTrackName: string | null;
+    selectedTrackKind?: string | null;
     favorites?: ReadonlySet<string>;
     onToggleFavorite?: (id: string) => void;
     preview?: CrossKindPreviewHandle;
@@ -171,35 +197,86 @@ type SearchRowContext = {
     query: string;
     activeIndex: number;
     selectedTrackName: string | null;
-    menuPresetId: string | null;
+    selectedTrackKind: string | null;
+    menu: SavedPresetMenuState | null;
     menuId: string;
+    presetServices: PresetControlServices | null;
     hasUserPresetMenu: boolean;
     onActivateItem: (item: CrossKindSearchItem) => void;
     onToggleSamplePreview: (item: SampleSearchItem) => void;
     readSamplePeaks: (item: SampleSearchItem) => readonly number[] | undefined;
     isSamplePlaying: (item: SampleSearchItem) => boolean;
-    onOpenMenu: (preset: SoundPreset, x: number, y: number) => void;
-    onAskDelete: (preset: SoundPreset) => void;
+    onOpenMenu: (preset: SoundPreset, x: number, y: number, opener: PresetOpener) => void;
+    onAskDelete: (preset: SoundPreset, opener: PresetOpener) => void;
 };
 
-function handleUserPresetKeyDown(
-    event: KeyboardEvent<HTMLButtonElement>,
+function buildPresetControls(
+    presetId: string,
+    services: PresetControlServices | null
+): PresetRowControlsProps | undefined {
+    if (!services) {
+        return undefined;
+    }
+    return {
+        isPlaying: services.preview.playingId === presetId,
+        isFavorite: services.favorites.has(presetId),
+        onPlayPreview: () => services.preview.play(presetId, { kind: 'preset', presetId }),
+        onStopPreview: services.preview.stop,
+        onToggleFavorite: () => services.onToggleFavorite(presetId),
+    };
+}
+
+function handlePresetKeyDown(
+    event: KeyboardEvent<HTMLElement>,
     preset: SoundPreset,
+    canModifyUserPreset: boolean,
     context: SearchRowContext
 ): void {
     if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault();
         event.stopPropagation();
-        if (isPlainFirstPress(event)) {
-            context.onAskDelete(preset);
+        if (canModifyUserPreset && isPlainFirstPress(event)) {
+            context.onAskDelete(preset, findPressedOpener(event.target));
         }
         return;
     }
-    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+    if (canModifyUserPreset && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
         event.preventDefault();
         const rect = event.currentTarget.getBoundingClientRect();
-        context.onOpenMenu(preset, rect.left, rect.bottom);
+        context.onOpenMenu(preset, rect.left, rect.bottom, findPressedOpener(event.target));
     }
+}
+
+function renderPresetRow(item: PresetSearchItem, isActive: boolean, context: SearchRowContext): ReactElement {
+    const preset = item.preset;
+    const canModifyUserPreset = item.kind === 'instrument-preset' && !preset.isFactory && context.hasUserPresetMenu;
+    const presetControls = buildPresetControls(preset.id, context.presetServices);
+    let menuOwner: SearchPresetMenuOwner | undefined;
+    if (canModifyUserPreset && context.menu?.preset.id === preset.id) {
+        menuOwner = { control: context.menu.control, menuId: context.menuId };
+    }
+
+    return (
+        <SearchResultRow
+            key={item.id}
+            item={item}
+            query={context.query}
+            isActive={isActive}
+            selectedTrackName={context.selectedTrackName}
+            selectedTrackKind={context.selectedTrackKind}
+            onActivate={() => context.onActivateItem(item)}
+            presetControls={presetControls}
+            menuOwner={menuOwner}
+            onContextMenu={(event) => {
+                if (!canModifyUserPreset) {
+                    return;
+                }
+                event.preventDefault();
+                context.onOpenMenu(preset, event.clientX, event.clientY, findPressedOpener(event.target));
+            }}
+            onKeyDown={(event) => handlePresetKeyDown(event, preset, canModifyUserPreset, context)}
+        />
+    );
 }
 
 function renderSectionRow(item: CrossKindSearchItem, flatIndex: number, context: SearchRowContext): ReactElement {
@@ -218,21 +295,9 @@ function renderSectionRow(item: CrossKindSearchItem, flatIndex: number, context:
             />
         );
     }
-    const isUserPreset = item.kind === 'instrument-preset' && !item.preset.isFactory && context.hasUserPresetMenu;
-    if (!isUserPreset) {
-        return (
-            <SearchResultRow
-                key={item.id}
-                item={item}
-                query={context.query}
-                isActive={isActive}
-                selectedTrackName={context.selectedTrackName}
-                onActivate={() => context.onActivateItem(item)}
-            />
-        );
+    if (item.kind === 'instrument-preset' || item.kind === 'fx-preset') {
+        return renderPresetRow(item, isActive, context);
     }
-    const preset = item.preset;
-    const isMenuOpen = context.menuPresetId === preset.id;
     return (
         <SearchResultRow
             key={item.id}
@@ -240,14 +305,8 @@ function renderSectionRow(item: CrossKindSearchItem, flatIndex: number, context:
             query={context.query}
             isActive={isActive}
             selectedTrackName={context.selectedTrackName}
+            selectedTrackKind={context.selectedTrackKind}
             onActivate={() => context.onActivateItem(item)}
-            menuControlsId={isMenuOpen ? context.menuId : undefined}
-            isMenuExpanded={isMenuOpen}
-            onContextMenu={(event) => {
-                event.preventDefault();
-                context.onOpenMenu(preset, event.clientX, event.clientY);
-            }}
-            onKeyDown={(event) => handleUserPresetKeyDown(event, preset, context)}
         />
     );
 }
@@ -301,6 +360,7 @@ export function CrossKindSearchView({
     activeIndex,
     expandedKinds,
     selectedTrackName,
+    selectedTrackKind = null,
     favorites,
     onToggleFavorite,
     preview,
@@ -327,29 +387,31 @@ export function CrossKindSearchView({
         );
     }
 
-    const menuServices = readMenuServices({ favorites, onToggleFavorite, preview, instrumentActions });
-    const askToDelete = (preset: SoundPreset): void => {
-        if (!menuServices) {
+    const presetServices = readPresetControlServices({ favorites, onToggleFavorite, preview });
+    const askToDelete = (preset: SoundPreset, opener: PresetOpener): void => {
+        if (!instrumentActions) {
             return;
         }
-        focusPresetRow(preset.id);
-        menuServices.instrumentActions.requestPresetDeletion(preset, findUserPresetNeighbour(sections, preset.id));
+        focusOpener(preset.id, opener);
+        instrumentActions.requestPresetDeletion(preset, findUserPresetNeighbour(sections, preset.id));
     };
 
     const rowContext: SearchRowContext = {
         query,
         activeIndex,
         selectedTrackName,
-        menuPresetId: menu?.preset.id ?? null,
+        selectedTrackKind,
+        menu,
         menuId,
-        hasUserPresetMenu: menuServices !== null,
+        presetServices,
+        hasUserPresetMenu: presetServices !== null && instrumentActions !== undefined,
         onActivateItem,
         onToggleSamplePreview,
         readSamplePeaks,
         isSamplePlaying,
-        onOpenMenu: (preset, x, y) => {
-            focusPresetRow(preset.id);
-            setMenu({ preset, x, y });
+        onOpenMenu: (preset, x, y, opener) => {
+            focusOpener(preset.id, opener);
+            setMenu({ preset, x, y, control: opener.control });
         },
         onAskDelete: askToDelete,
     };
@@ -368,12 +430,13 @@ export function CrossKindSearchView({
                     />
                 ))}
             </BrowserRouteBody>
-            {menu && menuServices ? (
+            {menu && presetServices && instrumentActions ? (
                 <SavedSearchPresetMenu
                     id={menuId}
                     menu={menu}
-                    services={menuServices}
-                    onDelete={askToDelete}
+                    services={presetServices}
+                    instrumentActions={instrumentActions}
+                    onDelete={(preset) => askToDelete(preset, { button: null, control: menu.control })}
                     onClose={() => setMenu(null)}
                 />
             ) : null}

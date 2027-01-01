@@ -46,6 +46,7 @@ function renderSearchView(overrides: Partial<CrossKindSearchViewProps> = {}) {
         activeIndex: 0,
         expandedKinds: new Set<SearchKind>(),
         selectedTrackName: 'Rolling Bass',
+        selectedTrackKind: 'midi',
         onExpandKind: vi.fn(),
         onActivateItem: vi.fn(),
         onToggleSamplePreview: vi.fn(),
@@ -290,5 +291,125 @@ describe('CrossKindSearchView', () => {
         expect(loopButton.querySelector('svg path')).not.toBeNull();
         expect(tailButton).toHaveTextContent('0:09');
         expect(tailButton.querySelector('svg')).toBeNull();
+    });
+
+    it('renders preview and favorite controls with data-preset-row on factory and FX presets', () => {
+        const preview = {
+            playingId: 'p1',
+            play: vi.fn(),
+            playTone: vi.fn(),
+            playFile: vi.fn().mockResolvedValue(undefined),
+            stop: vi.fn(),
+        };
+        const onToggleFavorite = vi.fn();
+        const sections: CrossKindSearchSection[] = [
+            {
+                kind: 'instruments',
+                heading: 'Instruments',
+                totalCount: 1,
+                items: [
+                    {
+                        kind: 'instrument-preset',
+                        id: 'instrument-preset:p1',
+                        preset: makePreset('p1', 'Warm Pad'),
+                        label: 'Warm Pad',
+                        subtitle: 'Pad',
+                        icon: Cloud,
+                    },
+                ],
+            },
+            {
+                kind: 'effects',
+                heading: 'Effects',
+                totalCount: 1,
+                items: [
+                    {
+                        kind: 'fx-preset',
+                        id: 'fx-preset:fx1',
+                        preset: { ...makePreset('fx1', 'Warm Overdrive', 'fx'), trackKind: 'audio' },
+                        label: 'Warm Overdrive',
+                        subtitle: 'Effect chain',
+                        icon: Sparkles,
+                    },
+                ],
+            },
+        ];
+
+        renderSearchView({
+            sections,
+            favorites: new Set<string>(['p1']),
+            onToggleFavorite,
+            preview,
+        });
+
+        expect(screen.getByRole('button', { name: 'Warm Pad' })).toHaveAttribute('data-preset-row', 'p1');
+        expect(screen.getByRole('button', { name: 'Warm Overdrive' })).toHaveAttribute('data-preset-row', 'fx1');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Stop previewing Warm Pad' }));
+        expect(preview.stop).toHaveBeenCalledOnce();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Preview Warm Overdrive' }));
+        expect(preview.play).toHaveBeenCalledWith('fx1', { kind: 'preset', presetId: 'fx1' });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Warm Pad from favorites' }));
+        expect(onToggleFavorite).toHaveBeenCalledWith('p1');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add Warm Overdrive to favorites' }));
+        expect(onToggleFavorite).toHaveBeenCalledWith('fx1');
+    });
+
+    it('shows "Enter: create new track" for premium instruments and mismatched track kind', () => {
+        const sections: CrossKindSearchSection[] = [
+            {
+                kind: 'instruments',
+                heading: 'Instruments',
+                totalCount: 2,
+                items: [
+                    {
+                        kind: 'premium-instrument',
+                        id: 'premium-instrument:fermenter',
+                        instrumentId: 'fermenter',
+                        label: 'Fermenter',
+                        subtitle: 'Synth',
+                        icon: Cloud,
+                    },
+                    {
+                        kind: 'instrument-preset',
+                        id: 'instrument-preset:p1',
+                        preset: makePreset('p1', 'Warm Pad'),
+                        label: 'Warm Pad',
+                        subtitle: 'Pad',
+                        icon: Cloud,
+                    },
+                ],
+            },
+        ];
+
+        const { rerender } = renderSearchView({
+            sections,
+            activeIndex: 0,
+            selectedTrackName: 'Audio 1',
+            selectedTrackKind: 'audio',
+        });
+
+        expect(screen.getByRole('button', { name: 'Fermenter' })).toHaveTextContent('Enter: create new track');
+
+        rerender(
+            <CrossKindSearchView
+                query="warm"
+                sections={sections}
+                activeIndex={1}
+                expandedKinds={new Set<SearchKind>()}
+                selectedTrackName="Audio 1"
+                selectedTrackKind="audio"
+                onExpandKind={vi.fn()}
+                onActivateItem={vi.fn()}
+                onToggleSamplePreview={vi.fn()}
+                readSamplePeaks={() => undefined}
+                isSamplePlaying={() => false}
+            />
+        );
+
+        expect(screen.getByRole('button', { name: 'Warm Pad' })).toHaveTextContent('Enter: create new track');
     });
 });

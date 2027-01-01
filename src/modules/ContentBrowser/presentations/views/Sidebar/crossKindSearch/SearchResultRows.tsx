@@ -1,11 +1,15 @@
 import { type KeyboardEvent, type MouseEvent, type ReactElement, useId } from 'react';
 
-import { Check, Plug } from 'lucide-react';
+import { Check, Plug, Star } from 'lucide-react';
 
 import { BROWSER_ROW_HOVER_CLASS_NAME } from '#/components/daw/DawBrowserRow';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { Row } from '#/components/layout';
+import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
+import { type MenuOwnerAttributes, PreviewButton } from '../../../components/Sidebar/PreviewButton';
 
 import { type CrossKindSearchItem, type SongFitInfo } from './buildSearchSections';
 
@@ -15,6 +19,29 @@ const STAR_PATH = 'M5 .7l1.3 2.7 3 .4-2.2 2.1.5 3L5 7.5 2.4 8.9l.5-3L.7 3.8l3-.4
 
 const WAVEFORM_ROW_HEIGHT = 14;
 const WAVEFORM_MINIMUM_REACH = 0.5;
+
+const HIDDEN_KEY_CLASS_NAME = cn(
+    'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100',
+    'group-focus-within:pointer-events-auto group-focus-within:opacity-100',
+    'group-has-[[aria-expanded=true]]:pointer-events-auto group-has-[[aria-expanded=true]]:opacity-100',
+    '[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100'
+);
+const SHOWN_KEY_CLASS_NAME = 'pointer-events-auto opacity-100';
+const COVERED_GLYPH_CLASS_NAME = cn(
+    'group-hover:opacity-0 group-focus-within:opacity-0',
+    'group-has-[[aria-expanded=true]]:opacity-0 [@media(hover:none)]:opacity-0'
+);
+
+export type SearchPresetControl = 'row' | 'preview' | 'favorite';
+export type SearchPresetMenuOwner = { control: SearchPresetControl; menuId: string };
+
+export type PresetRowControlsProps = {
+    isPlaying: boolean;
+    isFavorite: boolean;
+    onPlayPreview: () => void;
+    onStopPreview: () => void;
+    onToggleFavorite: () => void;
+};
 
 function buildWaveformPath(peaks: readonly number[]): string {
     const middle = WAVEFORM_ROW_HEIGHT / 2;
@@ -45,9 +72,20 @@ export function HighlightMatch({ text, query }: { text: string; query: string })
 type StandardSearchItem = Exclude<CrossKindSearchItem, { kind: 'library-sample' | 'user-sample' }>;
 type SampleSearchItem = Extract<CrossKindSearchItem, { kind: 'library-sample' | 'user-sample' }>;
 
-function readResultSubtitle(item: StandardSearchItem, isActive: boolean, selectedTrackName: string | null): string {
+function readResultSubtitle(
+    item: StandardSearchItem,
+    isActive: boolean,
+    selectedTrackName: string | null,
+    selectedTrackKind: string | null
+): string {
     if (!isActive) {
         return item.subtitle;
+    }
+    if (item.kind === 'premium-instrument') {
+        return 'Enter: create new track';
+    }
+    if (item.kind === 'instrument-preset' && selectedTrackName && selectedTrackKind !== item.preset.trackKind) {
+        return 'Enter: create new track';
     }
     if (selectedTrackName) {
         return `Enter: load onto ${selectedTrackName}`;
@@ -58,36 +96,122 @@ function readResultSubtitle(item: StandardSearchItem, isActive: boolean, selecte
     return 'Enter: create new track';
 }
 
+function readMenuOwnerAttributes(
+    menuOwner: SearchPresetMenuOwner | undefined,
+    control: SearchPresetControl
+): MenuOwnerAttributes | undefined {
+    if (menuOwner?.control === control) {
+        return { 'aria-expanded': true, 'aria-controls': menuOwner.menuId };
+    }
+    return undefined;
+}
+
+function PresetRowControls({
+    itemName,
+    controls,
+    menuOwner,
+}: {
+    itemName: string;
+    controls: PresetRowControlsProps;
+    menuOwner?: SearchPresetMenuOwner;
+}): ReactElement {
+    const { isPlaying, isFavorite, onPlayPreview, onStopPreview, onToggleFavorite } = controls;
+    const previewMenu = readMenuOwnerAttributes(menuOwner, 'preview');
+    const favoriteMenu = readMenuOwnerAttributes(menuOwner, 'favorite');
+
+    return (
+        <>
+            <div
+                data-preset-control="preview"
+                className={cn(
+                    'absolute top-2 left-0 z-10 flex size-6 items-center justify-center',
+                    'transition-opacity [&>button]:size-6',
+                    HIDDEN_KEY_CLASS_NAME,
+                    isPlaying && SHOWN_KEY_CLASS_NAME
+                )}
+            >
+                <PreviewButton
+                    menuOwner={previewMenu}
+                    isPlaying={isPlaying}
+                    itemName={itemName}
+                    onPlay={onPlayPreview}
+                    onStop={onStopPreview}
+                />
+            </div>
+            <Button
+                variant="bare"
+                size="bare"
+                type="button"
+                data-preset-control="favorite"
+                className={cn(
+                    'group/fav absolute top-2 right-[5px] size-6 rounded transition-opacity hover:bg-accent',
+                    HIDDEN_KEY_CLASS_NAME,
+                    isFavorite && SHOWN_KEY_CLASS_NAME
+                )}
+                onClick={(event) => {
+                    event.stopPropagation();
+                    onToggleFavorite();
+                }}
+                aria-label={isFavorite ? `Remove ${itemName} from favorites` : `Add ${itemName} to favorites`}
+                {...favoriteMenu}
+            >
+                <Star
+                    className={cn(
+                        'size-3 transition-colors',
+                        isFavorite
+                            ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)]'
+                            : 'text-muted-foreground group-hover/fav:text-foreground'
+                    )}
+                />
+            </Button>
+        </>
+    );
+}
+
 type SearchResultRowProps = {
     item: StandardSearchItem;
     query: string;
     isActive: boolean;
     selectedTrackName: string | null;
+    selectedTrackKind: string | null;
     onActivate: () => void;
-    onContextMenu?: (event: MouseEvent<HTMLButtonElement>) => void;
-    onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
-    menuControlsId?: string;
-    isMenuExpanded?: boolean;
+    presetControls?: PresetRowControlsProps;
+    onContextMenu?: (event: MouseEvent<HTMLElement>) => void;
+    onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+    menuOwner?: SearchPresetMenuOwner;
 };
+
+function readPresetRowId(item: StandardSearchItem): string | undefined {
+    if (item.kind === 'instrument-preset' || item.kind === 'fx-preset') {
+        return item.preset.id;
+    }
+    return undefined;
+}
 
 export function SearchResultRow({
     item,
     query,
     isActive,
     selectedTrackName,
+    selectedTrackKind,
     onActivate,
+    presetControls,
     onContextMenu,
     onKeyDown,
-    menuControlsId,
-    isMenuExpanded,
+    menuOwner,
 }: SearchResultRowProps): ReactElement {
     const optionId = useId();
     const subtitleId = useId();
     const Icon = item.kind === 'external-plugin' ? Plug : item.icon;
-    const subtitleText = readResultSubtitle(item, isActive, selectedTrackName);
-    const presetRowId = item.kind === 'instrument-preset' && !item.preset.isFactory ? item.preset.id : undefined;
+    const subtitleText = readResultSubtitle(item, isActive, selectedTrackName, selectedTrackKind);
+    const presetRowId = readPresetRowId(item);
+    const rowMenu = readMenuOwnerAttributes(menuOwner, 'row');
+    const rowHoverFill = cn(BROWSER_ROW_HOVER_CLASS_NAME, 'group-hover:bg-[var(--color-browser-row-hover)]');
+    const glyphCoverClass = presetControls
+        ? cn('transition-opacity', COVERED_GLYPH_CLASS_NAME, presetControls.isPlaying && 'opacity-0')
+        : undefined;
 
-    return (
+    const rowButton = (
         <button
             type="button"
             id={optionId}
@@ -97,21 +221,19 @@ export function SearchResultRow({
             aria-current={isActive ? 'true' : undefined}
             aria-label={item.label}
             aria-describedby={subtitleId}
-            aria-expanded={isMenuExpanded ? true : undefined}
-            aria-controls={menuControlsId}
+            {...rowMenu}
             onClick={onActivate}
-            onContextMenu={onContextMenu}
-            onKeyDown={onKeyDown}
             className={cn(
-                'group flex h-10 w-full min-w-0 items-center gap-2 rounded-[4px]',
-                'pl-1 pr-2.5 text-left transition-colors',
-                isActive ? 'bg-choice-fill daw-forced-on' : BROWSER_ROW_HOVER_CLASS_NAME,
+                'flex h-10 w-full min-w-0 items-center gap-2 rounded-[4px] pl-1 text-left transition-colors',
+                presetControls ? undefined : 'group',
+                presetControls?.isFavorite ? 'pr-7' : 'pr-2.5',
+                isActive ? 'bg-choice-fill daw-forced-on' : rowHoverFill,
                 FOCUS_ROW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME
             )}
         >
             <Icon
-                className="size-4 shrink-0 text-[var(--color-browser-row-glyph)]"
+                className={cn('size-4 shrink-0 text-[var(--color-browser-row-glyph)]', glyphCoverClass)}
                 strokeWidth={1.2}
                 aria-hidden="true"
             />
@@ -132,6 +254,17 @@ export function SearchResultRow({
                 </span>
             </span>
         </button>
+    );
+
+    if (!presetControls) {
+        return rowButton;
+    }
+
+    return (
+        <Row className="group relative" onContextMenu={onContextMenu} onKeyDown={onKeyDown}>
+            {rowButton}
+            <PresetRowControls itemName={item.label} controls={presetControls} menuOwner={menuOwner} />
+        </Row>
     );
 }
 

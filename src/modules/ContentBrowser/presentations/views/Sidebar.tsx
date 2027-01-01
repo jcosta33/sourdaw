@@ -19,11 +19,8 @@ import { usePreviewAudio } from '../hooks/usePreviewAudio';
 import { useTracks } from '../hooks/useTracks';
 
 import { CrossKindSearchView } from './Sidebar/crossKindSearch/CrossKindSearchView';
-import {
-    shouldShowBackBar,
-    useCrossKindSearch,
-    useUnifiedBrowserSearch,
-} from './Sidebar/crossKindSearch/useCrossKindSearch';
+import { useCrossKindSearch } from './Sidebar/crossKindSearch/useCrossKindSearch';
+import { shouldShowBackBar, useUnifiedBrowserSearch } from './Sidebar/crossKindSearch/useUnifiedBrowserSearch';
 import { EffectsTab } from './Sidebar/EffectsTab';
 import { InstrumentsTab, type InstrumentsTabProps } from './Sidebar/InstrumentsTab';
 import { MacrosPanel } from './Sidebar/MacrosPanel';
@@ -271,6 +268,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
             shownView,
             activeTab,
             libSubTab,
+            stackLength: currentStack.length,
         });
     // The tabs' content shares one inset, so its rows share both edges; a menu-opened view cancels it.
     const usesInsetLayout = shownView === null;
@@ -450,7 +448,8 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                     sections={crossKindSearch.sections}
                     activeIndex={crossKindSearch.activeIndex}
                     expandedKinds={crossKindSearch.expandedKinds}
-                    selectedTrackName={selectedTrack?.name ?? null}
+                    selectedTrackName={selectedTrack ? selectedTrack.name : null}
+                    selectedTrackKind={selectedTrack ? selectedTrack.kind : null}
                     favorites={favorites}
                     onToggleFavorite={toggleFavorite}
                     preview={preview}
