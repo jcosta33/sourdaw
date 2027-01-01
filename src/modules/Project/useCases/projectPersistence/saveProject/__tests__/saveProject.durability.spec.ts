@@ -71,6 +71,9 @@ vi.mock('../collectProjectDirectoryPcm', () => ({
         throw new Error('Unexpected directory PCM capture in this fixture');
     }),
 }));
+vi.mock('../../fileIO/exportProjectFile', () => ({
+    exportProjectFile: vi.fn(() => Promise.resolve('written')),
+}));
 vi.mock('../buildPreparedProjectSaveData', () => ({
     buildPreparedProjectSaveData: async () => {
         const project = mocks.projectStoreValue.value;
