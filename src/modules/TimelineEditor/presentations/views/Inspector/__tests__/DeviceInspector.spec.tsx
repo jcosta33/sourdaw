@@ -758,7 +758,7 @@ describe('DeviceInspector external plugin', () => {
                     parameters: [
                         base,
                         { ...base, id: 8, name: 'Meter', isReadOnly: true },
-                        { ...base, id: 9, name: 'Mode', maxValue: 7, stepCount: 7, isList: true },
+                        { ...base, id: 9, name: 'Mode', value: 0, maxValue: 7, stepCount: 7, isList: true },
                     ],
                 },
             },
@@ -774,8 +774,9 @@ describe('DeviceInspector external plugin', () => {
         const outside = screen.getByRole('button', { name: 'Outside' });
         const view = screen.getByRole('group', { name: 'Reverb plugin' });
         const meterBar = screen.getByRole('slider', { name: 'Meter' }).closest('[data-slot="slider"]');
-        const modeSlider = screen.getByRole('slider', { name: 'Mode' });
+        const modeTrack = screen.getByRole('slider', { name: 'Mode' }).closest('[data-slot="slider"]');
         expect(meterBar).not.toBeNull();
+        expect(modeTrack).not.toBeNull();
 
         try {
             outside.focus();
@@ -785,7 +786,7 @@ describe('DeviceInspector external plugin', () => {
             expect(appKeys).not.toHaveBeenCalled();
 
             outside.focus();
-            fireEvent.pointerDown(modeSlider);
+            fireEvent.pointerDown(modeTrack!);
             expect(view).toHaveFocus();
             expect(fireEvent.keyDown(document.activeElement!, { key: 'Delete' })).toBe(false);
             expect(appKeys).not.toHaveBeenCalled();
