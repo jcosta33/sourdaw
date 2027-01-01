@@ -270,7 +270,6 @@ const UndoHistoryList = (): ReactElement => {
     return (
         <section
             ref={panelRef}
-            role="region"
             aria-label="Undo history"
             data-titlebar-no-drag
             className={PLACEMENT_CLASS_NAME}

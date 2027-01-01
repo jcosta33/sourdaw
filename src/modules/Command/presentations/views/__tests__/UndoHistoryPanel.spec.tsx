@@ -363,6 +363,7 @@ describe('UndoHistoryPanel', () => {
         fireEvent.keyDown(stepD, { key: 'ArrowUp' });
         expect(stepC).toHaveFocus();
 
+        stepA.focus();
         fireEvent.keyDown(stepA, { key: 'ArrowUp' });
         expect(stepD).toHaveFocus();
     });
