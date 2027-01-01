@@ -1929,7 +1929,10 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
                 bottom: border.y + border.h + border.lineWidth / 2,
                 line: border.lineWidth,
             }));
-        const expectedBorders = [{ top: 32, bottom: 45, line: 1 }, { top: 18, bottom: 31, line: 1 }];
+        const expectedBorders = [
+            { top: 32, bottom: 45, line: 1 },
+            { top: 18, bottom: 31, line: 1 },
+        ];
         expect(borders).toEqual(expectedBorders);
 
         const backings = events.filter(
@@ -1940,7 +1943,10 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
                 event.w < 400 &&
                 event.h === 11
         );
-        const expectedBackings = [[33, 44], [19, 30]];
+        const expectedBackings = [
+            [33, 44],
+            [19, 30],
+        ];
         expect(backings.map(({ y, h }) => [y, y + h])).toEqual(expectedBackings);
 
         const labels = events.filter(
