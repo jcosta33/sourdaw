@@ -18,13 +18,30 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { constants as osConstants, homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkpointArguments } from './gitCheckpointArguments.ts';
 import { checkpointDiscovery, selectCheckpointSources } from './gitCheckpointDiscovery.ts';
 import { checkpointMountOptions, checkpointReceiptRoot } from './gitCheckpointMount.ts';
-import { command, diagnosticEnv, processIdentity, runCheckpointSample } from './gitCheckpointProcess.ts';
+import {
+    checkpointProbeCount,
+    command,
+    diagnosticEnv,
+    processIdentity,
+    runCheckpointSample,
+    windowsCheckpointMetadataArgs,
+    windowsCheckpointStagedArgs,
+} from './gitCheckpointProcess.ts';
+import {
+    checkpointObserverFiles,
+    checkpointRequestLimit,
+    decodeCheckpointFile,
+    writeCheckpointResult,
+    writeCheckpointSnapshot,
+} from './gitCheckpointWindowsFiles.ts';
+import { assertCheckpointJob } from './gitCheckpointWindowsJob.ts';
+import { runWindowsCheckpointObserver, type WindowsCheckpointAdmission } from './gitCheckpointWindowsObserver.ts';
 
 import type { Readable } from 'node:stream';
 
@@ -37,6 +54,13 @@ function parseRecord(text: string): Record<string, unknown> | null {
     try {
         const value: unknown = JSON.parse(text);
         return isRecord(value) ? value : null;
+    } catch {
+        return null;
+    }
+}
+function parseUtf8Record(chunks: Buffer[]): Record<string, unknown> | null {
+    try {
+        return parseRecord(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
     } catch {
         return null;
     }
@@ -160,28 +184,58 @@ function observe(
     const partial: Record<string, unknown> = {};
     const checkpoint = (key: string, value: unknown) => {
         partial[key] = value;
-        writeFileSync(partialPath, JSON.stringify(partial), { mode: 0o600 });
+        const snapshot = JSON.stringify(partial);
+        if (process.platform === 'win32') {
+            writeCheckpointSnapshot(partialPath, snapshot);
+        } else {
+            writeFileSync(partialPath, snapshot, { mode: 0o600 });
+        }
     };
     checkpoint('head', command('git', ['rev-parse', '--verify', 'HEAD']));
     checkpoint('gitVersion', command('git', ['--version']) ?? unavailable);
-    const common = command('git', ['rev-parse', '--git-common-dir']);
-    checkpoint('common', common);
-    const objects = process.env.GIT_OBJECT_DIRECTORY ?? command('git', ['rev-parse', '--git-path', 'objects']);
-    checkpoint('objects', objects);
-    const index = process.env.GIT_INDEX_FILE ?? command('git', ['rev-parse', '--git-path', 'index']);
-    checkpoint('index', index ? hash(index) : { error: unavailable });
+    let knownRoot: string | undefined;
+    let common: string | null;
+    let objects: string | null;
+    if (process.platform === 'win32') {
+        const output = command('git', windowsCheckpointMetadataArgs, diagnosticEnv, 750, true);
+        const lines = output?.split(/\r?\n/);
+        let index: string | null = null;
+        if (lines?.length === 5 && lines[4] === '' && lines.slice(0, 4).every(isAbsolute)) {
+            knownRoot = lines[0];
+            common = lines[1] ?? null;
+            objects = lines[2] ?? null;
+            index = lines[3] ?? null;
+        } else {
+            common = null;
+            objects = null;
+        }
+        objects = process.env.GIT_OBJECT_DIRECTORY ?? objects;
+        index = process.env.GIT_INDEX_FILE ?? index;
+        checkpoint('common', common);
+        checkpoint('objects', objects);
+        checkpoint('index', index ? hash(index) : { error: unavailable });
+    } else {
+        common = command('git', ['rev-parse', '--git-common-dir']);
+        checkpoint('common', common);
+        objects = process.env.GIT_OBJECT_DIRECTORY ?? command('git', ['rev-parse', '--git-path', 'objects']);
+        checkpoint('objects', objects);
+        const index = process.env.GIT_INDEX_FILE ?? command('git', ['rev-parse', '--git-path', 'index']);
+        checkpoint('index', index ? hash(index) : { error: unavailable });
+    }
     const staged = command(
         'git',
-        [
-            'diff',
-            '--cached',
-            '--no-ext-diff',
-            '--no-textconv',
-            '--no-relative',
-            '--name-only',
-            '-z',
-            '--diff-filter=ACMR',
-        ],
+        process.platform === 'win32'
+            ? windowsCheckpointStagedArgs
+            : [
+                  'diff',
+                  '--cached',
+                  '--no-ext-diff',
+                  '--no-textconv',
+                  '--no-relative',
+                  '--name-only',
+                  '-z',
+                  '--diff-filter=ACMR',
+              ],
         diagnosticEnv,
         750,
         true
@@ -193,7 +247,8 @@ function observe(
         includeIgnored,
         trackedOnly,
         conservative,
-        includeUntracked
+        includeUntracked,
+        knownRoot
     );
     checkpoint('sourceSelection', sourceSelection);
     const sources = new Map<string, object>();
@@ -235,8 +290,14 @@ function observe(
         mount: df,
         mountOptions: checkpointMountOptions(df, mounts) ?? unavailable,
         trace2: trace2 ?? unavailable,
+        ...(process.platform === 'win32' ? { windowsProbeCount: checkpointProbeCount() } : {}),
     };
 }
+type CheckpointInspection = {
+    admission: WindowsCheckpointAdmission | null;
+    evidence: Record<string, unknown>;
+};
+
 function inspect(
     paths: string[],
     directory: string,
@@ -246,9 +307,20 @@ function inspect(
     trackedOnly = false,
     conservative = false,
     includeUntracked = false
-): Promise<Record<string, unknown>> {
+): Promise<CheckpointInspection> {
     const partialPath = join(directory, `${phase}-partial.json`);
-    return new Promise((resolve) => {
+    if (process.platform === 'win32') {
+        const request = JSON.stringify({
+            paths,
+            discover,
+            includeIgnored,
+            trackedOnly,
+            conservative,
+            includeUntracked,
+        });
+        return runWindowsCheckpointObserver(script, request, resolve(partialPath));
+    }
+    return new Promise<Record<string, unknown>>((resolve) => {
         const request = JSON.stringify({
             paths,
             discover,
@@ -266,7 +338,8 @@ function inspect(
             stdio: ['pipe', 'pipe', 'ignore'],
             detached: true,
         });
-        let output = '';
+        const output: Buffer[] = [];
+        let outputBytes = 0;
         let done = false;
         child.stdin.on('error', () => {});
         child.stdin.end(request);
@@ -300,10 +373,12 @@ function inspect(
         };
         const timer = setTimeout(stop, 4000);
         child.stdout.on('data', (chunk: Buffer) => {
-            output += chunk.toString();
-            if (output.length > 512 * 1024) {
+            outputBytes += chunk.length;
+            if (outputBytes > 512 * 1024) {
                 stop();
+                return;
             }
+            output.push(chunk);
         });
         child.on('error', stop);
         child.on('close', () => {
@@ -313,12 +388,12 @@ function inspect(
             done = true;
             clearTimeout(timer);
             try {
-                resolve(parseRecord(output) ?? partial());
+                resolve(parseUtf8Record(output) ?? partial());
             } catch {
                 resolve(partial());
             }
         });
-    });
+    }).then((evidence) => ({ admission: null, evidence }));
 }
 function readObservation(path: string): Record<string, unknown> | null {
     try {
@@ -347,6 +422,17 @@ function watchForStall(
             queue: unavailable,
         };
         save();
+        if (process.platform === 'win32') {
+            evidence.stall = {
+                elapsedNs: (process.hrtime.bigint() - started).toString(),
+                sample: unavailable,
+                receiver: unavailable,
+                queue: unavailable,
+                reason: 'Windows sampling unavailable',
+            };
+            save();
+            return;
+        }
         let observer: ReturnType<typeof spawn>;
         try {
             observer = spawn(
@@ -372,7 +458,9 @@ function watchForStall(
             return;
         }
         const observerOutput = observer.stdout;
-        let output = '';
+        const output: Buffer[] = [];
+        let outputBytes = 0;
+        let outputOverflow = false;
         const stopObserver = () => {
             if (observer.pid && observer.exitCode === null && observer.signalCode === null) {
                 try {
@@ -385,17 +473,20 @@ function watchForStall(
             observer.unref();
         };
         observerOutput.on('data', (chunk: Buffer) => {
-            output += chunk.toString();
-            if (output.length > 256 * 1024) {
+            outputBytes += chunk.length;
+            if (outputBytes > 256 * 1024) {
+                outputOverflow = true;
                 stopObserver();
+                return;
             }
+            output.push(chunk);
         });
         const timeout = setTimeout(stopObserver, 9000);
         observer.on('error', () => clearTimeout(timeout));
         observer.on('close', () => {
             clearTimeout(timeout);
             const stall = isRecord(evidence.stall) ? evidence.stall : {};
-            const observation = parseRecord(output) ?? readObservation(partialPath);
+            const observation = (outputOverflow ? null : parseUtf8Record(output)) ?? readObservation(partialPath);
             if (observation) {
                 if (observation.sample === 'observation pending') {
                     observation.sample = unavailable;
@@ -463,7 +554,7 @@ async function main(args: string[]) {
     const { paths, discover, includeIgnored, trackedOnly, conservative, includeUntracked } = checkpointDiscovery(args);
     const started = process.hrtime.bigint();
     const startedAtUtc = new Date().toISOString();
-    const before: Record<string, unknown> = await inspect(
+    const inspection: CheckpointInspection = await inspect(
         paths,
         directory,
         'before',
@@ -472,11 +563,16 @@ async function main(args: string[]) {
         trackedOnly,
         conservative,
         includeUntracked
-    ).catch(() => ({ error: 'observer unavailable' }));
+    ).catch((error: unknown): CheckpointInspection => ({
+        admission: process.platform === 'win32' ? 'unresolved' : null,
+        evidence: { error: 'observer unavailable', detail: String(error) },
+    }));
+    const before = inspection.evidence;
+    const refused = inspection.admission === 'unresolved';
     const evidence: Record<string, unknown> = {
         version: 1,
         operation: args[0],
-        attempts: 1,
+        attempts: refused ? 0 : 1,
         startedAtMonotonicNs: started.toString(),
         startedAtUtc,
         cwd: process.cwd(),
@@ -486,7 +582,9 @@ async function main(args: string[]) {
         syscallPath: 'unavailable without prearranged authorized syscall tracing',
         receiver: 'unavailable; shared receiver is not sampled',
         sampleIdentityLimit:
-            'best-effort ps identity; second-resolution start and non-atomic recheck can race PID reuse',
+            process.platform === 'win32'
+                ? 'Windows process sampling unavailable'
+                : 'best-effort ps identity; second-resolution start and non-atomic recheck can race PID reuse',
     };
     let diagnosticFailed = false;
     function diagnostic(action: () => void) {
@@ -502,8 +600,16 @@ async function main(args: string[]) {
     function save() {
         diagnostic(() => writeFileSync(receipt, JSON.stringify(evidence, null, 2), { mode: 0o600 }));
     }
+    if (refused) {
+        evidence.refusal = 'Windows observer activity could not be proved stopped; Git was not started';
+    }
     writeFileSync(receipt, JSON.stringify(evidence, null, 2), { mode: 0o600 });
     console.error(`checkpoint receipt: ${receipt}`);
+    if (refused) {
+        console.error('checkpoint: ' + evidence.refusal);
+        process.exitCode = 1;
+        return;
+    }
     evidence.writerStartedAtMonotonicNs = process.hrtime.bigint().toString();
     evidence.writerStartedAtUtc = new Date().toISOString();
     const child = spawn('git', args, { env: process.env, stdio: ['inherit', 'inherit', 'pipe'] });
@@ -535,7 +641,8 @@ async function main(args: string[]) {
     evidence.stderr = capturedStderr();
     const beforeSources = isRecord(before.sources) ? before.sources : {};
     try {
-        evidence.after = await inspect([...new Set([...paths, ...Object.keys(beforeSources)])], directory, 'after');
+        const after = await inspect([...new Set([...paths, ...Object.keys(beforeSources)])], directory, 'after');
+        evidence.after = after.evidence;
     } catch {
         evidence.after = { error: 'observer unavailable' };
     }
@@ -553,31 +660,53 @@ if (process.argv[2] === '--sample') {
         console.log(JSON.stringify(runCheckpointSample(pid, initial, trace, process.argv[6])));
     }
 } else if (process.argv[2] === '--observe') {
-    const partialPath = process.argv[3];
-    let input = '';
-    for await (const received of process.stdin) {
-        const chunk: unknown = received;
-        if (!Buffer.isBuffer(chunk) && typeof chunk !== 'string') {
-            break;
+    try {
+        const partialPath = process.argv[3];
+        if (!partialPath || (process.platform === 'win32' && !isAbsolute(partialPath))) {
+            throw new Error('observer requires a partial path');
         }
-        input += chunk.toString();
-        if (Buffer.byteLength(input) > 4 * 1024 * 1024) {
-            break;
+        let request: Record<string, unknown> | null = null;
+        if (process.platform === 'win32') {
+            const job = process.argv[4];
+            if (!job) {
+                throw new Error('Windows observer requires an owned job');
+            }
+            await assertCheckpointJob(job);
+            request = parseRecord(decodeCheckpointFile(checkpointObserverFiles(partialPath).request, checkpointRequestLimit));
+        } else {
+            const chunks: Buffer[] = [];
+            let inputBytes = 0;
+            for await (const received of process.stdin) {
+                const chunk: unknown = received;
+                if (!Buffer.isBuffer(chunk) && typeof chunk !== 'string') {
+                    break;
+                }
+                const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                inputBytes += bytes.length;
+                if (inputBytes > checkpointRequestLimit) {
+                    break;
+                }
+                chunks.push(bytes);
+            }
+            if (inputBytes <= checkpointRequestLimit) {
+                try {
+                    request = parseRecord(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+                } catch {
+                    request = null;
+                }
+            }
         }
-    }
-    const request = Buffer.byteLength(input) <= 4 * 1024 * 1024 ? parseRecord(input) : null;
-    const paths = request && Array.isArray(request.paths) ? parseStrings(JSON.stringify(request.paths)) : null;
-    if (
-        paths &&
-        partialPath &&
-        typeof request?.discover === 'boolean' &&
-        typeof request.includeIgnored === 'boolean' &&
-        typeof request.trackedOnly === 'boolean' &&
-        typeof request.conservative === 'boolean' &&
-        typeof request.includeUntracked === 'boolean'
-    ) {
-        console.log(
-            JSON.stringify(
+        const paths = request && Array.isArray(request.paths) ? parseStrings(JSON.stringify(request.paths)) : null;
+        if (
+            paths &&
+            partialPath &&
+            typeof request?.discover === 'boolean' &&
+            typeof request.includeIgnored === 'boolean' &&
+            typeof request.trackedOnly === 'boolean' &&
+            typeof request.conservative === 'boolean' &&
+            typeof request.includeUntracked === 'boolean'
+        ) {
+            const output = JSON.stringify(
                 observe(
                     paths,
                     partialPath,
@@ -587,10 +716,18 @@ if (process.argv[2] === '--sample') {
                     request.conservative,
                     request.includeUntracked
                 )
-            )
-        );
-    } else {
-        console.error('invalid observer arguments');
+            );
+            if (process.platform === 'win32') {
+                writeCheckpointResult(checkpointObserverFiles(partialPath).result, output);
+            } else {
+                console.log(output);
+            }
+        } else {
+            console.error('invalid observer arguments');
+            process.exitCode = 2;
+        }
+    } catch (error) {
+        console.error('invalid observer arguments: ' + String(error));
         process.exitCode = 2;
     }
 } else {

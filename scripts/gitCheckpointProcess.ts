@@ -11,6 +11,64 @@ export const diagnosticEnv = {
     GIT_TRACE2_PERF: '0',
     GIT_OPTIONAL_LOCKS: '0',
 };
+export const windowsCheckpointProbeLimit = 7;
+export const windowsCheckpointMetadataArgs = [
+    'rev-parse',
+    '--path-format=absolute',
+    '--show-toplevel',
+    '--git-common-dir',
+    '--git-path',
+    'objects',
+    '--git-path',
+    'index',
+];
+export const windowsCheckpointStagedArgs = [
+    'diff',
+    '--cached',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-renames',
+    '--ignore-submodules=dirty',
+    '--no-relative',
+    '--name-only',
+    '-z',
+    '--diff-filter=ACMR',
+];
+let windowsProbeCount = 0;
+
+function sameArguments(actual: string[], expected: string[]) {
+    return actual.length === expected.length && actual.every((value, index) => value === expected[index]);
+}
+
+function permittedWindowsProbe(args: string[]) {
+    if (
+        sameArguments(args, windowsCheckpointMetadataArgs) ||
+        sameArguments(args, windowsCheckpointStagedArgs) ||
+        sameArguments(args, ['rev-parse', '--verify', 'HEAD']) ||
+        sameArguments(args, ['--version']) ||
+        sameArguments(args, ['config', '--show-origin', '--get-all', 'trace2.eventtarget'])
+    ) {
+        return true;
+    }
+    const separator = args.indexOf('--');
+    if (separator < 0) {
+        return false;
+    }
+    const options = args.slice(0, separator);
+    return [
+        ['ls-files', '-z', '--cached'],
+        ['ls-files', '-z', '--cached', '--exclude-standard'],
+        ['ls-files', '-z', '--cached', '--others'],
+        ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+        ['ls-files', '-z', '--others', '--full-name'],
+        ['ls-files', '-z', '--others', '--full-name', '--exclude-standard'],
+    ].some((allowed) => sameArguments(options, allowed));
+}
+
+export function checkpointProbeCount() {
+    return windowsProbeCount;
+}
+
 export function command(
     executable: string,
     args: string[],
@@ -18,13 +76,47 @@ export function command(
     timeout = 750,
     raw = false
 ): string | null {
-    const result = spawnSync(executable, args, { encoding: 'utf8', env, timeout, maxBuffer: 256 * 1024 });
+    if (process.platform === 'win32') {
+        if (executable !== 'git') {
+            return null;
+        }
+        if (!permittedWindowsProbe(args)) {
+            throw new Error('Windows checkpoint probe is not permitted');
+        }
+        if (++windowsProbeCount > windowsCheckpointProbeLimit) {
+            throw new Error('Windows checkpoint probe budget exceeded');
+        }
+        args = [
+            '--no-pager',
+            '-c',
+            'core.fsmonitor=false',
+            '-c',
+            'submodule.recurse=false',
+            '-c',
+            'diff.submodule=short',
+            ...args,
+        ];
+        env = { ...env, GIT_NO_LAZY_FETCH: '1' };
+    }
+    const result = spawnSync(executable, args, {
+        encoding: 'utf8',
+        env,
+        timeout,
+        maxBuffer: 256 * 1024,
+        windowsHide: true,
+    });
+    if (process.platform === 'win32' && result.error) {
+        throw new Error('Windows checkpoint probe failed: ' + result.error.message);
+    }
     if (result.status !== 0) {
         return null;
     }
     return raw ? result.stdout : result.stdout.trim();
 }
 export function processIdentity(pid: number): string | null {
+    if (process.platform === 'win32') {
+        return null;
+    }
     return command('ps', ['-p', String(pid), '-o', 'pid=,ppid=,pgid=,state=,lstart=,comm='])?.slice(0, 1024) ?? null;
 }
 function sameProcess(first: string | null, second: string | null): boolean {

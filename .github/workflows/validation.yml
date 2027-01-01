@@ -66,6 +66,7 @@ jobs:
       tooling: ${{ steps.scope.outputs.tooling }}
       wasm: ${{ steps.scope.outputs.wasm }}
       boundaries: ${{ steps.scope.outputs.boundaries }}
+      checkpoint: ${{ steps.scope.outputs.checkpoint }}
     steps:
       # Both callers run only on pull_request. With the default token and inline filters,
       # paths-filter lists files through the API; no repository checkout is needed.
@@ -83,6 +84,9 @@ jobs:
           # match every change and force the full lane on documentation too.
           predicate-quantifier: some-with-excludes
           filters: |
+            checkpoint:
+              - 'scripts/gitCheckpoint*.ts'
+              - 'scripts/__tests__/gitCheckpointWindows.test.mjs'
             rust:
               - 'crates/**'
               - 'Cargo.toml'
@@ -278,6 +282,9 @@ jobs:
           # scope from rules no pin reads.
           predicate-quantifier: some-with-excludes
           filters: |
+            checkpoint:
+              - 'scripts/gitCheckpoint*.ts'
+              - 'scripts/__tests__/gitCheckpointWindows.test.mjs'
             rust:
               - 'crates/**'
               - 'Cargo.toml'
@@ -456,6 +463,7 @@ jobs:
           # The retry attempt's verdict wins; its empty outputs (it never ran,
           # or it failed too) fall through to the first attempt's, and both
           # being empty leaves the value empty for the guard below to refuse.
+          CHECKPOINT: ${{ steps.filter-retry.outputs.checkpoint || steps.filter.outputs.checkpoint }}
           RUST: ${{ steps.filter-retry.outputs.rust || steps.filter.outputs.rust }}
           NATIVE_LINUX: ${{ steps.filter-retry.outputs.native_linux || steps.filter.outputs.native_linux }}
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
@@ -467,7 +475,7 @@ jobs:
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$NATIVE_LINUX" "$E2E" "$WEB" "$WASM" "$BOUNDARIES" "$UNCLASSIFIED"; do
+          for verdict in "$CHECKPOINT" "$RUST" "$NATIVE_LINUX" "$E2E" "$WEB" "$WASM" "$BOUNDARIES" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -537,7 +545,27 @@ jobs:
             printf 'tooling=%s\n' "$tooling"
             printf 'wasm=%s\n' "$wasm"
             printf 'boundaries=%s\n' "$boundaries"
+            printf 'checkpoint=%s\n' "$CHECKPOINT"
           } >> "$GITHUB_OUTPUT"
+
+  checkpoint-windows:
+    name: Windows checkpoint ownership
+    needs: decide
+    if: ${{ needs.decide.outputs.checkpoint == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Exercise checkpoint ownership
+        run: node --test scripts/__tests__/gitCheckpointWindows.test.mjs
 
   # The fast lane is two concurrent jobs rather than one serial one: fanning
   # them out puts the wall clock at the slowest one instead of their sum, and a
@@ -1595,6 +1623,7 @@ jobs:
       - rust
       - native-linux
       - wasm-freshness
+      - checkpoint-windows
       - dependency-review
       - pr-secrets
     runs-on: ubuntu-latest
@@ -1612,9 +1641,9 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "affected-unit", "rust", "native-linux", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "affected-unit", "rust", "native-linux", "wasm-freshness", "checkpoint-windows", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.rust, .native_linux, .e2e, .web, .code, .tooling, .wasm, .boundaries] | all(. == "true" or . == "false")) and
+            (.decide.outputs | [.rust, .native_linux, .e2e, .web, .code, .tooling, .wasm, .boundaries, .checkpoint] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .boundaries.result == selected(.decide.outputs.boundaries) and
             .["affected-unit"].result == selected(.decide.outputs.web) and
@@ -1628,6 +1657,7 @@ jobs:
             .rust.result == selected(.decide.outputs.rust) and
             .["native-linux"].result == selected(.decide.outputs.native_linux) and
             .["wasm-freshness"].result == selected(.decide.outputs.wasm) and
+            .["checkpoint-windows"].result == selected(.decide.outputs.checkpoint) and
             .["dependency-review"].result == selected($pr) and
             .["pr-secrets"].result == selected($pr)'
           AFFECTED_UNIT_OUTCOME="$(printf '%s' "$RESULTS" | jq -r '.["affected-unit"].outputs.outcome? // ""')"

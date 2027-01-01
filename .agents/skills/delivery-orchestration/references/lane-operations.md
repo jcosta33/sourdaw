@@ -65,6 +65,18 @@ For owned staging and checkpoint commits, run `node scripts/gitCheckpoint.ts add
 with its ordinary environment and hooks, streams stderr, and prints a private receipt location and
 writer PID. The initial private receipt must be created before Git starts; failure to create it
 refuses the checkpoint. Once Git starts, a diagnostic storage failure does not change its result.
+
+On Windows, diagnostics run in nested Jobs with an active-process limit. The caller owns the
+unnamed inner handle, which is not inherited. Closing it requests termination of its members.
+The named outer Job retains accounting and provides a termination fallback. Handle closure alone
+does not prove that processes exited. The caller checks the direct process handle and outer
+active count within a bounded teardown. If launch or teardown remains unresolved before Git starts,
+the receipt records zero writer attempts and the command refuses the writer. No further observer
+is launched. A known zero-start or a proved-drained failure permits one ordinary Git attempt.
+An unresolved observation after Git starts leaves the actual Git outcome unchanged. Retain the
+receipt and private partial evidence for investigation. Windows requires an explicit
+`SOURDAW_CHECKPOINT_DIR` outside the checkout on the same drive. Tracked working-tree discovery
+is unavailable on Windows because content comparisons can run configured filters.
 Receipts contain selected source and index hashes, Git metadata, bounded stderr and a
 stall observation; retain them when a checkpoint fails. They may contain private paths and Git
 output. They default to the artifact workspace named in the root agent rules: discovery resolves the

@@ -40,7 +40,10 @@ export function discoverPathspecs(paths: string[], discover: boolean, includeIgn
     }
     return { matched: listing.split('\0').filter(Boolean), pathspecDiscovery: 'complete' };
 }
-function worktreePaths(paths: string[]): string[] | null {
+function worktreePaths(paths: string[], knownRoot?: string): string[] | null {
+    if (process.platform === 'win32') {
+        return knownRoot === undefined ? null : paths.map((path) => relative(process.cwd(), resolve(knownRoot, path)));
+    }
     const rootOutput = command('git', ['rev-parse', '--show-toplevel'], diagnosticEnv, 750, true);
     if (rootOutput === null || !rootOutput.endsWith('\n')) {
         return null;
@@ -48,14 +51,17 @@ function worktreePaths(paths: string[]): string[] | null {
     const root = rootOutput.slice(0, -1);
     return paths.map((path) => relative(process.cwd(), resolve(root, path)));
 }
-export function discoverWorktreeCandidates(includeUntracked: boolean, includeIgnored: boolean) {
-    const changed = command(
-        'git',
-        ['diff', '--no-ext-diff', '--no-textconv', '--no-relative', '--name-only', '-z', '--diff-filter=ACDMRT'],
-        diagnosticEnv,
-        750,
-        true
-    );
+export function discoverWorktreeCandidates(includeUntracked: boolean, includeIgnored: boolean, knownRoot?: string) {
+    const changed =
+        process.platform === 'win32'
+            ? null
+            : command(
+                  'git',
+                  ['diff', '--no-ext-diff', '--no-textconv', '--no-relative', '--name-only', '-z', '--diff-filter=ACDMRT'],
+                  diagnosticEnv,
+                  750,
+                  true
+              );
     let untracked: string | null = null;
     if (includeUntracked) {
         const args = ['ls-files', '-z', '--others', '--full-name'];
@@ -65,8 +71,8 @@ export function discoverWorktreeCandidates(includeUntracked: boolean, includeIgn
         args.push('--', ':/');
         untracked = command('git', args, diagnosticEnv, 750, true);
     }
-    const trackedPaths = changed === null ? null : worktreePaths(changed.split('\0').filter(Boolean));
-    const untrackedPaths = untracked === null ? null : worktreePaths(untracked.split('\0').filter(Boolean));
+    const trackedPaths = changed === null ? null : worktreePaths(changed.split('\0').filter(Boolean), knownRoot);
+    const untrackedPaths = untracked === null ? null : worktreePaths(untracked.split('\0').filter(Boolean), knownRoot);
     const paths = trackedPaths ?? [];
     if (untrackedPaths !== null) {
         paths.push(...untrackedPaths);
@@ -85,13 +91,14 @@ export function selectCheckpointSources(
     includeIgnored: boolean,
     trackedOnly: boolean,
     conservative: boolean,
-    includeUntracked: boolean
+    includeUntracked: boolean,
+    knownRoot?: string
 ) {
-    const stagedPaths = staged === null ? null : worktreePaths(staged.split('\0').filter(Boolean));
+    const stagedPaths = staged === null ? null : worktreePaths(staged.split('\0').filter(Boolean), knownRoot);
     const { matched, pathspecDiscovery } = discoverPathspecs(paths, discover, includeIgnored, trackedOnly);
     let candidates: ReturnType<typeof discoverWorktreeCandidates> | null = null;
     if (conservative) {
-        candidates = discoverWorktreeCandidates(includeUntracked, includeIgnored);
+        candidates = discoverWorktreeCandidates(includeUntracked, includeIgnored, knownRoot);
     }
     const requestedPaths = discover ? [] : paths;
     const candidatePaths = candidates?.paths ?? [];
@@ -111,7 +118,15 @@ export function selectCheckpointSources(
         pathspecDiscovery,
         mode,
         candidateDiscovery:
-            candidates === null ? 'not requested' : { tracked: candidates.tracked, untracked: candidates.untracked },
+            candidates === null
+                ? 'not requested'
+                : {
+                      tracked: candidates.tracked,
+                      untracked: candidates.untracked,
+                      ...(process.platform === 'win32'
+                          ? { trackedReason: 'working tree comparison can run configured filters' }
+                          : {}),
+                  },
     };
     return { selected, sourceSelection };
 }

@@ -58,6 +58,7 @@ const SPAWN_CEILING_MS = 10_000;
 // The trusted delivery guard's restricted PATH omits standard system tool directories.
 const runnerEnvironment = {
     ...process.env,
+    CHECKPOINT: 'false',
     PATH: [process.env.PATH, '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':'),
 };
 const PINNED_ACTION_REF = /^[^/\s]+\/[^@\s]+@[0-9a-f]{40}$/;
@@ -574,8 +575,10 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
                 tooling: 'false',
                 wasm: 'false',
                 boundaries: 'true',
+                checkpoint: 'false',
             },
         },
+        'checkpoint-windows': { result: 'skipped' },
         static: { result: 'success' },
         lint: { result: 'success' },
         boundaries: { result: 'success' },
@@ -1611,6 +1614,7 @@ print('fixture passed')
             expect(toArray(gate.needs, 'validation-gate needs')).toContain('wasm-freshness');
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
             expect(validationGateRun).toContain('.["wasm-freshness"].result == selected(.decide.outputs.wasm)');
+            expect(validationGateRun).toContain('.["checkpoint-windows"].result == selected(.decide.outputs.checkpoint)');
 
             const runGate = (results: string): number | null =>
                 spawnSync('bash', ['-c', validationGateRun], {
@@ -2556,6 +2560,7 @@ print('fixture passed')
             'rust',
             'native-linux',
             'wasm-freshness',
+            'checkpoint-windows',
             'dependency-review',
             'pr-secrets',
         ] as const;
@@ -2579,6 +2584,7 @@ print('fixture passed')
             WASM: 'false',
             BOUNDARIES: 'false',
             UNCLASSIFIED: 'false',
+            CHECKPOINT: 'false',
         };
 
         const allScopeOutputs: Readonly<Record<string, string>> = {
@@ -2591,6 +2597,7 @@ print('fixture passed')
             tooling: 'false',
             wasm: 'false',
             boundaries: 'false',
+            checkpoint: 'false',
         };
 
         const scenarios: readonly StaticScopeScenario[] = [
@@ -2650,6 +2657,28 @@ print('fixture passed')
                 selectedJobs: ['static', 'lint', 'dependency-review', 'pr-secrets'],
             },
             {
+                label: 'Windows checkpoint implementation pull request',
+                profile: 'broad',
+                filters: { ...allFalseFilters, BOUNDARIES: 'true', WEB: 'true', CHECKPOINT: 'true' },
+                expectedOutputs: {
+                    ...allScopeOutputs,
+                    boundaries: 'true',
+                    web: 'true',
+                    code: 'true',
+                    checkpoint: 'true',
+                },
+                codeOnlyStaticSelected: true,
+                selectedJobs: [
+                    'static',
+                    'lint',
+                    'boundaries',
+                    'affected-unit',
+                    'checkpoint-windows',
+                    'dependency-review',
+                    'pr-secrets',
+                ],
+            },
+            {
                 label: 'unknown or workflow path pull request',
                 profile: 'broad',
                 filters: { ...allFalseFilters, UNCLASSIFIED: 'true' },
@@ -2663,6 +2692,7 @@ print('fixture passed')
                     tooling: 'false',
                     wasm: 'true',
                     boundaries: 'true',
+                    checkpoint: 'false',
                 },
                 codeOnlyStaticSelected: true,
                 selectedJobs: [
@@ -2778,6 +2808,27 @@ print('fixture passed')
                 .map((step) => toObject(step, 'nightly build step'))
                 .find((step) => step.name === 'Build');
             expect(buildStep?.run).toBe('pnpm build');
+        });
+
+        it('runs the Windows checkpoint job for checkpoint changes', () => {
+            for (const copy of assertValidationFilterCopiesIdentical(workflows)) {
+                const scopes = parseValidationFilterScopes(copy.source, copy.label);
+                for (const path of [
+                    'scripts/gitCheckpoint.ts',
+                    'scripts/gitCheckpointWindowsJob.ts',
+                    'scripts/__tests__/gitCheckpointWindows.test.mjs',
+                ]) {
+                    assertValidationScopeExpectations(copy.label, scopes, [path], { checkpoint: true });
+                }
+                assertValidationScopeExpectations(copy.label, scopes, ['scripts/unrelated.ts'], { checkpoint: false });
+            }
+            const job = getJob(workflows, 'validation.yml', 'checkpoint-windows');
+            expect(job.if).toBe("${{ needs.decide.outputs.checkpoint == 'true' }}");
+            expect(job['runs-on']).toBe('windows-latest');
+            const steps = toArray(job.steps, 'checkpoint steps').map((step) => toObject(step, 'checkpoint step'));
+            expect(steps.find((step) => step.name === 'Exercise checkpoint ownership')?.run).toBe(
+                'node --test scripts/__tests__/gitCheckpointWindows.test.mjs'
+            );
         });
 
         it('selects the code-only static steps only for code heads that are not tooling-only', () => {

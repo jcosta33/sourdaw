@@ -40,6 +40,9 @@ export function checkpointReceiptRoot(
     if (override !== undefined) {
         return override;
     }
+    if (process.platform === 'win32') {
+        throw new Error('cannot discover the Windows checkout mount; set SOURDAW_CHECKPOINT_DIR explicitly');
+    }
     const common = command('git', ['rev-parse', '--git-common-dir']);
     if (!common || common.includes('\n')) {
         throw new Error('cannot discover the primary checkout; set SOURDAW_CHECKPOINT_DIR explicitly');

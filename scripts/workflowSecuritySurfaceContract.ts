@@ -72,6 +72,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         'nightly-report': ['Checkout'],
     },
     'validation.yml': {
+        'checkpoint-windows': ['Checkout'],
         'affected-unit': ['Checkout'],
         boundaries: ['Checkout'],
         'native-linux': ['Checkout'],
