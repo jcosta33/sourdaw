@@ -804,6 +804,7 @@ describe('advanceSetlistItemEnd', () => {
 
         setPlaying(true);
         advanceSetlistItemEnd();
+        advanceSetlistItemEnd();
 
         vi.advanceTimersByTime(1999);
         expect(setlistStore.value?.currentIndex).toBe(0);
@@ -853,8 +854,8 @@ describe('advanceSetlistItemEnd', () => {
             currentIndex: 1,
             items: [
                 makeItem({ id: 'intro', estimatedDuration: 30, gapSeconds: 0 }),
-                makeItem({ id: 'dup-1', name: 'Chorus', bpm: 120, estimatedDuration: 30, autoStop: false, gapSeconds: 0 }),
-                makeItem({ id: 'dup-2', name: 'Chorus', bpm: 120, estimatedDuration: 30, autoStop: false, gapSeconds: 0 }),
+                makeItem({ id: 'dup-1', name: 'Chorus', bpm: 120, estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'dup-2', name: 'Chorus', bpm: 120, estimatedDuration: 30, gapSeconds: 0 }),
                 makeItem({ id: 'outro', estimatedDuration: 30, gapSeconds: 0 }),
             ],
         });
