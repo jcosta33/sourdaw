@@ -50,6 +50,10 @@ type FirstPassTiming = {
     tempoChanges: Parameters<typeof beatAtSecondsFromAnchor>[0];
 } & RecordPlan;
 
+function normalizeRecoveryTrackName(trackName: string | null | undefined): string | null {
+    return trackName ?? null;
+}
+
 export const beginLoopStationFirstPass = inject({ startCapture: startLoopStationCapture })(
     ({ startCapture }) =>
         function beginLoopStationFirstPass(slot: LoopSlot): void {
@@ -71,7 +75,7 @@ export const beginLoopStationFirstPass = inject({ startCapture: startLoopStation
                     inputId: track.inputId,
                     recoveryMetadata: {
                         projectId: getSettledProjectId() ?? null,
-                        trackName: track.name ?? null,
+                        trackName: normalizeRecoveryTrackName(track.name),
                         startBeat: timing.anchorBeat,
                         latencySeconds: timing.playbackDelay,
                     },

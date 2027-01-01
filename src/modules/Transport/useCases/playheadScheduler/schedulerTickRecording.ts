@@ -443,6 +443,10 @@ function handleAudioAdmissionFailed(punchSession: PunchSession, admission: Audio
     });
 }
 
+function normalizeRecoveryTrackName(trackName: string | null | undefined): string | null {
+    return trackName ?? null;
+}
+
 function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession, track: AudioRecordingTrack): void {
     const { tick, emission } = phase;
     const admission = createAudioPunchAdmission(phase, punchSession, track);
@@ -455,7 +459,7 @@ function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession,
         {
             recoveryMetadata: {
                 projectId: getSettledProjectId() ?? null,
-                trackName: track.name ?? null,
+                trackName: normalizeRecoveryTrackName(track.name),
                 startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
                 latencySeconds: admission.latencySeconds,
             },
