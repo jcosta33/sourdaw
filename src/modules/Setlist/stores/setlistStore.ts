@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
+import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 const DOC_PREFIX_ROOT = 'root';
 
@@ -210,6 +211,14 @@ export function projectSetlistCursor(
 
 export const setlistStore = createStore<SetlistState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'setlist', {
+        isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) =>
+            currentValue.currentIndex !== nextValue.currentIndex &&
+            currentValue.name === nextValue.name &&
+            currentValue.autoAdvance === nextValue.autoAdvance &&
+            currentValue.countInBars === nextValue.countInBars &&
+            jsonValuesEqual(currentValue.items, nextValue.items),
+        preserveLocalRuntimeStateOnRecompute: true,
+        projectLocalRuntimeUpdatesAcrossOwners: true,
         fromCrdt: sanitizeSetlistState,
         hydrateMissing: () => ({ ...defaultSetlistState, items: [] }),
         projectCommittedLocalState: ({ authorityValue, localValue }) => ({

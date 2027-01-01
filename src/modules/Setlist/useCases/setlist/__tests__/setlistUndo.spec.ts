@@ -3,13 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
 import {
+    captureProjectRevision,
     createCrdtDoc,
     getCrdtDoc,
     registerCrdtStorageRuntime,
@@ -17,9 +20,13 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 
+import { setlistProjectRevisionStore } from '../../../stores/setlistProjectRevisionStore';
 import { defaultSetlistState, setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
 import { getSetlistHandlers } from '../../getSetlistHandlers';
 import { addSetlistItem } from '../addSetlistItem';
+import { goToItem } from '../goToItem';
+import { nextItem } from '../nextItem';
+import { previousItem } from '../previousItem';
 import { removeSetlistItem } from '../removeSetlistItem';
 import { renameSetlist } from '../renameSetlist';
 import { reorderSetlistItems } from '../reorderSetlistItems';
@@ -75,6 +82,10 @@ describe('setlist command undo/redo and CRDT persistence', () => {
         clearHandlerRegistry();
         clearUndoHistory();
         registerHandlerMap(getSetlistHandlers());
+        injectDependencies(goToItem, {
+            eventBus: { emit: vi.fn().mockResolvedValue(undefined) },
+        });
+        setlistProjectRevisionStore.set(0);
         seed();
     });
 
@@ -191,5 +202,79 @@ describe('setlist command undo/redo and CRDT persistence', () => {
 
         await undo();
         expect(setlistStore.value?.autoAdvance).toBe(true);
+    });
+
+    it('cursor stepping via goToItem, nextItem, and previousItem stays local runtime state without staging CRDT writes or undo entries', async () => {
+        seed({
+            items: [baseItem('a'), baseItem('b'), baseItem('c')],
+            currentIndex: 0,
+        });
+        const baselineRevision = captureProjectRevision();
+        const baselineDirtyRevision = setlistProjectRevisionStore.value;
+
+        await goToItem(2);
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).toBe(baselineRevision);
+        expect(setlistProjectRevisionStore.value).toBe(baselineDirtyRevision);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+
+        await previousItem();
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).toBe(baselineRevision);
+        expect(setlistProjectRevisionStore.value).toBe(baselineDirtyRevision);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+
+        await nextItem();
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).toBe(baselineRevision);
+        expect(setlistProjectRevisionStore.value).toBe(baselineDirtyRevision);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+    });
+
+    it('preserves the stepped cursor across undo and redo after durable addSetlistItem and reorderSetlistItems edits', async () => {
+        seed({
+            items: [baseItem('a'), baseItem('b')],
+            currentIndex: 0,
+        });
+
+        addSetlistItem('c', 120);
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+
+        await goToItem(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('b');
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b']);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('b');
+
+        await redo();
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b', 'setlist-new']);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('b');
+
+        reorderSetlistItems(0, 2);
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(2));
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['b', 'setlist-new', 'a']);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+
+        await goToItem(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('setlist-new');
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b', 'setlist-new']);
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('setlist-new');
+
+        await redo();
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['b', 'setlist-new', 'a']);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('setlist-new');
     });
 });
