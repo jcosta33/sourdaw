@@ -4,7 +4,7 @@ import { captureProjectIdentity } from '#/modules/CrdtDocument/stores';
 import { DEFAULT_PATCH, PROOF_PATCH_RANGES } from '../../models/ProofPatch';
 import { getProofState, updateProofPatch } from '../../stores/proofStore';
 
-import { bridges } from './helpers';
+import { bridges, type ProofAudioBridge } from './helpers';
 
 type LimiterKey = 'limCeiling' | 'limLookahead';
 export type LimiterRecord = { present: boolean; value: number | undefined };
@@ -37,20 +37,45 @@ function valueForDisplay(key: LimiterKey, { value }: LimiterRecord): number {
     return DEFAULT_PATCH[key];
 }
 
+function projectLimiterValue(deviceId: string, key: LimiterKey, value: number): boolean {
+    if (!Object.is(getProofState(deviceId).patch[key], value)) {
+        updateProofPatch({ deviceId, patch: { [key]: value } });
+        return true;
+    }
+    return false;
+}
+
+function makeOwnerReader(
+    deviceId: string,
+    projectIdentity: string,
+    initialBridge: ProofAudioBridge | undefined,
+    trackId: string
+) {
+    let bridge = initialBridge;
+    return function readOwner() {
+        const registeredBridge = bridges.get(deviceId);
+        if (captureProjectIdentity() !== projectIdentity || (bridge && bridge !== registeredBridge)) {
+            return undefined;
+        }
+        const current = readProofOwner(deviceId);
+        if (current?.track.id !== trackId) {
+            return undefined;
+        }
+        bridge ??= registeredBridge;
+        return current;
+    };
+}
+
 function createLimiterProjection(key: LimiterKey, parameterId: string) {
     const scopes = new Map<string, LimiterProjection>();
+    const reconciledDevices = new Set<string>();
 
     function read(values: Record<string, number>): LimiterRecord {
         return { present: Object.hasOwn(values, parameterId), value: values[parameterId] };
     }
 
-    function project(deviceId: string, value: number): void {
-        if (!Object.is(getProofState(deviceId).patch[key], value)) {
-            updateProofPatch({ deviceId, patch: { [key]: value } });
-        }
-    }
-
     function stop(deviceId: string): void {
+        reconciledDevices.delete(deviceId);
         const scope = scopes.get(deviceId);
         if (scope) {
             scopes.delete(deviceId);
@@ -63,6 +88,7 @@ function createLimiterProjection(key: LimiterKey, parameterId: string) {
         for (const deviceId of scopes.keys()) {
             stop(deviceId);
         }
+        reconciledDevices.clear();
     }
 
     function ensure(deviceId: string): LimiterProjection | undefined {
@@ -75,21 +101,7 @@ function createLimiterProjection(key: LimiterKey, parameterId: string) {
         if (!owner) {
             return undefined;
         }
-        const projectIdentity = captureProjectIdentity();
-        let bridge = bridges.get(deviceId);
-        const trackId = owner.track.id;
-        function readOwner() {
-            const registeredBridge = bridges.get(deviceId);
-            if (captureProjectIdentity() !== projectIdentity || (bridge && bridge !== registeredBridge)) {
-                return undefined;
-            }
-            const current = readProofOwner(deviceId);
-            if (current?.track.id !== trackId) {
-                return undefined;
-            }
-            bridge ??= registeredBridge;
-            return current;
-        }
+        const readOwner = makeOwnerReader(deviceId, captureProjectIdentity(), bridges.get(deviceId), owner.track.id);
 
         let committed = read(owner.device.parameterValues);
         const unsubscribe = trackStore.subscribe(() => {
@@ -101,12 +113,14 @@ function createLimiterProjection(key: LimiterKey, parameterId: string) {
             const next = read(current.device.parameterValues);
             if (!sameLimiterRecord(committed, next)) {
                 committed = next;
-                project(deviceId, valueForDisplay(key, next));
+                if (projectLimiterValue(deviceId, key, valueForDisplay(key, next))) {
+                    reconciledDevices.add(deviceId);
+                }
             }
         });
         const scope = { readOwner, stop: unsubscribe };
         scopes.set(deviceId, scope);
-        project(deviceId, valueForDisplay(key, committed));
+        projectLimiterValue(deviceId, key, valueForDisplay(key, committed));
         return scope;
     }
 
@@ -115,6 +129,7 @@ function createLimiterProjection(key: LimiterKey, parameterId: string) {
         ensure,
         stop,
         reset,
+        consumeReconciledFlag: (deviceId: string) => reconciledDevices.delete(deviceId),
         record: {
             read,
             equals: sameLimiterRecord,
