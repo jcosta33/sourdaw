@@ -185,13 +185,7 @@ function SampleFitTopLine({
     );
 }
 
-function SampleRowMetadata({
-    bpm,
-    musicalKey,
-    durationText,
-    favorite,
-    songFit,
-}: SampleRowMetadataProps): ReactElement {
+function SampleRowMetadata({ bpm, musicalKey, durationText, favorite, songFit }: SampleRowMetadataProps): ReactElement {
     const hasTopLine = bpm !== undefined || musicalKey !== undefined;
     const tempoFits = songFit?.tempoFits ?? false;
     const keyFits = songFit?.keyFits ?? false;
