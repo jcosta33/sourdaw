@@ -12879,22 +12879,6 @@
             "count": 2
         }
     },
-    "src/modules/TimelineEditor/presentations/views/Inspector/ClipAudioAiSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Inspector/ClipInspector.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackAutomationSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -12908,11 +12892,6 @@
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackMidiFxSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Inspector/__tests__/ClipAudioAiSection.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 8
         }
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/__tests__/ClipMidiAiSection.spec.tsx": {
@@ -14651,7 +14630,7 @@
     },
     "tests/e2e/clipTrimFadeKeyboardTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 3
+            "count": 2
         }
     },
     "tests/e2e/collaborationTestId.spec.ts": {

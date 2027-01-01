@@ -1,59 +1,13 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { type ReactNode } from 'react';
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CLIP_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { dbToGain } from '#/utils/audioLevelLaw';
 
 import { ClipInspector } from '../ClipInspector';
-
-vi.mock('#/components/daw/DawCompactCheckbox', () => ({
-    DawCompactCheckbox: ({
-        checked,
-        onChange,
-        id,
-        'aria-label': ariaLabel,
-    }: {
-        checked?: boolean;
-        onChange?: (e: { target: { checked: boolean } }) => void;
-        id?: string;
-        'aria-label'?: string;
-    }) => <input type="checkbox" id={id} checked={checked} onChange={onChange} aria-label={ariaLabel} />,
-}));
-
-vi.mock('#/components/daw/DawCompactInput', () => ({
-    DawCompactInput: ({
-        value,
-        onChange,
-        onBlur,
-        onKeyDown,
-        size,
-        className,
-        'aria-label': ariaLabel,
-        autoFocus,
-    }: {
-        value: string;
-        onChange: (e: { target: { value: string } }) => void;
-        onBlur?: () => void;
-        onKeyDown?: (e: { key: string }) => void;
-        size: string;
-        className?: string;
-        'aria-label'?: string;
-        autoFocus?: boolean;
-    }) => (
-        <input
-            type="text"
-            value={value}
-            onChange={onChange}
-            onBlur={onBlur}
-            onKeyDown={onKeyDown}
-            className={className}
-            aria-label={ariaLabel}
-            autoFocus={autoFocus}
-            data-size={size}
-        />
-    ),
-}));
 
 vi.mock('#/components/daw/DawCompactSelect', () => ({
     DawCompactSelect: ({
@@ -71,40 +25,11 @@ vi.mock('#/components/daw/DawCompactSelect', () => ({
         size: string;
         align?: string;
         className?: string;
-        children: React.ReactNode;
+        children: ReactNode;
     }) => (
         <select id={id} value={value} onChange={onChange} data-size={size} data-align={align} className={className}>
             {children}
         </select>
-    ),
-}));
-
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, compact, className }: { title: string; compact?: boolean; className?: string }) => (
-        <div className={className} data-compact={compact}>
-            {title}
-        </div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawReadoutRow', () => ({
-    DawReadoutRow: ({
-        label,
-        value,
-        labelClassName,
-        valueClassName,
-        title,
-    }: {
-        label: string;
-        value: string;
-        labelClassName?: string;
-        valueClassName?: string;
-        title?: string;
-    }) => (
-        <div title={title}>
-            <span className={labelClassName}>{label}</span>
-            <span className={valueClassName}>{value}</span>
-        </div>
     ),
 }));
 
@@ -139,35 +64,6 @@ vi.mock('#/components/ui/slider', () => ({
     ),
 }));
 
-vi.mock('#/components/ui/separator', () => ({
-    Separator: () => <hr />,
-}));
-
-vi.mock('../../../components/Inspector/ControlHeader', () => ({
-    ControlHeader: ({
-        label,
-        value,
-        valueClassName,
-        className,
-    }: {
-        label: string;
-        value?: string;
-        valueClassName?: string;
-        className?: string;
-    }) => (
-        <div className={className}>
-            <span>{label}</span>
-            {value && <span className={valueClassName}>{value}</span>}
-        </div>
-    ),
-}));
-
-vi.mock('../../../components/Inspector/InsetPanel', () => ({
-    InsetPanel: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-        <div className={className}>{children}</div>
-    ),
-}));
-
 vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
     InspectorDetailHeader: ({
         title,
@@ -176,7 +72,7 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
         parentName,
         kind,
     }: {
-        title: React.ReactNode;
+        title: ReactNode;
         onBack: () => void;
         backLabel: string;
         parentName?: string;
@@ -199,6 +95,16 @@ vi.mock('../ClipGainEnvelopeSection', () => ({
 
 vi.mock('../ClipAudioAiSection', () => ({
     ClipAudioAiSection: () => <div data-testid="audio-ai-section">Audio AI Section</div>,
+    ClipAnalyzeFoldRow: () => <div data-testid="analyze-fold-row">Analyze Clip</div>,
+}));
+
+vi.mock('../ClipAudioSourceRow', () => ({
+    ClipAudioSourceRow: () => <div data-testid="audio-source-row">Audio Source</div>,
+    useClipAudioPreview: () => ({
+        buffer: null,
+        peaks: [0.2, 0.7, 0.4, 0.9],
+        sourceDurationSeconds: null,
+    }),
 }));
 
 vi.mock('../ClipMidiAiSection', () => ({
@@ -275,11 +181,6 @@ describe('ClipInspector', () => {
         arrangementMocks.getClipEndLimit.mockReturnValue(null);
     });
 
-    it('should render without crashing', () => {
-        render(<ClipInspector {...defaultProps} />);
-        expect(screen.getByText('Test Audio')).toBeInTheDocument();
-    });
-
     it('should display clip name', () => {
         render(<ClipInspector {...defaultProps} />);
         expect(screen.getByText('Test Audio')).toBeInTheDocument();
@@ -327,11 +228,6 @@ describe('ClipInspector', () => {
         expect(screen.getByLabelText('Rename clip Test Audio')).toHaveValue('Test Audio');
     });
 
-    it('should render Position section', () => {
-        render(<ClipInspector {...defaultProps} />);
-        expect(screen.getByText('Position')).toBeInTheDocument();
-    });
-
     it('reads the clip position and length as bars.beats.sixteenths, never raw floats', () => {
         render(
             <ClipInspector
@@ -339,19 +235,26 @@ describe('ClipInspector', () => {
                 clip={{ ...defaultProps.clip, startBeat: 31.666666666666668, endBeat: 35.54133333333297 }}
             />
         );
-        expect(screen.getByText('8.4.3')).toBeInTheDocument();
-        expect(screen.getByText('9.4.3')).toBeInTheDocument();
+        expect(screen.getByLabelText('Start')).toHaveTextContent('8.4.3');
+        expect(screen.getByLabelText('End')).toHaveTextContent('9.4.3');
         expect(screen.getByText('0.3.3')).toBeInTheDocument();
         expect(screen.queryByText(/\d\.\d{4,}/)).not.toBeInTheDocument();
     });
 
-    it('shows a clip crossing different beat units in quarter notes', () => {
-        timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 6, numerator: 7, denominator: 8 }] });
-        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 4, endBeat: 8 }} />);
+    it('shows whole bar count with bar/bars unit and quarter notes for mixed meters', () => {
+        const { rerender } = render(
+            <ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 32 }} />
+        );
+        expect(screen.getByText('8')).toBeInTheDocument();
+        expect(screen.getByText('bars')).toBeInTheDocument();
 
-        expect(screen.getByText('2.1.1')).toBeInTheDocument();
-        expect(screen.getByText('2.5.1')).toBeInTheDocument();
-        expect(screen.getByText('4 quarter notes')).toBeInTheDocument();
+        timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 6, numerator: 7, denominator: 8 }] });
+        rerender(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 4, endBeat: 8 }} />);
+
+        expect(screen.getByLabelText('Start')).toHaveTextContent('2.1.1');
+        expect(screen.getByLabelText('End')).toHaveTextContent('2.5.1');
+        expect(screen.getByText('4')).toBeInTheDocument();
+        expect(screen.getByText('quarter notes')).toBeInTheDocument();
         act(() => {
             timeSignatureMapStore.set({ changes: [] });
         });
@@ -360,55 +263,67 @@ describe('ClipInspector', () => {
     it('re-reads the position and length when the project meter changes while open', () => {
         timeSignatureMapStore.set({ changes: [] });
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 9, endBeat: 18 }} />);
-        expect(screen.getByText('3.2.1')).toBeInTheDocument();
+        expect(screen.getByLabelText('Start')).toHaveTextContent('3.2.1');
         expect(screen.getByText('2.1.0')).toBeInTheDocument();
 
         act(() => {
             timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 0, numerator: 3, denominator: 4 }] });
         });
 
-        expect(screen.getByText('4.1.1')).toBeInTheDocument();
-        expect(screen.getByText('3.0.0')).toBeInTheDocument();
+        expect(screen.getByLabelText('Start')).toHaveTextContent('4.1.1');
+        expect(screen.getByText('3')).toBeInTheDocument();
+        expect(screen.getByText('bars')).toBeInTheDocument();
         timeSignatureMapStore.set({ changes: [] });
     });
 
-    it('should render Trim section', () => {
+    it('offers gain, waveform, fades, gain envelope, time stretch, audio AI, and audio source on audio clips', () => {
         render(<ClipInspector {...defaultProps} />);
-        expect(screen.getByText('Trim')).toBeInTheDocument();
-    });
-
-    it('should render Fades section', () => {
-        render(<ClipInspector {...defaultProps} />);
-        expect(screen.getByText('Fades')).toBeInTheDocument();
-    });
-
-    it('offers fades and the gain envelope on an audio clip', () => {
-        render(<ClipInspector {...defaultProps} />);
-        expect(screen.getByLabelText('Fade in duration')).toBeInTheDocument();
-        expect(screen.getByLabelText('Fade out duration')).toBeInTheDocument();
+        expect(screen.getByRole('spinbutton', { name: 'Clip gain value' })).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: /Test Audio/ })).toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Fade in duration' })).toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Fade out duration' })).toBeInTheDocument();
         expect(screen.getByTestId('gain-envelope-section')).toBeInTheDocument();
+        expect(screen.getByLabelText('Time stretch')).toBeInTheDocument();
+        expect(screen.getByTestId('audio-ai-section')).toBeInTheDocument();
+        expect(screen.getByTestId('analyze-fold-row')).toBeInTheDocument();
+        expect(screen.getByTestId('audio-source-row')).toBeInTheDocument();
     });
 
-    it('offers no fades or gain envelope on a MIDI clip, which plays neither, but keeps clip gain', () => {
+    it('renders MIDI clip view without gain, waveform preview, fades, gain envelope, or audio AI', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type: 'midi' }} />);
-        expect(screen.queryByText('Fades')).not.toBeInTheDocument();
-        expect(screen.queryByLabelText('Fade in duration')).not.toBeInTheDocument();
-        expect(screen.queryByLabelText('Fade out duration')).not.toBeInTheDocument();
+
+        expect(screen.getByLabelText('Start')).toBeInTheDocument();
+        expect(screen.getByLabelText('End')).toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Trim clip start' })).toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Trim clip end' })).toBeInTheDocument();
+        expect(screen.getByLabelText('Follow action')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Mute clip' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Lock clip' })).toBeInTheDocument();
+
+        expect(screen.queryByRole('spinbutton', { name: 'Clip gain value' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('slider', { name: 'Clip gain' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('slider', { name: 'Fade in duration' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('slider', { name: 'Fade out duration' })).not.toBeInTheDocument();
         expect(screen.queryByTestId('gain-envelope-section')).not.toBeInTheDocument();
-        expect(screen.getByLabelText('Clip gain value')).toBeInTheDocument();
+        expect(screen.queryByTestId('audio-ai-section')).not.toBeInTheDocument();
+        expect(screen.queryByLabelText('Time stretch')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'AI Actions' }));
+        expect(screen.getByTestId('midi-ai-section')).toBeInTheDocument();
     });
 
-    it('commits one guarded setClipFade per fade-in gesture and none while dragging', () => {
+    it('commits one guarded setClipFade per fade-in drag gesture and none while dragging', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Fade in duration');
+        const slider = screen.getByRole('slider', { name: 'Fade in duration' });
 
-        fireEvent.change(slider, { target: { value: '1' } });
-        fireEvent.change(slider, { target: { value: '1.5' } });
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 50 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 62 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 74 });
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
-        fireEvent.blur(slider, { target: { value: '1.5' } });
+        expect(slider).toHaveAttribute('aria-valuenow', '1.5');
+        fireEvent.pointerUp(slider, { pointerId: 1, clientX: 74 });
 
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setClipFade',
             payload: {
                 clipId: 'clip-1',
@@ -420,98 +335,86 @@ describe('ClipInspector', () => {
         });
     });
 
-    it('commits one guarded setClipFade per fade-out gesture', () => {
+    it('commits one guarded setClipFade on fade-out keyboard step', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Fade out duration');
+        const slider = screen.getByRole('slider', { name: 'Fade out duration' });
 
-        fireEvent.change(slider, { target: { value: '2' } });
-        fireEvent.blur(slider, { target: { value: '2' } });
+        fireEvent.keyDown(slider, { key: 'ArrowRight', shiftKey: true });
 
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setClipFade',
             payload: {
                 clipId: 'clip-1',
                 fadeInBeats: 0.5,
-                fadeOutBeats: 2,
+                fadeOutBeats: 1.5,
                 expectedFadeInBeats: 0.5,
                 expectedFadeOutBeats: 0.5,
             },
         });
     });
 
-    it('dispatches no fade action when the gesture ends where it started', () => {
+    it('dispatches no fade action when a drag returns to its starting value', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Fade in duration');
+        const slider = screen.getByRole('slider', { name: 'Fade in duration' });
 
-        fireEvent.change(slider, { target: { value: '0.5' } });
-        fireEvent.blur(slider, { target: { value: '0.5' } });
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 50 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 68 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 50 });
+        fireEvent.pointerUp(slider, { pointerId: 1, clientX: 50 });
 
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('follows the stored fade after a drag that returned to its start and committed nothing', () => {
+    it('follows the stored fade after a drag that cancelled and committed nothing', () => {
         const { rerender } = render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Fade in duration');
+        const slider = screen.getByRole('slider', { name: 'Fade in duration' });
 
-        // Radix ends a drag back to its start value without a commit.
-        fireEvent.change(slider, { target: { value: '2' } });
-        expect(slider).toHaveValue('2');
-        expect(screen.getByText('2.00 beats')).toBeInTheDocument();
-        fireEvent.change(slider, { target: { value: '0.5' } });
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 50 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 74 });
+        expect(slider).toHaveAttribute('aria-valuenow', '1.5');
+        fireEvent.pointerCancel(slider, { pointerId: 1 });
         rerender(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, fadeInBeats: 1 }} />);
 
-        expect(screen.getByLabelText('Fade in duration')).toHaveValue('1');
-        expect(screen.getByText('1.00 beats')).toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Fade in duration' })).toHaveAttribute('aria-valuenow', '1');
+        expect(screen.getByRole('slider', { name: 'Fade in duration' })).toHaveTextContent('1 beat');
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('should render Gain section', () => {
-        render(<ClipInspector {...defaultProps} />);
-        expect(screen.getByText('Gain')).toBeInTheDocument();
-    });
+    it('commits fade-in from waveform preview handle drag once on pointerUp', () => {
+        const { container } = render(<ClipInspector {...defaultProps} />);
+        const svg = screen.getByRole('img', { name: /Test Audio/ });
+        const handle = container.querySelector('[data-handle="fadeIn"]');
+        if (handle === null) {
+            throw new Error('Expected fadeIn handle');
+        }
 
-    it('should render Color section', () => {
-        render(<ClipInspector {...defaultProps} />);
-        expect(screen.getByText('Color')).toBeInTheDocument();
-    });
+        fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 20 });
+        fireEvent.pointerMove(svg, { pointerId: 1, clientX: 49 });
+        expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
+        fireEvent.pointerUp(svg, { pointerId: 1, clientX: 49 });
 
-    it('should render Properties section', () => {
-        render(<ClipInspector {...defaultProps} />);
-        expect(screen.getByText('Properties')).toBeInTheDocument();
-    });
-
-    it('displays the containing track name with tooltip instead of the internal track id', () => {
-        render(<ClipInspector {...defaultProps} />);
-        const trackValue = screen.getByText('Lead Synth');
-        expect(trackValue).toBeInTheDocument();
-        expect(screen.queryByText('track-1')).not.toBeInTheDocument();
-        expect(trackValue.closest('[title]')).toHaveAttribute('title', 'Lead Synth');
-    });
-
-    it('should render gain envelope section', () => {
-        render(<ClipInspector {...defaultProps} />);
-        expect(screen.getByTestId('gain-envelope-section')).toBeInTheDocument();
-    });
-
-    it('should render audio AI section for audio clips', () => {
-        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type: 'audio' }} />);
-        expect(screen.getByTestId('audio-ai-section')).toBeInTheDocument();
-    });
-
-    it('should render MIDI AI section for MIDI clips', () => {
-        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type: 'midi' }} />);
-        expect(screen.getByTestId('midi-ai-section')).toBeInTheDocument();
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setClipFade',
+            payload: {
+                clipId: 'clip-1',
+                fadeInBeats: 1.5,
+                fadeOutBeats: 0.5,
+                expectedFadeInBeats: 0.5,
+                expectedFadeOutBeats: 0.5,
+            },
+        });
     });
 
     it('reads the clip gain back in decibels', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, gain: 1.4125 }} />);
-        expect(screen.getByText('3.0 dB')).toBeInTheDocument();
+        const readout = screen.getByRole('spinbutton', { name: 'Clip gain value' });
+        expect(readout).toHaveTextContent('3.0dB');
     });
 
     it('reads a silent clip gain as -∞ dB', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, gain: 0 }} />);
-        expect(screen.getByText('-∞ dB')).toBeInTheDocument();
+        const readout = screen.getByRole('spinbutton', { name: 'Clip gain value' });
+        expect(readout).toHaveTextContent('-∞dB');
     });
 
     it('commits one undoable setClipGain action per slider gesture, anchored on the pre-gesture gain', () => {
@@ -520,18 +423,16 @@ describe('ClipInspector', () => {
 
         fireEvent.change(slider, { target: { value: '-12' } });
         fireEvent.change(slider, { target: { value: '-6' } });
-        // Mid-gesture ticks never reach the command layer.
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
         fireEvent.blur(slider, { target: { value: '-6' } });
 
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setClipGain',
             payload: { clipId: 'clip-1', gain: dbToGain(-6), expectedGain: 1 },
         });
     });
 
-    it('dispatches nothing when the gesture ends where it started', () => {
+    it('dispatches nothing when the gain gesture ends where it started', () => {
         render(<ClipInspector {...defaultProps} />);
         const slider = screen.getByLabelText('Clip gain');
 
@@ -541,7 +442,7 @@ describe('ClipInspector', () => {
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('treats the bottom of the slider travel as silence', () => {
+    it('treats the bottom of the gain slider travel as silence', () => {
         render(<ClipInspector {...defaultProps} />);
         const slider = screen.getByLabelText('Clip gain');
 
@@ -554,23 +455,24 @@ describe('ClipInspector', () => {
         });
     });
 
-    it('commits an exact dB entry through the same undoable action', () => {
+    it('commits an exact dB entry via DawValueReadout typing', () => {
         render(<ClipInspector {...defaultProps} />);
-        const input = screen.getByLabelText('Clip gain value');
+        fireEvent.doubleClick(screen.getByRole('spinbutton', { name: 'Clip gain value' }));
+        const input = screen.getByRole('textbox', { name: 'Clip gain value' });
 
         fireEvent.change(input, { target: { value: '-3' } });
         fireEvent.keyDown(input, { key: 'Enter' });
 
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setClipGain',
             payload: { clipId: 'clip-1', gain: dbToGain(-3), expectedGain: 1 },
         });
     });
 
-    it('reads a true minus sign in the exact entry as the minus', () => {
+    it('reads a true minus sign in DawValueReadout exact entry', () => {
         render(<ClipInspector {...defaultProps} />);
-        const input = screen.getByLabelText('Clip gain value');
+        fireEvent.doubleClick(screen.getByRole('spinbutton', { name: 'Clip gain value' }));
+        const input = screen.getByRole('textbox', { name: 'Clip gain value' });
 
         fireEvent.change(input, { target: { value: '−3' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -581,9 +483,10 @@ describe('ClipInspector', () => {
         });
     });
 
-    it('accepts -inf as silence in the exact entry', () => {
+    it('accepts -inf as silence in DawValueReadout exact entry', () => {
         render(<ClipInspector {...defaultProps} />);
-        const input = screen.getByLabelText('Clip gain value');
+        fireEvent.doubleClick(screen.getByRole('spinbutton', { name: 'Clip gain value' }));
+        const input = screen.getByRole('textbox', { name: 'Clip gain value' });
 
         fireEvent.change(input, { target: { value: '-inf' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -594,9 +497,10 @@ describe('ClipInspector', () => {
         });
     });
 
-    it('reverts an unparseable entry without dispatching', () => {
+    it('reverts an unparseable DawValueReadout entry without dispatching', () => {
         render(<ClipInspector {...defaultProps} />);
-        const input = screen.getByLabelText('Clip gain value');
+        fireEvent.doubleClick(screen.getByRole('spinbutton', { name: 'Clip gain value' }));
+        const input = screen.getByRole('textbox', { name: 'Clip gain value' });
 
         fireEvent.change(input, { target: { value: 'loud' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -604,65 +508,55 @@ describe('ClipInspector', () => {
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('routes a Trim Start slider edit through the registered trimClipStart action', () => {
+    it('routes a Trim Start drag edit through the registered trimClipStart action', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Trim clip start');
+        const slider = screen.getByRole('slider', { name: 'Trim clip start' });
 
-        fireEvent.change(slider, { target: { value: '2' } });
-        // Mid-gesture ticks never reach the command layer.
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 50 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 98 });
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
-        fireEvent.blur(slider, { target: { value: '2' } });
+        fireEvent.pointerUp(slider, { pointerId: 1, clientX: 98 });
 
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'trimClipStart',
             payload: { clipId: 'clip-1', newStartBeat: 2 },
         });
     });
 
-    it('routes a Trim End slider edit through the registered trimClipEnd action', () => {
+    it('routes a Trim End drag edit through the registered trimClipEnd action', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Trim clip end');
+        const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
-        fireEvent.change(slider, { target: { value: '6' } });
-        // Mid-gesture ticks never reach the command layer.
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 100 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 52 });
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
-        fireEvent.blur(slider, { target: { value: '6' } });
+        fireEvent.pointerUp(slider, { pointerId: 1, clientX: 52 });
 
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'trimClipEnd',
             payload: { clipId: 'clip-1', newEndBeat: 6 },
         });
     });
 
-    it('routes a one-step Trim Start slider commit through the registered trimClipStart action', () => {
+    it('routes a one-step Trim Start keyboard commit through trimClipStart', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 2 }} />);
-        const slider = screen.getByLabelText('Trim clip start');
+        const slider = screen.getByRole('slider', { name: 'Trim clip start' });
 
-        fireEvent.change(slider, { target: { value: '2.25' } });
-        // Mid-gesture ticks never reach the command layer.
-        expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
-        fireEvent.blur(slider, { target: { value: '2.25' } });
+        fireEvent.keyDown(slider, { key: 'ArrowRight' });
 
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'trimClipStart',
             payload: { clipId: 'clip-1', newStartBeat: 2.25 },
         });
     });
 
-    it('routes a one-step Trim End slider commit through the registered trimClipEnd action', () => {
+    it('routes a one-step Trim End keyboard commit through trimClipEnd', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Trim clip end');
+        const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
-        fireEvent.change(slider, { target: { value: '7.75' } });
-        // Mid-gesture ticks never reach the command layer.
-        expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
-        fireEvent.blur(slider, { target: { value: '7.75' } });
+        fireEvent.keyDown(slider, { key: 'ArrowLeft' });
 
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'trimClipEnd',
             payload: { clipId: 'clip-1', newEndBeat: 7.75 },
         });
@@ -671,66 +565,62 @@ describe('ClipInspector', () => {
     it('stops the Trim End slider where the clip source runs out', () => {
         arrangementMocks.getClipEndLimit.mockReturnValue(10.5);
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+        const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
         expect(arrangementMocks.getClipEndLimit).toHaveBeenCalledWith('clip-1');
-        expect(slider.max).toBe('10.5');
-        expect(slider.min).toBe('1');
+        expect(slider).toHaveAttribute('aria-valuemax', '10.5');
+        expect(slider).toHaveAttribute('aria-valuemin', '1');
     });
 
-    it('keeps the Trim End slider range 256 beats past the start when the end is unlimited', () => {
+    it('keeps the Trim End range 256 beats past the start when the end is unlimited', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
-
-        expect(slider.max).toBe('256');
+        expect(screen.getByRole('slider', { name: 'Trim clip end' })).toHaveAttribute('aria-valuemax', '256');
     });
 
     it('keeps the Trim End range ordered when the source ends within a beat of the clip start', () => {
         arrangementMocks.getClipEndLimit.mockReturnValue(0.5);
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, endBeat: 0.5 }} />);
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+        const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
-        expect(slider.min).toBe('0.5');
-        expect(slider.max).toBe('0.5');
+        expect(slider).toHaveAttribute('aria-valuemin', '0.5');
+        expect(slider).toHaveAttribute('aria-valuemax', '0.5');
     });
 
-    it('keeps the Trim End slider range around a 480-beat audio clip when source allows', () => {
+    it('keeps the Trim End range around a 480-beat audio clip when source allows', () => {
         arrangementMocks.getClipEndLimit.mockReturnValue(500);
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 480 }} />);
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+        const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
-        expect(slider.min).toBe('1');
-        expect(slider.max).toBe('480');
-        expect(slider.value).toBe('480');
+        expect(slider).toHaveAttribute('aria-valuemin', '1');
+        expect(slider).toHaveAttribute('aria-valuemax', '480');
+        expect(slider).toHaveAttribute('aria-valuenow', '480');
     });
 
-    it('keeps the Trim End slider range around a 480-beat audio clip starting at beat 16 when unlimited', () => {
+    it('keeps the Trim End range around a 480-beat audio clip starting at beat 16 when unlimited', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 16, endBeat: 496 }} />);
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+        const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
-        expect(slider.min).toBe('17');
-        expect(slider.max).toBe('496');
+        expect(slider).toHaveAttribute('aria-valuemin', '17');
+        expect(slider).toHaveAttribute('aria-valuemax', '496');
     });
 
-    it('keeps the Trim End slider max at endBeat when source limit is shorter than the clip', () => {
+    it('keeps the Trim End max at endBeat when source limit is shorter than the clip', () => {
         arrangementMocks.getClipEndLimit.mockReturnValue(400);
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 480 }} />);
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
-
-        expect(slider.max).toBe('480');
+        expect(screen.getByRole('slider', { name: 'Trim clip end' })).toHaveAttribute('aria-valuemax', '480');
     });
 
-    it('keeps the Trim End slider range around a 480-beat MIDI clip', () => {
+    it('keeps the Trim End range around a 480-beat MIDI clip', () => {
         render(
             <ClipInspector
                 {...defaultProps}
                 clip={{ ...defaultProps.clip, type: 'midi', startBeat: 0, endBeat: 480 }}
             />
         );
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+        const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
-        expect(slider.min).toBe('1');
-        expect(slider.max).toBe('480');
+        expect(slider).toHaveAttribute('aria-valuemin', '1');
+        expect(slider).toHaveAttribute('aria-valuemax', '480');
     });
 
     it.each([
@@ -741,10 +631,10 @@ describe('ClipInspector', () => {
         ({ endLimit, expectedMax }) => {
             arrangementMocks.getClipEndLimit.mockReturnValue(endLimit);
             render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 0.5 }} />);
-            const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+            const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
-            expect(slider.min).toBe('0.5');
-            expect(slider.max).toBe(expectedMax);
+            expect(slider).toHaveAttribute('aria-valuemin', '0.5');
+            expect(slider).toHaveAttribute('aria-valuemax', expectedMax);
         }
     );
 
@@ -755,10 +645,10 @@ describe('ClipInspector', () => {
         'keeps Trim Start min at 0 and max at startBeat for a clip shorter than 1 beat ($startBeat..$endBeat)',
         ({ startBeat, endBeat, expectedMax }) => {
             render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat, endBeat }} />);
-            const slider = screen.getByLabelText<HTMLInputElement>('Trim clip start');
+            const slider = screen.getByRole('slider', { name: 'Trim clip start' });
 
-            expect(slider.min).toBe('0');
-            expect(slider.max).toBe(expectedMax);
+            expect(slider).toHaveAttribute('aria-valuemin', '0');
+            expect(slider).toHaveAttribute('aria-valuemax', expectedMax);
         }
     );
 
@@ -767,80 +657,84 @@ describe('ClipInspector', () => {
         const { rerender } = render(
             <ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 480 }} />
         );
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+        const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
-        expect(slider.min).toBe('1');
-        expect(slider.max).toBe('480');
+        expect(slider).toHaveAttribute('aria-valuemin', '1');
+        expect(slider).toHaveAttribute('aria-valuemax', '480');
 
-        fireEvent.change(slider, { target: { value: '470' } });
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 240 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 120 });
 
         arrangementMocks.getClipEndLimit.mockReturnValue(120);
         rerender(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 100 }} />);
 
-        expect(slider.min).toBe('1');
-        expect(slider.max).toBe('480');
-        expect(slider.value).toBe('470');
+        expect(slider).toHaveAttribute('aria-valuemin', '1');
+        expect(slider).toHaveAttribute('aria-valuemax', '480');
+        expect(slider).toHaveAttribute('aria-valuenow', '475');
 
-        fireEvent.blur(slider, { target: { value: '470' } });
+        fireEvent.pointerUp(slider, { pointerId: 1, clientX: 120 });
 
-        expect(slider.min).toBe('1');
-        expect(slider.max).toBe('120');
+        expect(slider).toHaveAttribute('aria-valuemin', '1');
+        expect(slider).toHaveAttribute('aria-valuemax', '120');
     });
 
     it('freezes Trim Start bounds across rerenders while dragging and restores live bounds on commit', () => {
         const { rerender } = render(
             <ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 2, endBeat: 10 }} />
         );
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip start');
+        const slider = screen.getByRole('slider', { name: 'Trim clip start' });
 
-        expect(slider.min).toBe('0');
-        expect(slider.max).toBe('9');
+        expect(slider).toHaveAttribute('aria-valuemin', '0');
+        expect(slider).toHaveAttribute('aria-valuemax', '9');
 
-        fireEvent.change(slider, { target: { value: '4' } });
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 50 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 98 });
 
         rerender(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 2, endBeat: 20 }} />);
 
-        expect(slider.min).toBe('0');
-        expect(slider.max).toBe('9');
-        expect(slider.value).toBe('4');
+        expect(slider).toHaveAttribute('aria-valuemin', '0');
+        expect(slider).toHaveAttribute('aria-valuemax', '9');
+        expect(slider).toHaveAttribute('aria-valuenow', '4');
 
-        fireEvent.blur(slider, { target: { value: '4' } });
+        fireEvent.pointerUp(slider, { pointerId: 1, clientX: 98 });
 
-        expect(slider.min).toBe('0');
-        expect(slider.max).toBe('19');
+        expect(slider).toHaveAttribute('aria-valuemin', '0');
+        expect(slider).toHaveAttribute('aria-valuemax', '19');
     });
 
-    it('dispatches no trimClipStart action when the commit lands on the current start bound', () => {
+    it('dispatches no trimClipStart action when drag returns to current start bound', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 2 }} />);
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip start');
+        const slider = screen.getByRole('slider', { name: 'Trim clip start' });
 
-        fireEvent.change(slider, { target: { value: '4' } });
-        fireEvent.blur(slider, { target: { value: '2' } });
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 50 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 98 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 50 });
+        fireEvent.pointerUp(slider, { pointerId: 1, clientX: 50 });
 
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
-        // The gesture still ends cleanly: the drag state cleared and the thumb re-anchors on the store bound.
-        expect(slider.value).toBe('2');
+        expect(slider).toHaveAttribute('aria-valuenow', '2');
     });
 
-    it('dispatches no trimClipEnd action when the commit lands on the current end bound', () => {
+    it('dispatches no trimClipEnd action when drag returns to current end bound', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+        const slider = screen.getByRole('slider', { name: 'Trim clip end' });
 
-        fireEvent.change(slider, { target: { value: '6' } });
-        fireEvent.blur(slider, { target: { value: '8' } });
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 100 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 52 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 100 });
+        fireEvent.pointerUp(slider, { pointerId: 1, clientX: 100 });
 
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
-        // The gesture still ends cleanly: the drag state cleared and the thumb re-anchors on the store bound.
-        expect(slider.value).toBe('8');
+        expect(slider).toHaveAttribute('aria-valuenow', '8');
     });
 
-    it('should render time stretch select for audio clips and dispatch setClipStretchMode on change', () => {
-        const { container } = render(<ClipInspector {...defaultProps} />);
-        const select = container.querySelector<HTMLSelectElement>('#stretch-mode-select');
+    it('renders Time stretch select for audio clips and dispatches setClipStretchMode on change', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const select = screen.getByLabelText<HTMLSelectElement>('Time stretch');
         expect(select).toBeInTheDocument();
-        expect(select?.value).toBe('off');
+        expect(select.value).toBe('off');
 
-        fireEvent.change(select!, { target: { value: 'timestretch' } });
+        fireEvent.change(select, { target: { value: 'timestretch' } });
 
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'setClipStretchMode',
@@ -848,40 +742,36 @@ describe('ClipInspector', () => {
         });
     });
 
-    it('should not render time stretch select for midi clips', () => {
-        const { container } = render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type: 'midi' }} />);
-        expect(container.querySelector('#stretch-mode-select')).toBeNull();
-        expect(screen.queryByText('Time Stretch')).not.toBeInTheDocument();
+    it('does not render Time stretch select for midi clips', () => {
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type: 'midi' }} />);
+        expect(screen.queryByLabelText('Time stretch')).not.toBeInTheDocument();
     });
 
-    it('renders Muted and Locked checkboxes and dispatches muteClip and lockClip actions when toggled from unchecked', () => {
+    it('renders Muted and Locked toggle pills and dispatches muteClip and lockClip when toggled', () => {
         render(<ClipInspector {...defaultProps} />);
 
-        expect(screen.getByText('Muted')).toBeInTheDocument();
-        expect(screen.getByText('Locked')).toBeInTheDocument();
+        const muteButton = screen.getByRole('button', { name: 'Mute clip' });
+        const lockButton = screen.getByRole('button', { name: 'Lock clip' });
 
-        const muteCheckbox = screen.getByLabelText<HTMLInputElement>('Mute clip');
-        const lockCheckbox = screen.getByLabelText<HTMLInputElement>('Lock clip');
+        expect(muteButton).toHaveTextContent('Muted');
+        expect(muteButton).toHaveAttribute('aria-pressed', 'false');
+        expect(lockButton).toHaveTextContent('Locked');
+        expect(lockButton).toHaveAttribute('aria-pressed', 'false');
 
-        expect(muteCheckbox).toBeInTheDocument();
-        expect(muteCheckbox.checked).toBe(false);
-        expect(lockCheckbox).toBeInTheDocument();
-        expect(lockCheckbox.checked).toBe(false);
-
-        fireEvent.click(muteCheckbox);
+        fireEvent.click(muteButton);
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'muteClip',
             payload: { clipId: 'clip-1', muted: true },
         });
 
-        fireEvent.click(lockCheckbox);
+        fireEvent.click(lockButton);
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'lockClip',
             payload: { clipId: 'clip-1', locked: true },
         });
     });
 
-    it('renders Muted and Locked checkboxes checked and dispatches false when toggled from checked', () => {
+    it('renders Muted and Locked pills pressed and dispatches false when toggled from pressed', () => {
         render(
             <ClipInspector
                 {...defaultProps}
@@ -893,19 +783,19 @@ describe('ClipInspector', () => {
             />
         );
 
-        const muteCheckbox = screen.getByLabelText<HTMLInputElement>('Mute clip');
-        const lockCheckbox = screen.getByLabelText<HTMLInputElement>('Lock clip');
+        const muteButton = screen.getByRole('button', { name: 'Mute clip' });
+        const lockButton = screen.getByRole('button', { name: 'Lock clip' });
 
-        expect(muteCheckbox.checked).toBe(true);
-        expect(lockCheckbox.checked).toBe(true);
+        expect(muteButton).toHaveAttribute('aria-pressed', 'true');
+        expect(lockButton).toHaveAttribute('aria-pressed', 'true');
 
-        fireEvent.click(muteCheckbox);
+        fireEvent.click(muteButton);
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'muteClip',
             payload: { clipId: 'clip-1', muted: false },
         });
 
-        fireEvent.click(lockCheckbox);
+        fireEvent.click(lockButton);
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'lockClip',
             payload: { clipId: 'clip-1', locked: false },
@@ -914,7 +804,7 @@ describe('ClipInspector', () => {
 
     it('gives every clip color chip a distinct spoken label matching CLIP_COLOR_SWATCHES', () => {
         render(<ClipInspector {...defaultProps} />);
-        const chips = screen.getAllByRole('button', { name: /^Set color / });
+        const chips = screen.getAllByRole('radio', { name: /^Set color / });
         const labels = chips.map((chip) => chip.getAttribute('aria-label'));
 
         expect(labels).toEqual(CLIP_COLOR_SWATCHES.map((swatch) => swatch.label));
@@ -927,38 +817,40 @@ describe('ClipInspector', () => {
 
     it('dispatches setClipColor with muted coral oklch value when "Set color muted coral" is clicked', () => {
         render(<ClipInspector {...defaultProps} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Set color muted coral' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'Set color muted coral' }));
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'setClipColor',
             payload: { clipId: 'clip-1', color: 'oklch(0.40 0.07 20)' },
         });
     });
 
-    it('renders every clip color chip with no outline style when clip.color is a custom color', () => {
+    it('marks no color chip checked when clip.color is a custom color', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, color: '#123456' }} />);
-        const chips = screen.getAllByRole('button', { name: /^Set color / });
+        const chips = screen.getAllByRole('radio', { name: /^Set color / });
         expect(chips).toHaveLength(CLIP_COLOR_SWATCHES.length);
         for (const chip of chips) {
-            expect(chip.style.outlineStyle).toBe('none');
+            expect(chip).toHaveAttribute('aria-checked', 'false');
+            expect(chip.style.boxShadow).toBe('');
         }
     });
 
-    it('marks only the matching clip color chip with a white outline', () => {
+    it('marks only the matching clip color chip checked with inset box-shadow ring', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, color: 'oklch(0.40 0.07 20)' }} />);
-        const selected = screen.getByRole('button', { name: 'Set color muted coral' });
-        expect(selected.style.outline).toBe('2px solid white');
-        expect(selected.style.outlineStyle).toBe('solid');
+        const selected = screen.getByRole('radio', { name: 'Set color muted coral' });
+        expect(selected).toHaveAttribute('aria-checked', 'true');
+        expect(selected.style.boxShadow).toContain('inset');
 
-        const otherChips = screen.getAllByRole('button', { name: /^Set color / }).filter((chip) => chip !== selected);
+        const otherChips = screen.getAllByRole('radio', { name: /^Set color / }).filter((chip) => chip !== selected);
         expect(otherChips).toHaveLength(CLIP_COLOR_SWATCHES.length - 1);
         for (const chip of otherChips) {
-            expect(chip.style.outlineStyle).toBe('none');
+            expect(chip).toHaveAttribute('aria-checked', 'false');
+            expect(chip.style.boxShadow).toBe('');
         }
     });
 
-    it('renders Follow Action as "none" when clip.followAction is undefined and dispatches setClipFollowAction on change', () => {
+    it('renders Follow action as "none" when unset and dispatches setClipFollowAction on change', () => {
         render(<ClipInspector {...defaultProps} />);
-        const select = screen.getByLabelText<HTMLSelectElement>('Follow Action');
+        const select = screen.getByLabelText<HTMLSelectElement>('Follow action');
         expect(select).toBeInTheDocument();
         expect(select.value).toBe('none');
 
@@ -970,9 +862,9 @@ describe('ClipInspector', () => {
         });
     });
 
-    it('renders Follow Action when set and dispatches followAction: null when changed back to "none"', () => {
+    it('renders Follow action when set and dispatches followAction: null when changed back to "none"', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, followAction: 'play_next' }} />);
-        const select = screen.getByLabelText<HTMLSelectElement>('Follow Action');
+        const select = screen.getByLabelText<HTMLSelectElement>('Follow action');
         expect(select.value).toBe('play_next');
 
         fireEvent.change(select, { target: { value: 'none' } });

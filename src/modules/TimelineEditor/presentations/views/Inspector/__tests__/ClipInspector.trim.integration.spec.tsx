@@ -25,7 +25,7 @@ import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } f
 import { ClipInspector } from '../ClipInspector';
 
 vi.mock('../ClipMidiAiSection', () => ({ ClipMidiAiSection: () => null }));
-vi.mock('../ClipAudioAiSection', () => ({ ClipAudioAiSection: () => null }));
+vi.mock('../ClipAudioAiSection', () => ({ ClipAudioAiSection: () => null, ClipAnalyzeFoldRow: () => null }));
 vi.mock('../ClipGainEnvelopeSection', () => ({ ClipGainEnvelopeSection: () => null }));
 
 beforeEach(() => {

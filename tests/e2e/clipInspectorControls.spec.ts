@@ -20,7 +20,7 @@ async function create_and_select_clip(page: import('@playwright/test').Page): Pr
     await page.waitForTimeout(500);
 
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-    const clip_content = inspector.getByText(/Clip Gain|Trim Start/i);
+    const clip_content = inspector.getByText(/Trim start|Follow action/i);
 
     // Retry clicking the clip until the clip inspector renders (canvas clicks can miss).
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -49,39 +49,38 @@ test.describe('Clip inspector controls', () => {
         await create_and_select_clip(page);
     });
 
-    test('Clip inspector exposes trim and gain sliders with values', async ({ page }) => {
+    test('Clip inspector exposes trim sliders with values', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
 
         const trim_start = inspector.getByRole('slider', { name: 'Trim clip start' });
         const trim_end = inspector.getByRole('slider', { name: 'Trim clip end' });
-        const gain = inspector.getByRole('slider', { name: 'Clip gain' });
 
-        for (const slider of [trim_start, trim_end, gain]) {
+        for (const slider of [trim_start, trim_end]) {
             await expect(slider).toBeVisible();
             const value = await slider.getAttribute('aria-valuenow');
             expect(value).not.toBeNull();
         }
     });
 
-    test('A MIDI clip offers no fades or gain envelope, which MIDI playback never applies', async ({ page }) => {
+    test('A MIDI clip offers no fades, gain, or gain envelope, which MIDI playback never applies', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
 
         // MIDI-only anchors: the inspector is mounted for a MIDI clip before absence is asserted.
         await expect(inspector.getByRole('slider', { name: 'Trim clip start' })).toBeVisible();
-        await expect(inspector.getByRole('slider', { name: 'Clip gain' })).toBeVisible();
-        await expect(inspector.getByText('midi', { exact: true })).toBeVisible();
+        await expect(inspector.getByText('MIDI clip', { exact: true })).toBeVisible();
 
+        await expect(inspector.getByRole('slider', { name: 'Clip gain' })).toHaveCount(0);
         await expect(inspector.getByRole('slider', { name: 'Fade in duration' })).toHaveCount(0);
         await expect(inspector.getByRole('slider', { name: 'Fade out duration' })).toHaveCount(0);
-        await expect(inspector.getByText(/Enabled ·|Disabled ·/i)).toHaveCount(0);
+        await expect(inspector.getByRole('switch', { name: /gain envelope/i })).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Add breakpoint' })).toHaveCount(0);
     });
 
     test('Clip color picker exposes exactly the preset swatches', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        const colorSection = inspector.getByText('Color', { exact: true }).locator('xpath=ancestor::section[1]');
+        const colorSection = inspector.getByRole('radiogroup', { name: 'Clip color' });
         await expect(colorSection).toBeVisible();
-        const swatches = colorSection.getByRole('button');
+        const swatches = colorSection.getByRole('radio');
         await expect(swatches).toHaveCount(8);
         expect(
             await swatches.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))
@@ -106,25 +105,24 @@ test.describe('Clip inspector controls on an audio clip', () => {
         await import_and_select_audio_clip(page);
     });
 
-    test('Clip inspector exposes fade sliders with values', async ({ page }) => {
+    test('Clip inspector exposes gain and fade sliders with values', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
 
-        for (const name of ['Fade in duration', 'Fade out duration']) {
+        for (const name of ['Clip gain', 'Fade in duration', 'Fade out duration']) {
             const slider = inspector.getByRole('slider', { name });
             await expect(slider).toBeVisible();
             expect(await slider.getAttribute('aria-valuenow')).not.toBeNull();
         }
     });
 
-    test('Gain envelope section renders with state text and supporting controls', async ({ page }) => {
+    test('Gain envelope section renders with switch and supporting controls', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
 
-        // The envelope section shows its enabled/disabled state with a point count.
-        const state_text = inspector.getByText(/Enabled ·|Disabled ·/i);
-        await expect(state_text.first()).toBeVisible({ timeout: 8000 });
+        await expect(inspector.getByRole('switch', { name: /gain envelope/i })).toBeVisible({ timeout: 8000 });
+        const pointsButton = inspector.getByRole('button', { name: /\d+ points?/i });
+        await expect(pointsButton).toBeVisible();
+        await pointsButton.click();
 
-        // The supporting controls (always present regardless of enabled state) allow
-        // adding breakpoints and resetting the envelope.
         await expect(page.getByRole('button', { name: 'Add breakpoint' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Reset gain envelope' })).toBeVisible();
     });

@@ -254,8 +254,8 @@ for (const route of ['inspector', 'waveform', 'context-menu'] as const) {
         await page.mouse.click(point.x, point.y);
         if (route === 'inspector') {
             const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-            await expect(inspector.getByRole('button', { name: 'MIDI (Basic)', exact: true })).toBeVisible();
-            await inspector.getByRole('button', { name: 'MIDI (Basic)', exact: true }).click();
+            await expect(inspector.getByRole('button', { name: 'One voice', exact: true })).toBeVisible();
+            await inspector.getByRole('button', { name: 'One voice', exact: true }).click();
         } else if (route === 'waveform') {
             const dock = page.getByTestId('toggle-bottom-dock');
             if ((await dock.getAttribute('aria-pressed')) !== 'true') {
