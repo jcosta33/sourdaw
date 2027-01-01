@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
+import { BUILTIN_EFFECT_DESCRIPTORS } from '../../../models/PluginDescriptors/BuiltinEffectDescriptors';
 import { CRUST_DESCRIPTOR } from '../../../models/PluginDescriptors/CrustDescriptor';
 import { createTrack } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
@@ -87,6 +88,14 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
         getCrdtDoc: actual.getCrdtDoc,
     };
 });
+
+const BUILTIN_EQ_DESCRIPTOR = BUILTIN_EFFECT_DESCRIPTORS.find((descriptor) => descriptor.id === 'builtin-eq');
+if (!BUILTIN_EQ_DESCRIPTOR) {
+    throw new Error('Missing builtin-eq descriptor');
+}
+const BUILTIN_EQ_PARAMETER_IDS = BUILTIN_EQ_DESCRIPTOR.parameters
+    .map(({ id }) => id)
+    .sort((left, right) => left.localeCompare(right));
 
 const CRUST_PARAMETER_IDS = CRUST_DESCRIPTOR.parameters
     .map(({ id }) => id)
@@ -633,11 +642,11 @@ describe('applyDeviceChainRuntimeDelta', () => {
             expect(mocks.applyRuntimeGraphDelta).toHaveBeenLastCalledWith(
                 expect.objectContaining({
                     before: expect.objectContaining({
-                        devices: [{ id: eq.id, type: eq.type, parameterIds: ['frequency'] }],
+                        devices: [{ id: eq.id, type: eq.type, parameterIds: BUILTIN_EQ_PARAMETER_IDS }],
                     }),
                     after: expect.objectContaining({
                         devices: [
-                            { id: eq.id, type: eq.type, parameterIds: ['frequency'] },
+                            { id: eq.id, type: eq.type, parameterIds: BUILTIN_EQ_PARAMETER_IDS },
                             { id: crust.id, type: 'crust', parameterIds: CRUST_PARAMETER_IDS },
                         ],
                     }),
@@ -987,7 +996,7 @@ describe('applyDeviceChainRuntimeDelta', () => {
                 after: {
                     id: after.id,
                     kind: after.kind,
-                    devices: [{ id: 'eq-1', type: 'builtin-eq', parameterIds: ['frequency'] }],
+                    devices: [{ id: 'eq-1', type: 'builtin-eq', parameterIds: BUILTIN_EQ_PARAMETER_IDS }],
                 },
             })
         );

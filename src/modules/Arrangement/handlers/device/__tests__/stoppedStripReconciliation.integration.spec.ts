@@ -321,6 +321,7 @@ describe.each(['builtin-chorus', 'builtin-phaser'])('%s after edited Grand Boule
 describe('stopped rebuild on genuine live-strip mismatch', () => {
     it('rebuilds a diverged Fermenter strip on builtin-phaser insert while stopped with clean Undo/Redo', async () => {
         const track = seedFermenterTrack(true);
+        await readAudioEngine().waitForDevices();
         const strip = readAudioEngine().getTrackStrip(track.id);
         const node = strip?.deviceNodes[0];
         if (!strip || !node) {
@@ -369,6 +370,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
 
     it('rebuilds a diverged edited Grand Boule strip on builtin-chorus insert while stopped with clean Undo/Redo', async () => {
         const track = seedGrandBouleTrack(true);
+        await readAudioEngine().waitForDevices();
         const node = readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0];
         if (!node) {
             throw new Error('Expected warm Grand Boule node');
@@ -414,6 +416,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
 
     it('falls back to deactivation and rebuild when the live strip has unsorted parameterIds', async () => {
         const track = seedGrandBouleTrack(true);
+        await readAudioEngine().waitForDevices();
         const initialStrip = readAudioEngine().getTrackStrip(track.id);
         const node = initialStrip?.deviceNodes[0];
         if (!initialStrip || !node) {
@@ -457,6 +460,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
 
     it('rebuilds a diverged live instrument node when adding nodeless yeast while stopped', async () => {
         const track = seedGrandBouleTrack(true);
+        await readAudioEngine().waitForDevices();
         const node = readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0];
         if (!node) {
             throw new Error('Expected warm Grand Boule node');
@@ -503,6 +507,7 @@ describe('playback and recording mismatch refusal', () => {
         'refuses a diverged Grand Boule strip when %s is true and leaves live strip untouched',
         async (flag) => {
             const track = seedGrandBouleTrack(true);
+            await readAudioEngine().waitForDevices();
             const strip = readAudioEngine().getTrackStrip(track.id);
             const node = strip?.deviceNodes[0];
             if (!strip || !node) {
