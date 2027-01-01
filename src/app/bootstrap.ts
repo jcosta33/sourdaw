@@ -53,6 +53,7 @@ import {
     stopAllScheduled,
 } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
+import { modulationDisplayPort } from '#/modules/Automation/ports';
 import {
     captureTouchAutomationRecordingAuthority,
     prepareAutomationTimeOperation,
@@ -62,7 +63,6 @@ import {
     setAutomationRecordingDependencies,
     setAutomationParameterRangeResolver,
     setModulationDependencies,
-    setModulationDisplayDependencies,
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
@@ -412,7 +412,7 @@ function configureDeviceControlDependencies(): void {
 
     registerCompoundModulationRestore();
 
-    setModulationDisplayDependencies({
+    modulationDisplayPort.configure({
         getPlannedDisplayTrackState,
         getParameterName: (deviceType, parameterId) =>
             getPluginById(deviceType)?.parameters.find((parameter) => parameter.id === parameterId)?.name,

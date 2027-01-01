@@ -1,6 +1,7 @@
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { readModulationDisplayDependencies } from './readModulationDisplayDependencies';
+import { modulationDisplayPort } from '../../ports/modulationDisplay';
+
 import { type MappingTarget } from './removeMapping';
 
 export type ModulationDestination = {
@@ -15,7 +16,7 @@ export function describeModulationDestination(tracks: Track[], mapping: MappingT
     if (!track || !device) {
         return null;
     }
-    const paramName = readModulationDisplayDependencies().getParameterName(device.type, mapping.targetParamId);
+    const paramName = modulationDisplayPort.read().getParameterName(device.type, mapping.targetParamId);
     if (!paramName) {
         return null;
     }

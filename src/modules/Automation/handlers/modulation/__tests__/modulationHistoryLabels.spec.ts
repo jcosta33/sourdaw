@@ -5,8 +5,8 @@ import { createTrack, getPlannedDisplayTrackState } from '#/modules/Arrangement/
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type Modulator } from '../../../models/Modulator';
+import { modulationDisplayPort } from '../../../ports/modulationDisplay';
 import { modulationStore } from '../../../stores/modulationStore';
-import { setModulationDisplayDependencies } from '../../../useCases/modulation/setModulationDisplayDependencies';
 import { handleAddMapping } from '../handleAddMapping';
 import { handleRemoveMapping } from '../handleRemoveMapping';
 
@@ -36,7 +36,7 @@ const modulator: Modulator = {
 };
 
 beforeEach(() => {
-    setModulationDisplayDependencies({
+    modulationDisplayPort.configure({
         getPlannedDisplayTrackState,
         getParameterName: (type, id) => {
             if (type !== 'builtin-filter' || id !== 'filter-cutoff') {

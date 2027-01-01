@@ -3,9 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
+import { modulationDisplayPort } from '../../../ports/modulationDisplay';
 import { modulationDragPreviewStore } from '../../../stores/modulationDragPreviewStore';
 import { mappingAmountDragState } from '../../../useCases/modulation/mappingAmountDragState';
-import { setModulationDisplayDependencies } from '../../../useCases/modulation/setModulationDisplayDependencies';
 import { ModulationMatrix } from '../ModulationMatrix';
 import { OFFERED_MODULATOR_KINDS } from '../offeredModulatorKinds';
 
@@ -149,7 +149,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 
 describe('ModulationMatrix', () => {
     beforeEach(() => {
-        setModulationDisplayDependencies({
+        modulationDisplayPort.configure({
             getPlannedDisplayTrackState: () => {
                 throw new Error('Unexpected planned display read');
             },
@@ -217,10 +217,7 @@ describe('ModulationMatrix', () => {
         expect(screen.getByLabelText('Rename modulator Renamed LFO')).toBeInTheDocument();
         expect(screen.queryByLabelText('Rename modulator LFO 1')).not.toBeInTheDocument();
         mocks.modState = {
-            modulators: [
-                { ...originalModState.modulators[0]!, name: '   ' },
-                ...originalModState.modulators.slice(1),
-            ],
+            modulators: [{ ...originalModState.modulators[0]!, name: '   ' }, ...originalModState.modulators.slice(1)],
         };
         view.rerender(<ModulationMatrix />);
         expect(screen.getByLabelText('Rename modulator mod-1')).toBeInTheDocument();

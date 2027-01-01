@@ -1,9 +1,9 @@
 import { getPlannedDisplayTrackState, getPluginById } from '#/modules/Arrangement/useCases';
 
-import { setModulationDisplayDependencies } from '../../../useCases/modulation/setModulationDisplayDependencies';
+import { modulationDisplayPort } from '../../../ports/modulationDisplay';
 
 export function registerModulationDisplayTestDependencies(): void {
-    setModulationDisplayDependencies({
+    modulationDisplayPort.configure({
         getPlannedDisplayTrackState,
         getParameterName: (deviceType, parameterId) =>
             getPluginById(deviceType)?.parameters.find((parameter) => parameter.id === parameterId)?.name,

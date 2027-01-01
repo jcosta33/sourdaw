@@ -34,7 +34,8 @@ import type {
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
 } from '#/modules/AudioEngine/useCases';
-import type { setModulationDependencies, setModulationDisplayDependencies } from '#/modules/Automation/useCases';
+import type { modulationDisplayPort } from '#/modules/Automation/ports';
+import type { setModulationDependencies } from '#/modules/Automation/useCases';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
 import type { subscribeToPublishedActionHistory } from '#/modules/CrdtDocument/useCases';
@@ -91,7 +92,7 @@ const callbackWiring = vi.hoisted(() => {
         keptLinkedDeviceParameterValues: vi.fn(),
         linkedDeviceParameterValues: vi.fn(),
         setModulationDependencies: vi.fn<(dependencies: ModulationDependencies) => void>(),
-        setModulationDisplayDependencies: vi.fn<(dependencies: ModulationDisplayDependencies) => void>(),
+        configureModulationDisplay: vi.fn<(dependencies: ModulationDisplayDependencies) => void>(),
         configureCompoundModulationRestore: vi.fn(),
         readOwnedAppliedAutomationValue: vi.fn(),
         updateDeviceParameters: vi.fn(),
@@ -132,7 +133,7 @@ const briefAdmissionWiring = vi.hoisted(() => ({
 
 type HandlerMapSentinel = { moduleId: string };
 type ModulationDependencies = Parameters<typeof setModulationDependencies>[0];
-type ModulationDisplayDependencies = Parameters<typeof setModulationDisplayDependencies>[0];
+type ModulationDisplayDependencies = Parameters<typeof modulationDisplayPort.configure>[0];
 type ArrangementEventBus = Parameters<typeof setArrangementEventBus>[0];
 type RuntimeGraphProjectRevisionValidator = NonNullable<
     Parameters<typeof configureRuntimeGraphProjectRevisionValidator>[0]
@@ -669,7 +670,6 @@ vi.mock('#/modules/Automation/useCases', () => ({
     setAutomationRecordingDependencies: noop,
     setAutomationParameterRangeResolver: setAutomationParameterRangeResolverMock,
     setModulationDependencies: callbackWiring.setModulationDependencies,
-    setModulationDisplayDependencies: callbackWiring.setModulationDisplayDependencies,
 }));
 
 vi.mock('#/modules/Bacteria/stores', () => ({ updateBacteriaMeters: callbackWiring.updateBacteriaMeters }));
@@ -1096,6 +1096,7 @@ vi.mock('../registerProjectLifecycle', () => ({
 
 vi.mock('#/modules/Automation/ports', () => ({
     compoundModulationRestorePort: { configure: callbackWiring.configureCompoundModulationRestore },
+    modulationDisplayPort: { configure: callbackWiring.configureModulationDisplay },
 }));
 
 vi.mock('../registerDeviceEnginePorts', () => ({
@@ -2195,7 +2196,7 @@ describe('bootstrap', () => {
         }
 
         function getModulationDisplayDependencies(): ModulationDisplayDependencies {
-            const call = callbackWiring.setModulationDisplayDependencies.mock.calls[0];
+            const call = callbackWiring.configureModulationDisplay.mock.calls[0];
             if (!call) {
                 throw new Error('bootstrap never registered the modulation display dependencies');
             }
