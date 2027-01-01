@@ -62,13 +62,7 @@ type ReadSongNowInput = {
     blockedByLoop: boolean;
 };
 
-const readSongNow = ({
-    items,
-    currentIndex,
-    autoAdvance,
-    endPassed,
-    blockedByLoop,
-}: ReadSongNowInput): SongNow => {
+const readSongNow = ({ items, currentIndex, autoAdvance, endPassed, blockedByLoop }: ReadSongNowInput): SongNow => {
     const current = items[currentIndex];
     if (current === undefined) {
         return { name: '', durationLabel: '', ending: '' };
