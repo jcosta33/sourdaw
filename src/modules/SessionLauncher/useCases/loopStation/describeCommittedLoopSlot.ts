@@ -14,18 +14,8 @@ export function describeCommittedLoopSlot(slot: LoopSlot): CommittedLoopSlot | u
     if (!slot.audioBufferId || slot.layers.length === 0) {
         return undefined;
     }
-    const {
-        id,
-        trackId,
-        row,
-        column,
-        lengthBeats,
-        recordedBeatsPerBar,
-        audioBufferId,
-        layers,
-        volume,
-        quantize,
-    } = slot;
+    const { id, trackId, row, column, lengthBeats, recordedBeatsPerBar, audioBufferId, layers, volume, quantize } =
+        slot;
     const committed: CommittedLoopSlot = {
         id,
         trackId,

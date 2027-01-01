@@ -456,9 +456,7 @@ const LOOP_STATION_SNAPSHOT: NonNullable<HydratableProjectData['loopStation']> =
             column: 1,
             lengthBeats: 4,
             audioBufferId: 'saved-layer',
-            layers: [
-                { id: 'saved-layer', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' },
-            ],
+            layers: [{ id: 'saved-layer', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' }],
             volume: 0.75,
             quantize: false,
         },
