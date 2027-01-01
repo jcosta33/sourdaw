@@ -79,9 +79,10 @@ const recordingUnexpectedNotificationBus: Parameters<typeof setNotificationEvent
 };
 
 function linearPoint(beat: number, value: number, id?: string): AutomationPoint {
-    return id === undefined
-        ? { beat, value, curve: 'linear', tension: 0 }
-        : { id, beat, value, curve: 'linear', tension: 0 };
+    if (id === undefined) {
+        return { beat, value, curve: 'linear', tension: 0 };
+    }
+    return { id, beat, value, curve: 'linear', tension: 0 };
 }
 
 function expectCommittedGainPass(): {
@@ -248,10 +249,7 @@ describe('automation recording across a loop boundary', () => {
             linearPoint(1, 0.15, `auto-point-${pass1}-1`),
             linearPoint(2, 0.9, `auto-point-${pass1}-2`),
         ];
-        const lap2Points = [
-            linearPoint(0, 0.3, `auto-point-${pass2}-0`),
-            linearPoint(2, 0.3, `auto-point-${pass2}-1`),
-        ];
+        const lap2Points = [linearPoint(0, 0.3, `auto-point-${pass2}-0`), linearPoint(2, 0.3, `auto-point-${pass2}-1`)];
         expect(fullPoints).toStrictEqual(lap2Points);
         expect(writePassComp).toStrictEqual({
             editId: pass2,
@@ -369,10 +367,7 @@ describe('automation recording across a loop boundary', () => {
         expect(pass2.length).toBeGreaterThan(0);
         expect(pass1).not.toBe(pass2);
 
-        const lap1Points = [
-            linearPoint(1, 0.6, `auto-point-${pass1}-0`),
-            linearPoint(4, 0.6, `auto-point-${pass1}-1`),
-        ];
+        const lap1Points = [linearPoint(1, 0.6, `auto-point-${pass1}-0`), linearPoint(4, 0.6, `auto-point-${pass1}-1`)];
         const lap2EditPoints = [
             linearPoint(2, 0.2, `auto-point-${pass2}-0`),
             linearPoint(4, 0.2, `auto-point-${pass2}-1`),
