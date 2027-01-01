@@ -45,7 +45,11 @@ describe('buildLevainVibratoTrace', () => {
 
     it('shades the reach of the knob at the top, opening over the fade-in', () => {
         // 0.2 s of 3 s across 672 units, and 40 of the 50 cents from the middle at 90 to the top at 32.
-        const [fadedIn, reach] = trace.range.split(' L ')[1].split(' ').map(Number);
+        const segment = trace.range.split(' L ')[1];
+        if (!segment) {
+            throw new Error('Expected fade-in segment in vibrato range path');
+        }
+        const [fadedIn, reach] = segment.split(' ').map(Number);
 
         expect(fadedIn).toBeCloseTo(88.8, 6);
         expect(reach).toBeCloseTo(43.6, 6);

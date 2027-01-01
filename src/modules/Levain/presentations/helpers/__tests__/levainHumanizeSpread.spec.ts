@@ -33,9 +33,13 @@ describe('buildLevainHumanizeSpread', () => {
             'Vibrato ±8%',
         ]);
         for (const [index, limit] of [7.5, 2.5, 4, 7.5].entries()) {
-            const reach = Math.max(...lanes[index].errors.map(Math.abs));
+            const lane = lanes[index];
+            if (!lane) {
+                throw new Error(`Expected humanize lane at index ${index}`);
+            }
+            const reach = Math.max(...lane.errors.map(Math.abs));
 
-            expect(lanes[index].errors).toHaveLength(64);
+            expect(lane.errors).toHaveLength(64);
             expect(reach).toBeLessThanOrEqual(limit);
             expect(reach).toBeGreaterThan(limit * 0.8);
         }
@@ -44,9 +48,15 @@ describe('buildLevainHumanizeSpread', () => {
     it('keeps each note its own error as the knobs turn', () => {
         const half = buildLevainHumanizeSpread({ ...SIZE, config: CONFIG });
         const full = buildLevainHumanizeSpread({ ...SIZE, config: { ...CONFIG, amount: 1 } });
+        const halfLane = half.lanes[0];
+        const fullError = full.lanes[0]?.errors[7];
+        const halfError = halfLane?.errors[7];
+        if (!halfLane || fullError === undefined || halfError === undefined) {
+            throw new Error('Expected timing lane errors');
+        }
 
-        expect(full.lanes[0].errors[7]).toBeCloseTo(2 * half.lanes[0].errors[7], 10);
-        expect(new Set(half.lanes[0].errors).size).toBe(64);
+        expect(fullError).toBeCloseTo(2 * halfError, 10);
+        expect(new Set(halfLane.errors).size).toBe(64);
     });
 
     it('holds every note on the beat with Amount at nothing', () => {
