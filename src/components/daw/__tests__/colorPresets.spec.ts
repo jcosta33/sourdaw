@@ -1,11 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import {
-    CLIP_COLOR_PRESETS,
-    CLIP_COLOR_SWATCHES,
-    TRACK_COLOR_PRESETS,
-    TRACK_COLOR_SWATCHES,
-} from '../colorPresets';
+import { CLIP_COLOR_PRESETS, CLIP_COLOR_SWATCHES, TRACK_COLOR_PRESETS, TRACK_COLOR_SWATCHES } from '../colorPresets';
 
 describe('colorPresets', () => {
     it('should export TRACK_COLOR_PRESETS as 12 oklch strings', () => {
