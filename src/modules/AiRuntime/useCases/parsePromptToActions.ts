@@ -194,7 +194,9 @@ const planPromptIntent = inject({ logger })(
                         ...applicationToolReceiptFields,
                         planningOutcome: {
                             kind: 'denied',
-                            reason: describeNoAiBackendRemedy({ readonly: planningInput.profile === 'readonly-answer' }),
+                            reason: describeNoAiBackendRemedy({
+                                readonly: planningInput.profile === 'readonly-answer',
+                            }),
                         },
                     };
                 }

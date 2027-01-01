@@ -2300,13 +2300,16 @@ describe('parsePromptToActions', () => {
                     );
                 }
 
-                await parsePromptToActions({
+                const planningInput: Parameters<typeof parsePromptToActions>[0] = {
                     prompt: 'compare the phrase-a and phrase-b clips',
                     context: providerContext,
                     musicalContentBinding,
                     projectRevision: musicalContentBinding.expectedRevision,
-                    ...(backend === 'webllm' ? { profile: 'readonly-answer' as const } : {}),
-                });
+                };
+                if (backend === 'webllm') {
+                    planningInput.profile = 'readonly-answer';
+                }
+                await parsePromptToActions(planningInput);
 
                 expect(providerTurn).toBeGreaterThanOrEqual(2);
                 const receipts = readProviderReceipts(backend, finalLocalMessage, finalHostedHistory);

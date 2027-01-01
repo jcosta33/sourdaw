@@ -434,7 +434,7 @@ describe('local chat and hosted edits', () => {
                 loading: false,
                 initialized: true,
             });
-            transportStore.set({ ...defaultTransportState });
+            transportStore.set(structuredClone(defaultTransportState));
             clearUndoHistory();
             resetActionReplayAuthority();
             clearAiHistory();

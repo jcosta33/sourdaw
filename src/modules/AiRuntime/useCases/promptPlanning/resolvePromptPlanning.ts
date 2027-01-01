@@ -144,6 +144,35 @@ function createApplicationToolReceiptFields(
     return fields;
 }
 
+function createProviderRejectionResult(input: {
+    prompt: string;
+    planningOutcome: Extract<ApplicationOwnedToolLoopOutcome, { status: 'rejected' }>;
+    applicationToolReceiptFields: ApplicationReceiptFields;
+    creativeAuthorityFields: CreativeAuthorityFields;
+}): EarlyResolution {
+    const { prompt, planningOutcome, applicationToolReceiptFields, creativeAuthorityFields } = input;
+    if (planningOutcome.userFacingRefusal === true) {
+        return {
+            kind: 'result',
+            result: createResolutionRejection({
+                prompt,
+                applicationToolReceiptFields,
+                creativeAuthorityFields,
+                planningOutcome: { kind: 'denied', reason: planningOutcome.reason },
+            }),
+        };
+    }
+    return {
+        kind: 'result',
+        result: createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields,
+            creativeAuthorityFields,
+            reason: `Provider planning rejected: ${planningOutcome.reason}`,
+        }),
+    };
+}
+
 function resolveEarlyOutcome(
     run: PromptPlanningRun,
     planningOutcome: ApplicationOwnedToolLoopOutcome,
@@ -174,26 +203,12 @@ function resolveEarlyOutcome(
         creativeAuthorityFields = readCreativeAuthorityFields(authorityState.creativeAuthority);
     }
     if (planningOutcome.status === 'rejected') {
-        if (planningOutcome.userFacingRefusal === true) {
-            return {
-                kind: 'result',
-                result: createResolutionRejection({
-                    prompt,
-                    applicationToolReceiptFields,
-                    creativeAuthorityFields,
-                    planningOutcome: { kind: 'denied', reason: planningOutcome.reason },
-                }),
-            };
-        }
-        return {
-            kind: 'result',
-            result: createResolutionRejection({
-                prompt,
-                applicationToolReceiptFields,
-                creativeAuthorityFields,
-                reason: `Provider planning rejected: ${planningOutcome.reason}`,
-            }),
-        };
+        return createProviderRejectionResult({
+            prompt,
+            planningOutcome,
+            applicationToolReceiptFields,
+            creativeAuthorityFields,
+        });
     }
     const outcome = planningOutcome;
     if (outcome.decline) {

@@ -31,9 +31,10 @@ function rejectedOutcome(
     reason: string,
     userFacingRefusal?: true
 ): ApplicationOwnedToolLoopOutcome {
-    return userFacingRefusal === true
-        ? { status: 'rejected', reason, userFacingRefusal: true, receipts: state.receipts, turns: turn }
-        : { status: 'rejected', reason, receipts: state.receipts, turns: turn };
+    if (userFacingRefusal === true) {
+        return { status: 'rejected', reason, userFacingRefusal: true, receipts: state.receipts, turns: turn };
+    }
+    return { status: 'rejected', reason, receipts: state.receipts, turns: turn };
 }
 
 function preTurnRejection(state: ApplicationOwnedToolLoopState, turn: number): ApplicationOwnedToolLoopOutcome | null {
