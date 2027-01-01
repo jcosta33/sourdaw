@@ -4,7 +4,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { type Clip, type Track } from '../../models/Track';
 import { isExactClipSnapshot } from '../../stores/isExactClipSnapshot';
-import { sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { planRippleDelete } from '../rippleDelete/planRippleDelete';
 
 import { resolveClipRestoreInsertionIndex } from './resolveClipRestoreInsertionIndex';
@@ -273,6 +273,7 @@ const relinkPrefixStepByActionType: {
     removeShortMidiOverlaps: keepTracks,
     createDrumPreviewBranches: keepTracks,
     deleteDrumPreviewBranches: keepTracks,
+    pruneUnreachableYeastRacks: keepTracks,
     copyMidiArticulations: keepTracks,
     restoreMidiClipNotes: keepTracks,
     quantizeNoteLengths: keepTracks,
@@ -293,6 +294,7 @@ const relinkPrefixStepByActionType: {
     importMidiFile: keepTracks,
     normalizeClip: keepTracks,
     reverseClip: keepTracks,
+    setClipDenoiseAudio: keepTracks,
     restoreReversedClip: keepTracks,
     relinkClipAudioSources: sourceTracks,
     glueClips: keepTracks,
@@ -348,6 +350,7 @@ const relinkPrefixStepByActionType: {
     thinAutomation: keepTracks,
     quantizeAutomation: keepTracks,
     restoreAutomationLanePoints: keepTracks,
+    recordHostedParameterTouch: keepTracks,
     restoreAutomationPointPresence: keepTracks,
     loadPreset: keepTracks,
     restorePresetDeviceChain: keepTracks,
@@ -361,6 +364,8 @@ const relinkPrefixStepByActionType: {
     restoreClipLoopLength: keepTracks,
     createGrooveTemplate: keepTracks,
     renameGrooveTemplate: keepTracks,
+    editMixerSnapshot: keepTracks,
+    applyMixerSnapshot: keepTracks,
     restoreGrooveTemplateName: keepTracks,
     deleteGrooveTemplate: keepTracks,
     restoreDeletedGrooveTemplate: keepTracks,
@@ -473,6 +478,7 @@ const relinkPrefixStepByActionType: {
     searchSamples: keepTracks,
     createCompGroup: keepTracks,
     togglePunchRecording: keepTracks,
+    editLoopStationSlot: keepTracks,
     toggleLoopRecord: keepTracks,
     triggerScene: keepTracks,
     nextSetlistItem: keepTracks,
@@ -523,6 +529,10 @@ const relinkPrefixStepByActionType: {
     discardRecording: keepTracks,
     restoreRecording: keepTracks,
     appendOverdubControllers: keepTracks,
+    addMidiFx: keepTracks,
+    removeMidiFx: keepTracks,
+    bypassMidiFx: keepTracks,
+    updateMidiFxParam: keepTracks,
     removeOverdubControllers: keepTracks,
 };
 

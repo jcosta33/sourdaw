@@ -9,8 +9,13 @@ export type ManualTestReport = {
     untested: { behavior: string; reason: string }[];
 };
 
+export const MANUAL_TEST_REPORT_PROMPT =
+    'In the manual test report, say what you tested and observed. For anything you did not test, ' +
+    'write "Did not test because ..." with the concrete reason it could not be tested. ' +
+    'Do not describe automated tests or CI results.';
+
 export type DeliveryReceiptPayload = {
-    schemaVersion?: 1 | 2 | 3;
+    schemaVersion?: 1 | 2 | 3 | 4;
     manualTestReport?: ManualTestReport;
     pullRequest: number;
     head: string;
@@ -39,14 +44,30 @@ const DELIVERY_RECEIPT_V1_PATTERN =
     /^<!-- sourdaw-delivery-receipt:v1\npull-request: ([1-9][0-9]*)\nhead: ([A-Za-z0-9._-]{1,128})\nbody-sha256: ([0-9a-f]{64})\nclosing-issue: (none|[1-9][0-9]*)\n-->$/;
 const DELIVERY_RECEIPT_V2_PREFIX = '<!-- sourdaw-delivery-receipt:v2';
 const DELIVERY_RECEIPT_V3_PREFIX = '<!-- sourdaw-delivery-receipt:v3';
+const DELIVERY_RECEIPT_V4_PREFIX = '<!-- sourdaw-delivery-receipt:v4';
 const VISIBLE_DELIVERY_RECEIPT_PATTERN =
-    /^<!-- sourdaw-delivery-receipt:v([23])\npull-request: ([1-9][0-9]*)\nhead: ([A-Za-z0-9._-]{1,128})\nbody-sha256: ([0-9a-f]{64})\nclosing-issue: (none|[1-9][0-9]*)(?:\nci-admission-mode: (advisory|required)(?:\nobserved-ci-state: (successful|failed|pending|absent|skipped|cancelled|unstable|malformed|unavailable))?)?(?:\nmanual-test-report: (.+))?\n-->$/;
+    /^<!-- sourdaw-delivery-receipt:v([234])\npull-request: ([1-9][0-9]*)\nhead: ([A-Za-z0-9._-]{1,128})\nbody-sha256: ([0-9a-f]{64})\nclosing-issue: (none|[1-9][0-9]*)(?:\nci-admission-mode: (advisory|required)(?:\nobserved-ci-state: (successful|failed|pending|absent|skipped|cancelled|unstable|malformed|unavailable))?)?(?:\nmanual-test-report: (.+))?\n-->$/;
+
+function deliveryReceiptPrefix(schemaVersion: 2 | 3 | 4): string {
+    if (schemaVersion === 2) {
+        return DELIVERY_RECEIPT_V2_PREFIX;
+    }
+    if (schemaVersion === 3) {
+        return DELIVERY_RECEIPT_V3_PREFIX;
+    }
+    return DELIVERY_RECEIPT_V4_PREFIX;
+}
 
 export function composeDeliveryReceipt(payload: DeliveryReceiptPayload): string {
     const report = payload.manualTestReport;
-    const schemaVersion = payload.schemaVersion ?? (report === undefined ? 2 : 3);
-    if ((schemaVersion === 3) !== (report !== undefined)) {
-        fail('delivery receipt v3 requires a manual test report');
+    const schemaVersion = payload.schemaVersion ?? (report === undefined ? 2 : 4);
+    const reportRequired = schemaVersion === 3 || schemaVersion === 4;
+    if (reportRequired !== (report !== undefined)) {
+        fail(
+            report === undefined
+                ? `delivery receipt v${schemaVersion} requires a manual test report`
+                : `delivery receipt v${schemaVersion} cannot carry a manual test report`
+        );
     }
     if (report !== undefined && report.head !== payload.head) {
         fail('delivery receipt manual test report is for a different head');
@@ -87,7 +108,7 @@ export function composeDeliveryReceipt(payload: DeliveryReceiptPayload): string 
         '',
     ];
     const hiddenLines = [
-        schemaVersion === 3 ? DELIVERY_RECEIPT_V3_PREFIX : DELIVERY_RECEIPT_V2_PREFIX,
+        deliveryReceiptPrefix(schemaVersion),
         `pull-request: ${payload.pullRequest}`,
         `head: ${payload.head}`,
         `body-sha256: ${payload.bodySha256}`,
@@ -96,7 +117,7 @@ export function composeDeliveryReceipt(payload: DeliveryReceiptPayload): string 
     ];
     if (report !== undefined) {
         const json = serializeManualTestReport(report);
-        visibleLines.push(...renderManualTestReport(parseManualTestReport(json)), '');
+        visibleLines.push(...renderManualTestReport(parseManualTestReport(json), schemaVersion), '');
         hiddenLines.push(`manual-test-report: ${json}`);
     }
     hiddenLines.push('-->');
@@ -144,7 +165,8 @@ function parseLegacyDeliveryReceipt(body: string): DeliveryReceiptPayload {
 function parseVisibleDeliveryReceipt(hiddenReceipt: string): DeliveryReceiptPayload {
     if (
         !hiddenReceipt.startsWith(DELIVERY_RECEIPT_V2_PREFIX) &&
-        !hiddenReceipt.startsWith(DELIVERY_RECEIPT_V3_PREFIX)
+        !hiddenReceipt.startsWith(DELIVERY_RECEIPT_V3_PREFIX) &&
+        !hiddenReceipt.startsWith(DELIVERY_RECEIPT_V4_PREFIX)
     ) {
         fail('unsupported delivery receipt');
     }
@@ -154,7 +176,13 @@ function parseVisibleDeliveryReceipt(hiddenReceipt: string): DeliveryReceiptPayl
     }
     const [, version, rawPullRequest, head = '', bodySha256 = '', rawClosingIssue, rawCiMode, rawCiState, report] =
         match;
-    const schemaVersion = version === '3' ? 3 : 2;
+    let schemaVersion: 2 | 3 | 4 = 2;
+    if (version === '3') {
+        schemaVersion = 3;
+    }
+    if (version === '4') {
+        schemaVersion = 4;
+    }
     const payload: DeliveryReceiptPayload = {
         schemaVersion,
         pullRequest: Number(rawPullRequest),
@@ -278,14 +306,19 @@ function serializeManualTestReport(report: ManualTestReport): string {
     return json;
 }
 
-function renderManualTestReport(report: ManualTestReport): string[] {
+function renderManualTestReport(report: ManualTestReport, schemaVersion: 2 | 3 | 4): string[] {
     const escape = (value: string) => value.replaceAll(/[\\\x60*_[\]{}()<>#!|@:+~]/gu, '\\$&');
-    return [
-        '### Manual test report',
-        '',
-        ...report.tested.map(({ action, observed }) => `- Tested ${escape(action)} — Observed ${escape(observed)}`),
-        ...report.untested.map(({ behavior, reason }) => `- Untested ${escape(behavior)} — ${escape(reason)}`),
-    ];
+    const tested = report.tested.map(({ action, observed }) =>
+        schemaVersion === 3
+            ? `- Tested ${escape(action)} — Observed ${escape(observed)}`
+            : `- ${escape(action)} — ${escape(observed)}`
+    );
+    const untested = report.untested.map(({ behavior, reason }) =>
+        schemaVersion === 3
+            ? `- Untested ${escape(behavior)} — ${escape(reason)}`
+            : `- ${escape(behavior)} — ${escape(reason)}`
+    );
+    return ['### Manual test report', '', ...tested, ...untested];
 }
 
 export function assertManualTestReportForHead(
@@ -293,7 +326,7 @@ export function assertManualTestReportForHead(
     head: string
 ): asserts report is ManualTestReport {
     if (report === undefined) {
-        fail('open delivery requires --manual-test-report with the reviewed head and manual test results');
+        fail(`open delivery requires --manual-test-report with the reviewed head. ${MANUAL_TEST_REPORT_PROMPT}`);
     }
     if (report.head !== head) {
         fail('manual test report is for a different head than the live pull request');
@@ -343,4 +376,12 @@ export function sameManualTestReport(left: DeliveryReceiptPayload, right: Delive
         return leftReport === rightReport;
     }
     return canonicalJson(leftReport) === canonicalJson(rightReport);
+}
+
+export function sameReceiptModeAndReport(left: DeliveryReceiptPayload, right: DeliveryReceiptPayload): boolean {
+    return sameDeliveryReceiptMode(left, right) && sameManualTestReport(left, right);
+}
+
+export function receiptHasReport(body: string | undefined): boolean {
+    return body !== undefined && parseDeliveryReceipt(body)?.manualTestReport !== undefined;
 }

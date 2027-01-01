@@ -7,3 +7,14 @@ export function toHandlerExecutionResult(didWrite: boolean): HandlerExecutionRes
 
     return { status: 'written' };
 }
+
+export function toGuardedHandlerExecutionResult(
+    didWrite: boolean,
+    options: { readonly guarded: boolean }
+): HandlerExecutionResult {
+    if (!didWrite && options.guarded) {
+        return { status: 'conflict' };
+    }
+
+    return toHandlerExecutionResult(didWrite);
+}

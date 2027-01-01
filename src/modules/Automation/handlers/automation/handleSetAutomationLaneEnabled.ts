@@ -4,6 +4,8 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { setAutomationLaneEnabled } from '../../useCases/automation/setAutomationLaneEnabled';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
+import { isSetAutomationLaneEnabledSessionEntry } from './isSetAutomationLaneEnabledSessionEntry';
+
 type ProjectedLane = {
     readonly parameterName: string;
     readonly enabled: boolean;
@@ -103,5 +105,6 @@ export const handleSetAutomationLaneEnabled = createHandler<'setAutomationLaneEn
         }
         return !lane || lane.enabled === action.payload.enabled;
     },
+    validateSessionEntry: isSetAutomationLaneEnabledSessionEntry,
     undoable: true,
 });

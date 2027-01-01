@@ -3,6 +3,20 @@ import { type AudioBufferResidencyHold } from '../stores/audioBufferResidencyHol
 
 import { decodeAudioFileBuffer } from './decodeAudioFileBuffer';
 
+type DecodeAudioFileOptions = {
+    signal?: AbortSignal;
+    shouldContinue?: () => boolean;
+};
+
+function createAbortError(): Error {
+    if (typeof DOMException === 'function') {
+        return new DOMException('Audio decode aborted', 'AbortError');
+    }
+    const error = new Error('Audio decode aborted');
+    error.name = 'AbortError';
+    return error;
+}
+
 /**
  * Decode an audio file from a File object.
  *
@@ -13,9 +27,13 @@ import { decodeAudioFileBuffer } from './decodeAudioFileBuffer';
  */
 export async function decodeAudioFile(
     file: File,
-    hold?: AudioBufferResidencyHold
+    hold?: AudioBufferResidencyHold,
+    options?: DecodeAudioFileOptions
 ): Promise<{ id: string; buffer: AudioBuffer }> {
-    const buffer = await decodeAudioFileBuffer(file);
+    const buffer = await decodeAudioFileBuffer(file, options);
+    if (options?.signal?.aborted || options?.shouldContinue?.() === false) {
+        throw createAbortError();
+    }
     const id = `audio-${crypto.randomUUID()}`;
     hold?.retain(id);
     audioBufferCache.set(id, buffer);

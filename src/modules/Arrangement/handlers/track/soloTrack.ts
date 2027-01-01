@@ -4,6 +4,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { soloTrack } from '../../useCases/toggleTrackState/soloTrack';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { isSoloTrackSessionEntry } from './isSoloTrackSessionEntry';
+
 function liveSoloed(trackId: string): boolean | undefined {
     return getTrackStoreState()?.tracks.find((track) => track.id === trackId)?.soloed;
 }
@@ -23,6 +25,7 @@ export const handleSoloTrack = createHandler<'soloTrack'>({
             currentSoloed === action.payload.soloed
         );
     },
+    validateSessionEntry: isSoloTrackSessionEntry,
     execute: (action) => {
         const currentSoloed = liveSoloed(action.payload.trackId);
         if (currentSoloed === action.payload.soloed) {

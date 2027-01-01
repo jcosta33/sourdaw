@@ -7,6 +7,7 @@ import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { clearAppliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
 import { disposeAudioClipScheduling } from '../scheduling/disposeAudioClipScheduling';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
@@ -22,9 +23,8 @@ import { schedulerSession, stopActiveSources } from './schedulerSession';
  * stops active sources, clears every dedup Set, drops the stop callback, and
  * resets the change-detection signatures so a fresh session starts clean.
  *
- * The Vite HMR dispose hook that invokes this lives in
- * `startPlayheadScheduler.ts` — the scheduler module in the production import
- * graph — so a hot reload of any scheduler module actually triggers teardown.
+ * A Vite HMR dispose hook in the scheduler's entry module invokes this, so a
+ * hot reload of any scheduler module actually triggers teardown.
  */
 export function disposePlayheadScheduler(): void {
     schedulerSession.automaticPunch?.dispose();
@@ -59,7 +59,7 @@ export function disposePlayheadScheduler(): void {
     schedulerSession.lastScheduledBeat = -1;
     schedulerSession.punchRecordingActive = false;
     schedulerSession.tickInFlight = false;
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     schedulerSession.onStopRequested = null;
     schedulerSession.lastTempoMapChanges = null;
@@ -72,5 +72,6 @@ export function disposePlayheadScheduler(): void {
     // session, so there is nothing left to release them on.
     forgetStoredControllerEngagements();
     forgetHeldNoteExpression();
+    forgetHeldSynthVoices();
     disposeAudioClipScheduling();
 }

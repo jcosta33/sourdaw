@@ -3,28 +3,25 @@
  *
  * Crust is spelled twice on the way to the same DSP. A panel, a preset and an
  * automation lane all author the descriptor's camelCase id; `set_param`
- * (`crates/daw-dsp/src/crust/engine.rs`) matches snake_case and answers a name
- * it does not know by doing nothing. Two hosts hand that engine a name: the
- * worklet posts `set_param` through `worklets/crustProcessor.ts`, and the
- * native body hands the same name to the same engine through
- * `CrustBody::set_param` (`crates/daw-engine/src/scheduler.rs`). One table
- * serves both, so a strip that moves between the two runtimes cannot find one
- * parameter live and another one silent.
+ * matches snake_case and answers a name it does not know by doing nothing. Two
+ * hosts hand that engine a name: the worklet posts `set_param`, and the native
+ * body hands the same name to the same engine through `CrustBody::set_param`.
+ * One table serves both, so a strip that moves between the two runtimes cannot
+ * find one parameter live and another one silent.
  *
  * The set is closed on purpose. `mapCrustParamToDspParam` answers `null` for an
  * id the limiter does not address, which is what lets a caller decide —
  * `readLiveAutomationWrites` drops such a lane rather than sending the engine a
  * write it would silently discard, and `projectPatch` drops such a key rather
- * than sending one `builtin_named_parameter`
- * (`crates/sourdaw-native/src/commands/graph.rs`) would refuse, taking the
- * whole chain mapping with it.
+ * than sending one `builtin_named_parameter` would refuse, taking the whole
+ * chain mapping with it.
  *
  * `style` and `algorithm` both name the limiter's single algorithm slot —
  * `style` through `Algorithm::from_style_index` and `algorithm` through
- * `Algorithm::from_index` (`crates/daw-dsp/src/crust/params.rs`) — so a patch
- * carrying both settles on whichever lands last. Ordering that pair is not this
- * table's job: `BuiltinEffectType::patch_precedence` puts `style` first so the
- * exact pick wins.
+ * `Algorithm::from_index` — so a patch carrying both settles on whichever lands
+ * last. Ordering that pair is not this table's job:
+ * `BuiltinEffectType::patch_precedence` puts `style` first so the exact pick
+ * wins.
  */
 export const CRUST_DSP_PARAM_NAMES: Readonly<Record<string, string>> = {
     gain: 'gain',
@@ -56,6 +53,7 @@ export const CRUST_DSP_PARAM_NAMES: Readonly<Record<string, string>> = {
     outputBitDepth: 'output_bit_depth',
     bypass: 'bypass',
     resetTruePeak: 'reset_true_peak',
+    resetLoudness: 'reset_loudness',
 };
 
 type MapCrustParamToDspParamInput = {

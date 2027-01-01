@@ -25,11 +25,9 @@ type NativeModAssignmentsForDeviceState = (
  * Every native-DSP device, and the modulation-assignment table its
  * `deviceState` names.
  *
- * Mirrors `NATIVE_SAMPLE_BANK_KEYS` in `nativeSampleBanks.ts` and
- * `NATIVE_DEVICE_STATE_PROJECTIONS` in `projectNativeDeviceState.ts`: `null` is
- * a decision, not a gap — only Bacteria carries a routing table at all, so
- * every other type has nothing to project. The table stays exhaustive over
- * `NativeDspDeviceType` so a new native device fails to compile here until
+ * `null` is a decision, not a gap — only Bacteria carries a routing table at
+ * all, so every other type has nothing to project. The table stays exhaustive
+ * over `NativeDspDeviceType` so a new native device fails to compile here until
  * someone decides whether it needs a modulation-assignment door too.
  *
  * Ordered to match `NATIVE_DSP_DEVICE_TYPES` so the tables read as one list.
@@ -43,7 +41,7 @@ const NATIVE_MOD_ASSIGNMENTS: Record<NativeDspDeviceType, NativeModAssignmentsFo
     gluten: null,
     crust: null,
     // The one native body with a variable-length modulation-routing table
-    // rather than a fixed `parameterValues` vocabulary (#4685 slice 2).
+    // rather than a fixed `parameterValues` vocabulary.
     bacteria: resolveNativeBacteriaModAssignments,
     grinder: null,
     proof: null,
@@ -55,7 +53,7 @@ const NATIVE_MOD_ASSIGNMENTS: Record<NativeDspDeviceType, NativeModAssignmentsFo
 
 /**
  * A device's modulation-assignment table as a native body needs it, or `null`
- * for a type that carries none (#4685 slice 2).
+ * for a type that carries none.
  *
  * Registered as `AudioDeviceRuntimeSink.nativeModAssignments`, the
  * live/offline-via-native mirror of `prepareOfflineBacteria` for the Web

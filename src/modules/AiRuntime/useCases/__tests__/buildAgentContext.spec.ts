@@ -10,7 +10,6 @@ import { type ProjectContext, type ProjectContextTrack } from '../../models/Proj
 import { type LlmActionCapabilityData } from '../../transformers/llmActionMessages';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { buildAgentContext } from '../buildAgentContext';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
 import { getDrumRoutingPromptScope } from '../workflowScopes/getDrumRoutingPromptScope';
 import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 
@@ -672,19 +671,7 @@ describe('buildAgentContext', () => {
         ];
         const fiveTrackProject = createPlanningProject({ ...context, availableDeviceTypes: catalogue }, 5);
         const capabilityData = {
-            creativeInterpretationCatalog: {
-                schemaVersion: 1 as const,
-                catalogId: 'creative-catalog-1',
-                revision: 'revision-1',
-                requestDigest: 'digest-1',
-                selection: { trackId: null, clipId: null, clipIds: [], activeView: 'arrange' as const },
-                unresolvedExplicitReferences: [],
-                modes: ['edit' as const],
-                targets: [],
-                dimensions: [],
-                constraints: [],
-                creationSlots: [],
-            },
+            bassProcessingCopyCapability: buildBassProcessingCopyCapability(),
         };
         const hostedInputs = {
             'a five-track first turn with capability data': {
@@ -710,9 +697,9 @@ describe('buildAgentContext', () => {
         it.each([
             [
                 'a five-track first turn with capability data',
-                '4159d775a6c4d46f2b6fb4b77d07bac465d522fd4a443df019e2426fa1be952b',
+                'ff064a3bbbe2572aadc911655d8ddbbea43e311c718e46b18013ab525cbe7adc',
             ],
-            ['a five-track receipt turn', '9650aa486ac793a8fd985128a2c961b26e084888d6821943ce8b73d55a1fa865'],
+            ['a five-track receipt turn', 'ec2006b2d341b3ac31d9744f3b85c379485e327d6dd59421c9911f71ac381299'],
         ] as const)('keeps the hosted message for %s byte-identical', (label, expectedDigest) => {
             const built = buildAgentContext(hostedInputs[label]);
 
@@ -837,11 +824,11 @@ describe('buildAgentContext', () => {
             'states the capability data and every clip once in the local message for %s',
             (label) => {
                 const built = buildAgentContext(hostedInputs[label]);
-                const catalogId = capabilityData.creativeInterpretationCatalog.catalogId;
+                const capabilityToken = capabilityData.bassProcessingCopyCapability.sourceSection.id;
                 const clipName = fiveTrackProject.tracks[1]!.clips[0]!.name;
 
-                expect(occurrences(built.message, catalogId)).toBe(2);
-                expect(occurrences(built.localMessage, catalogId)).toBe(1);
+                expect(occurrences(built.message, capabilityToken)).toBe(2);
+                expect(occurrences(built.localMessage, capabilityToken)).toBe(1);
                 expect(occurrences(built.message, clipName)).toBe(2);
                 expect(occurrences(built.localMessage, clipName)).toBe(1);
             }
@@ -1060,7 +1047,7 @@ describe('buildAgentContext', () => {
                 availableCapabilities: string;
             };
             const kept = JSON.parse(schemas.availableCapabilities) as Record<string, unknown>;
-            expect(kept).toEqual({ creativeInterpretationCatalog: capabilityData.creativeInterpretationCatalog });
+            expect(kept).toEqual({ bassProcessingCopyCapability: capabilityData.bassProcessingCopyCapability });
             expect(contextOmissionsOf(built.localMessage)).toContain(
                 'capability_schemas.availableCapabilities leaves out drumRoutingCapability, which did not fit what the 8192-character capability budget had left after the entries it keeps; no tool returns capability data, so plan without it or ask for a hosted model.'
             );
@@ -1133,15 +1120,9 @@ describe('buildAgentContext', () => {
         });
 
         it('keeps the smaller workflow capability a request can use ahead of larger entries', () => {
-            const prompt = 'adjust the mix';
             const { project } = drumRoutingSession();
             const bassCopy = buildBassProcessingCopyCapability();
             const capabilities = {
-                creativeInterpretationCatalog: prepareCreativeInterpretationCatalog({
-                    prompt,
-                    context: project,
-                    projectRevision: 'revision-1',
-                }),
                 drumRoutingCapability: buildDrumRoutingCapability(4, 40),
                 bassProcessingCopyCapability: bassCopy,
             };
@@ -1149,7 +1130,7 @@ describe('buildAgentContext', () => {
 
             const built = buildAgentContext({
                 fixedPolicy: 'policy',
-                prompt,
+                prompt: 'copy bass processing',
                 context: project,
                 capabilityData: capabilities,
             });
@@ -1185,7 +1166,6 @@ describe('buildAgentContext', () => {
         // shape merely offers: the sidechain scope exists only because the request's wording matched it.
         // The request entry is the costlier of the two, so cost ordering alone would keep the other.
         it('keeps the capability the request asked for ahead of one the project offers', () => {
-            const prompt = 'reduce kick bass masking without replacing either basic sound';
             // The bass carries a compressor with a sidechain input, the one device the scope routes to.
             const project: ProjectContext = {
                 ...fiveTrackProject,
@@ -1223,7 +1203,7 @@ describe('buildAgentContext', () => {
 
             const built = buildAgentContext({
                 fixedPolicy: 'policy',
-                prompt,
+                prompt: 'copy bass processing',
                 context: project,
                 capabilityData: capabilities,
             });
@@ -1265,9 +1245,8 @@ describe('buildAgentContext', () => {
             );
         });
 
-        it('keeps every capability entry, workflow capabilities before the creative catalog, when they all fit', () => {
+        it('keeps every capability entry when they all fit', () => {
             const capabilities = {
-                ...capabilityData,
                 bassProcessingCopyCapability: buildBassProcessingCopyCapability(),
             };
 
@@ -1275,17 +1254,14 @@ describe('buildAgentContext', () => {
                 fixedPolicy: 'policy',
                 prompt: 'adjust the mix',
                 context: fiveTrackProject,
-                capabilityData: {
-                    bassProcessingCopyCapability: capabilities.bassProcessingCopyCapability,
-                    ...capabilityData,
-                },
+                capabilityData: capabilities,
             });
 
             const schemas = parseMessageSection(built.localMessage, 'capability_schemas') as {
                 availableCapabilities: string;
             };
             const kept = JSON.parse(schemas.availableCapabilities) as Record<string, unknown>;
-            expect(Object.keys(kept)).toEqual(['bassProcessingCopyCapability', 'creativeInterpretationCatalog']);
+            expect(Object.keys(kept)).toEqual(['bassProcessingCopyCapability']);
             expect(kept).toEqual(capabilities);
             expect(contextOmissionsOf(built.localMessage)).toEqual([]);
         });

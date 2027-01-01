@@ -1,7 +1,12 @@
 import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
+import {
+    SIGNAL_SECTION_INK_CLASS,
+    SIGNAL_SECTION_TINT_CLASS,
+    SIGNAL_SHEER_BASE_CLASS,
+    signalColorStyle,
+} from '#/components/daw/signalTintStyle';
 import { LONG_PRESS_MS } from '#/components/daw/useLongPress';
 import { playheadPositionRef } from '#/modules/Transport/stores';
 
@@ -70,6 +75,7 @@ vi.mock('../TimelineChromeSurface', () => ({
         style,
         ref,
         className,
+        'data-onboarding': onboardingAnchor,
     }: {
         children: React.ReactNode;
         role?: string;
@@ -77,6 +83,7 @@ vi.mock('../TimelineChromeSurface', () => ({
         style?: React.CSSProperties;
         ref?: React.Ref<HTMLDivElement>;
         className?: string;
+        'data-onboarding'?: string;
     }) => (
         <div
             ref={ref}
@@ -85,6 +92,7 @@ vi.mock('../TimelineChromeSurface', () => ({
             aria-label={ariaLabel}
             style={style}
             data-testid="timeline-chrome"
+            data-onboarding={onboardingAnchor}
         >
             {children}
         </div>
@@ -118,9 +126,10 @@ describe('AdjustmentLayerStrip', () => {
         expect(container.firstChild).not.toBeNull();
     });
 
-    it('renders nothing while there are no layers', () => {
-        const { container } = renderStrip();
-        expect(container).toBeEmptyDOMElement();
+    it('renders no strip region while there are no layers', () => {
+        renderStrip();
+        expect(screen.queryByRole('region', { name: /adjustment layers/i })).toBeNull();
+        expect(screen.getByRole('status')).toHaveTextContent('');
     });
 
     it('should expose a region role with an accessible name', () => {
@@ -128,6 +137,15 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         const region = screen.getByRole('region', { name: /adjustment layers/i });
         expect(region).toBeInTheDocument();
+    });
+
+    it('marks the strip for the tour', () => {
+        mocks.layers = oneLayer();
+        renderStrip();
+        expect(screen.getByRole('region', { name: /adjustment layers/i })).toHaveAttribute(
+            'data-onboarding',
+            'layer-strip'
+        );
     });
 
     it('should render a bar per layer', () => {
@@ -484,6 +502,13 @@ describe('AdjustmentLayerStrip', () => {
             expect(name()).toHaveStyle({ left: '0px', width: '500px' });
         });
 
+        it('is written in a section name’s ink and weight on a band', () => {
+            mocks.layers = [layerSpanning(regionFrom(2, 8))];
+            renderStrip();
+
+            expect(name()).toHaveClass(SIGNAL_SECTION_INK_CLASS, 'font-medium', 'px-2', 'truncate');
+        });
+
         it('stands quietly at the row’s left end with no band in view', () => {
             mocks.layers = [layerSpanning(regionFrom(2, 8))];
             render(<AdjustmentLayerStrip pixelsPerBeat={20} scrollX={10000} />);
@@ -546,6 +571,15 @@ describe('AdjustmentLayerStrip', () => {
 
             expect(fullBand()).toHaveStyle({ left, width });
             expect(screen.getByText('EQ Layer')).toHaveStyle({ left: '0px', width: '500px' });
+        });
+
+        it('is a square section box on an opaque ground, at half strength', () => {
+            renderStrip();
+
+            expect(fullBand()).toHaveClass(SIGNAL_SECTION_TINT_CLASS);
+            expect(fullBand()).not.toHaveClass(SIGNAL_SHEER_BASE_CLASS);
+            expect(fullBand().className).not.toMatch(/\brounded/u);
+            expect(fullBand()).toHaveStyle({ opacity: '0.5' });
         });
     });
 
@@ -805,7 +839,7 @@ describe('AdjustmentLayerStrip', () => {
 
             fireEvent.click(menu().getByText('Affected Tracks…'));
 
-            expect(screen.getByRole('dialog', { name: /affected tracks for eq layer/i })).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'Affected Tracks for EQ Layer' })).toBeInTheDocument();
         });
 
         it('remove the layer', () => {
@@ -883,6 +917,20 @@ describe('AdjustmentLayerStrip', () => {
             expect(edge).not.toHaveClass('outline-none');
         });
 
+        it.each(['Fade in', 'Fade out'])('draw the ring of %s inside, with an outline', (name) => {
+            renderStrip();
+            const grip = screen.getByRole('slider', { name });
+
+            expect(grip).toHaveClass(
+                'focus-visible:ring-1',
+                'focus-visible:ring-inset',
+                'focus-visible:ring-ring',
+                'focus-visible:outline-hidden',
+                'focus-visible:-outline-offset-2'
+            );
+            expect(grip).not.toHaveClass('outline-none');
+        });
+
         it('give the region body an inset ring and an edge that forced colours keep', () => {
             renderStrip();
 
@@ -900,6 +948,23 @@ describe('AdjustmentLayerStrip', () => {
             renderStrip();
 
             expect(screen.getByRole('row').querySelector('[data-full-range]')).toHaveClass(...FORCED_EDGE);
+        });
+
+        it('give the region edge and fade grips a system fill that forced colours keep', () => {
+            renderStrip();
+
+            for (const edge of [
+                screen.getByRole('separator', { name: 'Region start' }),
+                screen.getByRole('separator', { name: 'Region end' }),
+            ]) {
+                expect(edge).toHaveClass('forced-colors:bg-[CanvasText]');
+            }
+            for (const grip of [
+                screen.getByRole('slider', { name: 'Fade in' }),
+                screen.getByRole('slider', { name: 'Fade out' }),
+            ]) {
+                expect(grip.querySelector('[aria-hidden="true"]')).toHaveClass('forced-colors:bg-[CanvasText]');
+            }
         });
     });
 
@@ -1005,7 +1070,39 @@ describe('AdjustmentLayerStrip', () => {
         mocks.layers = [layerWithRegion()];
         renderStrip();
         fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
-        expect(screen.getByRole('dialog', { name: /affected tracks for eq layer/i })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Affected Tracks for EQ Layer' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Affected Tracks for EQ Layer' })).toHaveClass('text-text-name');
+    });
+
+    it('describes the affected-tracks picker by its summary and closes it from its own close key', () => {
+        mocks.layers = [layerWithRegion()];
+        mocks.tracks = [{ id: 't1', name: 'Guitar' }];
+        renderStrip();
+        fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
+        const dialog = screen.getByRole('dialog');
+
+        expect(dialog).toHaveAccessibleDescription('1 track selected.');
+        expect(within(dialog).queryByText('Affected Tracks')).not.toBeInTheDocument();
+        expect(within(dialog).getByText('Guitar').closest('label')).toHaveClass('text-[13px]');
+        const actions = within(dialog).getAllByRole('button', { name: /^(Clear \(= all below\)|Done)$/ });
+        expect(actions.map((action) => action.textContent)).toEqual(['Clear (= all below)', 'Done']);
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('opens the affected-tracks picker on its sheet, and Escape closes it', () => {
+        mocks.layers = [layerWithRegion()];
+        mocks.tracks = [{ id: 't1', name: 'Guitar' }];
+        renderStrip();
+        fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
+        const dialog = screen.getByRole('dialog');
+
+        expect(dialog).toHaveFocus();
+        expect(dialog).toHaveClass('daw-sheet-focus');
+        expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(true);
+        fireEvent.keyDown(dialog, { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it('toggles track membership in the affected-tracks picker', () => {
@@ -1017,7 +1114,7 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
         // t1 is already selected; clicking it removes it.
-        const guitarCheckbox = screen.getByLabelText('Guitar') as HTMLInputElement;
+        const guitarCheckbox = screen.getByLabelText<HTMLInputElement>('Guitar');
         fireEvent.click(guitarCheckbox);
         expect(findCall('setLayerAffectedTracks')).toMatchObject({
             type: 'setLayerAffectedTracks',
@@ -1043,7 +1140,8 @@ describe('AdjustmentLayerStrip', () => {
         mocks.layers = [layerWithRegion()];
         renderStrip();
         fireEvent.doubleClick(findRegionElement());
-        expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'EQ Layer' })).toHaveClass('text-text-name');
     });
 
     describe('layer parameter inspector', () => {
@@ -1063,19 +1161,15 @@ describe('AdjustmentLayerStrip', () => {
 
         const openInspector = (regionRange: string, layerName: string) => {
             fireEvent.doubleClick(screen.getByRole('button', { name: `Adjustment region, beats ${regionRange}` }));
-            return within(screen.getByRole('dialog', { name: `Adjustment Layer: ${layerName}` }));
+            return within(screen.getByRole('dialog', { name: layerName }));
         };
 
-        const mixSlider = (inspector: ReturnType<typeof within>) => {
-            const control = inspector.getByText('Mix').parentElement;
-            if (!control) {
-                throw new Error('Missing Mix control');
-            }
-            return within(control).getByRole('slider');
-        };
+        const mixSlider = (inspector: ReturnType<typeof within>) =>
+            parameterControl(inspector, 'Mix').getByRole('slider');
 
         const parameterControl = (inspector: ReturnType<typeof within>, label: string) => {
-            const control = inspector.getByText(label).parentElement?.parentElement;
+            // The effect's description can read the same as a parameter's name.
+            const control = inspector.getByText(label, { selector: 'span' }).parentElement?.parentElement;
             if (!control) {
                 throw new Error(`Missing ${label} parameter control`);
             }
@@ -1103,11 +1197,7 @@ describe('AdjustmentLayerStrip', () => {
                 const view = renderStrip();
                 const inspector = openInspector('2.00 to 8.00', `${effectType} inspector`);
 
-                const mixControl = inspector.getByText('Mix').parentElement;
-                if (!mixControl) {
-                    throw new Error('Missing Mix control');
-                }
-                expectSliderNameToMatchLabel(within(mixControl), 'Mix');
+                expectSliderNameToMatchLabel(parameterControl(inspector, 'Mix'), 'Mix');
                 expect(inspector.getAllByRole('slider')).toHaveLength(parameters.length + 1);
                 for (const preset of parameters) {
                     expectSliderNameToMatchLabel(parameterControl(inspector, preset.name), preset.name);
@@ -1115,6 +1205,29 @@ describe('AdjustmentLayerStrip', () => {
 
                 view.unmount();
             }
+        });
+
+        it('is headed by the layer’s name, described by its effect and reads Mix as a whole percent', () => {
+            renderStrip();
+            const inspector = openInspector('12.00 to 16.00', 'Outro EQ');
+
+            expect(inspector.getByRole('heading', { name: 'Outro EQ' })).toBeInTheDocument();
+            expect(screen.getByRole('dialog')).toHaveAccessibleDescription('EQ');
+            expect(parameterControl(inspector, 'Mix').getByText('25%')).toBeInTheDocument();
+        });
+
+        it('opens on its sheet, where an arrow changes nothing and Escape closes it', () => {
+            renderStrip();
+            openInspector('2.00 to 8.00', 'EQ Layer');
+            const dialog = screen.getByRole('dialog');
+
+            expect(dialog).toHaveFocus();
+            expect(dialog).toHaveClass('daw-sheet-focus');
+            fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+            expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+            expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(true);
+            fireEvent.keyDown(dialog, { key: 'Escape' });
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         });
 
         it('shows saved values and preset defaults for the region opened after dismissal', () => {
@@ -1129,7 +1242,7 @@ describe('AdjustmentLayerStrip', () => {
             expect(lowCut.getByRole('slider')).toHaveAttribute('aria-valuenow', '80');
             expect(lowCut.getByText('80.00Hz')).toBeInTheDocument();
 
-            fireEvent.keyDown(first.getByRole('button', { name: 'Close inspector' }), { key: 'Escape' });
+            fireEvent.keyDown(first.getByRole('button', { name: 'Close' }), { key: 'Escape' });
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
             const second = openInspector('12.00 to 16.00', 'Outro EQ');
@@ -1146,7 +1259,7 @@ describe('AdjustmentLayerStrip', () => {
             fireEvent.keyDown(mixSlider(first), { key: 'End' });
             fireEvent.keyDown(parameterControl(first, 'Low Gain').getByRole('slider'), { key: 'Home' });
 
-            fireEvent.click(first.getByRole('button', { name: 'Close inspector' }));
+            fireEvent.click(first.getByRole('button', { name: 'Close' }));
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
             const second = openInspector('12.00 to 16.00', 'Outro EQ');
@@ -1181,7 +1294,7 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         fireEvent.contextMenu(findRegionElement(), { clientX: 100, clientY: 100 });
         fireEvent.click(screen.getByText('Edit Layer Parameters…'));
-        expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
     });
 
     it('ignores a non-primary-button lane click for region creation', () => {
@@ -1498,7 +1611,7 @@ describe('AdjustmentLayerStrip', () => {
 
             expect(fireEvent.keyDown(findRegionElement(), { key: ' ' })).toBe(false);
 
-            expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
         });
 
         it('opens the layer menu from the keyboard with focus inside it, and Escape closes it', () => {
@@ -1527,7 +1640,7 @@ describe('AdjustmentLayerStrip', () => {
 
             fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
             expect(fireEvent.keyDown(findRegionElement(), { key: 'Enter' })).toBe(false);
-            expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
         });
 
         it.each([
@@ -1566,14 +1679,15 @@ describe('AdjustmentLayerStrip', () => {
             expect(cell).not.toHaveFocus();
         });
 
-        it('draws the region’s top line on the handler-carrying band, never on the handler-free cell', () => {
+        it('draws the region’s tint and top line on the handler-carrying band, never on the handler-free cell', () => {
             mocks.layers = [layerWithRegion()];
             renderStrip();
             const band = findRegionElement();
             const cell = band.closest('[role="gridcell"]');
 
-            expect(cell).not.toHaveClass(SIGNAL_TOP_LINE_CLASS);
-            expect(band).toHaveClass(SIGNAL_TOP_LINE_CLASS);
+            expect(cell?.className).not.toMatch(/\bshadow-|\bbg-/u);
+            expect(band).toHaveClass(SIGNAL_SECTION_TINT_CLASS, SIGNAL_SHEER_BASE_CLASS);
+            expect(`${cell?.className ?? ''} ${band.className}`).not.toMatch(/\brounded/u);
             expect(band).not.toHaveClass('border');
             // The band covers the cell's whole box, so no drawn pixel of the region lacks the handlers.
             expect(band).toHaveClass('inset-0');
@@ -1624,7 +1738,7 @@ describe('AdjustmentLayerStrip', () => {
 
             fireEvent.doubleClick(screen.getByRole('slider', { name: 'Fade in' }));
 
-            expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
         });
 
         it('removes the focused region on Delete', () => {
@@ -1703,6 +1817,182 @@ describe('AdjustmentLayerStrip', () => {
                 { regionId: 'r1', startBeat: 10.25, endBeat: 10.5 },
                 { regionId: 'r1', startBeat: 10, endBeat: 10.25 },
             ]);
+        });
+
+        describe('fade sliders keyboard and ARIA contract', () => {
+            const getFade = (name: 'Fade in' | 'Fade out') => screen.getByRole('slider', { name });
+            const seedFadeRegion = (fadeInBeats: number, fadeOutBeats: number, startBeat = 2, endBeat = 8) => {
+                mocks.layers = [
+                    {
+                        ...layerWithRegion(),
+                        regions: [{ id: 'r1', startBeat, endBeat, blend: 1, fadeInBeats, fadeOutBeats }],
+                    },
+                ];
+            };
+
+            it('exposes both fade grips as focusable horizontal sliders with full ARIA attributes', () => {
+                seedFadeRegion(1, 2, 2, 8);
+                renderStrip();
+
+                const fadeIn = getFade('Fade in');
+                expect(fadeIn).toHaveAttribute('tabindex', '0');
+                expect(fadeIn).toHaveAttribute('aria-orientation', 'horizontal');
+                expect(fadeIn).toHaveAttribute('aria-valuemin', '0');
+                expect(fadeIn).toHaveAttribute('aria-valuemax', '4');
+                expect(fadeIn).toHaveAttribute('aria-valuenow', '1');
+                expect(fadeIn).toHaveAttribute('aria-valuetext', '1.00 beats');
+                expect(fadeIn).toHaveAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End');
+                expect(fadeIn).toHaveAttribute('data-header-item', 'true');
+
+                const fadeOut = getFade('Fade out');
+                expect(fadeOut).toHaveAttribute('tabindex', '0');
+                expect(fadeOut).toHaveAttribute('aria-orientation', 'horizontal');
+                expect(fadeOut).toHaveAttribute('aria-valuemin', '0');
+                expect(fadeOut).toHaveAttribute('aria-valuemax', '5');
+                expect(fadeOut).toHaveAttribute('aria-valuenow', '2');
+                expect(fadeOut).toHaveAttribute('aria-valuetext', '2.00 beats');
+                expect(fadeOut).toHaveAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End');
+                expect(fadeOut).toHaveAttribute('data-header-item', 'true');
+            });
+
+            it.each([
+                { name: 'Fade in' as const, key: 'ArrowRight', shiftKey: false, fadeInBeats: 1.25, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowUp', shiftKey: false, fadeInBeats: 1.25, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowRight', shiftKey: true, fadeInBeats: 2, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowUp', shiftKey: true, fadeInBeats: 2, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowLeft', shiftKey: false, fadeInBeats: 0.75, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowDown', shiftKey: false, fadeInBeats: 0.75, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowLeft', shiftKey: true, fadeInBeats: 0, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowDown', shiftKey: true, fadeInBeats: 0, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'Home', shiftKey: false, fadeInBeats: 0, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'End', shiftKey: false, fadeInBeats: 4, fadeOutBeats: 2 },
+                { name: 'Fade out' as const, key: 'ArrowRight', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 2.25 },
+                { name: 'Fade out' as const, key: 'ArrowUp', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 2.25 },
+                { name: 'Fade out' as const, key: 'ArrowRight', shiftKey: true, fadeInBeats: 1, fadeOutBeats: 3 },
+                { name: 'Fade out' as const, key: 'ArrowUp', shiftKey: true, fadeInBeats: 1, fadeOutBeats: 3 },
+                { name: 'Fade out' as const, key: 'ArrowLeft', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 1.75 },
+                { name: 'Fade out' as const, key: 'ArrowDown', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 1.75 },
+                { name: 'Fade out' as const, key: 'ArrowLeft', shiftKey: true, fadeInBeats: 1, fadeOutBeats: 1 },
+                { name: 'Fade out' as const, key: 'ArrowDown', shiftKey: true, fadeInBeats: 1, fadeOutBeats: 1 },
+                { name: 'Fade out' as const, key: 'Home', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 0 },
+                { name: 'Fade out' as const, key: 'End', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 5 },
+            ])('updates $name on $key (shift: $shiftKey)', ({ name, key, shiftKey, fadeInBeats, fadeOutBeats }) => {
+                seedFadeRegion(1, 2, 2, 8);
+                renderStrip();
+
+                expect(fireEvent.keyDown(getFade(name), { key, shiftKey })).toBe(false);
+
+                expect(findCall('setLayerFades')).toEqual({
+                    type: 'setLayerFades',
+                    payload: { regionId: 'r1', fadeInBeats, fadeOutBeats },
+                });
+            });
+
+            it('clamps fade adjustments so fades never go negative or overlap', () => {
+                seedFadeRegion(0.25, 5.5, 2, 8);
+                renderStrip();
+
+                fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowLeft', shiftKey: true });
+                fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowRight', shiftKey: true });
+                fireEvent.keyDown(getFade('Fade out'), { key: 'ArrowRight', shiftKey: true });
+
+                const actions = mocks.executeUserAppAction.mock.calls.map(
+                    (call) => call[0] as { type: string; payload: unknown }
+                );
+                const fadeActions = actions.filter((action) => action.type === 'setLayerFades');
+                const calls = fadeActions.map((action) => action.payload);
+
+                expect(calls).toEqual([
+                    { regionId: 'r1', fadeInBeats: 0, fadeOutBeats: 5.5 },
+                    { regionId: 'r1', fadeInBeats: 0.5, fadeOutBeats: 5.5 },
+                    { regionId: 'r1', fadeInBeats: 0.25, fadeOutBeats: 5.75 },
+                ]);
+            });
+
+            it('does not shrink an overfaded region on increment, and clamps downward on decrement', () => {
+                seedFadeRegion(5, 3, 2, 8);
+                renderStrip();
+
+                expect(fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowRight' })).toBe(false);
+                expect(fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowUp' })).toBe(false);
+                expect(fireEvent.keyDown(getFade('Fade in'), { key: 'End' })).toBe(false);
+                expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+
+                expect(fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowLeft' })).toBe(false);
+                expect(findCall('setLayerFades')).toEqual({
+                    type: 'setLayerFades',
+                    payload: { regionId: 'r1', fadeInBeats: 3, fadeOutBeats: 3 },
+                });
+            });
+
+            it.each([
+                { name: 'Fade in' as const, fadeIn: 0, fadeOut: 2, key: 'ArrowLeft' },
+                { name: 'Fade in' as const, fadeIn: 0, fadeOut: 2, key: 'Home' },
+                { name: 'Fade in' as const, fadeIn: 4, fadeOut: 2, key: 'ArrowRight' },
+                { name: 'Fade in' as const, fadeIn: 4, fadeOut: 2, key: 'End' },
+                { name: 'Fade out' as const, fadeIn: 2, fadeOut: 0, key: 'ArrowLeft' },
+                { name: 'Fade out' as const, fadeIn: 2, fadeOut: 0, key: 'Home' },
+                { name: 'Fade out' as const, fadeIn: 2, fadeOut: 4, key: 'ArrowRight' },
+                { name: 'Fade out' as const, fadeIn: 2, fadeOut: 4, key: 'End' },
+            ])(
+                'dispatches nothing when $name is already at its boundary for $key',
+                ({ name, fadeIn, fadeOut, key }) => {
+                    seedFadeRegion(fadeIn, fadeOut, 2, 8);
+                    renderStrip();
+
+                    expect(fireEvent.keyDown(getFade(name), { key })).toBe(false);
+                    expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+                }
+            );
+
+            it.each([
+                { label: 'Alt+ArrowRight', init: { key: 'ArrowRight', altKey: true } },
+                { label: 'Ctrl+ArrowRight', init: { key: 'ArrowRight', ctrlKey: true } },
+                { label: 'Meta+ArrowRight', init: { key: 'ArrowRight', metaKey: true } },
+                { label: 'Alt+Home', init: { key: 'Home', altKey: true } },
+                { label: 'Ctrl+End', init: { key: 'End', ctrlKey: true } },
+                { label: 'Shift+Home', init: { key: 'Home', shiftKey: true } },
+                { label: 'Shift+End', init: { key: 'End', shiftKey: true } },
+                { label: 'Space', init: { key: ' ' } },
+                { label: 'Enter', init: { key: 'Enter' } },
+            ])('leaves $label unclaimed without dispatching', ({ init }) => {
+                seedFadeRegion(1, 2, 2, 8);
+                renderStrip();
+
+                expect(fireEvent.keyDown(getFade('Fade in'), init)).toBe(true);
+                expect(fireEvent.keyDown(getFade('Fade out'), init)).toBe(true);
+                expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                { label: 'Delete', init: { key: 'Delete' } },
+                { label: 'Backspace', init: { key: 'Backspace' } },
+                { label: 'Cmd+Backspace', init: { key: 'Backspace', metaKey: true } },
+            ])('claims $label on both fade sliders without dispatching', ({ init }) => {
+                seedFadeRegion(1, 2, 2, 8);
+                renderStrip();
+
+                expect(fireEvent.keyDown(getFade('Fade in'), init)).toBe(false);
+                expect(fireEvent.keyDown(getFade('Fade out'), init)).toBe(false);
+                expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+            });
+
+            it('updates aria-valuemax live during an edge resize drag preview', () => {
+                seedFadeRegion(1, 1, 2, 8);
+                renderStrip();
+
+                expect(getFade('Fade in')).toHaveAttribute('aria-valuemax', '5');
+                expect(getFade('Fade out')).toHaveAttribute('aria-valuemax', '5');
+
+                const endEdge = getEdge('Region end');
+                fireEvent.mouseDown(endEdge, { button: 0, clientX: 80 });
+                fireEvent.mouseMove(window, { clientX: 120 });
+
+                expect(getFade('Fade in')).toHaveAttribute('aria-valuemax', '7');
+                expect(getFade('Fade out')).toHaveAttribute('aria-valuemax', '7');
+
+                fireEvent.mouseUp(window);
+            });
         });
     });
 });

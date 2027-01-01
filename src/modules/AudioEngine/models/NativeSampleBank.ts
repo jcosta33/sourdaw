@@ -1,26 +1,23 @@
 /**
  * One Levain sample bank as the native side takes it, and the renderer's lease
- * on it (#3124).
+ * on it.
  *
  * ## One vocabulary, two runtimes
  *
- * The field names are the worklet's own upload protocol:
- * `loadInstrumentFromManifest.ts` posts them at a `MessagePort` and
- * `worklets/levainProcessor.ts` translates them into `LevainInstance` calls.
- * `LevainZone` / `LevainLegatoTransition` / `LevainBankLayout`
- * (`crates/sourdaw-native/src/commands/levain.rs`) accept the same vocabulary
- * with `deny_unknown_fields` and translate it identically, so a strip that
- * moves between the browser runtime and the native one sounds the same bank
- * rather than a second reading of it. A field added or renamed on one side
- * alone is refused by the other.
+ * The field names are the worklet's own upload protocol: the loader posts them
+ * at a `MessagePort` and the Levain processor translates them into
+ * `LevainInstance` calls. `LevainZone` / `LevainLegatoTransition` /
+ * `LevainBankLayout` accept the same vocabulary with `deny_unknown_fields` and
+ * translate it identically, so a strip that moves between the browser runtime
+ * and the native one sounds the same bank rather than a second reading of it. A
+ * field added or renamed on one side alone is refused by the other.
  *
  * ## Why a model and not a repository type
  *
- * Three layers read these shapes: the transport that carries a bank
- * (`repositories/nativeGraph/nativeGraphTransport.ts`), the registration that
- * stages one ahead of a graph batch (`registerNativeSampleBanks.ts`), and the
- * runtime sink the composition root answers a renderer-side lease through
- * (`engine/audioDeviceRuntimeSink.ts`). A model is the one place all three may
+ * Three layers read these shapes: the transport that carries a bank, the
+ * registration that stages one ahead of a graph batch
+ * (`registerNativeSampleBanks`), and the runtime sink the composition root
+ * answers a renderer-side lease through. A model is the one place all three may
  * import from.
  */
 
@@ -29,9 +26,9 @@
  * message carries.
  *
  * `zoneId` is absent because the array's order is the numbering, on both sides:
- * `loadInstrumentFromManifest.ts` increments a local counter as it posts, and
- * `LevainZone` deliberately omits the field so a second copy of the numbering
- * cannot disagree with itself.
+ * the loader increments a local counter as it posts, and `LevainZone`
+ * deliberately omits the field so a second copy of the numbering cannot
+ * disagree with itself.
  */
 export type NativeLevainZone = Readonly<{
     sampleId: string;
@@ -64,13 +61,14 @@ export type NativeLevainLegatoTransition = Readonly<{
     transitionType: string;
     dynamic: string;
     crossfadeOutMs: number;
+    /** Microphone position the recording belongs to; absent means shared. */
+    micId?: number;
 }>;
 
 /**
  * What closes a staged bank: the zone map to build and the dimensions to build
- * it at. The hand-maintained mirror of `LevainBankLayout`
- * (`crates/sourdaw-native/src/commands/levain.rs`), which refuses a field it
- * does not know.
+ * it at. The hand-maintained mirror of `LevainBankLayout`, which refuses a
+ * field it does not know.
  */
 export type NativeLevainBankLayout = Readonly<{
     zones: readonly NativeLevainZone[];

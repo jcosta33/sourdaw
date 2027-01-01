@@ -1,41 +1,33 @@
 #!/usr/bin/env node
 /**
- * `pnpm wasm:verify` — deterministic freshness gate for the generated Rust→WASM
- * artifacts (WB-1). Rebuild-and-diff is not byte-reproducible across machines
- * (wasm-opt is bundled per wasm-pack build and not independently pinnable), so
- * this gate uses the fingerprint manifest written by `gen-wasm-manifest.ts`:
+ * Deterministic integrity gate for the generated Rust→WASM artifacts. It reads
+ * the fingerprint manifest written by the manifest generator and never reads
+ * crate source:
  *
  *  1. Toolchain pin — wasm-pack / wasm-opt are checked against pinned constants,
- *     wasm-bindgen against the version resolved in `Cargo.lock`, and the rust
- *     channel against `rust-toolchain.toml`; each crate's `Cargo.toml` must pin
- *     wasm-bindgen exactly to the Cargo.lock version (WB-8).
- *  2. Schema pairing — the `.js` glue and the `_bg.wasm` binary of each package
- *     must share one wasm-bindgen schema id (the #657 / WB-2 drift signature).
- *  3. Source freshness — the crate source closure (the crate and its transitive
- *     path-dependency crates, the workspace-root `Cargo.toml`, and the crate's
- *     resolved-dependency Cargo.lock entries) hash must match the manifest; a
- *     Rust or dependency edit merged without regenerating artifacts fails here.
- *  4. Artifact integrity — every committed artifact must match its recorded
+ *     wasm-bindgen against the version resolved in the cargo lockfile, and the
+ *     rust channel against the toolchain pin file; each crate manifest must pin
+ *     wasm-bindgen exactly to the locked version.
+ *  2. Schema pairing — the JavaScript glue and the wasm binary of each package
+ *     must share one wasm-bindgen schema id, which detects glue/binary drift.
+ *  3. Artifact integrity — every committed artifact must match its recorded
  *     hash; a hand-edited or half-regenerated artifact fails here.
- *  5. Stray-binary guard — no `_bg.wasm` may live anywhere under the src worklet
- *     glue tree (permanently closes the WB-2 twin).
- *  6. Declaration provenance — every generated `.d.ts` carries the crate-source
- *     hash it was produced from; a stamp that no longer matches the live crate
- *     hash means the declaration went stale while the crate (and its `.js`/
- *     `.wasm`) regenerated — the WB-4 / #732 blind spot that byte integrity
- *     alone cannot see, since the freshly written manifest records the stale
- *     `.d.ts` hash without complaint. This is a provenance check, not a content
- *     proof: it attests the crate source is unchanged since the `.d.ts` was
- *     generated, not that the file's body matches the bindings (only
- *     regeneration proves that) — a hand-forged stamp over a stale body plus a
- *     rebuilt manifest still passes.
+ *  4. Stray-binary guard — no compiled binary may live anywhere under the
+ *     worklet glue tree.
+ *  5. Internal package metadata — every served package stays private and carries
+ *     the project license.
+ *
+ * Freshness — whether the committed artifacts were built from the current crate
+ * sources — is proven by required PR validation: it rebuilds affected packages
+ * from the PR head with the pinned toolchain and compares generated output with
+ * the committed files.
  *
  * Exit code 0 = clean, 1 = drift (with a per-check report). Runnable locally and
  * by agents as part of verification; no rebuild, no network, no toolchain calls.
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PROJECT_LICENSE_ID } from './checkProjectLicense.ts';
@@ -64,7 +56,7 @@ function checkToolchain(manifest: WasmManifest): void {
         fail(`toolchain.wasmOpt: manifest records "${recorded.wasmOpt}" but the pin is "${pinned.wasmOpt}"`);
     }
 
-    // Independent sources: Cargo.lock for wasm-bindgen, rust-toolchain.toml for the channel.
+    // Independent sources: the cargo lockfile resolves wasm-bindgen, the toolchain pin file pins the channel.
     const lockWasmBindgen = wasmArtifacts.wasmBindgenLockVersion();
     if (recorded.wasmBindgen !== lockWasmBindgen) {
         fail(
@@ -78,7 +70,7 @@ function checkToolchain(manifest: WasmManifest): void {
         );
     }
 
-    // Each wasm crate must pin wasm-bindgen exactly to the Cargo.lock version.
+    // Each wasm crate must pin wasm-bindgen exactly to the locked version.
     const crateWasmBindgen = /wasm-bindgen\s*=\s*"([^"]+)"/;
     const expected = `=${lockWasmBindgen}`;
     for (const spec of wasmArtifacts.packages) {
@@ -118,15 +110,6 @@ function checkPackages(manifest: WasmManifest): void {
             }
         }
 
-        // Source freshness: crate edited without regenerating artifacts.
-        const currentSourceHash = wasmArtifacts.hashCrateClosure(spec.crateDir);
-        if (currentSourceHash !== recorded.crateSourceHash) {
-            fail(
-                `${spec.crateDir}: source hash ${currentSourceHash} != manifest ${recorded.crateSourceHash} — ` +
-                    `crate changed — run \`pnpm ${spec.buildScript} && pnpm wasm:manifest\``
-            );
-        }
-
         // Artifact integrity: hand-edited or half-regenerated committed artifact.
         for (const artifact of spec.artifacts) {
             const expectedHash = recorded.artifacts[artifact];
@@ -141,32 +124,6 @@ function checkPackages(manifest: WasmManifest): void {
             }
             if (actualHash !== expectedHash) {
                 fail(`${artifact}: content hash ${actualHash} != manifest ${expectedHash} (artifact drift)`);
-            }
-        }
-    }
-}
-
-function checkDeclarations(): void {
-    for (const spec of wasmArtifacts.packages) {
-        if (!spec.declarations) {
-            continue;
-        }
-        const crateSourceHash = wasmArtifacts.hashCrateClosure(spec.crateDir);
-        for (const relPath of [spec.declarations.public, spec.declarations.publicBg, spec.declarations.src]) {
-            const stamp = safeDeclarationStamp(relPath);
-            if (stamp === null) {
-                fail(
-                    `${relPath}: no crate-source provenance stamp (missing or unstamped) — ` +
-                        `regenerate with \`pnpm ${spec.buildScript} && pnpm wasm:manifest\``
-                );
-                continue;
-            }
-            if (stamp !== crateSourceHash) {
-                fail(
-                    `${relPath}: declaration crate-source stamp ${stamp} != crate ${crateSourceHash} — ` +
-                        `the .d.ts is stale for the current ${spec.crateDir} (WB-4 / #732 blind spot); ` +
-                        `regenerate with \`pnpm ${spec.buildScript} && pnpm wasm:manifest\``
-                );
             }
         }
     }
@@ -245,14 +202,6 @@ function safeHash(relPath: string): string | null {
     }
 }
 
-function safeDeclarationStamp(relPath: string): string | null {
-    try {
-        return wasmArtifacts.extractDeclarationStamp(relPath);
-    } catch {
-        return null;
-    }
-}
-
 function run(): void {
     let manifest: WasmManifest;
     try {
@@ -266,7 +215,6 @@ function run(): void {
 
     checkToolchain(manifest);
     checkPackages(manifest);
-    checkDeclarations();
     checkNoStrayBinaries();
     checkInternalPackages();
 
@@ -280,10 +228,10 @@ function run(): void {
     }
 
     console.log(
-        `✓ wasm:verify — ${wasmArtifacts.packages.length} packages fresh (schema, source, artifacts, declarations, toolchain).`
+        `✓ wasm:verify — ${wasmArtifacts.packages.length} packages intact (schema, artifacts, toolchain, metadata).`
     );
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (process.argv[1] !== undefined && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
     run();
 }

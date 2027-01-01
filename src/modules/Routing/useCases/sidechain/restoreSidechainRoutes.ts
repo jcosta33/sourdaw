@@ -34,7 +34,7 @@ export function restoreSidechainRoutes(
 
     const restored = [...state.routes];
     for (const route of routes) {
-        if (!restored.some(({ id }) => id === route.id)) {
+        if (!restored.some(({ id }) => id === route.id) && state.clapDetectorRoute?.id !== route.id) {
             const routeIds = restored.map(({ id }) => id);
             const index = resolveCapturedInsertionIndex(routeIds, route.id, options.capturedRouteOrder);
             restored.splice(index, 0, copyRoute(route));
@@ -42,7 +42,7 @@ export function restoreSidechainRoutes(
     }
     // Writing an unchanged list would add the slot to a document that never had one.
     if (restored.length !== state.routes.length) {
-        sidechainStore.set({ routes: restored });
+        sidechainStore.set({ ...state, routes: restored });
     }
 
     let runtimeEffectFinalized = false;

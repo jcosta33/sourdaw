@@ -9,8 +9,9 @@ import {
 } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { readDeviceParameterPreview, subscribeDeviceParameterPreview, trackStore } from '#/modules/Arrangement/stores';
 import {
+    beginDeviceParameterPreview,
     derivedDeviceParameterValue,
     linkedDeviceParameterValues,
     setDeviceParameter,
@@ -25,15 +26,6 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type DeviceParameterView as DeviceParameter } from '../../models/PluginDescriptorViewTypes';
 import { type Device } from '../../models/TrackViewTypes';
-
-import {
-    acquireDeviceParameterPreview,
-    ownsDeviceParameterPreview,
-    readDeviceParameterPreview,
-    releaseDeviceParameterPreview,
-    subscribeDeviceParameterPreview,
-    updateDeviceParameterPreview,
-} from './deviceParameterGesturePreview';
 
 type ParameterGesture = {
     id: number;
@@ -52,6 +44,7 @@ type ParameterGesture = {
     runtimeAuthority: ReturnType<typeof captureDeviceParameterRuntimeWriteAuthority>;
     recordingAuthority: ReturnType<typeof captureTouchAutomationRecordingAuthority>;
     previewValue?: number;
+    preview?: ReturnType<typeof beginDeviceParameterPreview>;
     invalidated: boolean;
     settling: boolean;
     committed: boolean;
@@ -145,7 +138,7 @@ function cancelGesture(context: GestureContext, gesture: ParameterGesture): void
     } catch (error) {
         notifyUser(error instanceof Error ? error.message : 'Device parameter preview restoration failed', 'error');
     }
-    releaseDeviceParameterPreview(gesture.previewKey, gesture.runtimeAuthority.owner);
+    gesture.preview?.release();
     gesture.runtimeAuthority.release();
     if (context.mounted.current) {
         if (context.gestureRef.current === gesture) {
@@ -205,7 +198,7 @@ function finishGesture(context: GestureContext, gesture: ParameterGesture): void
             notifyUser(error instanceof Error ? error.message : 'Device parameter preview restoration failed', 'error');
         }
     }
-    releaseDeviceParameterPreview(gesture.previewKey, gesture.runtimeAuthority.owner);
+    gesture.preview?.release();
     gesture.runtimeAuthority.release();
     if (context.gestureRef.current === gesture) {
         context.gestureRef.current = null;
@@ -218,11 +211,21 @@ function finishGesture(context: GestureContext, gesture: ParameterGesture): void
 function canAcceptGestureInput(gesture: ParameterGesture, isPhysicalInput: boolean): boolean {
     return (
         !gesture.invalidated &&
-        (gesture.previewValue === undefined ||
-            ownsDeviceParameterPreview(gesture.previewKey, gesture.runtimeAuthority.owner)) &&
+        (gesture.previewValue === undefined || gesture.preview?.owns() === true) &&
         (isPhysicalInput || gesture.runtimeAuthority.canCommit()) &&
         !!readGestureDevice(gesture, true)
     );
+}
+
+function updateGesturePreview(gesture: ParameterGesture, nextValue: number): void {
+    if (readDeviceParameterPreview(gesture.previewKey)?.owner !== gesture.runtimeAuthority.owner) {
+        gesture.preview = beginDeviceParameterPreview(
+            gesture.previewKey,
+            gesture.runtimeAuthority.owner,
+            () => !gesture.invalidated && gesture.runtimeAuthority.canCommit() && !!readGestureDevice(gesture, true)
+        );
+    }
+    gesture.preview?.update(nextValue);
 }
 
 function handleKnobChange(
@@ -271,14 +274,7 @@ function handleKnobChange(
             cancelGesture(context, gesture);
             return;
         }
-        if (readDeviceParameterPreview(gesture.previewKey)?.owner !== gesture.runtimeAuthority.owner) {
-            acquireDeviceParameterPreview(
-                gesture.previewKey,
-                gesture.runtimeAuthority.owner,
-                () => !gesture.invalidated && gesture.runtimeAuthority.canCommit() && !!readGestureDevice(gesture, true)
-            );
-        }
-        updateDeviceParameterPreview(gesture.previewKey, gesture.runtimeAuthority.owner, nextValue);
+        updateGesturePreview(gesture, nextValue);
     } catch (error) {
         cancelGesture(context, gesture);
         notifyUser(error instanceof Error ? error.message : 'Device parameter preview failed', 'error');
@@ -334,7 +330,7 @@ function commitGesture(context: GestureContext, gesture: ParameterGesture, nextV
             shouldExecute: () =>
                 gesture.authority.isCurrent() &&
                 captureProjectRootIdentity() === gesture.rootIdentity &&
-                ownsDeviceParameterPreview(gesture.previewKey, gesture.runtimeAuthority.owner),
+                gesture.preview?.owns() === true,
             deviceParameterRuntimeAuthority: {
                 trackId: gesture.trackId,
                 deviceId: gesture.deviceId,

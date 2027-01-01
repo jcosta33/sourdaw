@@ -133,19 +133,27 @@ export function artifactStorageRootIfOutsideCheckout(
 
 // Keeping storage outside the checkout removes it from checkout-scoped editor and indexer activity.
 // That root is the home directory when home shares the drive, otherwise the drive's mount point.
-export function guardStorageRootFor(
+export function artifactStorageRootFor(
     primary: string,
+    leaf: string,
     filesystem: StorageRootFilesystem = hostStorageRootFilesystem
 ): string {
     const home = filesystem.realpath(filesystem.home());
     const primaryDevice = filesystem.device(primary);
     const sharesHomeDrive = filesystem.device(home) === primaryDevice;
     const artifactsRoot = sharesHomeDrive ? home : mountPoint(primary, primaryDevice, filesystem.device);
-    const storage = artifactStorageRootIfOutsideCheckout(primary, artifactsRoot, 'guard-storage', filesystem);
+    const storage = artifactStorageRootIfOutsideCheckout(primary, artifactsRoot, leaf, filesystem);
     if (storage === undefined) {
         throw new Error(
             `guard storage would land inside the checkout ${primary}: its artifacts root ${artifactsRoot} must lie outside every checkout`
         );
     }
     return storage;
+}
+
+export function guardStorageRootFor(
+    primary: string,
+    filesystem: StorageRootFilesystem = hostStorageRootFilesystem
+): string {
+    return artifactStorageRootFor(primary, 'guard-storage', filesystem);
 }

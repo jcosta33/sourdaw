@@ -1,16 +1,16 @@
-//! Reading a bundle's `moduleinfo.json` without loading its binary.
+//! Reading a bundle's class-description metadata without loading its binary.
 //!
 //! A VST3 bundle may ship a description of the classes it contains. When it
-//! does, a scan can enumerate them by reading a file — no `dlopen`, no entry
-//! point, no third-party code in any process. That is the cheapest and safest
-//! answer available, so it is tried first; a bundle without the file still
-//! enumerates through the bounded worker's load path, and neither route is a
-//! fallback for the other's failure to *parse*.
+//! does, a scan can enumerate them by reading the metadata — no `dlopen`, no
+//! entry point, no third-party code in any process. That is the cheapest and
+//! safest answer available, so it is tried first; a bundle without the metadata
+//! still enumerates through the bounded worker's load path, and neither route is
+//! a fallback for the other's failure to *parse*.
 //!
-//! The file is JSON5, not JSON. The SDK's own generator emits comments, and
+//! The metadata is JSON5, not JSON. The SDK's own generator emits comments, and
 //! `serde_json` rejects those outright — so the text is normalised to JSON
 //! first. Only the two JSON5 extensions the format actually uses are handled:
-//! comments and trailing commas. A file using any other extension fails to
+//! comments and trailing commas. Metadata using any other extension fails to
 //! parse and the caller falls back to loading the module, which is the correct
 //! outcome: an unreadable description is not a description.
 
@@ -39,7 +39,7 @@ pub struct ModuleInfoFactory {
     pub vendor: String,
 }
 
-/// What a bundle's `moduleinfo.json` says about itself.
+/// What a bundle's class-description metadata says about itself.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct ModuleInfo {
     #[serde(rename = "Factory Info", default)]
@@ -61,7 +61,7 @@ impl ModuleInfo {
     }
 }
 
-/// Why a `moduleinfo.json` document could not be read.
+/// Why a class-description document could not be read.
 #[derive(Debug)]
 pub enum ModuleInfoError {
     /// The normalised document is not JSON of the declared shape.
@@ -80,7 +80,7 @@ impl std::fmt::Display for ModuleInfoError {
 
 impl std::error::Error for ModuleInfoError {}
 
-/// Parse a `moduleinfo.json` document.
+/// Parse a class-description document.
 pub fn parse_module_info(source: &str) -> Result<ModuleInfo, ModuleInfoError> {
     let normalised = json5_to_json(source);
     serde_json::from_str(&normalised).map_err(ModuleInfoError::Unreadable)
@@ -178,9 +178,9 @@ fn blank_until_block_end(
 /// Drop a comma that is followed only by whitespace and a closing bracket.
 ///
 /// Walks byte offsets into the original text rather than a `Vec<char>`: a
-/// `moduleinfo.json` is bounded but not small, and collecting it into four bytes
-/// per character to look one character ahead costs a second copy of the document
-/// for nothing.
+/// class-description document is bounded but not small, and collecting it into
+/// four bytes per character to look one character ahead costs a second copy of
+/// the document for nothing.
 fn remove_trailing_commas(source: &str) -> String {
     let mut output = String::with_capacity(source.len());
     let mut in_string = false;

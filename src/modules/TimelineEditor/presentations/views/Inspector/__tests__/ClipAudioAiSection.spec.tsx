@@ -10,7 +10,7 @@ import {
     polyphonicAudioToMidi,
     summarizeFeatures,
 } from '#/modules/AudioAnalysis/useCases';
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { ClipAudioAiSection } from '../ClipAudioAiSection';
@@ -135,8 +135,8 @@ vi.mock('#/modules/AiGeneration/useCases', () => ({
 // Non-spread listing of notifyAiChange — ClipAudioAiSection imports it for denoise, MIDI (Basic), and polyphonic success toasts.
 vi.mock('#/modules/AiRuntime/useCases', () => ({ notifyAiChange: vi.fn() }));
 
-// Non-spread listing of getCachedAudioBuffer — ClipAudioAiSection imports it for the denoised-buffer A/B controls.
-vi.mock('#/modules/AudioEngine/useCases', () => ({ getCachedAudioBuffer: vi.fn(() => null) }));
+// Non-spread listing of executeUserAppAction — ClipAudioAiSection imports it for A/B denoise switching.
+vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn(() => Promise.resolve()) }));
 
 // Non-spread listing of audioToMidi, detectDominantPitch, insertPolyphonicMidiNotes, polyphonicAudioToMidi, and summarizeFeatures — ClipAudioAiSection imports each for MIDI (Basic), Analyze Clip, and Audio → MIDI (Poly).
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({
@@ -173,7 +173,6 @@ describe('ClipAudioAiSection', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
     });
 
     it('should render without crashing', () => {
@@ -196,67 +195,120 @@ describe('ClipAudioAiSection', () => {
         expect(screen.getByRole('button', { name: /Apply Denoise/ })).toBeInTheDocument();
     });
 
-    it('should render original and denoised controls when the denoised buffer is cached', () => {
-        const denoised_audio_buffer = {
-            duration: 1,
-            length: 1,
-            numberOfChannels: 1,
-            sampleRate: 48_000,
-            copyFromChannel: vi.fn(),
-            copyToChannel: vi.fn(),
-            getChannelData: vi.fn(() => new Float32Array(1)),
-        } satisfies AudioBuffer;
-        vi.mocked(getCachedAudioBuffer).mockReturnValue(denoised_audio_buffer);
+    it('should render original and denoised controls when the clip carries a valid denoise A/B pair', () => {
+        const denoisedClip = {
+            ...defaultProps.clip,
+            audioBufferId: 'buffer-1-denoised-abc',
+            originalAudioBufferId: 'buffer-1',
+            denoisedAudioBufferId: 'buffer-1-denoised-abc',
+        };
 
-        render(<ClipAudioAiSection {...defaultProps} />);
+        render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
 
-        expect(getCachedAudioBuffer).toHaveBeenCalledWith({ bufferId: 'buffer-1-denoised' });
         expect(screen.getByRole('button', { name: 'Listen to original audio' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Listen to denoised audio' })).toBeInTheDocument();
     });
 
-    it('announces which of the original and denoised audio is on', () => {
-        vi.mocked(getCachedAudioBuffer).mockReturnValue({
-            duration: 1,
-            length: 1,
-            numberOfChannels: 1,
-            sampleRate: 48_000,
-            copyFromChannel: vi.fn(),
-            copyToChannel: vi.fn(),
-            getChannelData: vi.fn(() => new Float32Array(1)),
-        } satisfies AudioBuffer);
-        render(<ClipAudioAiSection {...defaultProps} />);
+    it('derives A/B aria-pressed state from clip.audioBufferId and dispatches setClipDenoiseAudio on toggle', () => {
+        const denoisedClip = {
+            ...defaultProps.clip,
+            audioBufferId: 'buffer-1-denoised-abc',
+            originalAudioBufferId: 'buffer-1',
+            denoisedAudioBufferId: 'buffer-1-denoised-abc',
+        };
+        const { rerender } = render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
         const original = screen.getByRole('button', { name: 'Listen to original audio' });
         const denoised = screen.getByRole('button', { name: 'Listen to denoised audio' });
-        const before = [original.getAttribute('aria-pressed'), denoised.getAttribute('aria-pressed')];
-        expect(before.toSorted()).toEqual(['false', 'true']);
-
-        fireEvent.click(original);
-        expect(original).toHaveAttribute('aria-pressed', 'true');
-        expect(denoised).toHaveAttribute('aria-pressed', 'false');
-
-        fireEvent.click(denoised);
         expect(original).toHaveAttribute('aria-pressed', 'false');
         expect(denoised).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(original);
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: 'clip-1',
+                audioBufferId: 'buffer-1',
+                originalAudioBufferId: 'buffer-1',
+                denoisedAudioBufferId: 'buffer-1-denoised-abc',
+                expectedAudioBufferId: 'buffer-1-denoised-abc',
+                expectedOriginalAudioBufferId: 'buffer-1',
+                expectedDenoisedAudioBufferId: 'buffer-1-denoised-abc',
+            },
+        });
+
+        rerender(<ClipAudioAiSection clip={{ ...denoisedClip, audioBufferId: 'buffer-1' }} trackId="track-1" />);
+        expect(screen.getByRole('button', { name: 'Listen to original audio' })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
+        expect(screen.getByRole('button', { name: 'Listen to denoised audio' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Listen to denoised audio' }));
+        expect(executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: 'clip-1',
+                audioBufferId: 'buffer-1-denoised-abc',
+                originalAudioBufferId: 'buffer-1',
+                denoisedAudioBufferId: 'buffer-1-denoised-abc',
+                expectedAudioBufferId: 'buffer-1',
+                expectedOriginalAudioBufferId: 'buffer-1',
+                expectedDenoisedAudioBufferId: 'buffer-1-denoised-abc',
+            },
+        });
     });
 
-    it('should not render original and denoised controls when the denoised buffer is missing', () => {
+    it('notifies the user if switching A/B audio rejects unexpectedly', async () => {
+        vi.mocked(executeUserAppAction).mockRejectedValueOnce(new Error('unexpected failure'));
+        const denoisedClip = {
+            ...defaultProps.clip,
+            audioBufferId: 'buffer-1-denoised-abc',
+            originalAudioBufferId: 'buffer-1',
+            denoisedAudioBufferId: 'buffer-1-denoised-abc',
+        };
+        render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Listen to original audio' }));
+        await waitFor(() => {
+            expect(notifyUser).toHaveBeenCalledWith('Failed to switch clip audio', 'error');
+        });
+    });
+
+    it('should not render original and denoised controls when the clip has no denoise A/B pair', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
 
-        expect(getCachedAudioBuffer).toHaveBeenCalledWith({ bufferId: 'buffer-1-denoised' });
         expect(screen.queryByRole('button', { name: 'Listen to original audio' })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Listen to denoised audio' })).not.toBeInTheDocument();
     });
 
-    it('denoises the buffer the A/B controls read back: key round-trip on audioBufferId', () => {
-        // The A/B `hasDenoised` check reads `${clip.audioBufferId}-denoised`
-        // (asserted above), so Apply Denoise must key the write on the same
-        // audioBufferId — not clip.id — or the result is orphaned in the cache.
+    it('dispatches handleAiDenoiseClip with clip.id and normalized strength', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
 
         fireEvent.click(screen.getByRole('button', { name: /Apply Denoise/ }));
 
-        expect(handleAiDenoiseClip).toHaveBeenCalledWith('buffer-1', 0.7);
+        expect(handleAiDenoiseClip).toHaveBeenCalledWith('clip-1', 0.7);
+    });
+
+    it('keeps the progress of a running denoise readable on its disabled key', () => {
+        vi.mocked(handleAiDenoiseClip).mockReturnValueOnce(new Promise(() => {}));
+        render(<ClipAudioAiSection {...defaultProps} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /Apply Denoise/ }));
+
+        expect(screen.getByRole('button', { name: /Denoising…/ })).toBeDisabled();
+        expect(screen.getByText('Denoising…')).toHaveClass('text-text-secondary!');
+    });
+
+    it('keeps the progress of a running conversion readable on its disabled key', () => {
+        vi.mocked(polyphonicAudioToMidi).mockReturnValueOnce(new Promise(() => {}));
+        render(<ClipAudioAiSection {...defaultProps} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /Audio → MIDI \(Poly\)/ }));
+
+        expect(screen.getByRole('button', { name: /Converting…/ })).toBeDisabled();
+        expect(screen.getByText('Converting…')).toHaveClass('text-text-secondary!');
     });
 
     it('does not advertise unavailable stem separation', () => {

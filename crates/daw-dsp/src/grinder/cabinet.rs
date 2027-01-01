@@ -7,10 +7,10 @@ use std::f32::consts::PI;
 /// Longest IR head this convolver keeps. The buffers are sized to it once at
 /// construction and filled in place afterwards: `load_builtin` is the path
 /// `set_param("cabIrSlot", …)` reaches from the audio thread, so it must not
-/// allocate, and `tests/grinder_ir_slot_rt.rs` pins that. `load_ir_slot`
-/// (user-supplied IR data) has no caller yet; it follows the same in-place
-/// discipline so wiring it later cannot reintroduce the allocation, but it is
-/// not under the allocation guard until it is reachable.
+/// allocate. `load_ir_slot` (user-supplied IR data) has no caller yet; it
+/// follows the same in-place discipline so wiring it later cannot reintroduce
+/// the allocation, but it is not under the allocation guard until it is
+/// reachable.
 const MAX_HEAD_LENGTH: usize = 128;
 
 /// Non-uniform partitioned convolution: short head (time-domain) + long tail (FFT).
@@ -25,7 +25,6 @@ pub struct CabinetConvolver {
     head_write_pos: usize,
     head_length: usize,
 
-    // Mic configuration
     mic_1_enabled: bool,
     mic_1_gain: f32,
     mic_1_pos_x: f32, // 0 = center, 1 = edge
@@ -41,14 +40,12 @@ pub struct CabinetConvolver {
     mic_blend: f32, // 0.0 = mic1, 1.0 = mic2
     room_amount: f32,
 
-    // Filter states for mic positions
     mic_1_lp: f32,
     mic_2_lp: f32,
     room_lp: f32,
     room_buffer: Vec<f32>,
     room_write_pos: usize,
 
-    // IR loaded flag
     ir_loaded: bool,
     enabled: bool,
     sample_rate: f32,
@@ -153,7 +150,6 @@ impl CabinetConvolver {
             }
         }
 
-        // Normalize
         normalize_ir(ir1);
         normalize_ir(ir2);
 
@@ -168,7 +164,6 @@ impl CabinetConvolver {
             return input;
         }
 
-        // Write input to circular buffer
         self.head_buffer[self.head_write_pos] = input;
 
         // Time-domain convolution (head partition) for each mic
@@ -187,7 +182,6 @@ impl CabinetConvolver {
             }
         }
 
-        // Apply position-based filters.
         // More off-axis/edge or farther distance means less direct high end.
         let cut1 = ((1.0 - (self.mic_1_pos_x * 0.3 + self.mic_1_pos_y * 0.5).min(0.8))
             * (1.0 - self.mic_1_distance * 0.55))
@@ -205,7 +199,6 @@ impl CabinetConvolver {
 
         self.head_write_pos = (self.head_write_pos + 1) % self.head_length;
 
-        // Blend
         let w2 = self.mic_blend;
         let w1 = 1.0 - w2;
         let direct = out1 * w1 + out2 * w2;
@@ -294,20 +287,16 @@ fn normalize_ir(ir: &mut [f32]) {
 
 /// Parametric speaker model: resonance, damping, cone breakup, back-EMF.
 pub struct SpeakerModel {
-    // Resonance filter
     resonance_freq: f32,
     resonance_q: f32,
     damping: f32,
     open_back: bool,
 
-    // Cone breakup
     breakup_amount: f32,
 
-    // Back-EMF
     back_emf_amount: f32,
     back_emf_state: f32,
 
-    // Resonant filter state
     res_lp_state: f32,
     res_bp_state: f32,
 
@@ -450,7 +439,7 @@ mod tests {
         );
     }
 
-    /// F4: `cabEnabled` has to reach the parametric speaker, not only the IR
+    /// `cabEnabled` has to reach the parametric speaker, not only the IR
     /// convolver. A disabled speaker passes its input through untouched, and
     /// disabling mid-signal clears the runtime state — the bypass returns
     /// before writing `back_emf_state`, so without the clear the last enabled
@@ -491,7 +480,7 @@ mod tests {
         assert_eq!(speaker.back_emf(), 0.0);
     }
 
-    /// F10: `cabIrSlot` reaches this from the audio thread, so a slot switch
+    /// `cabIrSlot` reaches this from the audio thread, so a slot switch
     /// must refill the buffers it already owns rather than allocate new ones.
     #[test]
     fn reloading_an_ir_slot_reuses_the_construction_time_buffers() {

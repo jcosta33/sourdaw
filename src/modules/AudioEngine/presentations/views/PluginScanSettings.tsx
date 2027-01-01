@@ -1,26 +1,9 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 
-import {
-    FolderOpen,
-    FolderPlus,
-    Trash2,
-    RefreshCw,
-    Loader2,
-    AlertCircle,
-    CheckCircle2,
-    Info,
-    Plug,
-    Monitor,
-    ShieldAlert,
-} from 'lucide-react';
+import { XIcon } from 'lucide-react';
 
-import { DawEmptyState } from '#/components/daw/DawEmptyState';
-import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
-import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
-import { Row, Stack } from '#/components/layout';
+import { DawSettingGroup, DawSettingRow } from '#/components/daw/DawSettingRow';
 import { Button } from '#/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { pluginScanStore, defaultPluginScanState } from '#/modules/PluginHost/stores';
 import {
@@ -31,25 +14,179 @@ import {
     startPluginScan,
 } from '#/modules/PluginHost/useCases';
 import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
-/** Drawn like the field headings beside it in the preferences' Audio page, with the icon in the label's ink. */
-const PluginPathsHeading = (): ReactElement => (
-    <div>
-        <DawEyebrowLabel size="sm" className="text-foreground">
-            <Plug className="mr-1 inline size-3 align-[-2px]" aria-hidden="true" />
-            Plugin Paths
-        </DawEyebrowLabel>
-    </div>
+type PluginScanState = typeof defaultPluginScanState;
+
+const PathRow = ({
+    path,
+    note,
+    unavailable,
+    removeLabel,
+    onRemove,
+}: {
+    path: string;
+    note?: string;
+    unavailable?: boolean;
+    removeLabel: string;
+    onRemove: () => void;
+}): ReactElement => (
+    <li className="flex min-h-8 items-center gap-2.5">
+        <span className="min-w-0 flex-1 truncate text-xs text-text-primary" title={path}>
+            {path}
+        </span>
+        {note === undefined ? null : (
+            <span
+                className={
+                    unavailable
+                        ? 'max-w-1/2 text-caption text-pretty text-destructive'
+                        : 'shrink-0 text-caption text-text-tertiary'
+                }
+            >
+                {note}
+            </span>
+        )}
+        <Button variant="ghost" size="icon-sm" onClick={onRemove} aria-label={removeLabel}>
+            <XIcon className="size-3" aria-hidden="true" />
+        </Button>
+    </li>
 );
 
-export const PluginScanSettings = (): ReactElement | null => {
-    const state = useStore(pluginScanStore, defaultPluginScanState);
+const PluginPathList = ({
+    state,
+    onRemoveFolder,
+}: {
+    state: PluginScanState;
+    onRemoveFolder: (path: string) => void;
+}): ReactElement | null => {
+    if (state.scanPaths.length === 0 && state.grantedFolders.length === 0) {
+        return null;
+    }
+    return (
+        // Pulled up so that the first 32px row centres on the 26px name beside it.
+        <ul className="-mt-[3px] min-w-0 flex-1" aria-label="Plugin Paths">
+            {state.scanPaths.map((path) => (
+                <PathRow
+                    key={path}
+                    path={path}
+                    removeLabel={`Remove path ${path}`}
+                    onRemove={() => removeScanPath(path)}
+                />
+            ))}
+            {state.grantedFolders.map((folder) => (
+                <PathRow
+                    key={folder.path}
+                    path={folder.path}
+                    note={folder.unavailableReason ?? 'Added folder'}
+                    unavailable={folder.unavailableReason !== null}
+                    removeLabel={`Remove plugin folder ${folder.path}`}
+                    onRemove={() => onRemoveFolder(folder.path)}
+                />
+            ))}
+        </ul>
+    );
+};
+
+/** What the last scans turned up. Each row is there only while it has something to say. */
+const ScanReports = ({ state }: { state: PluginScanState }): ReactElement => (
+    <>
+        {state.errors.length > 0 ? (
+            <DawSettingRow label="Scan Errors">
+                <ul className="flex min-w-0 flex-col gap-1 py-[5.5px] text-caption text-destructive">
+                    {state.errors.map((error, index) => (
+                        <li key={index}>{error}</li>
+                    ))}
+                </ul>
+            </DawSettingRow>
+        ) : null}
+
+        {/* Notices say why a recognised format is not loaded after a scan that went fine, so they stay plain. */}
+        {state.notices.length > 0 ? (
+            <DawSettingRow label="Scan Notices">
+                <ul className="flex min-w-0 flex-col gap-1 py-[5.5px] text-caption text-text-tertiary">
+                    {state.notices.map((notice) => (
+                        <li key={notice}>{notice}</li>
+                    ))}
+                </ul>
+            </DawSettingRow>
+        ) : null}
+
+        {/* The host does not retry a binary whose helper crashed or hung until the user asks it to. */}
+        {state.quarantined.length > 0 ? (
+            <div className="text-[var(--color-accent-peach)]">
+                <DawSettingRow label={`${state.quarantined.length} quarantined`}>
+                    <div className="flex min-w-0 flex-1 flex-col items-start gap-1 py-[5.5px]">
+                        {state.quarantined.map((entry) => (
+                            <span key={entry.path} className="max-w-full truncate text-caption" title={entry.reason}>
+                                {entry.path}
+                            </span>
+                        ))}
+                        <Button
+                            variant="default"
+                            size="sm"
+                            onClick={() => {
+                                void startPluginScan({ retryQuarantined: true });
+                            }}
+                            disabled={state.isScanning}
+                        >
+                            Retry Quarantined
+                        </Button>
+                    </div>
+                </DawSettingRow>
+            </div>
+        ) : null}
+    </>
+);
+
+/** How many plugins the last scan found and when, with the keys that change that as its children. */
+const PluginsFoundRow = ({
+    state,
+    folderStatus,
+    folderError,
+    children,
+}: {
+    state: PluginScanState;
+    folderStatus: string | null;
+    folderError: string | null;
+    children: ReactNode;
+}): ReactElement => {
+    const isPartial = state.scanComplete === false;
+    const lastScan = state.lastScanTime ? new Date(state.lastScanTime).toLocaleString() : 'Never';
+
+    return (
+        <DawSettingRow
+            label={isPartial ? 'Plugins Found (partial)' : 'Plugins Found'}
+            caption={
+                <>
+                    <p role="status" className="empty:hidden">
+                        {folderStatus}
+                    </p>
+                    {folderError !== null ? (
+                        <p role="alert" className="text-destructive">
+                            {folderError}
+                        </p>
+                    ) : null}
+                    {isPartial && !state.isScanning ? (
+                        <p>The scan did not reach every plugin. Select Scan Now to try again.</p>
+                    ) : null}
+                </>
+            }
+        >
+            <span className="text-xs text-text-primary tabular-nums">{state.scannedPlugins.length}</span>
+            <span className="min-w-0 flex-1 truncate text-caption text-text-tertiary">
+                <span>Last Scan</span> <span>{lastScan}</span>
+            </span>
+            {children}
+        </DawSettingRow>
+    );
+};
+
+/** The added folders' grants and what adding or removing one came to. */
+function usePluginFolders(hasPluginScanning: boolean) {
     const [isAddingFolder, setIsAddingFolder] = useState(false);
     const [folderError, setFolderError] = useState<string | null>(null);
     const [folderStatus, setFolderStatus] = useState<string | null>(null);
     const addFolderButtonRef = useRef<HTMLButtonElement>(null);
-
-    const { hasPluginScanning } = getPlatformCapabilities();
 
     // The native grant store is the authority for added folders; the store
     // never restores them, so the list is read fresh each time settings open.
@@ -66,29 +203,9 @@ export const PluginScanSettings = (): ReactElement | null => {
         void showRefreshFailure();
     }, [hasPluginScanning]);
 
-    if (!hasPluginScanning) {
-        return (
-            <Stack as="section" gap={1.5}>
-                <PluginPathsHeading />
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <DawEmptyState
-                            compact
-                            plain
-                            icon={<Monitor className="size-4" aria-hidden="true" />}
-                            title="Plugin scanning unavailable"
-                            description="Desktop app required"
-                        />
-                    </TooltipTrigger>
-                    <TooltipContent side="top">{DISABLED_REASONS.pluginScanning}</TooltipContent>
-                </Tooltip>
-            </Stack>
-        );
-    }
-
     // The shell opens the picker and grants the folder it returns; the
     // renderer never names the path, so there is nothing to type here.
-    const handleAddFolder = async (): Promise<void> => {
+    const addFolder = async (): Promise<void> => {
         setIsAddingFolder(true);
         setFolderError(null);
         setFolderStatus(null);
@@ -104,7 +221,7 @@ export const PluginScanSettings = (): ReactElement | null => {
         }
     };
 
-    const handleRemoveFolder = async (path: string): Promise<void> => {
+    const removeFolder = async (path: string): Promise<void> => {
         setFolderError(null);
         setFolderStatus(null);
         const outcome = await removePluginFolder(path);
@@ -118,220 +235,70 @@ export const PluginScanSettings = (): ReactElement | null => {
         setFolderStatus(`Removed ${path}`);
     };
 
-    const handleScan = () => {
-        void startPluginScan();
-    };
+    return { isAddingFolder, folderError, folderStatus, addFolderButtonRef, addFolder, removeFolder };
+}
 
-    const handleRetryQuarantined = () => {
-        void startPluginScan({ retryQuarantined: true });
-    };
+export const PluginScanSettings = (): ReactElement => {
+    const state = useStore(pluginScanStore, defaultPluginScanState);
+    const { hasPluginScanning } = getPlatformCapabilities();
+    const { isAddingFolder, folderError, folderStatus, addFolderButtonRef, addFolder, removeFolder } =
+        usePluginFolders(hasPluginScanning);
 
-    const lastScanLabel = state.lastScanTime ? new Date(state.lastScanTime).toLocaleString() : 'Never';
+    if (!hasPluginScanning) {
+        return (
+            <DawSettingGroup>
+                <DawSettingRow label="Plugin Paths">
+                    <p className="text-xs text-text-tertiary">{DISABLED_REASONS.pluginScanning}</p>
+                </DawSettingRow>
+            </DawSettingGroup>
+        );
+    }
 
     return (
-        <Stack as="section" gap={1.5}>
-            <PluginPathsHeading />
-            <Stack gap={2}>
-                {state.scanPaths.length > 0 ? (
-                    <Stack gap={1}>
-                        {state.scanPaths.map((path) => (
-                            <Row gap={1.5} className="group" key={path}>
-                                <FolderOpen className="size-3 text-muted-foreground shrink-0" aria-hidden="true" />
-                                <span className="flex-1 text-[10px] text-foreground truncate font-code" title={path}>
-                                    {path}
-                                </span>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-                                    onClick={() => {
-                                        removeScanPath(path);
-                                    }}
-                                    aria-label={`Remove path ${path}`}
-                                >
-                                    <Trash2 className="size-3 text-destructive" />
-                                </Button>
-                            </Row>
-                        ))}
-                    </Stack>
-                ) : null}
+        <DawSettingGroup>
+            <DawSettingRow label="Plugin Paths">
+                <PluginPathList
+                    state={state}
+                    onRemoveFolder={(path) => {
+                        void removeFolder(path);
+                    }}
+                />
+            </DawSettingRow>
 
-                {state.grantedFolders.length > 0 ? (
-                    <Stack gap={1}>
-                        <DawEyebrowLabel size="sm">Added folders</DawEyebrowLabel>
-                        <ul className="flex flex-col gap-1" aria-label="Added folders">
-                            {state.grantedFolders.map((folder) => (
-                                <li className="group flex flex-col" key={folder.path}>
-                                    <Row gap={1.5}>
-                                        <FolderOpen
-                                            className="size-3 text-muted-foreground shrink-0"
-                                            aria-hidden="true"
-                                        />
-                                        <span
-                                            className="flex-1 text-[10px] text-foreground truncate font-code"
-                                            title={folder.path}
-                                        >
-                                            {folder.path}
-                                        </span>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon-xs"
-                                            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
-                                            onClick={() => {
-                                                void handleRemoveFolder(folder.path);
-                                            }}
-                                            aria-label={`Remove plugin folder ${folder.path}`}
-                                        >
-                                            <Trash2 className="size-3 text-destructive" aria-hidden="true" />
-                                        </Button>
-                                    </Row>
-                                    {folder.unavailableReason !== null ? (
-                                        <span className="pl-[18px] text-[10px] text-destructive">
-                                            {folder.unavailableReason}
-                                        </span>
-                                    ) : null}
-                                </li>
-                            ))}
-                        </ul>
-                    </Stack>
-                ) : null}
-
+            <PluginsFoundRow state={state} folderStatus={folderStatus} folderError={folderError}>
                 <Button
                     ref={addFolderButtonRef}
                     variant="default"
-                    size="xs"
-                    className="w-fit gap-1 text-xs"
+                    size="sm"
                     onClick={() => {
-                        void handleAddFolder();
+                        void addFolder();
                     }}
                     disabled={isAddingFolder}
                 >
-                    <FolderPlus className="size-3" aria-hidden="true" />
                     Add Folder
                 </Button>
+                <Button
+                    variant="default"
+                    size="sm"
+                    onClick={() => {
+                        void startPluginScan();
+                    }}
+                    disabled={state.isScanning}
+                >
+                    {state.isScanning ? (
+                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Scanning...</span>
+                    ) : (
+                        'Scan Now'
+                    )}
+                </Button>
+            </PluginsFoundRow>
 
-                <p role="status" className="text-[10px] text-muted-foreground empty:hidden">
-                    {folderStatus}
-                </p>
+            <ScanReports state={state} />
 
-                {folderError !== null ? (
-                    <Row align="start" gap={1} className="text-[10px] text-destructive" role="alert">
-                        <AlertCircle className="size-3 shrink-0 mt-px" aria-hidden="true" />
-                        <span>{folderError}</span>
-                    </Row>
-                ) : null}
-
-                <Row gap={2}>
-                    <Button
-                        variant="default"
-                        size="sm"
-                        className="gap-1 text-xs"
-                        onClick={handleScan}
-                        disabled={state.isScanning}
-                    >
-                        {state.isScanning ? (
-                            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                        ) : (
-                            <RefreshCw className="size-3" aria-hidden="true" />
-                        )}
-                        {state.isScanning ? 'Scanning...' : 'Scan Now'}
-                    </Button>
-
-                    <div className="flex-1" />
-                </Row>
-
-                <Stack gap={1}>
-                    <DawReadoutRow label="Plugins Found" value={state.scannedPlugins.length} className="gap-2" />
-                    <DawReadoutRow
-                        label="Last Scan"
-                        value={lastScanLabel}
-                        className="gap-2"
-                        valueClassName="truncate text-right"
-                    />
-                </Stack>
-
-                {state.errors.length > 0 ? (
-                    <Stack gap={1} className="rounded-md border border-edge-sheet bg-destructive/5 p-2">
-                        {state.errors.map((err, index) => (
-                            <Row align="start" gap={1} className="text-[10px] text-destructive" key={index}>
-                                <AlertCircle className="size-3 shrink-0 mt-px" aria-hidden="true" />
-                                <span>{err}</span>
-                            </Row>
-                        ))}
-                    </Stack>
-                ) : null}
-
-                {/*
-                 * Informational, not destructive. These say why a recognised
-                 * plugin format is not loaded — the expected outcome of a scan
-                 * that went fine — so they carry no alert colour and no alert
-                 * icon, and they do not gate the success badge below.
-                 */}
-                {state.notices.length > 0 ? (
-                    <Stack gap={1} className="rounded-md border border-border/60 bg-surface-overlay/40 p-2">
-                        {state.notices.map((notice) => (
-                            <Row align="start" gap={1} className="text-[10px] text-muted-foreground" key={notice}>
-                                <Info className="size-3 shrink-0 mt-px" aria-hidden="true" />
-                                <span>{notice}</span>
-                            </Row>
-                        ))}
-                    </Stack>
-                ) : null}
-
-                {/*
-                 * A quarantined candidate is not an error to render
-                 * destructively: it is the host's own decision not to retry a
-                 * binary whose helper crashed or hung, until the user asks it
-                 * to (#2911). The retry button is the only route back — the
-                 * default scan above never clears a record on its own.
-                 */}
-                {state.quarantined.length > 0 ? (
-                    <Stack gap={1} className="rounded-md border border-edge-sheet bg-[var(--color-accent-peach)]/5 p-2">
-                        <Row align="center" gap={1} className="justify-between">
-                            <DawMicroBadge tone="peach">
-                                <ShieldAlert className="size-3" aria-hidden="true" />
-                                <span>{state.quarantined.length} quarantined</span>
-                            </DawMicroBadge>
-                            <Button
-                                variant="default"
-                                size="xs"
-                                className="gap-1 text-xs"
-                                onClick={handleRetryQuarantined}
-                                disabled={state.isScanning}
-                            >
-                                <RefreshCw className="size-3" aria-hidden="true" />
-                                Retry Quarantined
-                            </Button>
-                        </Row>
-                        {state.quarantined.map((entry) => (
-                            <span
-                                key={entry.path}
-                                className="text-[10px] text-muted-foreground truncate font-code"
-                                title={entry.reason}
-                            >
-                                {entry.path}
-                            </span>
-                        ))}
-                    </Stack>
-                ) : null}
-
-                {state.scannedPlugins.length > 0 && state.errors.length === 0 && !state.isScanning ? (
-                    <DawMicroBadge tone="success" className="w-fit">
-                        <CheckCircle2 className="size-3" aria-hidden="true" />
-                        <span>All plugins scanned successfully</span>
-                    </DawMicroBadge>
-                ) : null}
-
-                {/*
-                 * Steinberg's trademark terms require this attribution wherever
-                 * the product names the format. This panel is where a user first
-                 * meets it, and it is always rendered so no scan state can hide
-                 * it.
-                 */}
-                <p className="text-[10px] text-muted-foreground">
-                    VST® is a registered trademark of Steinberg Media Technologies GmbH.
-                </p>
-            </Stack>
-        </Stack>
+            {/* Steinberg's trademark terms require this wherever the product names the format. */}
+            <p className="mt-4 text-caption text-text-tertiary">
+                VST is a registered trademark of Steinberg Media Technologies GmbH.
+            </p>
+        </DawSettingGroup>
     );
 };

@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactElement, type ReactNode } from 'react';
 
 import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { ChatPanel, GenerativeAiPanel } from '#/modules/AiRuntime/presentations/views';
 import { Sidebar } from '#/modules/ContentBrowser/presentations/views';
 import { InspectorPanel } from '#/modules/TimelineEditor/presentations/views';
@@ -8,15 +9,18 @@ import {
     allocateMainFirstWidths,
     MIN_ARRANGE_COLUMN_WIDTH,
     SHELL_RESIZE_HANDLE_WIDTH,
+    SHELL_WINDOW_PADDING,
 } from '#/utils/Layout/allocateMainFirstWidths';
 import { INSPECTOR_WIDTH_BOUNDS, SIDEBAR_WIDTH_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
-import { toggleSidebar } from '../../../useCases/togglePanel/panelToggles/toggleSidebar';
+import { browserTabRequestStore } from '../../../stores/browserTabRequestStore';
+import { clearBrowserTabRequest } from '../../../useCases/togglePanel/panelToggles/clearBrowserTabRequest';
 import { updateWorkspaceState } from '../../../useCases/workspaceState';
 import { ConnectedLlmStatusBadge } from '../Prompt/ConnectedLlmStatusBadge';
 
 import { SIDEBAR_PANEL_ACTIONS } from './deviceEditors';
+import { SHELL_COLUMN_HANDLE_CLASS_NAME } from './shellResizeHandle';
 
 import type { WorkspaceState } from '../../../models/WorkspaceState';
 
@@ -67,7 +71,7 @@ const computeDisplayedWidths = ({
         sides.push({ id: 'ai', preferred: workspaceState.aiPanelWidth, min: 200 });
     }
     const allocated = allocateMainFirstWidths({
-        available: viewportWidth - sides.length * SHELL_RESIZE_HANDLE_WIDTH,
+        available: viewportWidth - 2 * SHELL_WINDOW_PADDING - sides.length * SHELL_RESIZE_HANDLE_WIDTH,
         minMain: MIN_ARRANGE_COLUMN_WIDTH,
         sides,
     });
@@ -140,6 +144,7 @@ const SidePanelSlot = ({ side, placement, open, resize, children }: SidePanelSlo
             aria-valuenow={resize.value}
             aria-valuemin={resize.min}
             aria-valuemax={resize.max}
+            className={SHELL_COLUMN_HANDLE_CLASS_NAME}
         />
     );
     if (side === 'left') {
@@ -162,27 +167,32 @@ type ShellPanelSlotProps = ShellSidePanelsProps & {
     widths: Record<ShellSideId, number>;
 };
 
-const SidebarSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlotProps): ReactElement | null => (
-    <SidePanelSlot
-        side={side}
-        placement={placements.panelPlacementSidebar}
-        open={workspaceState.sidebarOpen}
-        resize={createSideResize({
-            key: 'sidebarWidth',
-            label: 'Resize sidebar',
-            value: widths.sidebar,
-            min: SIDEBAR_WIDTH_BOUNDS.min,
-            max: SIDEBAR_WIDTH_BOUNDS.max,
-            current: workspaceState.sidebarWidth,
-        })}
-    >
-        <Sidebar
-            style={shellSlotStyle(widths.sidebar, workspaceState.sidebarWidth, SIDEBAR_WIDTH_BOUNDS.min)}
-            onClose={toggleSidebar}
-            panelActions={SIDEBAR_PANEL_ACTIONS}
-        />
-    </SidePanelSlot>
-);
+const SidebarSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlotProps): ReactElement | null => {
+    const requestedTab = useStoreSelector(browserTabRequestStore, (state) => state?.tab ?? null);
+
+    return (
+        <SidePanelSlot
+            side={side}
+            placement={placements.panelPlacementSidebar}
+            open={workspaceState.sidebarOpen}
+            resize={createSideResize({
+                key: 'sidebarWidth',
+                label: 'Resize sidebar',
+                value: widths.sidebar,
+                min: SIDEBAR_WIDTH_BOUNDS.min,
+                max: SIDEBAR_WIDTH_BOUNDS.max,
+                current: workspaceState.sidebarWidth,
+            })}
+        >
+            <Sidebar
+                style={shellSlotStyle(widths.sidebar, workspaceState.sidebarWidth, SIDEBAR_WIDTH_BOUNDS.min)}
+                panelActions={SIDEBAR_PANEL_ACTIONS}
+                requestedTab={requestedTab}
+                onRequestedTabShown={clearBrowserTabRequest}
+            />
+        </SidePanelSlot>
+    );
+};
 
 const InspectorSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlotProps): ReactElement | null => (
     <SidePanelSlot
@@ -232,7 +242,6 @@ const AiSlot = ({
     aiPanelOpen,
     widths,
 }: ShellPanelSlotProps): ReactElement | null => {
-    const borderClass = side === 'left' ? 'border-r' : 'border-l';
     return (
         <SidePanelSlot
             side={side}
@@ -248,7 +257,7 @@ const AiSlot = ({
             })}
         >
             <div
-                className={`flex flex-col ${borderClass} border-border-hairline bg-surface-tray overflow-hidden`}
+                className="flex flex-col bg-surface-tray overflow-hidden"
                 style={shellSlotStyle(widths.ai, workspaceState.aiPanelWidth, 200)}
             >
                 <GenerativeAiPanel />

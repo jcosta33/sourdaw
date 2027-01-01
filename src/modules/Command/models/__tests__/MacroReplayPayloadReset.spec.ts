@@ -86,3 +86,43 @@ describe('macroReplayPayloadResetByActionType for addNotes', () => {
         expect(macroReplayPayloadResetByActionType.addNotes(empty)).toEqual(empty);
     });
 });
+
+describe('macroReplayPayloadResetByActionType for global time edits', () => {
+    it('drops the recorded replay plan so playback plans fresh identities', () => {
+        const deleted: Extract<AppAction, { type: 'deleteTime' }> = {
+            type: 'deleteTime',
+            payload: {
+                startBeat: 0,
+                endBeat: 8,
+                replayPlan: {
+                    version: 1,
+                    operation: { type: 'delete', startBeat: 0, endBeat: 8 },
+                    clips: [],
+                    midi: { version: 1, notes: [] },
+                },
+            },
+        };
+        const duplicated: Extract<AppAction, { type: 'duplicateTimeRange' }> = {
+            type: 'duplicateTimeRange',
+            payload: {
+                startBeat: 0,
+                endBeat: 8,
+                replayPlan: {
+                    version: 1,
+                    operation: { type: 'duplicate', startBeat: 0, endBeat: 8 },
+                    clips: [],
+                    midi: { version: 1, notes: [] },
+                },
+            },
+        };
+
+        expect(macroReplayPayloadResetByActionType.deleteTime(deleted)).toEqual({
+            type: 'deleteTime',
+            payload: { startBeat: 0, endBeat: 8 },
+        });
+        expect(macroReplayPayloadResetByActionType.duplicateTimeRange(duplicated)).toEqual({
+            type: 'duplicateTimeRange',
+            payload: { startBeat: 0, endBeat: 8 },
+        });
+    });
+});

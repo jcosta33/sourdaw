@@ -3,6 +3,8 @@ import { type MouseEvent as ReactMouseEvent, type ReactElement, useState } from 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { beginDragGesture, isDragGestureActive } from '#/utils/UI/activeDragGesture';
+
 import { RotaryKnob, type GestureAuthority } from '../RotaryKnob';
 
 type PointerCaptureSpy = {
@@ -840,9 +842,11 @@ describe('RotaryKnob', () => {
 
 describe('RotaryKnob drawing', () => {
     it.each([
+        ['strip', '3px', '5px'],
         ['sm', '2px', '4px'],
         ['md', '3px', '5px'],
         ['lg', '3px', '5px'],
+        ['panel', '4px', '6px'],
     ] as const)(
         'sets the %s dome %s inside the value ring and the pointer %s inside the knob',
         (size, dome, pointer) => {
@@ -855,15 +859,73 @@ describe('RotaryKnob drawing', () => {
         }
     );
 
+    it('draws the panel size 56px across with the fine pointer', () => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size="panel" />);
+        const ring = container.querySelector('[style*="conic-gradient"]');
+
+        expect(ring).toHaveStyle({ width: '56px', height: '56px' });
+        expect(container.querySelector('.bg-cap-pointer')).toHaveStyle({ width: '2px', height: '34%' });
+    });
+
+    it.each([
+        ['panel-xs', '36px', '3px', '5px'],
+        ['panel-sm', '38px', '3px', '5px'],
+        ['panel-lg', '78px', '5px', '7px'],
+    ] as const)('draws %s %s across with its ring and the fine pointer', (size, width, dome, pointer) => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size={size} />);
+        const line = container.querySelector<HTMLElement>('.bg-cap-pointer');
+
+        expect(container.querySelector('[style*="conic-gradient"]')).toHaveStyle({ width, height: width });
+        expect(container.querySelector<HTMLElement>('.daw-knob-cap')?.style.inset).toBe(dome);
+        expect(line?.parentElement?.style.inset).toBe(pointer);
+        expect(line).toHaveStyle({ width: '2px', height: '34%' });
+    });
+
+    it('says the value in the words it is given, beside the number', () => {
+        const { rerender } = render(<RotaryKnob value={4} onChange={vi.fn()} aria-label="Ratio" />);
+        const knob = screen.getByRole('slider', { name: 'Ratio' });
+        expect(knob).not.toHaveAttribute('aria-valuetext');
+
+        rerender(<RotaryKnob value={4} onChange={vi.fn()} aria-label="Ratio" aria-valuetext="4.0:1" />);
+
+        expect(knob).toHaveAttribute('aria-valuetext', '4.0:1');
+        expect(knob).toHaveAttribute('aria-valuenow', '4');
+    });
+
+    it.each(['gluten', 'fermenter', 'toaster'] as const)('lights the sweep in the %s device colour', (tone) => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone={tone} />);
+        const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain(`var(--part-color, var(--color-device-${tone})) 135deg`);
+    });
+
+    it.each([false, true])('lights the arc in the part colour, else the tone (bipolar: %s)', (bipolar) => {
+        const { container } = render(<RotaryKnob value={75} onChange={vi.fn()} tone="amber" bipolar={bipolar} />);
+        const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('var(--part-color, var(--color-accent-amber)) 202.5deg');
+    });
+
     it('lights the sweep in the tone over the knob track', () => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone="amber" />);
         const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
 
-        expect(ring?.style.background).toContain('var(--color-accent-amber) 135deg');
+        expect(ring?.style.background).toContain('var(--part-color, var(--color-accent-amber)) 135deg');
         expect(ring?.style.background).toContain('var(--color-knob-track) 270deg');
     });
 
-    it.each(['sm', 'md', 'lg', 'xl'] as const)('gives the %s pointer a whole-pixel width', (size) => {
+    it.each([false, true])('lights the arc in arcColor over the tone (bipolar: %s)', (bipolar) => {
+        const { container } = render(
+            <RotaryKnob value={75} onChange={vi.fn()} tone="amber" arcColor="rgb(1, 2, 3)" bipolar={bipolar} />
+        );
+        const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('rgb(1, 2, 3) 202.5deg');
+        expect(ring?.style.background).not.toContain('var(--color-accent-amber)');
+        expect(ring?.style.background).not.toContain('--part-color');
+    });
+
+    it.each(['strip', 'sm', 'md', 'lg', 'xl'] as const)('gives the %s pointer a whole-pixel width', (size) => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size={size} />);
         const pointer = container.querySelector<HTMLElement>('.bg-cap-pointer');
         const width = Number.parseFloat(pointer?.style.width ?? '');
@@ -879,5 +941,148 @@ describe('RotaryKnob under forced colours', () => {
         const { container } = render(<RotaryKnob value={0.5} onChange={() => {}} />);
 
         expect(container.querySelector('.bg-cap-pointer')).toHaveClass('forced-colors:bg-[CanvasText]');
+    });
+});
+
+describe('RotaryKnob active drag gesture marker (#9359)', () => {
+    it.each([
+        'pointerUp',
+        'pointerCancel',
+        'lostPointerCapture',
+        'windowBlur',
+        'controlBlur',
+        'hiddenDocument',
+        'disabled',
+        'gestureOwnerChange',
+        'unmount',
+    ] as const)('marks a drag active until %s', (exitPath) => {
+        const { container, rerender, unmount } = render(
+            <RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureOwner="owner-a" />
+        );
+        const root = getRoot(container);
+
+        expect(isDragGestureActive()).toBe(false);
+        fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100 });
+        expect(isDragGestureActive()).toBe(true);
+        fireEvent.pointerMove(root, { pointerId: 1, clientY: 80 });
+        expect(isDragGestureActive()).toBe(true);
+
+        const previousVisibility = document.visibilityState;
+        if (exitPath === 'pointerUp') {
+            fireEvent.pointerUp(root, { pointerId: 1 });
+        } else if (exitPath === 'pointerCancel') {
+            fireEvent.pointerCancel(root, { pointerId: 1 });
+        } else if (exitPath === 'lostPointerCapture') {
+            fireEvent.lostPointerCapture(root, { pointerId: 1 });
+        } else if (exitPath === 'windowBlur') {
+            fireEvent.blur(window);
+        } else if (exitPath === 'controlBlur') {
+            fireEvent.blur(root);
+        } else if (exitPath === 'hiddenDocument') {
+            setDocumentVisibility('hidden');
+            document.dispatchEvent(new Event('visibilitychange'));
+            setDocumentVisibility(previousVisibility);
+        } else if (exitPath === 'disabled') {
+            rerender(<RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureOwner="owner-a" disabled />);
+        } else if (exitPath === 'gestureOwnerChange') {
+            rerender(<RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureOwner="owner-b" />);
+        } else {
+            unmount();
+        }
+
+        expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('marks a drag active until gestureAuthority takeover', () => {
+        const authority = createProtocolAuthority();
+        const { container } = render(
+            <>
+                <RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureAuthority={authority} />
+                <RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureAuthority={authority} />
+            </>
+        );
+        const [firstRoot, secondRoot] = Array.from(container.querySelectorAll<HTMLElement>('.cursor-ns-resize'));
+        if (!firstRoot || !secondRoot) {
+            throw new Error('Expected both rotary controls');
+        }
+        installPointerCaptureSpy(firstRoot);
+        installPointerCaptureSpy(secondRoot);
+
+        expect(isDragGestureActive()).toBe(false);
+        fireEvent.pointerDown(firstRoot, { button: 0, pointerId: 1, clientY: 100 });
+        expect(isDragGestureActive()).toBe(true);
+        fireEvent.pointerMove(firstRoot, { pointerId: 1, clientY: 80 });
+        expect(isDragGestureActive()).toBe(true);
+
+        fireEvent.pointerDown(secondRoot, { button: 0, pointerId: 2, clientY: 100 });
+        expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '1');
+
+        fireEvent.pointerUp(secondRoot, { pointerId: 2 });
+        expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('ignores non-left, altKey reset, and disabled pointerDown without marking a drag active', () => {
+        const { container, rerender } = render(<RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} />);
+        const root = getRoot(container);
+
+        fireEvent.pointerDown(root, { button: 2, pointerId: 1, clientY: 100 });
+        expect(isDragGestureActive()).toBe(false);
+
+        fireEvent.pointerDown(root, { button: 0, pointerId: 2, clientY: 100, altKey: true });
+        expect(isDragGestureActive()).toBe(false);
+
+        rerender(<RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} disabled />);
+        fireEvent.pointerDown(root, { button: 0, pointerId: 3, clientY: 100 });
+        expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('keeps the active drag count at 1 when a second pointer attempts pointerDown', () => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} />);
+        const root = getRoot(container);
+
+        fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100 });
+        expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '1');
+
+        fireEvent.pointerDown(root, { button: 0, pointerId: 2, clientY: 100 });
+        expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '1');
+
+        fireEvent.pointerUp(root, { pointerId: 1 });
+        expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('stays inactive if setPointerCapture throws', () => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} />);
+        const root = getRoot(container);
+        Object.defineProperty(root, 'setPointerCapture', {
+            configurable: true,
+            value: vi.fn(() => {
+                throw new Error('capture failed');
+            }),
+        });
+
+        const onError = vi.fn((event: ErrorEvent) => event.preventDefault());
+        window.addEventListener('error', onError);
+        try {
+            fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100 });
+        } finally {
+            window.removeEventListener('error', onError);
+        }
+        expect(onError).toHaveBeenCalledOnce();
+        expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('does not clear an overlapping foreign drag marker when the knob drag ends', () => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} />);
+        const root = getRoot(container);
+        const endForeign = beginDragGesture();
+        try {
+            fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100 });
+            expect(isDragGestureActive()).toBe(true);
+            fireEvent.pointerUp(root, { pointerId: 1 });
+            expect(isDragGestureActive()).toBe(true);
+        } finally {
+            endForeign();
+        }
+        expect(isDragGestureActive()).toBe(false);
     });
 });

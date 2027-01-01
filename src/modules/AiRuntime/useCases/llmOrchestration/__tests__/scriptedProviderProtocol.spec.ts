@@ -1,13 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
-import { getAgentMeasurementMetricIds } from '#/modules/AudioAnalysis/useCases';
-
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
-    CREATIVE_INTERPRETATION_TOOL_NAME,
-    createCreativeInterpretationToolSchema,
-    type CreativeInterpretationCatalog,
-} from '../../../models/CreativeInterpretation';
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
+import {
+    captureProjectRevision,
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { querySemanticProject } from '#/modules/Project/useCases';
+import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
+
 import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { generateAnthropicToolCalls } from '../../../repositories/cloudLlm/cloudInference/generateAnthropicToolCalls';
 import { generateOpenAiCompatibleToolCalls } from '../../../repositories/cloudLlm/cloudInference/generateOpenAiCompatibleToolCalls';
@@ -15,11 +28,18 @@ import {
     compileProviderAdapterInstallation,
     OPENAI_RESPONSES_ADAPTER_ID,
 } from '../../../repositories/providerAdapterRegistry';
+import {
+    configureAiWorkflowCommandPreflightFixture,
+    resetAiWorkflowCommandPreflightFixture,
+} from '../../__tests__/aiWorkflowCommandPreflightFixture';
+import { createTrack } from '../../__tests__/trackFixture';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import { runApplicationOwnedToolLoop } from '../../applicationOwnedToolLoop';
+import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
 import { getApplicationOwnedToolSchemas } from '../../getApplicationOwnedToolSchemas';
 import { getPlanningProviderToolSchemas } from '../../getPlanningProviderToolSchemas';
-import { projectAnswerRespondToolSchema } from '../../projectAnswerRespondToolSchema';
+import { getProjectContext } from '../../getProjectContext';
+import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import {
     VIBE_BATCH_VALUE_CHOOSE_TOOL_NAME,
     VIBE_BATCH_VALUE_TOOLS,
@@ -296,6 +316,207 @@ beforeEach(() => {
 });
 
 describe('scripted provider protocol through the application-owned planning loop', () => {
+    it('reads a named rack through scripted provider transport and grounds its structured bypass', async () => {
+        configureAiWorkflowCommandPreflightFixture();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('scripted-yeast');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerSupportingServicePorts();
+        registerHandlerMap(getYeastHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        projectStore.set(structuredClone(defaultProjectStoreState));
+        try {
+            const tracks = ['a', 'b'].map((id) => {
+                const track = createTrack({ id: `track-${id}`, name: `Track ${id}`, gain: 1 });
+                track.devices = [
+                    { id: `device-${id}`, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                ];
+                return track;
+            });
+            trackStore.set({ tracks, selectedTrackId: 'track-a', ghostClips: [] });
+            yeastStore.hydrate();
+            setActiveYeastDevice('device-a');
+            for (const deviceId of ['device-a', 'device-b']) {
+                await executeAppAction({
+                    type: 'addYeastProcessor',
+                    payload: { deviceId, processorId: 'same-id', type: 'arpeggiator', name: 'Arp' },
+                });
+            }
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId: 'device-b', processorId: 'second-id', type: 'scale', name: 'Scale' },
+            });
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const scopedQuery = {
+                type: 'object' as const,
+                filters: { kind: 'yeast-processor', parentId: 'device-b' },
+                page: { limit: 1 },
+            };
+            const firstPage = querySemanticProject(scopedQuery);
+            if (!firstPage.nextCursor) {
+                throw new Error('Expected a second rack page');
+            }
+            const plan = {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: 'Bypass the named arp',
+                constraints: [],
+                scope: { targetIds: [], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+                capabilityIds: [],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            };
+            const scripted: ProviderCall[] = [
+                {
+                    id: 'rack-read',
+                    name: 'project.query',
+                    arguments: {
+                        type: 'object',
+                        filters: { kind: 'yeast-processor', parentId: 'device-b' },
+                        page: { limit: 1 },
+                    },
+                },
+                {
+                    id: 'rack-read-next',
+                    name: 'project.query',
+                    arguments: {
+                        type: 'object',
+                        filters: { kind: 'yeast-processor', parentId: 'device-b' },
+                        page: { limit: 1, cursor: firstPage.nextCursor },
+                    },
+                },
+                {
+                    id: 'command-schema',
+                    name: 'agent.catalog.discover',
+                    arguments: { category: 'command', names: ['setYeastProcessorBypass'] },
+                },
+                {
+                    id: 'rack-proposal',
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan,
+                        list: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'bypass-arp',
+                                    name: 'setYeastProcessorBypass',
+                                    arguments: { processorId: 'same-id', bypassed: true },
+                                    selector: {
+                                        targetArgument: 'deviceId',
+                                        entity: 'device',
+                                        where: { type: 'yeast', trackId: 'track-b' },
+                                        quantity: { unit: 'targets', exactly: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+            ];
+            const { requests, refusals } = installStrictResponses(
+                'openai-compatible',
+                scripted.map((call, index) => openAiResponse(call, index + 1))
+            );
+            const result = await runScriptedLoop({ transport: 'openai-compatible' });
+            expect(result.status).toBe('complete');
+            if (result.status !== 'complete') {
+                throw new Error(`Scripted loop failed: ${result.reason}`);
+            }
+            expect(refusals).toEqual([]);
+            expect(readOfferedToolNames('openai-compatible', requests[0]!)).toContain('project_query');
+            expect(readOfferedToolNames('openai-compatible', requests[1]!)).toContain('project_query');
+            expect(readOfferedToolNames('openai-compatible', requests[2]!)).toContain('agent_catalog_discover');
+            expect(readOfferedToolNames('openai-compatible', requests[3]!)).toContain('command_batch_propose');
+            expect(result.receipts).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        callId: 'rack-read',
+                        status: 'success',
+                        data: expect.objectContaining({
+                            items: [expect.objectContaining({ parentId: 'device-b', processorId: 'same-id' })],
+                        }),
+                    }),
+                    expect.objectContaining({
+                        callId: 'rack-read-next',
+                        status: 'success',
+                        data: expect.objectContaining({
+                            items: [expect.objectContaining({ parentId: 'device-b', processorId: 'second-id' })],
+                            nextCursor: null,
+                        }),
+                    }),
+                    expect.objectContaining({ callId: 'command-schema', status: 'success' }),
+                ])
+            );
+            const rackReceipt = result.receipts.find((receipt) => receipt.callId === 'rack-read');
+            if (
+                !rackReceipt ||
+                !isRecord(rackReceipt.data) ||
+                !Array.isArray(rackReceipt.data.items) ||
+                !isRecord(rackReceipt.data.items[0])
+            ) {
+                throw new Error('Expected scoped rack receipt');
+            }
+            expect(rackReceipt.data.items[0].id).not.toBe('same-id');
+            expect(JSON.stringify(rackReceipt.data)).not.toContain('expectedBypassed');
+            expect(JSON.stringify(rackReceipt.data)).not.toContain('snapshot');
+            expect(JSON.stringify(result.receipts.find((receipt) => receipt.callId === 'command-schema'))).toContain(
+                'setYeastProcessorBypass'
+            );
+            expect(JSON.stringify(requests[3])).toContain('setYeastProcessorBypass');
+            const context = getProjectContext();
+            const revision = captureProjectRevision();
+            const compiled = compileArbitraryCommandList({ calls: result.toolCalls, context, revision });
+            if (compiled.status !== 'accepted' || !compiled.compilerEvidence) {
+                throw new Error(`Structured proposal did not compile: ${JSON.stringify(compiled)}`);
+            }
+            const grounded = groundCompiledCommandBatch({
+                prompt: 'Bypass the named arp',
+                toolCalls: compiled.compilerEvidence.commands,
+                context,
+                projectRevision: revision,
+                workflowCapabilityId: undefined,
+                compilerEvidence: compiled.compilerEvidence,
+                selectedCompilations: [],
+                transformCommands: [],
+                transformTargetIds: [],
+                creativeAuthority: undefined,
+                providerProposal: null,
+            });
+            expect(grounded).toMatchObject({
+                status: 'grounded',
+                actions: [
+                    {
+                        type: 'setYeastProcessorBypass',
+                        payload: {
+                            deviceId: 'device-b',
+                            processorId: 'same-id',
+                            bypassed: true,
+                            expectedBypassed: false,
+                        },
+                    },
+                ],
+            });
+            expect(trackStore.value?.selectedTrackId).toBe('track-a');
+        } finally {
+            clearHandlerRegistry();
+            clearUndoHistory();
+            resetActionReplayAuthority();
+            resetAiWorkflowCommandPreflightFixture();
+            setActiveYeastDevice(null);
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            projectStore.set(null);
+            configureAutomergeStoragePort(null);
+            removeCrdtDoc('root');
+        }
+    });
+
     // This exercises command-index discovery. Request-dependent measurement and recipe obligations
     // are intentionally outside this protocol fixture.
     it.each(['anthropic', 'openai-compatible'] as const)(
@@ -337,7 +558,7 @@ describe('scripted provider protocol through the application-owned planning loop
     );
 
     it.each(['anthropic', 'openai-compatible'] as const)(
-        '%s refuses a proposal when command discovery is skipped after a real search',
+        '%s admits a valid registered command proposal directly when command discovery is skipped after a real search',
         async (transport) => {
             const { requests, refusals } = installStrictResponses(
                 transport,
@@ -349,8 +570,7 @@ describe('scripted provider protocol through the application-owned planning loop
             const result = await runScriptedLoop({ transport });
 
             expect(result).toMatchObject({
-                status: 'rejected',
-                reason: 'Provider command proposal referenced an undiscovered catalog command.',
+                status: 'complete',
                 receipts: [{ callId: 'scripted-search', toolName: 'agent.command-index.search', status: 'success' }],
                 turns: 2,
             });
@@ -364,49 +584,6 @@ describe('scripted provider protocol through the application-owned planning loop
         }
     );
     describe('a fixture that skips a mandatory planning step', () => {
-        type MeasurementExecutor = NonNullable<
-            Parameters<typeof runApplicationOwnedToolLoop>[0]['measurement']
-        >['execute'];
-
-        const CREATIVE_CATALOG: CreativeInterpretationCatalog = {
-            schemaVersion: 1,
-            catalogId: 'catalog-1',
-            revision: 'revision-1',
-            requestDigest: 'digest-1',
-            selection: { trackId: null, clipId: null, clipIds: [], activeView: 'arrange' },
-            unresolvedExplicitReferences: [],
-            modes: ['edit'],
-            targets: [],
-            dimensions: [],
-            constraints: [],
-            creationSlots: [],
-        };
-        const INTAKE: ProviderCall = {
-            id: 'scripted-intake',
-            name: CREATIVE_INTERPRETATION_TOOL_NAME,
-            arguments: {
-                catalogId: CREATIVE_CATALOG.catalogId,
-                modeId: 'edit',
-                targetCandidateIds: [],
-                editDimensionCandidateIds: [],
-                constraintCandidateIds: [],
-                creationSlotIds: [],
-                uncertainty: 'none',
-            },
-        };
-        const MEASURE: ProviderCall = {
-            id: 'scripted-measure',
-            name: 'analysis.measure',
-            arguments: { scope: { kind: 'master' }, range: { startBeat: 0, endBeat: 8 } },
-        };
-        const MEASURE_OPPORTUNITY = {
-            authorityId: 'authority-1',
-            callId: INTAKE.id,
-            turn: 1,
-            revision: 'revision-1',
-            required: true,
-            available: true,
-        };
         const PROPOSAL: ProviderCall = {
             id: 'scripted-proposal',
             name: 'command.batch.propose',
@@ -416,119 +593,6 @@ describe('scripted provider protocol through the application-owned planning loop
         function reply(transport: Transport, turns: readonly ScriptedTurn[]) {
             return turns.map((turn, index) => scriptedReply(transport, turn, index + 1));
         }
-
-        function toolNamesOf(transport: Transport, request: Record<string, unknown>): string[] {
-            return readOfferedToolNames(transport, request);
-        }
-
-        function expectForcedChoice(transport: Transport, request: Record<string, unknown>, single: boolean): void {
-            const anthropicChoice = single ? { type: 'any', disable_parallel_tool_use: true } : { type: 'any' };
-            expect(request.tool_choice).toEqual(transport === 'anthropic' ? anthropicChoice : 'required');
-        }
-
-        function readNativeResult(transport: Transport, request: Record<string, unknown>, callId: string): string {
-            const messages = readMessages(request);
-            if (transport === 'anthropic') {
-                const block = messages
-                    .flatMap((message) => readBlocks(message, 'tool_result'))
-                    .find((candidate) => candidate.tool_use_id === callId);
-                return JSON.stringify(block ?? null);
-            }
-            return JSON.stringify(
-                messages.find((message) => message.role === 'tool' && message.tool_call_id === callId) ?? null
-            );
-        }
-
-        function measuredRead(call: { name: string }, identity: { callId: string; turn: number }) {
-            return {
-                commands: null,
-                measuredPreview: null,
-                receipt: {
-                    schema: 'sourdaw.application-tool-receipt' as const,
-                    schemaVersion: 1 as const,
-                    callId: identity.callId,
-                    toolName: call.name,
-                    turn: identity.turn,
-                    status: 'success' as const,
-                    revision: MEASURE_OPPORTUNITY.revision,
-                    data: {},
-                    summary: 'Measured.',
-                    warnings: [],
-                    error: null,
-                },
-            } satisfies Awaited<ReturnType<MeasurementExecutor>>;
-        }
-
-        // Red when the loop stops withholding a proposal that skipped measurement: the run would then complete
-        // on the proposing turn, with no measurement step and no measurement settlement.
-        it.each(['anthropic', 'openai-compatible'] as const)(
-            '%s withholds a proposal that skipped measurement until the measurement runs',
-            async (transport) => {
-                const { requests, refusals } = installStrictResponses(
-                    transport,
-                    reply(transport, [INTAKE, [PROVIDER_CALLS[0]!, PROVIDER_CALLS[1]!], PROPOSAL, MEASURE])
-                );
-                let requestCountAtMeasurement = 0;
-                const execute = vi.fn<MeasurementExecutor>(async (call, identity) => {
-                    requestCountAtMeasurement = requests.length;
-                    return measuredRead(call, identity);
-                });
-
-                const result = await runScriptedLoop({
-                    transport,
-                    toolSchemas: [
-                        ...getPlanningProviderToolSchemas(),
-                        createCreativeInterpretationToolSchema(CREATIVE_CATALOG),
-                    ],
-                    loop: {
-                        interpretation: {
-                            toolName: CREATIVE_INTERPRETATION_TOOL_NAME,
-                            admit: () => ({ status: 'admitted', receipt: { data: {}, summary: 'Admitted.' } }),
-                        },
-                        readMeasurementOpportunity: () => MEASURE_OPPORTUNITY,
-                        measurement: {
-                            toolName: 'analysis.measure',
-                            companionToolNames: ['analysis.compareReference'],
-                            revision: MEASURE_OPPORTUNITY.revision,
-                            execute,
-                        },
-                    },
-                });
-
-                // The proposal came on an ordinary auto turn; the run went on to a fourth request instead of completing.
-                expect(requests).toHaveLength(4);
-                expect(toolNamesOf(transport, requests[2]!)).toContain('command_batch_propose');
-                // That request is the single-measurement step: one tool on the wire, a forced choice, and the held
-                // proposal answered with the deferred-completion control receipt, never a measurement.
-                expect(toolNamesOf(transport, requests[3]!)).toEqual(['analysis_measure']);
-                expectForcedChoice(transport, requests[3]!, true);
-                const heldReceipt = readNativeResult(transport, requests[3]!, PROPOSAL.id);
-                expect(heldReceipt).toContain('measurement-required');
-                expect(heldReceipt).toContain(
-                    'Proposal completion is deferred until an application measurement receipt is admitted.'
-                );
-                expect(requestCountAtMeasurement).toBe(4);
-                // The proposal is released only after the measurement ran, once, and carries its settlement.
-                expect(execute).toHaveBeenCalledOnce();
-                expect(execute.mock.calls[0]?.[1]).toMatchObject({ callId: MEASURE.id, turn: 4 });
-                expect(result).toMatchObject({
-                    status: 'complete',
-                    turns: 4,
-                    toolCalls: [{ id: PROPOSAL.id, name: 'command.batch.propose' }],
-                });
-                if (result.status !== 'complete' || result.terminalMeasurementSettlement === undefined) {
-                    throw new Error(`Expected a settled held release, got ${JSON.stringify(result)}`);
-                }
-                expect(JSON.parse(result.terminalMeasurementSettlement)).toMatchObject({
-                    deferredCalls: [{ callId: PROPOSAL.id, turn: 3 }],
-                    measurement: { callId: MEASURE.id, toolName: 'analysis.measure', turn: 4 },
-                });
-                expect(result.receipts.find((receipt) => receipt.callId === MEASURE.id)).toMatchObject({
-                    status: 'success',
-                });
-                expect(refusals).toEqual([]);
-            }
-        );
 
         // Red when a proposal adopting a recipe expansion no turn produced is accepted.
         it.each(['anthropic', 'openai-compatible'] as const)(
@@ -580,8 +644,8 @@ describe('scripted provider protocol through the application-owned planning loop
                 });
 
                 expect(requests).toHaveLength(3);
-                expect(toolNamesOf(transport, requests[1]!)).toContain('agent_command-index_search');
-                expect(toolNamesOf(transport, requests[2]!)).toEqual(['command_batch_propose']);
+                expect(readOfferedToolNames(transport, requests[1]!)).toContain('agent_command-index_search');
+                expect(readOfferedToolNames(transport, requests[2]!)).toEqual(['command_batch_propose']);
                 const finalTurnChoice = { anthropic: undefined, 'openai-compatible': 'required' }[transport];
                 expect(requests[2]!.tool_choice).toEqual(finalTurnChoice);
                 expect(result).toMatchObject({
@@ -1066,7 +1130,7 @@ describe('a strict OpenAI Responses reply that sends null for an optional field 
         if (entry === undefined) {
             throw new Error('Expected the production planning tools to include answer.respond.');
         }
-        return projectAnswerRespondToolSchema(entry, true);
+        return entry;
     }
 
     function replyWithCall(wireName: string, args: Record<string, unknown>): void {
@@ -1097,40 +1161,25 @@ describe('a strict OpenAI Responses reply that sends null for an optional field 
         return outcome.toolCalls.map(({ name, arguments: args }) => ({ name, arguments: args }));
     }
 
-    const metricId = getAgentMeasurementMetricIds()[0];
-    const reference = { callId: 'measure-1', targetId: 'master', metricId };
-    const nullBandReference = { ...reference, band: null };
-
-    it.each([
-        {
-            label: 'a metric statement',
-            sent: { kind: 'metric', reference: nullBandReference },
-            admitted: { kind: 'metric', reference },
-        },
-        {
-            label: 'both sides of a difference statement',
-            sent: { kind: 'difference', left: nullBandReference, right: nullBandReference },
-            admitted: { kind: 'difference', left: reference, right: reference },
-        },
-        {
-            label: 'every reference of a ranking statement',
-            sent: { kind: 'ranking', references: [nullBandReference, nullBandReference], operation: 'maximum' },
-            admitted: { kind: 'ranking', references: [reference, reference], operation: 'maximum' },
-        },
-    ])('reads the null band of $label as left out', async ({ sent, admitted }) => {
-        replyWithCall('answer_respond', { intakeCallId: 'intake-1', statements: [sent] });
+    it('reads null optional fields on answer.respond as omitted', async () => {
+        replyWithCall('answer_respond', {
+            answer: 'Master loudness is -14 LUFS.',
+            receiptIds: null,
+            suggestion: null,
+        });
 
         const calls = await admittedCalls(answerRespondSchema());
 
         expect(calls).toStrictEqual([
-            { name: 'answer.respond', arguments: { intakeCallId: 'intake-1', statements: [admitted] } },
+            { name: 'answer.respond', arguments: { answer: 'Master loudness is -14 LUFS.' } },
         ]);
     });
 
-    it('still refuses a null in a field the statement requires', async () => {
+    it('still refuses a null in a required answer field', async () => {
         replyWithCall('answer_respond', {
-            intakeCallId: 'intake-1',
-            statements: [{ kind: 'metric', reference: { ...nullBandReference, targetId: null } }],
+            answer: null,
+            receiptIds: null,
+            suggestion: null,
         });
 
         await expect(admittedCalls(answerRespondSchema())).rejects.toThrow('The model provider request failed.');

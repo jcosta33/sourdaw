@@ -4,14 +4,13 @@ import { type BacteriaModAssignment } from './BacteriaPatch';
 
 /**
  * Mirrors the live worklet's own refusal in `BacteriaNode.setModAssignments`
- * and the engine's own table capacity
- * (`BacteriaEngine::MAX_MOD_ASSIGNMENTS`, `crates/daw-dsp/src/bacteria/engine.rs`).
+ * and the engine's own table capacity (`BacteriaEngine::MAX_MOD_ASSIGNMENTS`).
  */
-const MAX_MOD_ASSIGNMENTS = 64;
+export const MAX_MOD_ASSIGNMENTS = 64;
 
 /**
  * The string → numeric-id grammar for the engine's modulation matrix
- * (`BacteriaInstance::add_mod_assignment` in `crates/daw-dsp/src/bacteria/mod.rs`).
+ * (`BacteriaInstance::add_mod_assignment`).
  *
  * The patch model spells assignments in UI ids (`BacteriaModAssignment`), the
  * wasm boundary takes small integers. Mapping lives here — in the bridge, not
@@ -48,6 +47,7 @@ const BAND_MODULE_STRIDE = 16;
 const BAND_MOD_DRIVE = 0;
 const BAND_MOD_FILTER_CUTOFF = 1;
 const MAX_BANDS = 6;
+const BAND_TARGET_PATTERN = /^band([0-5])_(gain|drive|filterCutoff)$/;
 
 /** A numeric assignment table entry, spelled the way the wasm boundary takes it. */
 export type NumericBacteriaModAssignment = { sourceId: number; targetParam: number; amount: number };
@@ -76,7 +76,7 @@ export function bacteriaModTargetId(targetParam: string): number | null {
     if (targetParam === 'mix') {
         return 0;
     }
-    const bandMatch = /^band([0-5])_(gain|drive|filterCutoff)$/.exec(targetParam);
+    const bandMatch = BAND_TARGET_PATTERN.exec(targetParam);
     if (!bandMatch) {
         return null;
     }
@@ -100,8 +100,8 @@ function targetFamily(targetParam: string): string | null {
     if (targetParam === 'mix') {
         return 'mix';
     }
-    const bandMatch = /^band[0-5]_(gain|drive|filterCutoff)$/.exec(targetParam);
-    return bandMatch?.[1] ?? null;
+    const bandMatch = BAND_TARGET_PATTERN.exec(targetParam);
+    return bandMatch?.[2] ?? null;
 }
 
 /**
@@ -127,16 +127,10 @@ export function mapBacteriaModAssignments(assignments: BacteriaModAssignment[]):
         }
         const amount = assignment.amount * range;
         // The wire and the live worklet both carry `amount` as an `f32`
-        // (`ModAssignmentPayload.amount`, `crates/sourdaw-native/src/commands/graph.rs`;
-        // the wasm boundary here). A JS number is a finite f64 all the way up
-        // to ~1.8e308, so an amount this door would otherwise let through —
-        // one whose UI depth times `MODULATION_TARGET_RANGE` overflows f32 —
-        // stays finite over the wire and only turns into `f32::INFINITY` once
-        // the far side narrows it, tripping the native `finite()` guard after
-        // the fact and refusing the whole batch that carries it rather than
-        // just this table. Refusing here, before either carrier is asked to
-        // send it, keeps that failure a per-table refusal instead of a
-        // whole-session or whole-export one.
+        // (`ModAssignmentPayload.amount`). A JS number can stay finite as f64
+        // yet overflow once narrowed to f32, where the native `finite()` guard
+        // would reject the whole batch. Refusing here keeps the failure to
+        // this table.
         if (!Number.isFinite(Math.fround(amount))) {
             logger.warn(
                 `[bacteriaParamBridge] mapBacteriaModAssignments: scaled amount for source "${assignment.sourceId}" ` +
@@ -158,10 +152,10 @@ export function mapBacteriaModAssignments(assignments: BacteriaModAssignment[]):
  * own [`MAX_MOD_ASSIGNMENTS`]-row limit.
  *
  * Shared by `prepareOfflineBacteria` (offline export) and
- * `resolveNativeBacteriaModAssignments` (the native runtime-sink projection,
- * `src/modules/Bacteria/useCases/`) so the two carriers cannot drift on which
- * tables they refuse — an offline or native render must never apply a
- * routing the live node itself would have refused.
+ * `resolveNativeBacteriaModAssignments` (the native runtime-sink projection)
+ * so the two carriers cannot drift on which tables they refuse — an offline or
+ * native render must never apply a routing the live node itself would have
+ * refused.
  */
 export function resolveMappedBacteriaModAssignments(
     assignments: readonly BacteriaModAssignment[] | null
@@ -172,8 +166,79 @@ export function resolveMappedBacteriaModAssignments(
     return mapBacteriaModAssignments(assignments as BacteriaModAssignment[]);
 }
 
+/** The band module a target moves, for the targets that belong to one. Gain and Mix move a level only. */
+export function bacteriaModTargetModule(targetParam: string): { band: number; module: 'distortion' | 'filter' } | null {
+    const bandMatch = BAND_TARGET_PATTERN.exec(targetParam);
+    if (!bandMatch) {
+        return null;
+    }
+    const band = Number(bandMatch[1]);
+    if (bandMatch[2] === 'drive') {
+        return { band, module: 'distortion' };
+    }
+    return bandMatch[2] === 'filterCutoff' ? { band, module: 'filter' } : null;
+}
+
+const BAND_TARGET_NAMES: Readonly<Record<string, string>> = { gain: 'Gain', drive: 'Drive', filterCutoff: 'Cutoff' };
+
+/** Which band a target belongs to and what it moves there; nothing for a target of the whole signal. */
+export function bacteriaModBandTarget(targetParam: string): { band: number; name: string } | null {
+    const bandMatch = BAND_TARGET_PATTERN.exec(targetParam);
+    const name = BAND_TARGET_NAMES[bandMatch?.[2] ?? ''];
+    return bandMatch && name !== undefined ? { band: Number(bandMatch[1]), name } : null;
+}
+
+const MOD_SOURCE_NAMES: Readonly<Record<string, string>> = {
+    lfo1: 'LFO 1',
+    lfo2: 'LFO 2',
+    env: 'Envelope',
+    lorenz: 'Lorenz',
+    lorenzZ: 'Lorenz Z',
+    stepseq: 'Steps',
+};
+
+/** The musician-facing name of a source; an id outside the engine's table keeps its own spelling. */
+export function bacteriaModSourceLabel(sourceId: string): string {
+    const macroNumber = /^macro([1-8])$/.exec(sourceId)?.[1];
+    if (macroNumber !== undefined) {
+        return `Macro ${macroNumber}`;
+    }
+    return MOD_SOURCE_NAMES[sourceId] ?? sourceId;
+}
+
 /** One selectable target in the dock's add flow, with its display label. */
 export type BacteriaModulationTargetChoice = { id: string; label: string };
+
+/**
+ * The musician-facing name for one stored or selectable target id. The dock
+ * uses it for both the add flow and existing assignment rows, so a route's
+ * displayed target always reads the same. Ids outside the engine grammar keep
+ * their raw spelling so an unmappable row is still identifiable.
+ */
+export function bacteriaModulationTargetLabel(targetParam: string): string {
+    if (targetParam === 'mix') {
+        return 'Master Mix';
+    }
+    const bandMatch = BAND_TARGET_PATTERN.exec(targetParam);
+    if (!bandMatch) {
+        return targetParam;
+    }
+    const band = Number(bandMatch[1]);
+    const family = bandMatch[2];
+    if (family === undefined) {
+        return targetParam;
+    }
+    switch (family) {
+        case 'gain':
+            return `Band ${band + 1} Gain`;
+        case 'drive':
+            return `Band ${band + 1} Drive`;
+        case 'filterCutoff':
+            return `Band ${band + 1} Cutoff`;
+        default:
+            return targetParam;
+    }
+}
 
 /**
  * The targets the dock's add flow offers: global mix plus each active band's
@@ -182,11 +247,13 @@ export type BacteriaModulationTargetChoice = { id: string; label: string };
  * what its label says until that unit question is settled.
  */
 export function bacteriaModulationTargetChoices(bandCount: number): BacteriaModulationTargetChoice[] {
-    const choices: BacteriaModulationTargetChoice[] = [{ id: 'mix', label: 'Master Mix' }];
+    const choices: BacteriaModulationTargetChoice[] = [{ id: 'mix', label: bacteriaModulationTargetLabel('mix') }];
     const bands = Math.max(0, Math.min(bandCount, MAX_BANDS));
     for (let band = 0; band < bands; band++) {
-        choices.push({ id: `band${band}_drive`, label: `Band ${band + 1} Drive` });
-        choices.push({ id: `band${band}_filterCutoff`, label: `Band ${band + 1} Cutoff` });
+        for (const family of ['drive', 'filterCutoff']) {
+            const id = `band${band}_${family}`;
+            choices.push({ id, label: bacteriaModulationTargetLabel(id) });
+        }
     }
     return choices;
 }

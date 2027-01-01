@@ -3,9 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
 import { addAutomationLane, toggleLaneCollapsed } from '#/modules/Automation/useCases';
-import { executeUserAppActionBatch } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 
-import { getAutomatableParams } from '../../../helpers/automationViewHelpers';
+import { getAutomationParameterOptions } from '../../../helpers/automationViewHelpers';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
 vi.mock('#/utils/Styles/cn', () => ({
@@ -66,7 +66,7 @@ vi.mock('../AutomationControls', () => ({
 }));
 
 vi.mock('../../../helpers/automationViewHelpers', () => ({
-    getAutomatableParams: vi.fn(() => [
+    getAutomationParameterOptions: vi.fn(() => [
         { id: 'volume', name: 'Volume' },
         { id: 'pan', name: 'Pan' },
     ]),
@@ -95,6 +95,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: vi.fn(() => Promise.resolve()),
     executeUserAppActionBatch: vi.fn(() => Promise.resolve()),
 }));
 
@@ -119,7 +120,7 @@ describe('TrackAutomationSection', () => {
         vi.clearAllMocks();
         vi.mocked(useStore).mockReturnValue({ lanes: [] });
         mockTrackStore.value = { tracks: [] };
-        vi.mocked(getAutomatableParams).mockReturnValue([
+        vi.mocked(getAutomationParameterOptions).mockReturnValue([
             { id: 'volume', name: 'Volume', min: 0, max: 2 },
             { id: 'pan', name: 'Pan', min: -1, max: 1 },
         ]);
@@ -208,8 +209,28 @@ describe('TrackAutomationSection', () => {
         expect(modeControl).toHaveAttribute('data-count', '0');
     });
 
+    it('adds the selected send target from the track picker', () => {
+        vi.mocked(getAutomationParameterOptions).mockReturnValue([
+            { id: 'send:room', name: 'Send: Room', min: 0, max: 1 },
+        ]);
+        render(<TrackAutomationSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add Send: Room' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: 'track-1',
+                    parameterId: 'send:room',
+                    parameterName: 'Send: Room',
+                    laneId: expect.stringMatching(/^auto-/),
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
+    });
+
     it('batches a missing built-in device base value with addAutomationLane', () => {
-        vi.mocked(getAutomatableParams).mockReturnValue([
+        vi.mocked(getAutomationParameterOptions).mockReturnValue([
             { id: 'dutch-oven-1:decay_eq_2', name: 'Proof Chamber → Decay EQ Mid', min: 0.25, max: 4 },
         ]);
         mockTrackStore.value = {

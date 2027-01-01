@@ -4,7 +4,7 @@ import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { getAlternativeClips, getHeldClips } from '../../models/TrackAlternativeClips';
 import { isExactTrackSnapshot } from '../../stores/isExactTrackSnapshot';
-import { decodeTrackSnapshot } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { isRestoreTrackSessionPayload, isRestoreTracksSessionPayload } from '../restore/isRestoreTrackSessionPayload';
 
 import { hasCleanCreatedTrackDefaults } from './hasCleanCreatedTrackDefaults';
@@ -71,10 +71,14 @@ function parseJsonString(raw: string): { valid: true; value: unknown } | { valid
 }
 
 function routingStateReferencesTrack(
-    state: { outputId: string; sends: readonly { busId: string }[] },
+    state: { outputId: string; sends: readonly { busId: string }[]; midiOutputTrackId?: string | null },
     trackId: string
 ): boolean {
-    return state.outputId === trackId || state.sends.some((send) => send.busId === trackId);
+    return (
+        state.outputId === trackId ||
+        state.midiOutputTrackId === trackId ||
+        state.sends.some((send) => send.busId === trackId)
+    );
 }
 
 function matchesClipIdGuards(

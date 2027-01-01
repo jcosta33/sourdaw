@@ -19,7 +19,7 @@ export type RunContext = {
     page: Page;
     app: ElectronApplication;
     record: RunRecord;
-    /** Prints step boundaries and notes, and rewrites run.json at each boundary. */
+    /** Prints step boundaries and notes, and rewrites the run record at each boundary. */
     progress: RunProgress;
     state: RunState;
 };

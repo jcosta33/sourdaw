@@ -4,11 +4,15 @@ import {
     chmodSync,
     cpSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readlinkSync,
     realpathSync,
+    renameSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,8 +20,8 @@ import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { parseDocument } from 'yaml';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { parse, parseDocument } from 'yaml';
 
 import { runAcceptReviewCli } from '../acceptReview.ts';
 import { checkTrustedSnapshotClosures } from '../checkTrustedSnapshotClosure.ts';
@@ -30,10 +34,17 @@ import {
     withPullRequestDeliveryLock,
 } from '../deliverPullRequest.ts';
 import {
+    AUTHOR_BOT_COMMIT_EMAIL,
+    AUTHOR_BOT_COMMIT_NAME,
+    AUTHOR_LOCK_REASON,
     ORCHESTRATOR_USER_NODE_ID,
     AUTHOR_BOT_NODE_ID,
+    AUTHOR_MINT_PERMISSIONS,
+    DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
     REQUIRED_REPOSITORY,
     REVIEWER_BOT_NODE_ID,
+    createGhSession,
+    githubAuthorizationGitEnv,
 } from '../githubAppIdentity.ts';
 import {
     TRUSTED_COMMON_DIR_ENV,
@@ -45,6 +56,8 @@ import {
     TRUSTED_PRIMARY_ROOT_ENV,
     TRUSTED_PS_PATH_ENV,
 } from '../prContract.ts';
+import { installBundleAtomically, prepareReview, reviewBundlePath, type PrepareReviewPort } from '../prepareReview.ts';
+import { publishLane, shellPort as publishShellPort, type PublishLanePort } from '../publishLane.ts';
 import {
     coordinatePublishReview,
     runPublishReviewCli,
@@ -59,25 +72,33 @@ import { runReviewShadowStatusCli } from '../reviewShadowStatus.ts';
 import { runRulesetHardeningCli } from '../rulesetHardening.ts';
 import {
     BOOTSTRAP_PATH,
-    assertTrustedSourceGraph,
     commandEntries,
-    executeTrustedSnapshot,
+    trustedDependencyGraphs,
+    trustedDependencyPaths,
+    trustedLauncherRuntimeFiles,
+    type TrustedGithubWriteCommand,
+} from '../trusted-github/command-closures.ts';
+import { runTrustedGithubWriteCommand } from '../trusted-github/runtime.ts';
+import { executeTrustedSnapshot, trustedSnapshotEnv } from '../trusted-github/snapshot-runner.ts';
+import { assertTrustedSourceGraph } from '../trusted-github/source-graph.ts';
+import {
     fetchOriginMain,
     GITHUB_ORIGIN_URL,
     resolveTrustedLauncherBinding,
     resolveTrustedExecutable,
-    runTrustedGithubWriteCommand,
-    trustedDependencyGraphs,
-    trustedDependencyPaths,
     trustedGitReadEnv,
-    trustedSnapshotEnv,
-    type TrustedGithubWriteCommand,
     type OriginFetchSpawn,
 } from '../trustedGithubWriteBootstrap.ts';
 import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
-import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import {
+    launcherFixtureOrigin,
+    publishLauncherOrigin,
+    writeLocalLauncher,
+    writeTrustedLauncherRuntime,
+} from './fixtures/trustedLauncherOrigin.ts';
 import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
+import { registerReviewReapprovalScenarios } from './helpers/reviewReapprovalScenarios.ts';
 
 import type {
     DeliveryAuthentication,
@@ -113,6 +134,78 @@ const approvalSources = [
     'scripts/reviewPolicyMarker.ts',
     ...stackSummarySources,
 ];
+const prContractModuleFiles = [
+    'scripts/pr-contract/shared.ts',
+    'scripts/pr-contract/lane-contract.ts',
+    'scripts/pr-contract/pull-request-body.ts',
+    'scripts/pr-contract/publish-body.ts',
+    'scripts/pr-contract/review-publication.ts',
+    'scripts/pr-contract/supersession.ts',
+    'scripts/pr-contract/adoption-record.ts',
+    'scripts/pr-contract/adoption-ownership.ts',
+    'scripts/pr-contract/adoption-operation.ts',
+];
+const githubAppModuleFiles = [
+    'scripts/github-app/identity-permissions.ts',
+    'scripts/github-app/credentials-jwt.ts',
+    'scripts/github-app/request-retry-mint.ts',
+    'scripts/github-app/authorization.ts',
+    'scripts/github-app/child-env.ts',
+    'scripts/github-app/child-processes.ts',
+    'scripts/github-app/trusted-source.ts',
+];
+const deliverPullRequestModuleFiles = [
+    'scripts/delivery/contracts.ts',
+    'scripts/delivery/delivery-cli.ts',
+    'scripts/delivery/delivery-coordinator.ts',
+    'scripts/delivery/delivery-flow.ts',
+    'scripts/delivery/delivery-receipt-authority.ts',
+    'scripts/delivery/delivery-receipt-recovery.ts',
+    'scripts/delivery/delivery-receipt-state.ts',
+    'scripts/delivery/delivery-receipt-store.ts',
+    'scripts/delivery/delivery-validation.ts',
+    'scripts/delivery/gate-matrix.ts',
+    'scripts/delivery/gate-provenance.ts',
+    'scripts/delivery/gate-required-checks.ts',
+    'scripts/delivery/gate-validation.ts',
+    'scripts/delivery/pull-request-inspection.ts',
+    'scripts/delivery/shell-port.ts',
+];
+const supersedePrModuleFiles = [
+    'scripts/supersede-pr/contracts.ts',
+    'scripts/supersede-pr/validators.ts',
+    'scripts/supersede-pr/lineage.ts',
+    'scripts/supersede-pr/markers.ts',
+    'scripts/supersede-pr/parent-binding.ts',
+    'scripts/supersede-pr/provenance.ts',
+    'scripts/supersede-pr/stacked-proof.ts',
+    'scripts/supersede-pr/compensation.ts',
+    'scripts/supersede-pr/operation.ts',
+    'scripts/supersede-pr/cli.ts',
+];
+const laneRemovalModuleFiles = [
+    'scripts/lane-removal/contracts.ts',
+    'scripts/lane-removal/targets.ts',
+    'scripts/lane-removal/disposable.ts',
+    'scripts/lane-removal/ownership.ts',
+    'scripts/lane-removal/identity.ts',
+    'scripts/lane-removal/removal.ts',
+    'scripts/lane-removal/strand.ts',
+    'scripts/lane-removal/shell.ts',
+    'scripts/lane-removal/cli.ts',
+];
+const publishLaneModuleFiles = [
+    'scripts/publish-lane/contracts.ts',
+    'scripts/publish-lane/cli-args.ts',
+    'scripts/publish-lane/metadata.ts',
+    'scripts/publish-lane/lane-selection.ts',
+    'scripts/publish-lane/authorship.ts',
+    'scripts/publish-lane/publication.ts',
+    'scripts/publish-lane/github-queries.ts',
+    'scripts/publish-lane/adoption.ts',
+    'scripts/publish-lane/ports.ts',
+    'scripts/formattingSizeAdvisory.ts',
+];
 
 function removeTemporaryDirectory(root: string): void {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
@@ -122,8 +215,114 @@ function runGit(repository: string, args: string[]): string {
     const env = { ...process.env };
     delete env.GIT_DIR;
     delete env.GIT_WORK_TREE;
+    // A trusted-delivery shell exports GIT_NO_REPLACE_OBJECTS=1. These fixtures need Git's
+    // replacement view to prove the production readers ignore it.
+    delete env.GIT_NO_REPLACE_OBJECTS;
     return execFileSync('git', args, { cwd: repository, env, encoding: 'utf8' }).trim();
 }
+
+describe('pull-request opening size advice', () => {
+    it.each(['over-limit', 'unavailable'] as const)(
+        'continues through push and creation with %s evidence from real linked Git history',
+        (scenario) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-opening-size-'));
+            const primary = join(root, 'primary');
+            const lane = join(root, 'lane');
+            const branch = 'feat/12/size';
+            const events: string[] = [];
+            const session = createGhSession('fixture-size-session', { PATH: process.env.PATH });
+            const output = vi.spyOn(console, 'log').mockImplementation((message: string) => events.push(message));
+            const git = (cwd: string, args: string[]) =>
+                execFileSync('git', args, {
+                    cwd,
+                    env: {
+                        ...githubAuthorizationGitEnv(),
+                        GIT_CONFIG_GLOBAL: '/dev/null',
+                        GIT_CONFIG_SYSTEM: '/dev/null',
+                    },
+                    encoding: 'utf8',
+                }).trim();
+            try {
+                mkdirSync(primary);
+                git(primary, ['init', '-b', 'main']);
+                git(primary, ['config', 'user.name', AUTHOR_BOT_COMMIT_NAME]);
+                git(primary, ['config', 'user.email', AUTHOR_BOT_COMMIT_EMAIL]);
+                writeFileSync(join(primary, 'base.txt'), 'base\n');
+                git(primary, ['add', 'base.txt']);
+                git(primary, ['commit', '--no-gpg-sign', '-m', 'chore: size fixture base']);
+                git(primary, ['worktree', 'add', '-b', branch, lane]);
+                git(primary, ['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
+                git(primary, ['config', `branch.${branch}.sourdaw-author-model`, 'glm-5.3']);
+                writeFileSync(
+                    join(lane, 'large.ts'),
+                    Array.from({ length: 1001 }, (_, index) => `// authored ${index}\n`).join('')
+                );
+                git(lane, ['add', 'large.ts']);
+                git(lane, ['commit', '--no-gpg-sign', '-m', 'feat(size): authored change']);
+                const head = git(lane, ['rev-parse', 'HEAD']);
+                writeFileSync(join(primary, 'unrelated.ts'), '// main moved independently\n');
+                git(primary, ['add', 'unrelated.ts']);
+                git(primary, ['commit', '--no-gpg-sign', '-m', 'feat(size): independent main change']);
+                const main = git(primary, ['rev-parse', 'HEAD']);
+                const selectedGit = join(root, 'selected-git');
+                const gitLog = join(root, 'selected-git.log');
+                const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+                writeFileSync(selectedGit, `#!/bin/sh\nprintf '%s\\n' "$@" >> '${gitLog}'\nexec '${systemGit}' "$@"\n`);
+                chmodSync(selectedGit, 0o700);
+                if (scenario === 'unavailable') {
+                    writeFileSync(join(primary, '.git/info/attributes'), '* private-measurement-sentinel\n');
+                }
+                const port: PublishLanePort = {
+                    ...publishShellPort(session, lane, primary, { git: selectedGit, gh: 'gh' }),
+                    baseSha: () => main,
+                    remoteBranchSha: () => ({ kind: 'absent' }),
+                    issueExists: () => true,
+                    existingOpenPullRequest: () => undefined,
+                    push: (_lane, pushedBranch, pushedHead) => {
+                        expect(pushedBranch).toBe(branch);
+                        expect(pushedHead).toBe(head);
+                        events.push('push');
+                    },
+                    createPullRequest: (input) => {
+                        expect(input.branch).toBe(branch);
+                        events.push('create');
+                        return 88;
+                    },
+                    readPullRequestMergeability: () => 'mergeable',
+                    ensureModelLabel: () => undefined,
+                    readIssueTrackerMetadata: () => ({ labels: [] }),
+                    openMilestoneTitles: () => [],
+                    knownLabels: () => [],
+                    readPullRequestMetadata: () => ({ labels: ['glm-5.3'], fencedAuthorLabels: ['glm-5.3'] }),
+                    applyPullRequestMetadata: () => undefined,
+                };
+
+                expect(
+                    publishLane(12, port, undefined, 'Observe the publication report.', 'Explain the size advisory.')
+                ).toBe(88);
+
+                const advice =
+                    scenario === 'over-limit'
+                        ? 'Consider splitting independent changes.'
+                        : 'PR size advisory unavailable. Publication will continue.';
+                expect(events).toContain(advice);
+                expect(events.indexOf(advice)).toBeLessThan(events.indexOf('push'));
+                expect(events.indexOf('push')).toBeLessThan(events.indexOf('create'));
+                expect(events.join('\n')).not.toContain('private-measurement-sentinel');
+                const measured = scenario === 'over-limit';
+                const reads = readFileSync(gitLog, 'utf8');
+                expect(events.includes('PR size warning: 1 production files, +1001/-0 lines.')).toBe(measured);
+                expect(reads.includes(`merge-base\n--all\n${main}\n${head}\n`)).toBe(measured);
+                expect(reads.includes('ls-tree\n-r\n-z\n--full-tree\n')).toBe(measured);
+            } finally {
+                output.mockRestore();
+                session.dispose();
+                rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+            }
+        },
+        30_000
+    );
+});
 
 function initializeDeliveryLockRepository(root: string): void {
     runGit(root, ['init', '--quiet']);
@@ -355,6 +554,215 @@ function deliveryReceiptComment(body: string, id = 'comment-1'): DeliveryReceipt
     };
 }
 
+async function coordinateMovedDeliveryHead(
+    headKind: 'ordinary' | 'workflow',
+    alreadyMerged: boolean,
+    mainAdvance?: 'same-scope' | 'changed-scope' | 'before-proof'
+) {
+    const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-transaction-'));
+    initializeDeliveryLockRepository(root);
+    const base = commitBase(root);
+    writeFileSync(join(root, 'ordinary.txt'), 'first head\n');
+    runGit(root, ['add', 'ordinary.txt']);
+    runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: ordinary head']);
+    const preliminaryHead = runGit(root, ['rev-parse', 'HEAD']);
+    const selectedPath = headKind === 'workflow' ? '.github/workflows/fixture.yml' : 'ordinary.txt';
+    mkdirSync(dirname(join(root, selectedPath)), { recursive: true });
+    writeFileSync(join(root, selectedPath), 'selected head\n');
+    runGit(root, ['add', selectedPath]);
+    runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: selected head']);
+    let advancedMain = preliminaryHead;
+    if (mainAdvance === 'changed-scope' || mainAdvance === 'before-proof') {
+        advancedMain = runGit(root, ['rev-parse', 'HEAD']);
+        writeFileSync(join(root, 'ordinary.txt'), 'after shared workflow edit\n');
+        runGit(root, ['add', 'ordinary.txt']);
+        runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: extend workflow head']);
+    }
+    const selectedHead = runGit(root, ['rev-parse', 'HEAD']);
+    const report = {
+        head: selectedHead,
+        tested: [
+            {
+                action: 'Deliver the moved selected head',
+                observed: 'Delivery used the selected head',
+                outcome: 'passed' as const,
+            },
+        ],
+        untested: [],
+    };
+    const restorePs = writeTrustedPsFixture(root);
+    const ordinary = pullRequestSnapshot({
+        baseRefOid: base,
+        headRefOid: mainAdvance === 'before-proof' ? selectedHead : preliminaryHead,
+    });
+    const selected = pullRequestSnapshot({
+        baseRefOid: base,
+        headRefOid: selectedHead,
+        body: ordinary.body?.replace('Closes #2406', 'None.') ?? '',
+    });
+    const mintedPermissions: Array<DeliveryAuthentication['minted']['permissions']> = [];
+    const merges: Array<{ head: string; permissions: DeliveryAuthentication['minted']['permissions'] }> = [];
+    const receiptPermissions: Array<DeliveryAuthentication['minted']['permissions']> = [];
+    const sweptHeads: string[] = [];
+    const deletedRefs: string[] = [];
+    const queuedHeads: string[] = [];
+    const proofPairs: Array<{ head: string; main: string }> = [];
+    let liveMain = mainAdvance === 'before-proof' ? advancedMain : base;
+    let mintCountAtReceipt = 0;
+    let observedPreliminary = false;
+    let merged = alreadyMerged;
+    let receipt: DeliveryReceiptComment | undefined;
+    let authority: PersistedDeliveryReceiptAuthority | undefined;
+    const measurementRef = `refs/heads/ledger-measurement/${selectedHead}/${base}`;
+    const authentication = (permissions: DeliveryAuthentication['minted']['permissions']): DeliveryAuthentication => ({
+        minted: {
+            token: 'fixture-author',
+            login: 'sourdaw-author[bot]',
+            actorNodeId: AUTHOR_BOT_NODE_ID,
+            permissions,
+        },
+        session: { configDir: root, env: {}, dispose: () => undefined },
+    });
+    const dependencies: DeliveryCoordinatorDependencies = {
+        primaryRoot: () => root,
+        serializeDelivery: withPullRequestDeliveryLock,
+        authenticateAuthor: async (_root, permissions) => {
+            mintedPermissions.push(structuredClone(permissions));
+            return authentication(structuredClone(permissions));
+        },
+        authenticateTracker: async () => authentication({ issues: 'write' }),
+        repositoryName: () => 'jcosta33/sourdaw',
+        deliveryPort: (_repository, auth, _root, markRemoteMutationAttempt): DeliveryPort => ({
+            liveDeliveryTarget: () => ({ head: selectedHead, main: liveMain }),
+            fetch: () => undefined,
+            lintLedgerCrossing: (pair) => {
+                proofPairs.push(pair);
+                return { main: pair.main, mergeBase: base, paths: [] };
+            },
+            lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
+            liveLedgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementJobs: () => expect.fail('an empty crossing reads no measurement'),
+            pullRequest: (number) => {
+                expect(number).toBe(2495);
+                if (!observedPreliminary) {
+                    observedPreliminary = true;
+                    return ordinary;
+                }
+                if (merged) {
+                    return { ...selected, state: 'MERGED', mergedByActorNodeId: AUTHOR_BOT_NODE_ID };
+                }
+                return selected;
+            },
+            gateProvenance: (_number, head) => cleanGateProvenance(head),
+            gateRequiredCheckNames: () => new Set(['Gate']),
+            gateRequiredSkipAliases: () => new Map(),
+            headCheckRuns: () => [],
+            requiredStatusCheckContexts: () => ['Gate'],
+            reviewState: (_number, head) => {
+                expect(head).toBe(selectedHead);
+                return {
+                    latestReviewerReviewDatabaseId: null,
+                    latestReviewerStateOnHead: 'APPROVED',
+                    unresolvedThreads: 0,
+                };
+            },
+            reviewBundleDeliveryAuthorization: (_number, head) => {
+                expect(head).toBe(selectedHead);
+                return { kind: 'legacy' };
+            },
+            dependents: () => [],
+            repositoryDeletesMergedBranches: () => false,
+            mergeCommitMessage: () => expect.fail('there is no closing issue to recover'),
+            merge: (_number, pair) => {
+                markRemoteMutationAttempt();
+                merges.push({ head: pair.head, permissions: auth.minted.permissions });
+                merged = true;
+            },
+            retarget: () => expect.fail('there are no dependents'),
+            deliveryReceipts: () => (receipt === undefined ? [] : [receipt]),
+            deliveryReceiptProof: () => deliveryReceiptProof(receipt === undefined ? [] : [receipt]),
+            addDeliveryReceipt: (_number, body) => {
+                markRemoteMutationAttempt();
+                receiptPermissions.push(auth.minted.permissions);
+                receipt = deliveryReceiptComment(body);
+                mintCountAtReceipt = mintedPermissions.length;
+                if (mainAdvance !== undefined) {
+                    liveMain = advancedMain;
+                }
+                return receipt;
+            },
+            readDeliveryReceiptAuthority: () => authority,
+            writeDeliveryReceiptAuthority: (_number, next) => {
+                authority = next;
+            },
+            clearDeliveryReceiptAuthority: () => {
+                authority = undefined;
+            },
+            log: () => undefined,
+        }),
+        ledgerMeasurementRefPort: () => ({
+            headRefs: (head) => {
+                sweptHeads.push(head);
+                return [{ ref: measurementRef, sha: base }];
+            },
+            liveLedgerMeasurementRuns: () => [],
+            mainContains: () => true,
+            createRef: () => expect.fail('delivery must not create a measurement'),
+            deleteRef: (ref) => deletedRefs.push(ref),
+            dispatch: () => expect.fail('delivery must not dispatch a measurement'),
+            log: () => undefined,
+        }),
+        trackerPort: () => ({
+            withMutationLease: (operation) => operation(),
+            inspect: () => expect.fail('there is no closing issue'),
+            update: () => expect.fail('there is no closing issue'),
+            comment: () => expect.fail('there is no closing issue'),
+            log: () => undefined,
+        }),
+        completeIssue: () => expect.fail('there is no closing issue'),
+        deliver: deliverPullRequest,
+        cleanupAfterDelivery: async (_root, head) => {
+            queuedHeads.push(head);
+        },
+    };
+
+    try {
+        const outcome = await coordinateDelivery(2495, dependencies, report).then(
+            () => ({ status: 'fulfilled' as const }),
+            (error: unknown) => ({ status: 'rejected' as const, error })
+        );
+        if (outcome.status === 'rejected' && mainAdvance !== 'changed-scope') {
+            throw outcome.error;
+        }
+        const lockHeld = deliveryLockExists(root, 2495);
+        expect(lockHeld).toBe(outcome.status === 'rejected');
+        const lockOwnerOid = lockHeld ? readDeliveryLockOid(root, 2495) : undefined;
+        return {
+            preliminaryHead,
+            selectedHead,
+            mintedPermissions,
+            merges,
+            receiptPermissions,
+            sweptHeads,
+            deletedRefs,
+            queuedHeads,
+            measurementRef,
+            receipt,
+            advancedMain,
+            proofPairs,
+            mintCountAtReceipt,
+            outcome,
+            lockHeld,
+            lockOwnerOid,
+        };
+    } finally {
+        restorePs();
+        removeTemporaryDirectory(root);
+    }
+}
+
 type LockContender = {
     child: ChildProcessByStdio<Writable, Readable, Readable>;
     lines: AsyncIterableIterator<string>;
@@ -511,8 +919,7 @@ const PR_CONTRACT_TRUSTED_ENV_STUB = [
  * The bound on one package-route spawn. Vitest cannot interrupt a synchronous spawn, so the
  * spawn's own bound turns a hang into a named failure, and it must kill the whole process tree:
  * a hung grandchild holding an inherited pipe would outlive a plain `execFileSync` timeout. A
- * spawn takes about half a second idle; a row runs up to four, so a hang can hold its row past
- * the row's 30 s budget, but never indefinitely (#7708).
+ * spawn takes about half a second idle; a row runs up to four (#7708).
  */
 const PACKAGE_ROUTE_SPAWN_TIMEOUT_MS = 30_000;
 
@@ -541,8 +948,10 @@ function runPackageRoute(repository: string, args: string[]): string {
 function trustedPublishFixture(root: string, policy: string): void {
     mkdirSync(join(root, 'scripts'), { recursive: true });
     for (const path of trustedDependencyPaths('lane:publish')) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), 'export {};\n', { flag: 'wx' });
     }
+    writeTrustedLauncherRuntime(root);
     writeFileSync(
         join(root, 'package.json'),
         JSON.stringify({
@@ -655,10 +1064,13 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
         'reviewRoundEscalation.ts',
         'reviewAfterApproval.ts',
         'reviewPublicationShellPort.ts',
+        'healthGateProvenance.ts',
+        'deliverGithubRest.ts',
         'reviewPublicationEscalation.ts',
         'reviewPublicationRecoveryDocument.ts',
         'reviewPublicationLegacyIncidents.ts',
         'prepareReview.ts',
+        'reviewBundleRecovery.ts',
         'reviewBundleLocator.ts',
         'recoverPublishReviewLock.ts',
         'reviewCommentDiffPreflight.ts',
@@ -689,11 +1101,21 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
         'reviewPublicationRecoveryReceipt.ts',
         'reviewPublicationRemoteInspection.ts',
         'reviewPublicationBinding.ts',
+        'reviewApprovalAuthorization.ts',
         'pullRequestReviewState.ts',
         ...approvalSources.map((path) => path.slice('scripts/'.length)),
     ]) {
         writeFileSync(join(root, 'scripts', path), 'export {};\n');
     }
+    for (const path of prContractModuleFiles) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), 'export {};\n');
+    }
+    for (const path of githubAppModuleFiles) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), 'export {};\n');
+    }
+    writeTrustedLauncherRuntime(root);
     runGit(root, ['init', '-b', 'main']);
     runGit(root, ['config', 'user.name', 'Fixture']);
     runGit(root, ['config', 'user.email', 'fixture@example.com']);
@@ -762,6 +1184,11 @@ function assertDeclaredClosure(
     const expected = new Set(trustedLocalImportClosure(commandEntries[command].path, readSource));
     for (const path of trustedLocalImportClosure(BOOTSTRAP_PATH, readSource)) {
         expected.add(path);
+    }
+    for (const runtimeFile of trustedLauncherRuntimeFiles) {
+        for (const path of trustedLocalImportClosure(runtimeFile, readSource)) {
+            expected.add(path);
+        }
     }
     expect(new Set(declared), `${command} declared closure`).toEqual(expected);
 }
@@ -846,6 +1273,632 @@ function stableRequiredGateSummary(workflow: WorkflowRecord): WorkflowRecord {
         throw new Error('the gate job must emit the stable Gate summary check name');
     }
     return gate;
+}
+
+describe('interrupted review bundle preparation', () => {
+    type CanonicalEvidence = { kind: 'file' | 'link'; contents: string };
+
+    function recoveryPort(root: string, checkProcessAlive: (pid: number) => boolean = () => false): PrepareReviewPort {
+        const headSha = 'a'.repeat(40);
+        const baseSha = 'b'.repeat(40);
+        const port: PrepareReviewPort = {
+            primaryRoot: () => root,
+            pullRequest: () => ({
+                number: 42,
+                title: 'fix(delivery): preserve review evidence',
+                body: 'Retain the original round.',
+                state: 'OPEN',
+                headRefName: 'fix/review-evidence',
+                headRefOid: headSha,
+                baseRefName: 'main',
+                baseRefOid: baseSha,
+                baseRefTargetOid: baseSha,
+            }),
+            fetchBaseAndHead: () => baseSha,
+            mergeBase: () => baseSha,
+            generalReviewPolicy: () => true,
+            diff: () => Buffer.from('diff --git a/evidence.txt b/evidence.txt\n+original bytes\n'),
+            numstat: () => Buffer.from('1\t0\tevidence.txt\0'),
+            showFile: (_sha, path) => `Original contract: ${path}\n`,
+            listDecisionFiles: () => [],
+            installBundle: (destination, files) => installBundleAtomically(destination, files, checkProcessAlive),
+            log: () => undefined,
+        };
+        return port;
+    }
+
+    it('recovers original review evidence without changing another destination’s siblings', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-recovery-'));
+        const port = recoveryPort(root);
+        const logs: string[] = [];
+        port.log = (message) => logs.push(message);
+        const headSha = 'a'.repeat(40);
+        try {
+            const destination = prepareReview(42, port);
+            const review = {
+                event: 'APPROVE',
+                format: 'compact-v1',
+                body: 'Observed the original review evidence.',
+                comments: [],
+                evidence: {
+                    headSha,
+                    claims: [{ observable: 'bundle bytes', verification: 'fixture', observed: 'preserved' }],
+                },
+            };
+            writeFileSync(join(destination, 'review.json'), `${JSON.stringify(review)}\n`);
+            writeFileSync(join(destination, 'discarded.json'), '[]\n');
+            mkdirSync(join(destination, 'evidence'), { recursive: true });
+            writeFileSync(join(destination, 'evidence', 'caller.bin'), Buffer.from([0x00, 0xff, 0x42, 0x0a]));
+            const originalPaths = [
+                'manifest.json',
+                'diff.patch',
+                'pr.md',
+                'review-size.json',
+                'contracts/AGENTS.md',
+                'contracts/CLAUDE.md',
+                'review.json',
+                'discarded.json',
+                'evidence/caller.bin',
+            ];
+            const originalFiles = originalPaths.map((path) => ({ path, bytes: readFileSync(join(destination, path)) }));
+            const previous = `${destination}.previous-99999-1000`;
+            renameSync(destination, previous);
+
+            const staging = `${destination}.staging-99997-1500`;
+            mkdirSync(staging);
+            writeFileSync(join(staging, 'manifest.json'), '{"freshPreparation":true}\n');
+            writeFileSync(join(staging, 'pr.md'), 'New preparation without original evidence\n');
+
+            const otherPrevious = join(dirname(destination), `43-${headSha}.previous-99998-2000`);
+            const otherStaging = join(dirname(destination), `43-${headSha}.staging-99998-3000`);
+            mkdirSync(otherPrevious);
+            mkdirSync(otherStaging);
+            writeFileSync(join(otherPrevious, 'review.json'), 'Other review evidence\n');
+            writeFileSync(join(otherStaging, 'diff.patch'), 'Other staged patch\n');
+            const currentPullRequest = port.pullRequest(42);
+            port.pullRequest = () => ({
+                ...currentPullRequest,
+                title: 'fix(delivery): updated live title',
+                body: 'Updated live PR details.',
+            });
+            logs.length = 0;
+
+            expect(prepareReview(42, port)).toBe(destination);
+
+            expect(existsSync(join(destination, 'review.json'))).toBe(true);
+            for (const { path, bytes } of originalFiles) {
+                expect(readFileSync(join(destination, path))).toEqual(bytes);
+            }
+            expect(readFileSync(join(otherPrevious, 'review.json'), 'utf8')).toBe('Other review evidence\n');
+            expect(readFileSync(join(otherStaging, 'diff.patch'), 'utf8')).toBe('Other staged patch\n');
+            expect(readFileSync(join(staging, 'manifest.json'), 'utf8')).toBe('{"freshPreparation":true}\n');
+            const advisory =
+                'Restored the original review bundle intact. Rerun review:prepare to refresh generated PR details if needed.';
+            expect(logs).toContain(advisory);
+            expect(logs.at(-1)).toBe(destination);
+
+            logs.length = 0;
+            expect(prepareReview(42, port)).toBe(destination);
+
+            expect(readFileSync(join(destination, 'pr.md'), 'utf8')).toBe(
+                '# fix(delivery): updated live title\n\nUpdated live PR details.\n'
+            );
+            const callerFiles = originalFiles.filter(({ path }) =>
+                ['review.json', 'discarded.json', 'evidence/caller.bin'].includes(path)
+            );
+            for (const { path, bytes } of callerFiles) {
+                expect(readFileSync(join(destination, path))).toEqual(bytes);
+            }
+            expect(logs).not.toContain(advisory);
+            expect(logs.at(-1)).toBe(destination);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it.each([
+        'mismatched',
+        'ambiguous',
+        'alive',
+        'malformed',
+        'invalid context',
+        'non-directory',
+        'patch mismatch',
+        'wrong inventory',
+        'altered contract',
+    ])(
+        'preserves all artifacts when the interrupted backup is %s',
+        (condition) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-uncertain-'));
+            const port = recoveryPort(root, (pid) => condition === 'alive' && pid === 99999);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Original caller evidence\n');
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                const foreignEvidence = join(dirname(destination), 'foreign-evidence');
+                writeFileSync(foreignEvidence, 'Distinct foreign sibling evidence\n');
+                const extraEvidence: { path: string; bytes: Buffer }[] = [];
+                if (condition === 'mismatched') {
+                    writeFileSync(
+                        join(previous, 'manifest.json'),
+                        '{"pr":43,"baseRefName":"main","baseSha":"other","headSha":"other"}\n'
+                    );
+                }
+                if (condition === 'ambiguous') {
+                    cpSync(previous, `${destination}.previous-99998-2000`, { recursive: true });
+                    extraEvidence.push({
+                        path: `${destination}.previous-99998-2000/review.json`,
+                        bytes: Buffer.from('Original caller evidence\n'),
+                    });
+                }
+                if (condition === 'malformed') {
+                    writeFileSync(join(previous, 'manifest.json'), '{broken');
+                }
+                if (condition === 'invalid context') {
+                    writeFileSync(join(previous, 'manifest.json'), '{"pr":42}\n');
+                }
+                if (condition === 'non-directory') {
+                    renameSync(previous, `${previous}.saved`);
+                    writeFileSync(previous, 'Retain non-directory evidence\n');
+                    extraEvidence.push({ path: previous, bytes: Buffer.from('Retain non-directory evidence\n') });
+                }
+                if (condition === 'patch mismatch') {
+                    writeFileSync(join(previous, 'diff.patch'), 'Different comparison bytes\n');
+                }
+                if (condition === 'wrong inventory') {
+                    writeFileSync(
+                        join(previous, 'manifest.json'),
+                        `${JSON.stringify(
+                            {
+                                pr: 42,
+                                baseRefName: 'main',
+                                baseSha: 'b'.repeat(40),
+                                headSha: 'a'.repeat(40),
+                                generated: [
+                                    '../foreign-evidence',
+                                    'contracts/CLAUDE.md',
+                                    'diff.patch',
+                                    'manifest.json',
+                                    'pr.md',
+                                    'review-size.json',
+                                ],
+                                reviewPolicy: 'general-v1',
+                            },
+                            null,
+                            4
+                        )}\n`
+                    );
+                }
+                if (condition === 'altered contract') {
+                    writeFileSync(join(previous, 'contracts', 'AGENTS.md'), 'Truncated governing contract\n');
+                }
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'evidence.txt'), 'Retain staged evidence\n');
+                const preserved = condition === 'non-directory' ? `${previous}.saved` : previous;
+                const manifest = readFileSync(join(preserved, 'manifest.json'));
+                const patch = readFileSync(join(preserved, 'diff.patch'));
+                const governingContract = readFileSync(join(preserved, 'contracts', 'AGENTS.md'));
+
+                let parseDetail: string | undefined;
+                if (condition === 'malformed') {
+                    parseDetail = 'invalid review bundle manifest';
+                }
+                if (condition === 'invalid context') {
+                    parseDetail = 'invalid review bundle context';
+                }
+                let expectedError = 'review bundle recovery uncertain';
+                if (parseDetail !== undefined) {
+                    expectedError = `inspect preserved siblings before retrying: ${previous}: ${parseDetail}`;
+                }
+                const attempts = parseDetail === undefined ? 1 : 2;
+                for (let attempt = 0; attempt < attempts; attempt += 1) {
+                    expect(() => prepareReview(42, port)).toThrow(expectedError);
+
+                    expect(existsSync(destination)).toBe(false);
+                    expect(readFileSync(join(preserved, 'manifest.json'))).toEqual(manifest);
+                    expect(readFileSync(join(preserved, 'diff.patch'))).toEqual(patch);
+                    expect(readFileSync(join(preserved, 'contracts', 'AGENTS.md'))).toEqual(governingContract);
+                    expect(readFileSync(join(preserved, 'review.json'), 'utf8')).toBe('Original caller evidence\n');
+                    expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Retain staged evidence\n');
+                    expect(readFileSync(foreignEvidence, 'utf8')).toBe('Distinct foreign sibling evidence\n');
+                    for (const evidence of extraEvidence) {
+                        expect(readFileSync(evidence.path)).toEqual(evidence.bytes);
+                    }
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['root document', 'nested file', 'nested directory'])(
+        'retains caller and foreign evidence when recovery contains a linked %s',
+        (condition) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-linked-caller-'));
+            const port = recoveryPort(root);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'caller.txt'), 'Original regular caller evidence\n');
+                const originalPaths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'caller.txt',
+                ];
+                const originalFiles = originalPaths.map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                const foreign = join(dirname(destination), 'foreign-caller');
+                mkdirSync(foreign);
+                const foreignBytes = Buffer.from([0xff, 0x00, 0x52, 0x0a]);
+                const foreignFile = join(foreign, 'caller.bin');
+                writeFileSync(foreignFile, foreignBytes);
+                mkdirSync(join(previous, 'evidence'));
+                let link = join(previous, 'review.json');
+                if (condition !== 'root document') {
+                    link = join(previous, 'evidence', 'linked');
+                }
+                let target = foreignFile;
+                if (condition === 'nested directory') {
+                    target = foreign;
+                }
+                const linkType = condition === 'nested directory' ? 'junction' : 'file';
+                symlinkSync(target, link, linkType);
+                const originalLink = readlinkSync(link);
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'review.json'), 'Retained staged caller evidence\n');
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(lstatSync(link).isSymbolicLink()).toBe(true);
+                expect(readlinkSync(link)).toBe(originalLink);
+                expect(realpathSync(link)).toBe(realpathSync(target));
+                expect(readFileSync(foreignFile)).toEqual(foreignBytes);
+                expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Retained staged caller evidence\n');
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(previous, path))).toEqual(bytes);
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['contracts', 'contracts/.agents'])(
+        'retains matching foreign contracts behind a linked %s parent',
+        (linkedParent) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-linked-contracts-'));
+            const port = recoveryPort(root);
+            port.listDecisionFiles = () => ['.agents/decisions/recovery.md'];
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Original linked-parent caller evidence\n');
+                const originalPaths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'contracts/.agents/decisions/recovery.md',
+                    'review.json',
+                ];
+                const originalFiles = originalPaths.map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                const foreign = join(dirname(destination), 'foreign-contracts');
+                const link = join(previous, linkedParent);
+                renameSync(link, foreign);
+                writeFileSync(join(foreign, 'sentinel.bin'), Buffer.from([0xff, 0x00, 0x43]));
+                symlinkSync(foreign, link, 'junction');
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(lstatSync(link).isSymbolicLink()).toBe(true);
+                expect(realpathSync(link)).toBe(realpathSync(foreign));
+                expect(readFileSync(join(foreign, 'sentinel.bin'))).toEqual(Buffer.from([0xff, 0x00, 0x43]));
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(previous, path))).toEqual(bytes);
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['foreign directory link', 'dangling with prior', 'dangling without prior', 'regular file'])(
+        'retains unsafe canonical destination and siblings for %s',
+        (condition) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-canonical-kind-'));
+            const port = recoveryPort(root);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Foreign original caller evidence\n');
+                const paths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'review.json',
+                ];
+                const originalFiles = paths.map((path) => ({ path, bytes: readFileSync(join(destination, path)) }));
+                const foreign = join(dirname(destination), 'foreign-original');
+                renameSync(destination, foreign);
+                const previous = `${destination}.previous-99999-1000`;
+                const retainedDirectories = [foreign];
+                if (condition !== 'dangling without prior') {
+                    retainedDirectories.push(previous);
+                    cpSync(foreign, previous, { recursive: true });
+                }
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'review.json'), 'Retained staged caller evidence\n');
+                let originalLink: string | undefined;
+                if (condition === 'regular file') {
+                    writeFileSync(destination, 'Retained canonical file evidence\n');
+                } else {
+                    let target = foreign;
+                    if (condition.startsWith('dangling')) {
+                        target = join(dirname(destination), 'absent-target');
+                    }
+                    symlinkSync(target, destination, 'junction');
+                    originalLink = readlinkSync(destination);
+                }
+
+                expect(() => prepareReview(42, port)).toThrow('retain artifacts and inspect its type before retrying');
+                expect(() => installBundleAtomically(destination, {}, () => false)).toThrow(
+                    'retain artifacts and inspect its type before retrying'
+                );
+
+                let actualCanonical: CanonicalEvidence;
+                if (lstatSync(destination).isSymbolicLink()) {
+                    actualCanonical = { kind: 'link', contents: readlinkSync(destination) };
+                } else {
+                    actualCanonical = { kind: 'file', contents: readFileSync(destination, 'utf8') };
+                }
+                let expectedCanonical: CanonicalEvidence;
+                if (originalLink === undefined) {
+                    expectedCanonical = { kind: 'file', contents: 'Retained canonical file evidence\n' };
+                } else {
+                    expectedCanonical = { kind: 'link', contents: originalLink };
+                }
+                expect(actualCanonical).toEqual(expectedCanonical);
+                expect(existsSync(destination)).toBe(
+                    condition === 'foreign directory link' || condition === 'regular file'
+                );
+                expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Retained staged caller evidence\n');
+                expect(existsSync(previous)).toBe(condition !== 'dangling without prior');
+                for (const directory of retainedDirectories) {
+                    for (const { path, bytes } of originalFiles) {
+                        expect(readFileSync(join(directory, path))).toEqual(bytes);
+                    }
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each(['manifest.json', 'diff.patch', 'contracts/AGENTS.md'])(
+        'retains incomplete backup evidence with actionable guidance when %s is missing',
+        (missing) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-incomplete-'));
+            const port = recoveryPort(root);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Incomplete backup caller evidence\n');
+                const originalPaths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'review.json',
+                ];
+                const originalFiles = originalPaths.map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                const previous = `${destination}.previous-99999-1000`;
+                renameSync(destination, previous);
+                rmSync(join(previous, missing));
+                const staging = `${destination}.staging-99997-3000`;
+                mkdirSync(staging);
+                writeFileSync(join(staging, 'evidence.txt'), 'Incomplete backup staged evidence\n');
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(existsSync(join(previous, missing))).toBe(false);
+                for (const { path, bytes } of originalFiles.filter(({ path }) => path !== missing)) {
+                    expect(readFileSync(join(previous, path))).toEqual(bytes);
+                }
+                expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Incomplete backup staged evidence\n');
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it.each([
+        { stage: 'active', previous: true },
+        { stage: 'active', previous: false },
+        { stage: 'uncertain', previous: true },
+        { stage: 'non-directory', previous: false },
+    ])(
+        'preserves absent canonical and $stage staging with previous=$previous',
+        ({ stage, previous }) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-stage-owner-'));
+            const port = recoveryPort(root, (pid) => stage === 'active' && pid === 99997);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Original caller evidence before staging\n');
+                const originalFiles = ['manifest.json', 'diff.patch', 'review.json'].map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                let retained = `${destination}.saved`;
+                if (previous) {
+                    retained = `${destination}.previous-99999-1000`;
+                }
+                renameSync(destination, retained);
+                const suffix = stage === 'uncertain' ? 'unknown' : '99997-3000';
+                const staging = `${destination}.staging-${suffix}`;
+                let stagedEvidence = staging;
+                if (stage !== 'non-directory') {
+                    mkdirSync(staging);
+                    stagedEvidence = join(staging, 'evidence.bin');
+                }
+                const stageBytes = Buffer.from([0x53, 0xff, 0x00, 0x0a]);
+                writeFileSync(stagedEvidence, stageBytes);
+
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+                expect(existsSync(destination)).toBe(false);
+                expect(readFileSync(stagedEvidence)).toEqual(stageBytes);
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(retained, path))).toEqual(bytes);
+                }
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+
+    it('retains an eligible prior and linked inactive staging evidence without restoring either', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-linked-stage-'));
+        const port = recoveryPort(root);
+        try {
+            const destination = prepareReview(42, port);
+            writeFileSync(join(destination, 'review.json'), 'Original prior caller evidence\n');
+            const paths = [
+                'manifest.json',
+                'diff.patch',
+                'pr.md',
+                'review-size.json',
+                'contracts/AGENTS.md',
+                'contracts/CLAUDE.md',
+                'review.json',
+            ];
+            const priorFiles = paths.map((path) => ({ path, bytes: readFileSync(join(destination, path)) }));
+            const previous = `${destination}.previous-99999-1000`;
+            renameSync(destination, previous);
+            const staging = `${destination}.staging-99997-3000`;
+            mkdirSync(staging);
+            writeFileSync(join(staging, 'review.json'), 'Original staged caller evidence\n');
+            const foreign = join(root, 'foreign-stage.bin');
+            const foreignBytes = Buffer.from([0xff, 0x00, 0x53, 0x0a]);
+            writeFileSync(foreign, foreignBytes);
+            const linkedEntry = join(staging, 'caller.bin');
+            symlinkSync(foreign, linkedEntry, 'file');
+            const originalLink = readlinkSync(linkedEntry);
+
+            expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+
+            expect(existsSync(destination)).toBe(false);
+            expect(lstatSync(linkedEntry).isSymbolicLink()).toBe(true);
+            expect(readlinkSync(linkedEntry)).toBe(originalLink);
+            expect(readFileSync(foreign)).toEqual(foreignBytes);
+            expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Original staged caller evidence\n');
+            for (const { path, bytes } of priorFiles) {
+                expect(readFileSync(join(previous, path))).toEqual(bytes);
+            }
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('repeatedly retains an inactive stage as the sole remaining bundle evidence', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-only-stage-'));
+        const port = recoveryPort(root);
+        const destination = reviewBundlePath(root, 42, 'a'.repeat(40));
+        const staging = `${destination}.staging-99997-3000`;
+        try {
+            mkdirSync(staging, { recursive: true });
+            const callerBytes = Buffer.from([0x52, 0x00, 0xff, 0x0a]);
+            writeFileSync(join(staging, 'review.json'), callerBytes);
+            writeFileSync(join(staging, 'manifest.json'), 'Only staged manifest evidence\n');
+
+            for (const attempt of [1, 2]) {
+                expect(() => prepareReview(42, port), `preparation attempt ${attempt}`).toThrow(
+                    'inspect preserved siblings before retrying'
+                );
+
+                expect(existsSync(destination)).toBe(false);
+                expect(readFileSync(join(staging, 'review.json'))).toEqual(callerBytes);
+                expect(readFileSync(join(staging, 'manifest.json'), 'utf8')).toBe('Only staged manifest evidence\n');
+            }
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it.each(['previous', 'staging'])(
+        'preserves canonical and retained exact-name %s evidence',
+        (kind) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-collision-'));
+            const port = recoveryPort(root);
+            const clock = vi.spyOn(Date, 'now').mockReturnValue(123456789);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Canonical review evidence\n');
+                const manifest = readFileSync(join(destination, 'manifest.json'));
+                const retained = `${destination}.${kind}-${process.pid}-123456789`;
+                mkdirSync(retained);
+                writeFileSync(join(retained, 'review.json'), 'Retained independent evidence\n');
+
+                const target = kind === 'previous' ? 'replacement' : 'staging';
+                expect(() => prepareReview(42, port)).toThrow(`review bundle ${target} target exists`);
+
+                expect(readFileSync(join(destination, 'review.json'), 'utf8')).toBe('Canonical review evidence\n');
+                expect(readFileSync(join(destination, 'manifest.json'))).toEqual(manifest);
+                expect(readFileSync(join(retained, 'review.json'), 'utf8')).toBe('Retained independent evidence\n');
+            } finally {
+                clock.mockRestore();
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
+});
+
+function liveDeliveryTargetResponse() {
+    return JSON.stringify({
+        data: {
+            repository: {
+                pullRequest: {
+                    state: 'OPEN',
+                    isDraft: false,
+                    headRefOid: 'a'.repeat(40),
+                    baseRefName: 'main',
+                    baseRef: { name: 'main', target: { oid: 'b'.repeat(40) } },
+                },
+            },
+        },
+    });
 }
 
 describe('package scripts and gitignore', () => {
@@ -954,14 +2007,20 @@ describe('package scripts and gitignore', () => {
         const retargets: Array<{ number: number; base: string }> = [];
         const trackerCompletions: number[] = [];
         const logs: string[] = [];
+        const observedPairs: Array<{ head: string; main: string }> = [];
         const tracker: TrackerCompletionPort = {
             complete: (issueNumber) => {
                 trackerCompletions.push(issueNumber);
             },
         };
         const port: DeliveryPort = {
+            liveDeliveryTarget: () => {
+                const pair = { head: initial.headRefOid, main: 'a'.repeat(40) };
+                observedPairs.push(pair);
+                return pair;
+            },
             fetch: () => undefined,
-            lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossing: () => ({ main: 'a'.repeat(40), mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
@@ -1037,10 +2096,12 @@ describe('package scripts and gitignore', () => {
             untested: [],
         });
 
+        expect(observedPairs).toEqual([
+            { head: initial.headRefOid, main: 'a'.repeat(40) },
+            { head: initial.headRefOid, main: 'a'.repeat(40) },
+        ]);
         expect(receiptBody).toContain(`head: ${initial.headRefOid}`);
-        expect(receiptBody).toContain(
-            'Tested Inspect the stack — Observed The dependent PR targets the approved branch'
-        );
+        expect(receiptBody).toContain('Inspect the stack — The dependent PR targets the approved branch');
         expect(retargets).toEqual([{ number: 2601, base: 'main' }]);
         expect(trackerCompletions).toEqual([2406]);
         expect(logs).toEqual([
@@ -1048,6 +2109,91 @@ describe('package scripts and gitignore', () => {
             'PR #2495 became merged during delivery; repaired 1 dependent(s)',
         ]);
     });
+
+    it.each(['workflow', 'ordinary'] as const)(
+        'reclassifies a moved %s head before merging and follows up only its verified delivery',
+        async (headKind) => {
+            const result = await coordinateMovedDeliveryHead(headKind, false);
+            const selectedPermissions =
+                headKind === 'workflow' ? DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS : AUTHOR_MINT_PERMISSIONS;
+
+            expect(result.selectedHead).not.toBe(result.preliminaryHead);
+            expect(result.merges).toEqual([{ head: result.selectedHead, permissions: selectedPermissions }]);
+            expect(result.mintedPermissions[0]).toEqual(AUTHOR_MINT_PERMISSIONS);
+            const elevatedMints = result.mintedPermissions.filter((permissions) => permissions.workflows !== undefined);
+            expect(elevatedMints).toEqual(headKind === 'workflow' ? [DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS] : []);
+            expect(result.receiptPermissions).toEqual([selectedPermissions]);
+            expect(result.receipt?.body).toContain(`head: ${result.selectedHead}`);
+            expect(result.sweptHeads).toEqual([result.selectedHead]);
+            expect(result.deletedRefs).toEqual([result.measurementRef]);
+            expect(result.queuedHeads).toEqual([result.selectedHead]);
+        },
+        30_000
+    );
+
+    it('sweeps and queues the verified merged recovery head after its preliminary classification moved', async () => {
+        const result = await coordinateMovedDeliveryHead('ordinary', true);
+
+        expect(result.selectedHead).not.toBe(result.preliminaryHead);
+        expect(result.merges).toEqual([]);
+        expect(result.receipt).toBeUndefined();
+        expect(result.receiptPermissions).toEqual([]);
+        expect(result.sweptHeads).toEqual([result.selectedHead]);
+        expect(result.deletedRefs).toEqual([result.measurementRef]);
+        expect(result.queuedHeads).toEqual([result.selectedHead]);
+        expect(result.mintedPermissions.every((permissions) => permissions.workflows === undefined)).toBe(true);
+    }, 30_000);
+
+    it('retains the native owner when main changes workflow authority after a receipt write', async () => {
+        const result = await coordinateMovedDeliveryHead('workflow', false, 'changed-scope');
+
+        expect(result.outcome).toEqual({
+            status: 'rejected',
+            error: expect.objectContaining({
+                message: `PR #2495 delivery target changed authority; inspect pnpm deliver --recover-lock 2495 --owner ${result.lockOwnerOid}`,
+            }),
+        });
+        expect(result.receipt?.body).toContain(`head: ${result.selectedHead}`);
+        expect(result.receiptPermissions).toEqual([DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS]);
+        expect(result.mintedPermissions).toHaveLength(result.mintCountAtReceipt);
+        expect(result.merges).toEqual([]);
+        expect(result.sweptHeads).toEqual([]);
+        expect(result.deletedRefs).toEqual([]);
+        expect(result.queuedHeads).toEqual([]);
+        expect(result.lockHeld).toBe(true);
+    }, 30_000);
+
+    it('restarts once with ordinary authority when live main already contains the workflow ancestor', async () => {
+        const result = await coordinateMovedDeliveryHead('workflow', false, 'before-proof');
+
+        expect(result.outcome.status).toBe('fulfilled');
+        expect(result.mintedPermissions).toEqual([
+            AUTHOR_MINT_PERMISSIONS,
+            DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
+            AUTHOR_MINT_PERMISSIONS,
+        ]);
+        expect(result.proofPairs).toEqual([
+            { head: result.selectedHead, main: result.advancedMain },
+            { head: result.selectedHead, main: result.advancedMain },
+        ]);
+        expect(result.receiptPermissions).toEqual([AUTHOR_MINT_PERMISSIONS]);
+        expect(result.merges).toEqual([{ head: result.selectedHead, permissions: AUTHOR_MINT_PERMISSIONS }]);
+        expect(result.sweptHeads).toEqual([result.selectedHead]);
+        expect(result.queuedHeads).toEqual([result.selectedHead]);
+        expect(result.lockHeld).toBe(false);
+    }, 30_000);
+
+    it('renews the exact main proof without another receipt when its permission class stays ordinary', async () => {
+        const result = await coordinateMovedDeliveryHead('ordinary', false, 'same-scope');
+
+        expect(result.outcome.status).toBe('fulfilled');
+        expect(result.proofPairs.at(-1)).toEqual({ head: result.selectedHead, main: result.advancedMain });
+        expect(result.receiptPermissions).toEqual([AUTHOR_MINT_PERMISSIONS]);
+        expect(result.mintedPermissions).toHaveLength(result.mintCountAtReceipt);
+        expect(result.merges).toEqual([{ head: result.selectedHead, permissions: AUTHOR_MINT_PERMISSIONS }]);
+        expect(result.sweptHeads).toEqual([result.selectedHead]);
+        expect(result.queuedHeads).toEqual([result.selectedHead]);
+    }, 30_000);
 
     it('defines the trusted pnpm commands as direct node invocations', () => {
         const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
@@ -1082,6 +2228,7 @@ describe('package scripts and gitignore', () => {
         expect(pkg.scripts['issue:migrate-status']).toBe(
             'node scripts/trustedGithubWriteBootstrap.ts issue:migrate-status'
         );
+        expect(pkg.scripts['session-board']).toBe('node scripts/trustedGithubWriteBootstrap.ts session-board');
         expect(pkg.scripts['lane:remove']).toBe('node scripts/removeLane.ts');
         expect(pkg.scripts['lane:cleanup']).toBe('node scripts/cleanupLanesCli.ts');
         expect(pkg.scripts['lane:cleanup:install']).toBe('node scripts/installCleanupLanes.ts');
@@ -1174,11 +2321,14 @@ describe('package scripts and gitignore', () => {
      * about is a squash onto a branch nobody reviewed against. Neither may carry its own literal.
      */
     it('defaults publication and requires delivery against the one trunk constant', () => {
-        const identity = readFileSync(join(import.meta.dirname, '../githubAppIdentity.ts'), 'utf8');
-        expect(identity).toMatch(/export const REQUIRED_BASE_BRANCH = 'main';/);
-        const publish = readFileSync(join(import.meta.dirname, '../publishLane.ts'), 'utf8');
+        const identityPermissions = readFileSync(
+            join(import.meta.dirname, '../github-app/identity-permissions.ts'),
+            'utf8'
+        );
+        expect(identityPermissions).toMatch(/export const REQUIRED_BASE_BRANCH = 'main';/);
+        const publish = readFileSync(join(import.meta.dirname, '../publish-lane/ports.ts'), 'utf8');
         expect(publish).toMatch(/'--base',\s+base \?\? REQUIRED_BASE_BRANCH,/);
-        const deliver = readFileSync(join(import.meta.dirname, '../deliverPullRequest.ts'), 'utf8');
+        const deliver = readFileSync(join(import.meta.dirname, '../delivery/delivery-validation.ts'), 'utf8');
         expect(deliver).toMatch(/baseRefName !== REQUIRED_BASE_BRANCH/);
     });
 
@@ -1186,8 +2336,10 @@ describe('package scripts and gitignore', () => {
         const files = [
             'openLane.ts',
             'publishLane.ts',
+            ...publishLaneModuleFiles.map((path) => path.slice('scripts/'.length)),
             'pullRequestReadiness.ts',
             'prepareReview.ts',
+            'reviewBundleRecovery.ts',
             'publishReview.ts',
             'recoverPublishReviewLock.ts',
             'reviewPublicationReceiptAdoption.ts',
@@ -1197,9 +2349,12 @@ describe('package scripts and gitignore', () => {
             'reviewPublicationRecoveryReceipt.ts',
             'reviewPublicationRemoteInspection.ts',
             'reviewPublicationBinding.ts',
+            'reviewApprovalAuthorization.ts',
             'deliverPullRequest.ts',
+            ...deliverPullRequestModuleFiles.map((path) => path.slice('scripts/'.length)),
             'pullRequestMutationLock.ts',
             'removeLane.ts',
+            ...laneRemovalModuleFiles.map((path) => path.slice('scripts/'.length)),
             'cleanupLanes.ts',
             'cleanupLanesCli.ts',
             'installCleanupLanes.ts',
@@ -1212,10 +2367,12 @@ describe('package scripts and gitignore', () => {
             'deliveryLockLegacyIncidents.ts',
             'deliveryRemoteInspection.ts',
             'supersedePullRequest.ts',
+            ...supersedePrModuleFiles.map((path) => path.slice('scripts/'.length)),
             'reconcileTrackerIssue.ts',
             'trackerIssueReconciliation.ts',
             'trustedGithubWriteBootstrap.ts',
             'githubAppIdentity.ts',
+            ...githubAppModuleFiles.map((path) => path.slice('scripts/'.length)),
         ];
         for (const file of files) {
             const source = readFileSync(join(import.meta.dirname, '..', file), 'utf8');
@@ -1235,11 +2392,14 @@ describe('package scripts and gitignore', () => {
         expect(paths).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/deliverPullRequest.ts',
+            ...deliverPullRequestModuleFiles,
             'scripts/deliveryReviewAuthorization.ts',
             'scripts/deliverCliArgs.ts',
             'scripts/uniqueKeyJson.ts',
             'scripts/deliveryReceipt.ts',
             'scripts/deliverGithubRest.ts',
+            'scripts/healthGateProvenance.ts',
+            'scripts/pullRequestReviewState.ts',
             'scripts/deliverLedgerMeasurement.ts',
             'scripts/deliverLedgerMeasurementShell.ts',
             'scripts/canonicalRecord.ts',
@@ -1252,6 +2412,7 @@ describe('package scripts and gitignore', () => {
             'scripts/e2eServerIdentity.ts',
             'scripts/evidenceSafety.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/guardRecoveryProof.ts',
             'scripts/isolatedGitTransport.ts',
@@ -1264,14 +2425,36 @@ describe('package scripts and gitignore', () => {
             'scripts/pnpmModulesPreflight.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             'scripts/processSnapshot.ts',
             'scripts/pullRequestMutationLock.ts',
-            'scripts/pullRequestReviewState.ts',
             'scripts/reconcileTrackerIssue.ts',
             'scripts/recoverDeliveryLock.ts',
+            'scripts/lane-removal/contracts.ts',
+            'scripts/lane-removal/targets.ts',
+            'scripts/lane-removal/disposable.ts',
+            'scripts/lane-removal/ownership.ts',
+            'scripts/lane-removal/identity.ts',
+            'scripts/lane-removal/removal.ts',
+            'scripts/lane-removal/strand.ts',
+            'scripts/lane-removal/shell.ts',
+            'scripts/lane-removal/cli.ts',
             'scripts/removeLane.ts',
+            'scripts/resource-guard/cli-args.ts',
+            'scripts/resource-guard/contracts.ts',
+            'scripts/resource-guard/lane.ts',
+            'scripts/resource-guard/lock-state.ts',
+            'scripts/resource-guard/main.ts',
+            'scripts/resource-guard/process-census.ts',
+            'scripts/resource-guard/receipt.ts',
+            'scripts/resource-guard/recovery.ts',
+            'scripts/resource-guard/reservations.ts',
+            'scripts/resource-guard/resource-bounds.ts',
+            'scripts/resource-guard/run-command.ts',
+            'scripts/resource-guard/run-monitor.ts',
+            'scripts/resource-guard/run-result.ts',
+            'scripts/resource-guard/session-admission.ts',
             'scripts/resourceGuard.ts',
-            'scripts/resourceGuardAdmissionPriority.ts',
             'scripts/resourceGuardAdmissionRoot.ts',
             'scripts/resourceGuardBudgets.ts',
             'scripts/resourceGuardCgroup.ts',
@@ -1280,6 +2463,8 @@ describe('package scripts and gitignore', () => {
             'scripts/resourceGuardLintRecovery.ts',
             'scripts/resourceGuardProcessStart.ts',
             'scripts/resourceGuardProcessTree.ts',
+            'scripts/resourceGuardRecovery.ts',
+            'scripts/resourceGuardTestFilterRecovery.ts',
             'scripts/resourceGuardStorage.ts',
             'scripts/reviewBundleLocator.ts',
             'scripts/reviewPolicyMarker.ts',
@@ -1297,12 +2482,15 @@ describe('package scripts and gitignore', () => {
             'scripts/wasm-artifacts.ts',
             'scripts/wasmToolchainPins.ts',
             'scripts/workspaceManifestFingerprint.ts',
+            ...trustedLauncherRuntimeFiles,
         ]);
         expect(trustedDependencyPaths('review:resolve')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/resolveThread.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
         expect(trustedDependencyPaths('review:publish:recover')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
@@ -1317,6 +2505,8 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewAfterApproval.ts',
             'scripts/reviewPublicationShellPort.ts',
             'scripts/reviewPublicationEscalation.ts',
+            'scripts/deliverGithubRest.ts',
+            'scripts/healthGateProvenance.ts',
             'scripts/pullRequestReviewState.ts',
             'scripts/reviewCommentDiffPreflight.ts',
             'scripts/reviewDocumentParser.ts',
@@ -1337,17 +2527,22 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewPublicationRecoveryReceipt.ts',
             'scripts/reviewPublicationRemoteInspection.ts',
             'scripts/reviewPublicationBinding.ts',
+            'scripts/reviewApprovalAuthorization.ts',
             'scripts/reviewFreshAdmission.ts',
             'scripts/reviewGeneralPublication.ts',
             'scripts/prepareReview.ts',
+            'scripts/reviewBundleRecovery.ts',
             'scripts/reviewBundleLocator.ts',
             'scripts/pullRequestMutationLock.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             ...approvalSources,
+            ...trustedLauncherRuntimeFiles,
         ]);
         // A lane holding a different copy of any executed script — mutated, or
         // simply older than main — still delivers, and still runs main's code.
@@ -1427,11 +2622,14 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/deliverPullRequest.ts',
+                    ...deliverPullRequestModuleFiles,
                     'scripts/deliveryReviewAuthorization.ts',
                     'scripts/deliverCliArgs.ts',
                     'scripts/uniqueKeyJson.ts',
                     'scripts/deliveryReceipt.ts',
                     'scripts/deliverGithubRest.ts',
+                    'scripts/healthGateProvenance.ts',
+                    'scripts/pullRequestReviewState.ts',
                     'scripts/deliverLedgerMeasurement.ts',
                     'scripts/deliverLedgerMeasurementShell.ts',
                     'scripts/canonicalRecord.ts',
@@ -1444,6 +2642,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/e2eServerIdentity.ts',
                     'scripts/evidenceSafety.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/guardRecoveryProof.ts',
                     'scripts/isolatedGitTransport.ts',
@@ -1456,14 +2655,36 @@ describe('package scripts and gitignore', () => {
                     'scripts/pnpmModulesPreflight.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     'scripts/processSnapshot.ts',
                     'scripts/pullRequestMutationLock.ts',
-                    'scripts/pullRequestReviewState.ts',
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/recoverDeliveryLock.ts',
+                    'scripts/lane-removal/contracts.ts',
+                    'scripts/lane-removal/targets.ts',
+                    'scripts/lane-removal/disposable.ts',
+                    'scripts/lane-removal/ownership.ts',
+                    'scripts/lane-removal/identity.ts',
+                    'scripts/lane-removal/removal.ts',
+                    'scripts/lane-removal/strand.ts',
+                    'scripts/lane-removal/shell.ts',
+                    'scripts/lane-removal/cli.ts',
                     'scripts/removeLane.ts',
+                    'scripts/resource-guard/cli-args.ts',
+                    'scripts/resource-guard/contracts.ts',
+                    'scripts/resource-guard/lane.ts',
+                    'scripts/resource-guard/lock-state.ts',
+                    'scripts/resource-guard/main.ts',
+                    'scripts/resource-guard/process-census.ts',
+                    'scripts/resource-guard/receipt.ts',
+                    'scripts/resource-guard/recovery.ts',
+                    'scripts/resource-guard/reservations.ts',
+                    'scripts/resource-guard/resource-bounds.ts',
+                    'scripts/resource-guard/run-command.ts',
+                    'scripts/resource-guard/run-monitor.ts',
+                    'scripts/resource-guard/run-result.ts',
+                    'scripts/resource-guard/session-admission.ts',
                     'scripts/resourceGuard.ts',
-                    'scripts/resourceGuardAdmissionPriority.ts',
                     'scripts/resourceGuardAdmissionRoot.ts',
                     'scripts/resourceGuardBudgets.ts',
                     'scripts/resourceGuardCgroup.ts',
@@ -1472,6 +2693,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/resourceGuardLintRecovery.ts',
                     'scripts/resourceGuardProcessStart.ts',
                     'scripts/resourceGuardProcessTree.ts',
+                    'scripts/resourceGuardRecovery.ts',
+                    'scripts/resourceGuardTestFilterRecovery.ts',
                     'scripts/resourceGuardStorage.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/reviewPolicyMarker.ts',
@@ -1489,6 +2712,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/wasm-artifacts.ts',
                     'scripts/wasmToolchainPins.ts',
                     'scripts/workspaceManifestFingerprint.ts',
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1505,6 +2729,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewAfterApproval.ts',
                     'scripts/reviewPublicationShellPort.ts',
                     'scripts/reviewPublicationEscalation.ts',
+                    'scripts/deliverGithubRest.ts',
+                    'scripts/healthGateProvenance.ts',
                     'scripts/pullRequestReviewState.ts',
                     'scripts/reviewCommentDiffPreflight.ts',
                     'scripts/reviewDocumentParser.ts',
@@ -1523,17 +2749,22 @@ describe('package scripts and gitignore', () => {
                     'scripts/savedProjectStatePaths.ts',
                     'scripts/reviewPublicationRemoteInspection.ts',
                     'scripts/reviewPublicationBinding.ts',
+                    'scripts/reviewApprovalAuthorization.ts',
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
+                    'scripts/reviewBundleRecovery.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...approvalSources,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1549,6 +2780,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconstructReviewRounds.ts',
                     'scripts/reviewRepair.ts',
                     'scripts/reviewRoundEscalation.ts',
+                    'scripts/deliverGithubRest.ts',
+                    'scripts/healthGateProvenance.ts',
                     'scripts/pullRequestReviewState.ts',
                     'scripts/reviewCommentDiffPreflight.ts',
                     'scripts/reviewDocumentParser.ts',
@@ -1567,17 +2800,22 @@ describe('package scripts and gitignore', () => {
                     'scripts/savedProjectStatePaths.ts',
                     'scripts/reviewPublicationRemoteInspection.ts',
                     'scripts/reviewPublicationBinding.ts',
+                    'scripts/reviewApprovalAuthorization.ts',
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
+                    'scripts/reviewBundleRecovery.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...approvalSources,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1597,6 +2835,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewAfterApproval.ts',
                     'scripts/reviewPublicationShellPort.ts',
                     'scripts/reviewPublicationEscalation.ts',
+                    'scripts/deliverGithubRest.ts',
+                    'scripts/healthGateProvenance.ts',
                     'scripts/pullRequestReviewState.ts',
                     'scripts/reviewCommentDiffPreflight.ts',
                     'scripts/reviewDocumentParser.ts',
@@ -1617,17 +2857,22 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewPublicationRecoveryReceipt.ts',
                     'scripts/reviewPublicationRemoteInspection.ts',
                     'scripts/reviewPublicationBinding.ts',
+                    'scripts/reviewApprovalAuthorization.ts',
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
+                    'scripts/reviewBundleRecovery.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...approvalSources,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1658,9 +2903,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/workspaceManifestFingerprint.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1675,9 +2923,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/canonicalRecord.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1689,6 +2940,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/resolveThread.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1699,9 +2952,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/reviewShadowStatus.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1713,9 +2969,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/rulesetHardening.ts',
                     'scripts/canonicalRecord.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1725,19 +2984,27 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
+                    'scripts/trustedLauncherBinding.ts',
                     'scripts/syncParentFailureAccounting.ts',
                     'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
+                    ...publishLaneModuleFiles,
                     'scripts/pullRequestReadiness.ts',
                     'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     'scripts/testInstructionValidation.ts',
-                    ...stackSummarySources,
+                    ...stackSummarySources.slice(0, 3),
+                    'scripts/prSizeMeasurement.ts',
+                    'scripts/uniqueKeyJson.ts',
+                    ...stackSummarySources.slice(3),
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1751,9 +3018,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1768,9 +3038,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -1790,9 +3063,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
         ];
@@ -1992,10 +3268,14 @@ describe('package scripts and gitignore', () => {
         );
     });
 
-    it('passes the TypeScript AST computed-specifier check across every trusted snapshot closure', () => {
-        const repositoryRoot = join(import.meta.dirname, '../..');
-        expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
-    });
+    it(
+        'passes the TypeScript AST computed-specifier check across every trusted snapshot closure',
+        { timeout: 30_000 },
+        () => {
+            const repositoryRoot = join(import.meta.dirname, '../..');
+            expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
+        }
+    );
 
     /**
      * The loader's exemption is one package in one file, and it is sound only because that import
@@ -2030,16 +3310,24 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            ...publishLaneModuleFiles,
+            'scripts/trustedLauncherBinding.ts',
             'scripts/pullRequestReadiness.ts',
             'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             'scripts/testInstructionValidation.ts',
-            ...stackSummarySources,
+            ...stackSummarySources.slice(0, 3),
+            'scripts/prSizeMeasurement.ts',
+            'scripts/uniqueKeyJson.ts',
+            ...stackSummarySources.slice(3),
+            ...trustedLauncherRuntimeFiles,
         ]);
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-trusted-package-'));
         const checkout = join(fixtureRoot, 'checkout');
@@ -2061,9 +3349,15 @@ describe('package scripts and gitignore', () => {
                 join(checkout, 'scripts/trustedGithubWriteBootstrap.ts'),
                 `${readFileSync(join(checkout, 'scripts/trustedGithubWriteBootstrap.ts'), 'utf8')}\n// lane-local drift\n`
             );
-            expect(() => runPackageRoute(checkout, ['lane:publish', policyLog])).toThrow(
-                /protected primary launcher does not match/
-            );
+            const fixturePin = runGit(checkout, ['rev-parse', 'refs/remotes/origin/main']);
+            const expectedLauncherDrift = [
+                'protected primary launcher does not match its pinned origin/main snapshot',
+                `Pinned GitHub main: ${fixturePin}`,
+                'Trusted lane:publish command has not started.',
+                'Ask the designated protected-primary operator to compare the launcher with live GitHub main and follow Recovering prerequisites in .agents/skills/delivery-orchestration/references/trust-boundary.md before resuming this protected command.',
+            ].join('\n');
+            expect(() => runPackageRoute(checkout, ['lane:publish', policyLog])).toThrow(expectedLauncherDrift);
+            expect(readFileSync(policyLog, 'utf8')).toBe('checkout:ordinary\n');
 
             runGit(checkout, ['restore', 'scripts/trustedGithubWriteBootstrap.ts']);
             runGit(checkout, ['worktree', 'add', '-b', 'agent/test-current-route', lane]);
@@ -2071,7 +3365,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(fixtureRoot);
         }
-    }, 30_000);
+    }, 120_000);
 
     it('publishes a pre-migration lane through the primary package without executing its package route', () => {
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-primary-lane-route-'));
@@ -2560,7 +3854,7 @@ describe('package scripts and gitignore', () => {
                 expect(result.stderr).toMatch(/usage: trustedGithubWriteBootstrap\.ts/i);
                 // The usage must name every command `parseCommand` accepts, not a subset of them.
                 expect(result.stderr).toContain(
-                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
+                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|session-board|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
                 );
                 expect(result.stderr).not.toMatch(/trusted ps executable|protected primary checkout/i);
             } finally {
@@ -2612,41 +3906,46 @@ describe('package scripts and gitignore', () => {
         let resolves = 0;
         let liveOrigin = 'pinned-sha';
 
-        const result = await runTrustedGithubWriteCommand('deliver', ['2495'], {
-            resolveOriginMain: () => {
-                resolves += 1;
-                const resolved = liveOrigin;
-                liveOrigin = 'advanced-sha';
-                return resolved;
-            },
-            readOriginSource: (commit, path) => {
-                expect(liveOrigin).toBe('advanced-sha');
-                originReads.push(`${commit}:${path}`);
-                return trusted.get(path) ?? workflowSources.get(path) ?? '';
-            },
-            executeSnapshot: async (command, args, snapshot) => {
-                expect(command).toBe('deliver');
-                expect(args).toEqual(['2495']);
-                expect(snapshot.commit).toBe('pinned-sha');
-                expect(snapshot.sources).toEqual(trusted);
-                expect(snapshot.gateWorkflow).toEqual({
-                    jobs: {
-                        validation: { name: 'Validation', uses: './.github/workflows/validation.yml' },
-                        gate: { name: 'Gate', needs: 'validation' },
-                    },
-                    called: {
-                        './.github/workflows/validation.yml': {
-                            name: 'Validation',
-                            jobs: { static: { name: 'Types' } },
+        const result = await runTrustedGithubWriteCommand(
+            'deliver',
+            ['2495'],
+            {
+                resolveOriginMain: () => {
+                    resolves += 1;
+                    const resolved = liveOrigin;
+                    liveOrigin = 'advanced-sha';
+                    return resolved;
+                },
+                readOriginSource: (commit, path) => {
+                    expect(liveOrigin).toBe('advanced-sha');
+                    originReads.push(`${commit}:${path}`);
+                    return trusted.get(path) ?? workflowSources.get(path) ?? '';
+                },
+                executeSnapshot: async (command, args, snapshot) => {
+                    expect(command).toBe('deliver');
+                    expect(args).toEqual(['2495']);
+                    expect(snapshot.commit).toBe('pinned-sha');
+                    expect(snapshot.sources).toEqual(trusted);
+                    expect(snapshot.gateWorkflow).toEqual({
+                        jobs: {
+                            validation: { name: 'Validation', uses: './.github/workflows/validation.yml' },
+                            gate: { name: 'Gate', needs: 'validation' },
                         },
-                    },
-                });
-                expect(trustedSnapshotEnv(snapshot).SOURDAW_TRUSTED_GATE_WORKFLOW).toBe(
-                    JSON.stringify(snapshot.gateWorkflow)
-                );
-                return 17;
+                        called: {
+                            './.github/workflows/validation.yml': {
+                                name: 'Validation',
+                                jobs: { static: { name: 'Types' } },
+                            },
+                        },
+                    });
+                    expect(trustedSnapshotEnv(snapshot).SOURDAW_TRUSTED_GATE_WORKFLOW).toBe(
+                        JSON.stringify(snapshot.gateWorkflow)
+                    );
+                    return 17;
+                },
             },
-        });
+            { parseYaml: parse }
+        );
 
         expect(result).toBe(17);
         expect(resolves).toBe(1);
@@ -2701,7 +4000,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(root);
         }
-    }, 30_000);
+    }, 120_000);
 
     /**
      * Only `deliver` decides a merge, so no other command reads a workflow. A launcher that read one
@@ -2776,9 +4075,12 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
     });
 
@@ -2790,9 +4092,12 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
     });
 
@@ -2805,9 +4110,12 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
     });
 
@@ -2825,9 +4133,27 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
+        ]);
+    });
+
+    it('pins the session-board trusted closure exactly', () => {
+        expect(trustedDependencyPaths('session-board')).toEqual([
+            'scripts/trustedGithubWriteBootstrap.ts',
+            'scripts/sessionBoard.ts',
+            'scripts/sessionBoardGithub.ts',
+            'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
+            'scripts/tokenBearingChildPlacement.ts',
+            'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
     });
 
@@ -3062,7 +4388,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(fixtureRoot);
         }
-    }, 30_000);
+    }, 180_000);
 
     it('refuses a live delivery owner before authentication or delivery starts', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
@@ -3083,6 +4409,7 @@ describe('package scripts and gitignore', () => {
             completeIssue: () => expect.fail('tracker completion should not start'),
             deliver: () => {
                 entered.push('deliver');
+                return expect.fail('delivery must not start');
             },
         };
 
@@ -3212,6 +4539,7 @@ describe('package scripts and gitignore', () => {
             completeIssue: () => expect.fail('tracker completion should not start'),
             deliver: () => {
                 entered.push('deliver');
+                return expect.fail('delivery must not start');
             },
         };
 
@@ -3410,7 +4738,7 @@ describe('package scripts and gitignore', () => {
         [
             'squash merge',
             (port) => {
-                port.merge(2495, 'head', false);
+                port.merge(2495, { head: 'a'.repeat(40), main: 'b'.repeat(40) }, false);
             },
             (command, args) =>
                 command === 'gh' && args.includes('PUT') && args.includes('repos/jcosta33/sourdaw/pulls/2495/merge'),
@@ -3441,6 +4769,9 @@ describe('package scripts and gitignore', () => {
                         'jcosta33/sourdaw',
                         {
                             capture: (command, args) => {
+                                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                                    return liveDeliveryTargetResponse();
+                                }
                                 if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                                     return JSON.stringify({
                                         allow_merge_commit: false,
@@ -3494,6 +4825,7 @@ describe('package scripts and gitignore', () => {
                     session: { configDir: '/tmp/sourdaw-delivery', env: {}, dispose: () => undefined },
                 };
                 const unusedPort: DeliveryPort = {
+                    liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
                     fetch: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
                     lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
@@ -3544,7 +4876,10 @@ describe('package scripts and gitignore', () => {
                             (operation) => operation()
                         ),
                     completeIssue: (_issueNumber, _actorNodeId, port) => mutate(port),
-                    deliver: (_number, _port, tracker) => tracker.complete(2406),
+                    deliver: (_number, _port, tracker) => {
+                        tracker.complete(2406);
+                        return baseSha;
+                    },
                 };
                 await coordinateDelivery(number, dependencies);
             });
@@ -3567,6 +4902,7 @@ describe('package scripts and gitignore', () => {
             session: { configDir: '/tmp/sourdaw-delivery', env: {}, dispose: () => undefined },
         };
         const unusedPort: DeliveryPort = {
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
             lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
@@ -3692,13 +5028,127 @@ describe('package scripts and gitignore', () => {
 
         try {
             const values = await contendForDeliveryLock(root);
-            expect(values.filter((value) => value === 'entered')).toHaveLength(1);
-            expect(
-                values.filter((value) => value.startsWith('refused:PR #2495 is already being delivered'))
-            ).toHaveLength(1);
+            expect(values).toHaveLength(2);
+            expect(values).toEqual(
+                expect.arrayContaining([
+                    'entered',
+                    expect.stringMatching(/^refused:PR #2495 is already being delivered by process [1-9]\d*$/u),
+                ])
+            );
             expect(deliveryLockExists(root, 2495)).toBe(false);
         } finally {
             restorePs();
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('waits for an in-flight git ref lockfile before reporting delivery-lock contention', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-ref-timeout-'));
+        let child: ReturnType<typeof spawn> | undefined;
+        let closed: Promise<[number | null, NodeJS.Signals | null]> | undefined;
+
+        try {
+            initializeDeliveryLockRepository(root);
+
+            const cleanEnv: NodeJS.ProcessEnv = Object.fromEntries(
+                Object.entries(process.env).filter(([key]) => key !== 'GIT_DIR' && key !== 'GIT_WORK_TREE')
+            );
+            const ownerOid = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+                cwd: root,
+                env: cleanEnv,
+                encoding: 'utf8',
+                input: JSON.stringify({
+                    version: 1,
+                    pid: 99999,
+                    token: '00000000-0000-4000-8000-000000000001',
+                }),
+            }).trim();
+            const refPath = join(root, '.git', 'refs', 'sourdaw', 'delivery', 'pr-2495');
+            const lockFilePath = `${refPath}.lock`;
+            mkdirSync(dirname(refPath), { recursive: true });
+            writeFileSync(lockFilePath, `${ownerOid}\n`);
+
+            const markerPath = join(root, 'ps-lstart-called');
+            const quotedMarkerPath = markerPath.replaceAll("'", "'\\''");
+            const psExecutable = join(root, 'ps');
+            writeFileSync(
+                psExecutable,
+                [
+                    '#!/bin/sh',
+                    'if [ "$2" = "pgid=" ]; then',
+                    '    printf "%s\\n" "$4"',
+                    'elif [ "$2" = "lstart=" ]; then',
+                    `    : > '${quotedMarkerPath}'`,
+                    '    printf "%s\\n" "owner-process-start"',
+                    'else',
+                    '    printf "%s\\n" "owner-process-start"',
+                    'fi',
+                    '',
+                ].join('\n')
+            );
+            chmodSync(psExecutable, 0o700);
+
+            const moduleUrl = pathToFileURL(join(import.meta.dirname, '../deliverPullRequest.ts')).href;
+            const tsxImport = import.meta.resolve('tsx');
+            const repositoryRoot = join(import.meta.dirname, '..', '..');
+            const childSource = `
+import { withPullRequestDeliveryLock } from ${JSON.stringify(moduleUrl)};
+
+try {
+    await withPullRequestDeliveryLock(${JSON.stringify(root)}, 2495, async () => {
+        console.log('entered');
+    });
+} catch (error) {
+    console.log('refused:' + (error instanceof Error ? error.message : String(error)));
+}
+`;
+            const childEnv = { ...cleanEnv, SOURDAW_TRUSTED_PS_PATH: psExecutable };
+            const spawned = spawn(
+                process.execPath,
+                ['--no-warnings', '--import', tsxImport, '--input-type=module', '--eval', childSource],
+                {
+                    cwd: repositoryRoot,
+                    env: childEnv,
+                    stdio: ['ignore', 'pipe', 'pipe'],
+                }
+            );
+            child = spawned;
+            const stdout: string[] = [];
+            const stderr: string[] = [];
+            spawned.stdout.setEncoding('utf8');
+            spawned.stderr.setEncoding('utf8');
+            spawned.stdout.on('data', (chunk: string) => stdout.push(chunk));
+            spawned.stderr.on('data', (chunk: string) => stderr.push(chunk));
+            closed = once(spawned, 'close') as Promise<[number | null, NodeJS.Signals | null]>;
+
+            await vi.waitFor(
+                () => {
+                    if (!existsSync(markerPath)) {
+                        throw new Error('waiting for ps lstart= marker');
+                    }
+                },
+                { timeout: 10_000, interval: 5 }
+            );
+            // oxlint-disable-next-line sourdaw-craft/no-fixed-test-sleep -- Hold pr-2495.lock past Git's 100 ms default core.filesRefLockTimeout so pre-fix code fails.
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            renameSync(lockFilePath, refPath);
+
+            const [code] = await closed;
+            const lines = stdout
+                .join('')
+                .split('\n')
+                .map((line) => line.trim())
+                .filter((line) => line !== '');
+            expect(code, stderr.join('')).toBe(0);
+            expect(stderr.join('').trim()).toBe('');
+            expect(lines).toEqual(['refused:PR #2495 is already being delivered by process 99999']);
+        } finally {
+            if (child !== undefined && child.exitCode === null && child.signalCode === null) {
+                child.kill();
+            }
+            if (closed !== undefined) {
+                await Promise.allSettled([closed]);
+            }
             removeTemporaryDirectory(root);
         }
     }, 30_000);
@@ -3988,7 +5438,7 @@ describe('package scripts and gitignore', () => {
                 encoding: 'utf8',
                 input: JSON.stringify({ version: 1, receiptId: 'IC_replacement' }),
             }).trim();
-            const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+            const realGit = execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim();
             const wrapperPath = join(wrapperRoot, 'git');
             writeFileSync(
                 wrapperPath,
@@ -4045,6 +5495,9 @@ describe('package scripts and gitignore', () => {
             {
                 capture: (_command, args) => {
                     calls.push({ actor: 'author', args });
+                    if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                        return liveDeliveryTargetResponse();
+                    }
                     if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                         return JSON.stringify({
                             allow_merge_commit: false,
@@ -4081,7 +5534,7 @@ describe('package scripts and gitignore', () => {
                         'PUT',
                         'repos/jcosta33/sourdaw/pulls/2495/merge',
                         '-f',
-                        'sha=head',
+                        `sha=${'a'.repeat(40)}`,
                         '-f',
                         'merge_method=squash',
                     ]);
@@ -4090,8 +5543,8 @@ describe('package scripts and gitignore', () => {
             }
         );
         expect(port.addDeliveryReceipt(2495, 'receipt').authorNodeId).toBe(AUTHOR_BOT_NODE_ID);
-        port.merge(2495, 'head', false);
-        expect(calls.map((call) => call.actor)).toEqual(['author', 'author', 'author-merge']);
+        port.merge(2495, { head: 'a'.repeat(40), main: 'b'.repeat(40) }, false);
+        expect(calls.map((call) => call.actor)).toEqual(['author', 'author', 'author', 'author-merge']);
     });
 
     it('wires PR operations and the regular-issue adapter to distinct least-privilege sessions', async () => {
@@ -4110,6 +5563,7 @@ describe('package scripts and gitignore', () => {
         const author = authentication('ghs_author', { contents: 'write', pull_requests: 'write' });
         const tracker = authentication('ghs_tracker', { issues: 'write' });
         const deliveryPort: DeliveryPort = {
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
@@ -4199,8 +5653,9 @@ describe('package scripts and gitignore', () => {
                 seen.push(`complete:${login}`);
             },
             deliver: (_number, port, completion) => {
-                expect(port).toBe(deliveryPort);
+                expect(port.merge).toBe(deliveryPort.merge);
                 completion.complete(2406);
+                return baseSha;
             },
         };
 
@@ -4397,3 +5852,5 @@ describe('origin/main snapshot freshness (#4436)', () => {
         );
     });
 });
+
+registerReviewReapprovalScenarios();

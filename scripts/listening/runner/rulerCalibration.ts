@@ -49,8 +49,9 @@ export function loopDragXs(
 }
 
 /**
- * Bars to beats. Only valid for the constant 4/4 fixtures the runner accepts
- * (the four demo templates); a meter change would shift every later bar.
+ * Bars to beats when every bar since the first has been 4/4. Three of the four
+ * demo templates the runner accepts are constant 4/4; the fourth runs a 6/8
+ * section, so its later bar numbers shift and do not convert this way.
  */
 export const BEATS_PER_BAR = 4;
 

@@ -15,11 +15,10 @@ export type UndoHistorySnapshot = UndoStoreState & {
 /**
  * Snapshot the full undo history: the undo/redo stacks (each entry's action and
  * inverse action included) and the branching tree mirror as both stood at
- * capture time. The read-only `undoStore` exposed from `Command/stores` freezes
- * entries down to their `label` for display, which is not enough to restore a
- * working undo history — so callers that need to roll back a failed transaction
- * capture through this use case instead, then pass the result to
- * `restoreUndoHistory`.
+ * capture time. The read-only `undoStore` exposed for display freezes entries
+ * down to their `label`, which is not enough to restore a working undo
+ * history — so callers that need to roll back a failed transaction capture
+ * through this use case instead, then pass the result to `restoreUndoHistory`.
  */
 export function captureUndoHistory(): UndoHistorySnapshot {
     const state = undoStore.value;

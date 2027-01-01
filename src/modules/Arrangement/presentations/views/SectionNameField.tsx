@@ -1,9 +1,8 @@
 import { type ReactElement, type SyntheticEvent, useEffect, useRef, useState } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
+import { isFocusStillOn } from '#/components/useItemFocusRecovery';
 import { cn } from '#/utils/Styles/cn';
-
-import { isFocusStillOn } from './useItemFocusRecovery';
 
 export type NameFieldPlace = { left: number; width: number };
 
@@ -19,7 +18,7 @@ type SectionNameFieldProps = {
     onDone: (name: string | null, focusStayed: boolean) => void;
 };
 
-/** A press in the field is never a drag or a long press, and a double-click selects a word there. */
+/** A press in the field is never a drag or a long press, a double-click selects a word, and right-click opens its text menu. */
 const keepFromSection = (event: SyntheticEvent): void => {
     event.stopPropagation();
 };
@@ -62,6 +61,7 @@ export const SectionNameField = ({ name, widened, onFocus, onDone }: SectionName
             onPointerDown={keepFromSection}
             onMouseDown={keepFromSection}
             onDoubleClick={keepFromSection}
+            onContextMenu={keepFromSection}
             onKeyDown={(event) => {
                 // While an input method composes, these keys are its own.
                 if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) {

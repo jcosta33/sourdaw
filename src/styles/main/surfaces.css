@@ -1,0 +1,329 @@
+/* ── DAW-specific utilities ────────────────────────────────────────────── */
+@utility channel-inset {
+    box-shadow: var(--shadow-elevation-inset);
+}
+
+/*
+ * These repeated side lines look redundant, but they decide where Tailwind sorts a utility among
+ * the other classes. `surfaceUtilityOrder.spec.ts` checks the result.
+ */
+@utility daw-panel-surface {
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
+    border: 1px solid var(--color-border-soft);
+    border-top-color: var(--color-border-soft);
+    border-bottom-color: var(--color-border-soft);
+}
+
+@utility daw-inset-surface {
+    background: linear-gradient(180deg, var(--inset-tint-top), var(--inset-tint-bottom)), var(--color-bg-panelInset);
+    border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+}
+
+@utility daw-floating-surface {
+    /* The metal gradient paints the padding box only. The solid sheet colour is the last layer, and the
+       last clip applies to the colour, so it paints under the border too. The see-through hairline then
+       sits on that solid colour, so what lies behind the sheet never shows through the edge. */
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
+    background-clip: padding-box, border-box;
+    /* The edge is the menu edge unless a dialog or tooltip sets --sheet-edge. Forced colours keep the 1px border. */
+    border: 1px solid var(--sheet-edge, var(--color-edge-menu));
+    border-top-color: var(--sheet-edge, var(--color-edge-menu));
+    box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu));
+}
+
+/* The width inside a device window's borders. The window's body sets it as `100cqw`, where the window is the
+   nearest container. Registered, it is a length from there on, so a panel's own containers do not change it. */
+@property --device-window-width {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+/* A device panel's content, on the window's inner edge. It goes on the element directly inside whatever scrolls,
+   filling its width, and the scroller has no side padding. The window's width less its own is then what stands
+   between its right end and the window's border: the room for the resize handle and a scrollbar that takes room.
+   The padding makes up the rest of the edge, and the 1px it does not go below keeps a focus outline from being
+   clipped. Outside a device window the edge is nothing, so it adds nothing. */
+@utility device-window-content {
+    padding-left: var(--device-window-inset, 0px);
+    padding-right: min(
+        var(--device-window-inset, 0px),
+        max(1px, var(--device-window-inset, 0px) - (var(--device-window-width) - 100%))
+    );
+}
+
+/* For the element that scrolls a device panel, when it can scroll at the window's opening size: it keeps the
+   scrollbar clear of the width handle where the window's body does not. Outside a device window it adds nothing. */
+@utility device-window-scroller {
+    margin-right: var(--device-window-scroll-room, 0px);
+}
+
+/* What stands under a device window's title row: its tab row and body. In a window 240px high or more this is
+   not a box at all. In a lower one (238px inside its borders) it scrolls, so that the tab row scrolls away and
+   leaves the content the whole area. Without a tab row there is nothing to scroll away and it stays no box. */
+@layer utilities {
+    .device-window-below-title {
+        display: contents;
+    }
+
+    @container device-window (height < 238px) {
+        .device-window-below-title:has(> :first-child:not(:empty)) {
+            display: block;
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-width: none !important;
+        }
+
+        /* The body is as high as the whole area, less the margin it keeps clear of the height handle. */
+        .device-window-below-title:has(> :first-child:not(:empty)) > :last-child {
+            height: calc(100% - 5px);
+        }
+
+        /* A panel's scroller hands the wheel and touch on at its edges, which is the way back to the tabs. */
+        .device-window-below-title:has(> :first-child:not(:empty)) * {
+            overscroll-behavior-y: auto !important;
+        }
+    }
+}
+
+/* A stored colour that doesn't parse falls back to the initial value instead of voiding every mix. */
+@property --pad {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: #808080;
+}
+
+/* The colours a pad is drawn in, from the `--pad` its element sets. */
+@utility pad-tint {
+    --pad-line: color-mix(in oklab, var(--pad) var(--pad-line-share), var(--pad-line-ink));
+    --pad-edge: color-mix(in oklab, var(--pad-line) var(--pad-edge-share), var(--pad-face-bottom));
+    /* The line colour as text: taken further toward the ink where the line itself is under 4.5:1. */
+    --pad-text: color-mix(in oklab, var(--pad-line) var(--pad-text-share), var(--pad-line-ink));
+    /* The colour the pad gives off, far stronger than the line. Only for light, never for text or edges. */
+    --pad-light: oklch(from var(--pad) var(--pad-light-lightness) var(--pad-light-chroma) h);
+}
+
+/* The colour of a family of kits: its `--pad`, as strong as the pattern draws that pad's hardest hit. */
+@utility toaster-kit-tint {
+    --kit-tint: oklch(
+        from var(--pad) calc(var(--pad-step-top-l) + var(--pad-step-top-l-rise))
+            calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise)) h
+    );
+}
+
+/* A pad's element: lines 1px high every 7px over a soft glow, in the colours of the layer that draws it. */
+@utility toaster-pad-element {
+    background:
+        repeating-linear-gradient(180deg, var(--element-line) 0 1px, transparent 1px 7px) 0 43px / 100% 29px no-repeat,
+        radial-gradient(ellipse 80% 42% at 50% 60%, var(--element-glow), transparent 80%);
+
+    @media (forced-colors: active) {
+        display: none;
+    }
+}
+
+/* The hit light. Its opacity is how hot the element is. */
+@utility toaster-pad-light {
+    --element-line: var(--pad-light);
+    --element-glow: color-mix(in srgb, var(--pad-light) var(--pad-glow-share), transparent);
+    will-change: opacity;
+}
+
+/* The still light under it, its strength set per theme, so every hit lands on top of it. */
+@utility toaster-pad-rest {
+    --element-line: color-mix(in srgb, var(--pad-light) var(--pad-rest-line-share), transparent);
+    --element-glow: color-mix(in srgb, var(--pad-light) var(--pad-rest-glow-share), transparent);
+}
+
+@utility daw-seam {
+    background: var(--color-border-soft);
+}
+
+/* A cut groove, 2px thick: `x` lies level with its light side below, `y` stands with it on the right. */
+@utility daw-groove-x {
+    background: linear-gradient(180deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
+}
+
+@utility daw-groove-y {
+    background: linear-gradient(90deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
+}
+
+@utility daw-scrollbar-thumb {
+    background: linear-gradient(180deg, rgba(255, 249, 242, 0.12), rgba(255, 249, 242, 0.06));
+    border: 1px solid var(--color-border-soft);
+    border-top-color: var(--color-light-edge);
+}
+
+@utility daw-header-band {
+    background: linear-gradient(180deg, var(--surface-plate-top) 0%, var(--surface-base) 100%), var(--surface-base);
+    box-shadow: 0 1px 0 var(--color-light-edge);
+    border-top: 1px solid var(--color-border-soft);
+    border-bottom: 1px solid var(--color-shadow-edge);
+}
+
+@utility daw-control-strip {
+    background:
+        linear-gradient(180deg, rgba(255, 249, 242, 0.02), rgba(255, 249, 242, 0.008)),
+        linear-gradient(180deg, var(--color-strip-top) 0%, var(--color-strip-bottom) 100%);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+    border-top: 1px solid var(--color-shadow-edge);
+    border-bottom: 1px solid var(--color-shadow-edge);
+}
+
+@utility daw-empty-state-surface {
+    background: linear-gradient(180deg, rgba(255, 249, 242, 0.018), rgba(255, 249, 242, 0.008)), var(--color-bg-recess);
+    border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+}
+
+@utility daw-analysis-card {
+    background: var(--color-screen);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+    border: 1px solid var(--color-shadow-edge);
+    border-bottom: 1px solid var(--color-shadow-edge);
+}
+
+@utility daw-display-surface {
+    background: var(--color-bg-panelInset);
+    border: 1px solid var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+}
+
+@utility daw-readout-well {
+    background: var(--color-bg-panelInset);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+    border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
+}
+
+@utility glow-active {
+    box-shadow:
+        0 0 4px var(--glow-color),
+        0 0 12px color-mix(in oklch, var(--glow-color), transparent 60%);
+}
+
+/* The floor and shadow of anything pressed into a sheet: nothing of a key, so it has no border or size. */
+@utility daw-recess {
+    background-color: var(--color-recess-floor);
+    --tw-shadow: var(--shadow-recess);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* A device's screen: the recess over the screen's own bed, with the screen's edge. */
+@utility daw-screen {
+    @apply daw-recess;
+    background-color: var(--color-screen);
+    --tw-shadow: var(--shadow-screen);
+}
+
+/* The keys beside a piano roll. They picture an instrument, so they look the same in both themes and
+   under forced colours. */
+@utility piano-key-white {
+    forced-color-adjust: none;
+    background: linear-gradient(90deg, #b3a99b, #c9bfb1);
+    border-bottom: 1px solid #15100d;
+}
+
+@utility piano-key-black {
+    forced-color-adjust: none;
+    background: linear-gradient(90deg, #141211 62%, #a89e91 62%);
+    border-bottom: 1px solid #15100d;
+}
+
+@utility piano-key-name {
+    forced-color-adjust: none;
+    color: #2a211a;
+}
+
+/* A black key's name can reach over the key's dark part, so it brings the key's light part with it. */
+@utility piano-key-name-on-black {
+    forced-color-adjust: none;
+    color: #2a211a;
+    background-color: #a89e91;
+}
+
+/* The segments of a waiting bar, with a lit run that travels along them; still where motion is reduced.
+   Written as plain rules, which the stylesheet scanner reads. */
+@layer utilities {
+    .daw-segment-bar {
+        background-color: var(--color-screen);
+        box-shadow: var(--shadow-recess);
+    }
+
+    .daw-segment-bar::before,
+    .daw-segment-bar::after {
+        content: '';
+        position: absolute;
+        inset: 3px 4px;
+    }
+
+    .daw-segment-bar::before {
+        background: repeating-linear-gradient(90deg, var(--color-progress-off) 0 2px, transparent 2px 4px);
+    }
+
+    .daw-segment-bar::after {
+        background: repeating-linear-gradient(90deg, var(--color-progress-lit) 0 2px, transparent 2px 4px);
+        clip-path: inset(0 84px 0 72px);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .daw-segment-bar::after {
+            animation: daw-segment-run 1.8s steps(69) infinite;
+        }
+    }
+
+    @media (forced-colors: active) {
+        .daw-segment-bar {
+            forced-color-adjust: none;
+            background-color: Canvas;
+            outline: 1px solid CanvasText;
+        }
+
+        .daw-segment-bar::before {
+            background: repeating-linear-gradient(90deg, GrayText 0 2px, transparent 2px 4px);
+        }
+
+        .daw-segment-bar::after {
+            background: repeating-linear-gradient(90deg, CanvasText 0 2px, transparent 2px 4px);
+        }
+    }
+}
+
+@keyframes daw-segment-run {
+    from {
+        clip-path: inset(0 216px 0 -60px);
+    }
+
+    to {
+        clip-path: inset(0 -60px 0 216px);
+    }
+}

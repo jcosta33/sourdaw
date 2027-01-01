@@ -235,8 +235,8 @@ async function offerSameFolderRecovery(excludedBufferId: string, isCurrent: () =
         title: 'Resolve other missing files?',
         message:
             'Choose replacements from the same folder. Files are matched to unambiguous missing clip names; unrelated sources are left unchanged.',
-        confirmLabel: 'Choose Files',
-        cancelLabel: 'Not Now',
+        confirmLabel: 'Choose files',
+        cancelLabel: 'Not now',
         variant: 'default',
     });
     if (!chooseMore || !isCurrent()) {

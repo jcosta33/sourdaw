@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import * as commandUseCases from '#/modules/Command/useCases';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { ElasticEditorPanel } from '#/modules/ElasticAudio/presentations/views';
 import { elasticAudioStore } from '#/modules/ElasticAudio/stores';
+import { getElasticAudioHandlers } from '#/modules/ElasticAudio/useCases';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { type ActionHandler } from '#/utils/handlerContract';
@@ -147,6 +147,15 @@ describe('TimelineClipNavigator', () => {
 
         expect(listbox).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
         expect(listbox).not.toHaveClass('focus-visible:ring-2');
+    });
+
+    it('describes Escape as going back from both the search field and the list', () => {
+        const listbox = openNavigator();
+
+        expect(listbox).toHaveAccessibleDescription(/Escape goes back\./);
+        expect(screen.getByRole('searchbox', { name: 'Search clips' })).toHaveAccessibleDescription(
+            /Escape goes back\./
+        );
     });
 
     it('browses without selecting, then toggles and commits through the real selection owners', () => {
@@ -418,7 +427,7 @@ describe('TimelineClipNavigator', () => {
     it('keeps an Elastic marker intact when Delete is pressed in the timeline listbox', async () => {
         const audioClip: Clip = { ...clip('one', 'voice', 0), type: 'audio' };
         act(() => trackStore.set({ ...defaultTrackState, tracks: [track('voice', 'Voice', [audioClip])] }));
-        registerHandlerMap(getFinalFeatureHandlers());
+        registerHandlerMap(getElasticAudioHandlers());
         registerHandlerMap(getArrangementHandlers());
         await act(async () => {
             await commandUseCases.executeAppAction({ type: 'openElasticEditor', payload: { clipId: 'one' } });

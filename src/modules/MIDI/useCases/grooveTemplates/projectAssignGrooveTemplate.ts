@@ -1,7 +1,11 @@
 import { type AppAction } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
-import { type GrooveTemplateAssignment, type GrooveTemplateState } from '../../models/GrooveTemplateState';
+import {
+    type GrooveTemplateAssignment,
+    type GrooveTemplateState,
+    isGrooveAssignmentUnchanged,
+} from '../../models/GrooveTemplateState';
 
 import { canonicalizeGrooveTemplateAssignment } from './canonicalizeGrooveTemplateAssignment';
 import { getGrooveAssignment } from './getGrooveAssignment';
@@ -24,11 +28,16 @@ export function projectAssignGrooveTemplate(
     state: GrooveTemplateState,
     action: Extract<AppAction, { type: 'assignGrooveTemplate' }>
 ): GrooveTemplateState {
-    if (action.payload.expectedAssignment !== undefined) {
-        const current = getGrooveAssignment(action.payload, state) ?? null;
-        if (!valuesEqual(current, action.payload.expectedAssignment)) {
-            return state;
-        }
+    const current = getGrooveAssignment(action.payload, state);
+    if (
+        action.payload.expectedAssignment !== undefined &&
+        !valuesEqual(current ?? null, action.payload.expectedAssignment)
+    ) {
+        return state;
     }
-    return applyValidatedAssignment(state, canonicalizeGrooveTemplateAssignment(action.payload));
+    const canonical = canonicalizeGrooveTemplateAssignment(action.payload);
+    if (canonical === null || isGrooveAssignmentUnchanged(current, canonical)) {
+        return state;
+    }
+    return applyValidatedAssignment(state, canonical);
 }

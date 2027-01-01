@@ -54,10 +54,9 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 // DeviceParameterControl's modulation subscription uses the real
-// useStoreSelector hook (narrow subscription, audit M5). Feed it a `null`
-// snapshot — same as the untouched `useStore` default below — so every
-// existing case here keeps its prior "no modulation" behavior; modulation
-// coverage lives in DeviceParameterControl.modulationSubscription.spec.tsx.
+// useStoreSelector hook (narrow subscription). Feed it a `null` snapshot — same
+// as the untouched `useStore` default below — so every existing case here keeps
+// its prior "no modulation" behavior.
 vi.mock('#/infra/store/useStoreSelector', () => ({
     useStoreSelector: (_store: unknown, selector: (state: unknown) => unknown) => selector(null),
 }));
@@ -117,7 +116,7 @@ vi.mock('#/components/ui/bipolar-slider', () => ({
 }));
 
 // Spread `importOriginal` so a control added to the ControlSurface barrel later
-// does not resolve to `undefined` here and red every render in this file (#1393).
+// does not resolve to `undefined` here and red every render in this file.
 vi.mock('#/modules/ControlSurface/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/ControlSurface/presentations/views')>()),
     MidiLearnButton: () => <button data-testid="midi-learn-btn">Learn</button>,
@@ -205,6 +204,47 @@ describe('DeviceParameterControl', () => {
     it('gives the rotary knob the parameter name as its accessible name', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         expect(screen.getByTestId('rotary-knob')).toHaveAttribute('aria-label', 'Gain');
+    });
+
+    it.each([
+        ['faust-gain-utility', 'invert_phase', 'Invert Phase'],
+        ['faust-de-esser', 'listen', 'Listen'],
+    ] as const)('shows %s/%s according to the Faust selector', (deviceType, paramId, name) => {
+        const param = declaredParam(deviceType, paramId);
+        const device: Device = {
+            id: 'faust-device',
+            name: deviceType,
+            type: deviceType,
+            bypassed: false,
+            parameterValues: { [paramId]: 0.99 },
+        };
+        const view = render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+        const control = screen.getByRole('switch', { name });
+        expect(control).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(control);
+        expect(mockExecuteUserAppAction).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ paramId, value: 1, expectedValue: 0.99 }),
+            }),
+            { shouldExecute: expect.any(Function) }
+        );
+        view.rerender(
+            <DeviceParameterControl
+                param={param}
+                device={{ ...device, parameterValues: { [paramId]: 1 } }}
+                trackId="track-1"
+            />
+        );
+        expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(screen.getByRole('switch', { name }));
+        expect(mockExecuteUserAppAction).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ paramId, value: 0, expectedValue: 1 }),
+            }),
+            { shouldExecute: expect.any(Function) }
+        );
     });
 
     it('renders a declared bool as a named switch with its checked state', () => {
@@ -652,7 +692,7 @@ describe('DeviceParameterControl', () => {
         const param = crustOversamplingParam();
         render(<DeviceParameterControl param={param} device={crustDevice} trackId="track-1" />);
 
-        const select = screen.getByTestId('compact-select') as HTMLSelectElement;
+        const select = screen.getByTestId<HTMLSelectElement>('compact-select');
         expect([...select.options].map((option) => option.value)).toEqual(
             (param.legalSet?.values ?? []).map((legal) => String(legal))
         );
@@ -719,7 +759,7 @@ describe('DeviceParameterControl', () => {
             />
         );
 
-        const select = screen.getByTestId('compact-select') as HTMLSelectElement;
+        const select = screen.getByTestId<HTMLSelectElement>('compact-select');
         expect([...select.options].map((option) => option.value)).toEqual(['1', '2', '4']);
         // A stored 3 reads as the 2x the engine now runs for it, not as itself
         // and not as the 4x the old `_ => 4` arm gave it.
@@ -743,7 +783,7 @@ describe('DeviceParameterControl', () => {
             />
         );
 
-        const select = screen.getByTestId('compact-select') as HTMLSelectElement;
+        const select = screen.getByTestId<HTMLSelectElement>('compact-select');
         expect([...select.options].map((option) => option.value)).toEqual(['0', '1', '2', '3', '6']);
         // Not '3' — the fallback is Plate, not the nearest neighbour below.
         expect(select).toHaveValue('0');
@@ -798,6 +838,30 @@ describe('DeviceParameterControl', () => {
             expect(group?.parentElement).toHaveClass('flex-wrap');
         });
 
+        it('leaves the row on the right edge when the drawn automation key ends it', () => {
+            render(<DeviceParameterControl param={dbParam} device={mockDevice} trackId="track-1" />);
+            const group = screen.getByTestId('midi-learn-btn').parentElement;
+            expect(group).not.toHaveClass('-mr-[7.5px]');
+        });
+
+        it('puts the learn key letter on the right edge when no automation key follows it', () => {
+            render(
+                <DeviceParameterControl
+                    param={{ ...dbParam, automatable: false }}
+                    device={mockDevice}
+                    trackId="track-1"
+                />
+            );
+            const group = screen.getByTestId('midi-learn-btn').parentElement;
+            expect(group).toHaveClass('-mr-[7.5px]');
+        });
+
+        it('puts the learn key letter on the left edge under a knob label', () => {
+            render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
+            const group = screen.getByTestId('midi-learn-btn').parentElement;
+            expect(group).toHaveClass('-ml-[7.5px]');
+        });
+
         it('shows the value once, in the header, with the parameter unit', () => {
             const device: Device = { ...mockDevice, parameterValues: { gain: -13 } };
             render(<DeviceParameterControl param={dbParam} device={device} trackId="track-1" />);
@@ -837,10 +901,22 @@ describe('DeviceParameterControl', () => {
         expect(screen.getByText('0.500')).toHaveClass('text-value');
     });
 
-    it('should call addAutomationLane when automation button is clicked without active lane', () => {
+    it('should dispatch addAutomationLane action when automation button is clicked without active lane', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         fireEvent.click(screen.getByLabelText(/Automate Gain/i));
-        expect(mockAddAutomationLane).toHaveBeenCalledWith('track-1', 'device-1:gain', 'Gain');
+        expect(mockAddAutomationLane).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: 'track-1',
+                    parameterId: 'device-1:gain',
+                    parameterName: 'Gain',
+                    laneId: expect.stringMatching(/^auto-/),
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('should batch a missing built-in base value when automating from the parameter header', () => {
@@ -919,7 +995,18 @@ describe('DeviceParameterControl', () => {
         fireEvent.click(screen.getByLabelText(/Automate Gain/i));
 
         expect(mockRemoveAutomationLane).not.toHaveBeenCalled();
-        expect(mockAddAutomationLane).toHaveBeenCalledWith('track-1', 'device-1:gain', 'Gain');
+        expect(mockAddAutomationLane).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: expect.objectContaining({
+                    trackId: 'track-1',
+                    parameterId: 'device-1:gain',
+                    parameterName: 'Gain',
+                }),
+            },
+            expect.anything()
+        );
     });
 
     it('creates Inspector menu automation with the stable id of a legacy-named built-in', async () => {

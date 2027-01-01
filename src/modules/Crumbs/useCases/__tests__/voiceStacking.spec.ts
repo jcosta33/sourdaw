@@ -45,18 +45,12 @@ const INSTANCE = 'inst-A';
 const TRACK = 'track-A';
 
 /**
- * The voice-stack controls used to address the native `CrumbsInstance` only.
- *
  * `setCrumbsParamThrottled` reaches the sample-acquisition and disk-streaming
  * engine behind the `set_crumbs_param` native command; the `crumbs-processor`
- * worklet in the track strip is a different object and received nothing. So the
- * assertions below are about **which** engine door each field goes through, and
- * a count of native pushes is deliberately not one of them — the old version of
- * this file asserted exactly that and passed throughout the defect's life.
- *
- * The behavioural end of the same claim is
- * `AudioEngine/engine/__tests__/panelReachesTheEngine.spec.tsx`, which drives
- * the real panel and reads the value off a real strip node.
+ * worklet in the track strip is a different object and received nothing from it.
+ * So the assertions below are about **which** engine door each field goes
+ * through, and a count of native pushes is deliberately not one of them: a count
+ * would pass while the worklet receives nothing.
  */
 describe('updateVoiceStack', () => {
     beforeEach(() => {

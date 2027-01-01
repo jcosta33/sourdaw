@@ -6,6 +6,7 @@ import { type StorageHydrateOptions } from '#/infra/store/storage/types';
 import { projectChangedCrdtSlots } from '../projectChangedCrdtSlots';
 import { projectCrdtToStores } from '../projectProjection';
 import { projectSlotProjectionRegistry } from '../projectSlotProjections';
+import { subscribeToProjectStoreProjections } from '../projectStoreProjectionSubscriptions';
 
 registerProjectSlotProjections();
 const projectSlotProjections = projectSlotProjectionRegistry.read('projectProjection.spec');
@@ -76,6 +77,24 @@ describe('projectCrdtToStores', () => {
         projectCrdtToStores({ resetProjections: true });
 
         expect(dispatched.hydrateOptions).toEqual(projectSlotProjections.map(() => ({ keepLocalRuntimeState: false })));
+    });
+
+    it('notifies projection listeners after every slot and stops after unsubscribe', () => {
+        dispatched = spyOnProjections();
+        const observedSlotCounts: number[] = [];
+        const unsubscribe = subscribeToProjectStoreProjections(() => {
+            observedSlotCounts.push(dispatched?.slots.length ?? -1);
+        });
+        try {
+            projectCrdtToStores();
+            expect(observedSlotCounts).toEqual([projectSlotProjections.length]);
+
+            unsubscribe();
+            projectCrdtToStores();
+            expect(observedSlotCounts).toEqual([projectSlotProjections.length]);
+        } finally {
+            unsubscribe();
+        }
     });
 });
 

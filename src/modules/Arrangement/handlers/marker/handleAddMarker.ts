@@ -7,6 +7,7 @@ import { getMarkerState } from '../../useCases/timelineQueries';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isAddMarkerSessionEntry } from './markerForwardSessionEntryValidators';
 
 type AddMarkerAction = {
     payload: { beat: number; name: string; markerId?: string; color?: string; expectedAbsent?: true } & ListRestoreSlot;
@@ -106,4 +107,5 @@ export const handleAddMarker = createHandler<'addMarker'>({
         );
     },
     undoable: true,
+    validateSessionEntry: isAddMarkerSessionEntry,
 });

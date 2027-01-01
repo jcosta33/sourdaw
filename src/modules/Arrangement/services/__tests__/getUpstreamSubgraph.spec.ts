@@ -77,6 +77,22 @@ describe('getUpstreamSubgraph', () => {
         expect([...result].sort()).toEqual(['bus', 'send-source', 'sidechain-source', 'source']);
     });
 
+    it('includes MIDI output sources by default and can traverse audio routing alone', () => {
+        const tracks = [
+            TrackDummy.create({ id: 'target', kind: 'midi' }),
+            TrackDummy.create({ id: 'source', kind: 'midi', midiOutputTrackId: 'target' }),
+            TrackDummy.create({ id: 'audio-source', outputId: 'target' }),
+        ];
+
+        expect([...getUpstreamSubgraph('target', tracks, [])].sort()).toEqual(['audio-source', 'source']);
+        expect([
+            ...getUpstreamSubgraph('target', tracks, [], {
+                includeMidiOutput: false,
+                reportCycle: false,
+            }),
+        ]).toEqual(['audio-source']);
+    });
+
     it('should terminate cycles and remove the target id from the result', () => {
         const tracks = [
             TrackDummy.create({ id: 'target', outputId: 'upstream-a' }),

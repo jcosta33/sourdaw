@@ -110,3 +110,13 @@ describe('ArticulationList — active state routing', () => {
         expect(onSelect).toHaveBeenCalledWith('staccato');
     });
 });
+
+it('presses only the current articulation in the grid and writes nothing by showing it', () => {
+    const onSelect = vi.fn();
+    render(<ArticulationList articulations={entries} current="staccato" grid onSelect={onSelect} />);
+
+    expect(screen.getByRole('button', { name: /Short/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /Long/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /Pluck/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(onSelect).not.toHaveBeenCalled();
+});

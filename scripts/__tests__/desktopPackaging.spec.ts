@@ -62,12 +62,30 @@ function fixture() {
     writeFileSync(join(resources, 'sourdaw-plugin-scan-helper'), macho(false), { mode: 0o755 });
     writeFileSync(join(resources, 'legal/electron-LICENSE.txt'), 'license');
     writeFileSync(join(resources, 'legal/electron-LICENSES.chromium.html'), 'notices');
+    const ffmpegBytes = 'non-proprietary ffmpeg library';
+    const packagedFfmpeg = join(
+        context.appOutDir,
+        'Sourdaw.app',
+        'Contents',
+        'Frameworks',
+        'Electron Framework.framework',
+        'Versions',
+        'A',
+        'Libraries',
+        'libffmpeg.dylib'
+    );
+    mkdirSync(dirname(packagedFfmpeg), { recursive: true });
+    writeFileSync(packagedFfmpeg, ffmpegBytes);
     const contract = {
         ...ELECTRON_RUNTIME_CONTRACT,
         licenseSha256: digest('license'),
-        targets: ELECTRON_RUNTIME_CONTRACT.targets.map((target) => ({ ...target, noticesSha256: digest('notices') })),
+        targets: ELECTRON_RUNTIME_CONTRACT.targets.map((target) => ({
+            ...target,
+            noticesSha256: digest('notices'),
+            ffmpegSha256: digest(ffmpegBytes),
+        })),
     };
-    return { context, resources, hook: createAfterPack(contract) };
+    return { context, resources, packagedFfmpeg, hook: createAfterPack(contract) };
 }
 
 beforeEach(() => {
@@ -127,6 +145,16 @@ describe('desktop afterPack native admission and hardening', () => {
             'electron-LICENSES.chromium.html changed after Electron extraction'
         );
         expect(flipFuses).not.toHaveBeenCalled();
+    });
+
+    it('refuses packaged libffmpeg that differs from the pin before fuse mutation', async () => {
+        const { context, packagedFfmpeg, hook } = fixture();
+        writeFileSync(packagedFfmpeg, 'stock libffmpeg with proprietary decoders');
+        await expect(hook(context)).rejects.toThrow(
+            'Packaged Electron FFmpeg does not match the pinned non-proprietary member digest'
+        );
+        expect(flipFuses).not.toHaveBeenCalled();
+        expect(getCurrentFuseWire).not.toHaveBeenCalled();
     });
 
     it('preserves fuse readback refusal', async () => {

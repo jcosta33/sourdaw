@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// Drive the real instrumented schedulerWorker module (not a string-eval of its
-// source) so V8 coverage attributes execution to schedulerWorker.ts. The worker
-// assigns `self.onmessage` and uses the global setInterval/clearInterval, so we
-// stub those on `self` (=== globalThis in jsdom) before importing.
+// Drive the real instrumented scheduler worker module (not a string-eval of its
+// source) so V8 coverage attributes execution to the worker module itself. The
+// worker assigns `self.onmessage` and uses the global setInterval/clearInterval,
+// so we stub those on `self` (=== globalThis in jsdom) before importing.
 
 type TickMsg = {
     type: 'tick';
@@ -58,7 +58,7 @@ describe('schedulerWorker', () => {
             sentAtMs: firstDeadlineMs,
         });
         vi.advanceTimersByTime(20);
-        expect(postedMessages).toHaveLength(3); // 10, 20, 30 ms → 3 ticks
+        expect(postedMessages).toHaveLength(3);
         expect(postedMessages.map((message) => message.sequence)).toEqual([1, 2, 3]);
     });
 
@@ -131,14 +131,12 @@ describe('schedulerWorker', () => {
 
     it('defaults to a 10 ms interval when interval is not positive', async () => {
         await loadWorker();
-        // interval <= 0 falls back to the 10 ms floor.
         self.onmessage?.({ data: { type: 'start', interval: 0, generation: 1 } } as MessageEvent);
         vi.advanceTimersByTime(10);
         expect(postedMessages).toHaveLength(1);
 
         self.onmessage?.({ data: { type: 'start', interval: -5, generation: 1 } } as MessageEvent);
         vi.advanceTimersByTime(10);
-        // The previous interval was cleared and a new 10ms one started.
         expect(postedMessages.length).toBeGreaterThanOrEqual(2);
     });
 

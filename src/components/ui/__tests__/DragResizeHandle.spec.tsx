@@ -283,10 +283,17 @@ describe('DragResizeHandle', () => {
                 />
             );
             const handle = container.firstChild as HTMLElement;
-            const setPointerCapture = vi.fn();
-            const releasePointerCapture = vi.fn();
+            let capturedId: number | null = null;
+            const setPointerCapture = vi.fn((id: number) => {
+                capturedId = id;
+            });
+            const releasePointerCapture = vi.fn(() => {
+                capturedId = null;
+            });
+            const hasPointerCapture = vi.fn((id: number) => capturedId === id);
             handle.setPointerCapture = setPointerCapture;
             handle.releasePointerCapture = releasePointerCapture;
+            handle.hasPointerCapture = hasPointerCapture;
 
             fireEvent.pointerDown(handle, { pointerId: 7, button: 0, clientX: 100, clientY: 0 });
             expect(setPointerCapture).toHaveBeenCalledWith(7);

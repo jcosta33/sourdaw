@@ -3,7 +3,9 @@ import { describe, it, expect } from 'vitest';
 import {
     bacteriaModSourceId,
     bacteriaModTargetId,
+    bacteriaModTargetModule,
     bacteriaModulationTargetChoices,
+    bacteriaModulationTargetLabel,
     mapBacteriaModAssignments,
 } from '../BacteriaModulationIds';
 import { type BacteriaModAssignment } from '../BacteriaPatch';
@@ -21,6 +23,18 @@ describe('bacteriaModSourceId', () => {
 
     it('maps an unknown source to null rather than to a nearest guess', () => {
         expect(bacteriaModSourceId('vibrato')).toBeNull();
+    });
+});
+
+describe('bacteriaModTargetModule', () => {
+    it.each([
+        { targetParam: 'band0_drive', target: { band: 0, module: 'distortion' } },
+        { targetParam: 'band5_filterCutoff', target: { band: 5, module: 'filter' } },
+        { targetParam: 'band1_gain', target: null },
+        { targetParam: 'mix', target: null },
+        { targetParam: 'band6_drive', target: null },
+    ])('finds the module $targetParam moves', ({ targetParam, target }) => {
+        expect(bacteriaModTargetModule(targetParam)).toEqual(target);
     });
 });
 
@@ -110,5 +124,18 @@ describe('bacteriaModulationTargetChoices', () => {
 
     it('offers nothing but mix when no band is active', () => {
         expect(bacteriaModulationTargetChoices(0).map((choice) => choice.id)).toEqual(['mix']);
+    });
+});
+
+describe('bacteriaModulationTargetLabel', () => {
+    it('names every grammared target the way the add flow does', () => {
+        expect(bacteriaModulationTargetLabel('mix')).toBe('Master Mix');
+        expect(bacteriaModulationTargetLabel('band0_drive')).toBe('Band 1 Drive');
+        expect(bacteriaModulationTargetLabel('band1_filterCutoff')).toBe('Band 2 Cutoff');
+        expect(bacteriaModulationTargetLabel('band2_gain')).toBe('Band 3 Gain');
+    });
+
+    it('keeps the raw id for a target outside the grammar', () => {
+        expect(bacteriaModulationTargetLabel('filterCutoff')).toBe('filterCutoff');
     });
 });

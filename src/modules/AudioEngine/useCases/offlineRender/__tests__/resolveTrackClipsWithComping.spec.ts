@@ -104,6 +104,34 @@ describe('resolveTrackClipsWithComping', () => {
             })
         ).toThrow('Invalid MIDI take recording pass index');
     });
+
+    it('resolves promoted take playback with offset/sourceOffsetBeats when activeCompRegions is empty', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                {
+                    id: 'take-rec',
+                    clipId: 'rec',
+                    name: 'Take Rec',
+                    startBeat: 0,
+                    endBeat: 4,
+                    sourceOffsetBeats: 4,
+                    selected: true,
+                },
+            ],
+            activeCompRegions: [],
+            baseGapAudioSources: [],
+        };
+        const clip = testClip({ id: 'rec', startBeat: 0, endBeat: 8, type: 'audio' });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip], { lanes: [lane] });
+
+        expect(resolved.map((c) => [c.startBeat, c.endBeat, c.sourceStartBeat, c.audioOffsetBeats])).toEqual([
+            [0, 4, -4, 4],
+            [4, 8, 0, 4],
+        ]);
+    });
     it('returns clip bounds as region and source bounds when the lane store is empty', () => {
         mocks.takeLaneStoreValue.value = null;
 
@@ -274,5 +302,168 @@ describe('resolveTrackClipsWithComping', () => {
             [4, 8, 5],
         ]);
         expect(out.every((clip) => !Object.hasOwn(clip, 'audioOffsetBeats'))).toBe(true);
+    });
+
+    it('resolves only the selected: true take when activeCompRegions is empty', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: true },
+            ],
+            activeCompRegions: [],
+        };
+        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8 });
+        const clip2 = testClip({ id: 'clip-2', startBeat: 0, endBeat: 8 });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip1, clip2], { lanes: [lane] });
+        expect(resolved.map((c) => c.id)).toEqual(['clip-2']);
+    });
+
+    it('prefers activeCompRegions over selected take when both exist', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: true },
+                { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: false },
+            ],
+            activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: 'take-2' }],
+        };
+        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8 });
+        const clip2 = testClip({ id: 'clip-2', startBeat: 0, endBeat: 8 });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip1, clip2], { lanes: [lane] });
+        expect(resolved.map((c) => c.id)).toEqual(['clip-2']);
+    });
+
+    it('returns original clips unchanged when activeCompRegions is empty and no take is selected', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                {
+                    id: 'take-1',
+                    clipId: 'clip-1',
+                    name: 'Take 1',
+                    startBeat: 0,
+                    endBeat: 8,
+                    selected: false,
+                    sourceOffsetBeats: 4,
+                },
+            ],
+            activeCompRegions: [],
+        };
+        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8, audioBufferId: 'b1' });
+        const clip2 = testClip({ id: 'clip-2', startBeat: 0, endBeat: 8, audioBufferId: 'b2' });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip1, clip2], { lanes: [lane] });
+        expect(resolved.map((c) => [c.id, c.sourceStartBeat, c.audioOffsetBeats])).toEqual([
+            ['clip-1', 0, undefined],
+            ['clip-2', 0, undefined],
+        ]);
+    });
+
+    it('plays all selected split fragments and masks competing clips when activeCompRegions is empty', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                { id: 'take-2-l', clipId: 'clip-2-l', name: 'Take 2 (L)', startBeat: 0, endBeat: 4, selected: true },
+                { id: 'take-2-r', clipId: 'clip-2-r', name: 'Take 2 (R)', startBeat: 4, endBeat: 8, selected: true },
+            ],
+            activeCompRegions: [],
+        };
+        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8, audioBufferId: 'b1' });
+        const clip2L = testClip({ id: 'clip-2-l', startBeat: 0, endBeat: 4, audioBufferId: 'b2' });
+        const clip2R = testClip({ id: 'clip-2-r', startBeat: 4, endBeat: 8, audioBufferId: 'b2', audioOffsetBeats: 4 });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip1, clip2L, clip2R], { lanes: [lane] });
+        expect(resolved.map((c) => [c.id, c.startBeat, c.endBeat, c.audioOffsetBeats])).toEqual([
+            ['clip-2-l', 0, 4, undefined],
+            ['clip-2-r', 4, 8, 4],
+        ]);
+    });
+
+    it('ignores a selected take whose source clip is absent from the clips being resolved', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                {
+                    id: 'orphan',
+                    clipId: 'inactive',
+                    name: 'Inactive alternative',
+                    startBeat: 0,
+                    endBeat: 8,
+                    selected: true,
+                },
+            ],
+            activeCompRegions: [],
+        };
+        const clip = testClip({ id: 'active', startBeat: 0, endBeat: 8, audioBufferId: 'b1' });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip], { lanes: [lane] });
+
+        expect(resolved.map((candidate) => [candidate.id, candidate.startBeat, candidate.endBeat])).toEqual([
+            ['active', 0, 8],
+        ]);
+    });
+
+    it('ignores a selected take that no longer overlaps its clip after a same-track move', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                {
+                    id: 'moved-take',
+                    clipId: 'moved',
+                    name: 'Moved take',
+                    startBeat: 0,
+                    endBeat: 8,
+                    selected: true,
+                },
+            ],
+            activeCompRegions: [],
+        };
+        const moved = testClip({ id: 'moved', startBeat: 9, endBeat: 17, audioBufferId: 'b1' });
+        const unrelated = testClip({ id: 'unrelated', startBeat: 0, endBeat: 8, audioBufferId: 'b2' });
+
+        const resolved = resolveTrackClipsWithComping('t1', [moved, unrelated], { lanes: [lane] });
+
+        expect(resolved.map((candidate) => [candidate.id, candidate.startBeat, candidate.endBeat])).toEqual([
+            ['moved', 9, 17],
+            ['unrelated', 0, 8],
+        ]);
+    });
+
+    it('clamps an implicit selected take to a partially moved source clip so an unrelated clip in the vacated span still plays', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                {
+                    id: 'moved-take',
+                    clipId: 'moved',
+                    name: 'Moved take',
+                    startBeat: 0,
+                    endBeat: 8,
+                    selected: true,
+                },
+            ],
+            activeCompRegions: [],
+        };
+        const moved = testClip({ id: 'moved', startBeat: 4, endBeat: 12, audioBufferId: 'b1' });
+        const unrelated = testClip({ id: 'unrelated', startBeat: 0, endBeat: 4, audioBufferId: 'b2' });
+
+        const resolved = resolveTrackClipsWithComping('t1', [moved, unrelated], { lanes: [lane] });
+
+        expect(resolved.map((candidate) => [candidate.id, candidate.startBeat, candidate.endBeat])).toEqual([
+            ['unrelated', 0, 4],
+            ['moved', 4, 8],
+            ['moved', 8, 12],
+        ]);
     });
 });

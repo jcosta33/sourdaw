@@ -1,82 +1,12 @@
 /**
- * AudioWorkletProcessor for the Levain suite engine.
+ * AudioWorkletProcessor for the Levain suite engine: the processor state
+ * machine and coordinator.
  *
- * Uses the generated wasm-bindgen JS bindings (daw_dsp.js) via initSync so all
- * WASM memory management is handled by the generated glue — no manual malloc/free.
+ * Uses the generated wasm-bindgen JS bindings via initSync so all WASM memory
+ * management is handled by the generated glue — no manual malloc/free.
  *
- * Messages from main thread:
- *   { type: 'init' }
- *   { type: 'noteOn', note, velocity, sampleFrame? }
- *   { type: 'noteOff', note, sampleFrame? }
- *   { type: 'allNotesOff' }
- *   { type: 'param', name, value }
- *   { type: 'cc', cc, value, sampleFrame?, stored? }
- *   { type: 'discardStoredCc' }
- *   { type: 'bypass', bypassed }
- *   { type: 'beginSampleBank', bankKey, instrumentId, loadToken }
- *   { type: 'abortSampleBank', loadToken }
- *   { type: 'beginSample', loadToken, sampleId, frameCount, channels, sampleRate }
- *   { type: 'sampleChunk', loadToken, sampleId, floatOffset, data }
- *   { type: 'sealSample', loadToken, sampleId }
- *   { type: 'zoneDescriptorChunk', loadToken, start, descriptors }
- *   { type: 'addLegatoTransition', loadToken, sampleId, interval, ... }
- *   { type: 'reserveZoneTables', loadToken, numArticulations, numMics, lutEntries, arenaEntries }
- *   { type: 'zoneTableChunk', loadToken, table: 'lut' | 'arena', start, data }
- *   { type: 'sealZoneTables', loadToken }
- *   { type: 'commitSampleBank', loadToken }
- *   { type: 'releaseRetiredBank', loadToken }
- *   { type: 'releaseDisposedBanks' }
- *   { type: 'dispose' }
- *
- * A sample uploads in three kinds of message so none copies more than a
- * bounded chunk on the render thread: `beginSample` reserves the sample's
- * whole storage (the upload's one allocation), each `sampleChunk` copies at
- * most one chunk into it and allocates nothing, and `sealSample` publishes the
- * sample once every float is there. The engine enforces the chunk ceiling.
- * Each written chunk is answered with `sampleChunkWritten { loadToken,
- * sampleId, floatOffset }`, which paces the loader: it leaves only a few chunks
- * unacknowledged, so the worklet's queue never holds a long run of them. A
- * refused chunk is answered by `sampleBankError` instead, never by both.
- *
- * A bank's zone tables are computed off the render thread (the loader's
- * zone-table builder runs in a Worker) and staged the same way:
- * `reserveZoneTables` reserves their storage (the staging's one allocation),
- * each `zoneTableChunk` appends at most one chunk of LUT or arena entries after
- * the engine checks every one, and `sealZoneTables` installs them in O(1).
- * Each written chunk is answered with `zoneTableChunkWritten { loadToken, table, start }`,
- * which paces the loader with the same budget as the sample chunks. Every role
- * stages its own tables: zones are per processor, only PCM is shared.
- *
- * Only an in-flight follower's upload decision carries `ownerLoadToken`:
- * its exact current PCM owner. A cached-ready decision has no dependency.
- *
- * `commitSampleBank` commits the sealed bank (the owner publishes its PCM
- * first; a follower holds the commit until the owner's bank publishes) with a
- * call that allocates and frees nothing: the bank it replaces waits in the
- * engine's retired slot. Aborting a staged bank does the same with the staged
- * bank, an open zone-table reservation included. The host frees it with `releaseRetiredBank` messages of its
- * own, one bounded step each, answered by
- * `retiredBankReleased { loadToken, done }`. Nothing frees a bank inside the
- * commit, the abort or `process()`.
- *
- * A disposed processor frees nothing in `dispose`. The host then sends
- * `releaseDisposedBanks`, one bounded step per message, answered by
- * `disposedBanksReleased { done }`: a step releases the retired bank, else
- * retires the sounding bank, else (both slots empty) frees the engine, which
- * then holds nothing bank-sized. A disposed processor, faulted or not, honours
- * only that message and a repeated `dispose`, which it answers by posting
- * `disposed` again, and posts nothing for every other message.
- *
- * A faulted processor that has not been disposed drops every message except
- * `dispose`, which it answers with `disposed` and starts the drain, and
- * `beginSampleBank` and `releaseRetiredBank`, which it answers by posting its
- * `error` again, so a host that began listening after the fault still learns
- * that no answer will come. A fault before internal initialization also refuses
- * a later `init` with that original error: partial WASM creation is not retried.
- * A terminal buffered-replay fault follows internal initialization, so a later
- * `init` is silent even though no healthy `ready` was posted.
- *
- * ADR 0052's Message contract tables every answer by state.
+ * This coordinator owns the bank ownership/lifecycle state machine, its
+ * disposal drain, and the fault/dispose lifecycle.
  */
 
 import {
@@ -89,150 +19,16 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, LevainInstance } from '../wasm/daw_dsp.js';
 
+import { LevainEventQueue } from './levainEventQueue';
+import { dispatchLevainMessage } from './levainMessageDispatch';
 import { hasLevainOutput, LevainRenderOutput, type LevainOutput } from './levainRenderOutput';
-import { registerZoneDescriptor, validateZoneDescriptorChunk } from './levainZoneDescriptorChunk';
+import { LevainUploadWindow } from './levainUploadWindow';
 
-import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
-
-const PARAM_MAP: Record<string, string> = {
-    masterGain: 'master_gain',
-    humanize: 'humanize',
-    legatoEnabled: 'legato_enabled',
-    vibratoDepth: 'vibrato_depth',
-    autoDivisi: 'auto_divisi',
-    autoDivisiSize: 'auto_divisi_size',
-    autoArticulation: 'auto_articulation',
-    ensembleTiming: 'ensemble_timing',
-    attackSpread: 'attack_spread',
-    pitchConvergence: 'pitch_convergence',
-};
-
-/**
- * Wire encodings for `LevainInstance::add_legato_transition`, which takes the
- * DSP's `TransitionType` and `Dynamic` discriminants as `u8`. Kept here rather
- * than as numbers on the wire so a mismatch is a name, not a silently wrong
- * lookup key.
- */
-const LEGATO_TRANSITION_TYPE_IDS: Record<string, number> = {
-    slurred: 0,
-    portamento: 1,
-};
-const LEGATO_DYNAMIC_IDS: Record<string, number> = {
-    pp: 0,
-    p: 1,
-    mp: 2,
-    mf: 3,
-    f: 4,
-    ff: 5,
-};
-
-type LevainAddLegatoTransitionMsg = {
-    type: 'addLegatoTransition';
-    loadToken: number;
-    sampleId: number;
-    interval: number;
-    transitionType: string;
-    dynamic: string;
-    crossfadeOutMs: number;
-};
-
-type LevainSampleChunkMsg = {
-    type: 'sampleChunk';
-    loadToken: number;
-    sampleId: number;
-    floatOffset: number;
-    data: Float32Array;
-};
-
-/**
- * One chunk of a staged bank's zone tables: LUT entries as interleaved
- * (offset, count) words, or arena entries as zone ids, starting at entry
- * `start` of that table.
- */
-type LevainZoneTableChunkMsg = {
-    type: 'zoneTableChunk';
-    loadToken: number;
-    table: 'lut' | 'arena';
-    start: number;
-    data: Uint32Array;
-};
-
-/**
- * MPE per-note expression (audit MD-2). Values arrive already normalised to
- * engine units by `applyNoteExpression`, so the worklet only routes them.
- */
-type NoteExpressionMsg = {
-    type: 'noteExpression';
-    note: number;
-    channel: number;
-    bendSemitones: number;
-    pressure: number;
-    slide: number;
-    sampleFrame?: number;
-};
-type LevainMsg =
-    | { type: 'init' }
-    | {
-          type: 'noteOn';
-          note: number;
-          velocity: number;
-          sampleFrame?: number;
-          channel?: number;
-          articulationId?: number;
-      }
-    | { type: 'noteOff'; note: number; sampleFrame?: number; channel?: number }
-    | NoteExpressionMsg
-    | { type: 'allNotesOff' }
-    | { type: 'param'; name: string; value: number }
-    // `stored` marks a move stored clip playback posted, as against one a
-    // performer played: `discardStoredCc` drops only those while they are queued.
-    | { type: 'cc'; cc: number; value: number; sampleFrame?: number; stored?: boolean }
-    | { type: 'discardStoredCc' }
-    | { type: 'bypass'; bypassed: boolean }
-    | { type: 'beginSampleBank'; bankKey: string; instrumentId: string; loadToken: number }
-    | { type: 'abortSampleBank'; loadToken: number }
-    | {
-          type: 'beginSample';
-          loadToken: number;
-          sampleId: number;
-          frameCount: number;
-          channels: number;
-          sampleRate: number;
-      }
-    | LevainSampleChunkMsg
-    | { type: 'sealSample'; loadToken: number; sampleId: number }
-    | { type: 'zoneDescriptorChunk'; loadToken: number; start: number; descriptors: LevainZoneDescriptor[] }
-    | LevainAddLegatoTransitionMsg
-    | {
-          type: 'reserveZoneTables';
-          loadToken: number;
-          numArticulations: number;
-          numMics: number;
-          lutEntries: number;
-          arenaEntries: number;
-      }
-    | LevainZoneTableChunkMsg
-    | { type: 'sealZoneTables'; loadToken: number }
-    | { type: 'commitSampleBank'; loadToken: number }
-    | { type: 'releaseRetiredBank'; loadToken: number }
-    | { type: 'releaseDisposedBanks' }
-    | { type: 'dispose' };
-
-type LevainQueued =
-    | {
-          type: 'noteOn';
-          note: number;
-          velocity: number;
-          sampleFrame: number;
-          channel?: number;
-          articulationId?: number;
-      }
-    | { type: 'noteOff'; note: number; sampleFrame: number; channel?: number }
-    | (NoteExpressionMsg & { sampleFrame: number })
-    | { type: 'cc'; cc: number; value: number; sampleFrame: number; stored?: boolean };
+import type { LevainInboundMessage, LevainMsg, LevainQueued } from './levainProcessorMessages';
 
 type BankRole = 'owner' | 'follower' | 'ready';
 type InFlightBank = { owner: LevainProcessor; followers: Set<LevainProcessor> };
+type WasmModuleSlot = { module: WebAssembly.Module | null };
 
 const inFlightBanks = new Map<string, InFlightBank>();
 
@@ -265,8 +61,6 @@ class LevainProcessor extends AudioWorkletProcessor {
     _disposalPoisoned = false;
     _bypassed = false;
     _pendingMessages: LevainMsg[] = [];
-    _queue: LevainQueued[] = [];
-    _queueHead = 0;
     _bankKey: string | null = null;
     _bankRole: BankRole | null = null;
     _bankLoadToken: number | null = null;
@@ -278,65 +72,81 @@ class LevainProcessor extends AudioWorkletProcessor {
     // retired slot; a `releaseRetiredBank` for any other token frees nothing.
     _retiredBankToken: number | null = null;
     private _renderOutput: LevainRenderOutput | null = null;
-    // One view over all of linear memory for chunk uploads, rebuilt when
-    // `memory.grow()` swaps the buffer so a chunk never writes through a
-    // detached one.
-    _memoryFloats: Float32Array | null = null;
-    _memoryFloatsBuffer: ArrayBufferLike | null = null;
-    // The same for zone-table chunks, which are 32-bit words.
-    _memoryWords: Uint32Array | null = null;
-    _memoryWordsBuffer: ArrayBufferLike | null = null;
+    _uploadWindow: LevainUploadWindow;
+    private _events: LevainEventQueue;
 
     constructor(...args: unknown[]) {
         super();
-        let wasmModule = resolveProcessorWasmModule(args[0]);
+        this._events = new LevainEventQueue((message) => this._dispatch(message));
+        this._uploadWindow = new LevainUploadWindow(this.port);
+        const wasmModule: WasmModuleSlot = { module: resolveProcessorWasmModule(args[0]) };
         this.port.onmessage = (event: MessageEvent<LevainMsg>) => {
-            const msg = event.data;
-            if (msg.type === 'dispose') {
-                this._dispose();
-                return;
-            }
-            if (msg.type === 'releaseDisposedBanks') {
-                if (this._disposed) {
-                    this._releaseDisposedBanks();
-                }
-                return;
-            }
-            if (this._disposed) {
-                return;
-            }
-            if (this._faulted) {
-                if (
-                    msg.type === 'beginSampleBank' ||
-                    msg.type === 'releaseRetiredBank' ||
-                    (msg.type === 'init' && !this._ready)
-                ) {
-                    this._answerAfterFault();
-                }
-                return;
-            }
-            try {
-                if (msg.type === 'init') {
-                    if (this._ready) {
-                        return;
-                    }
-                    if (!wasmModule) {
-                        throw new TypeError('LevainProcessor requires a compiled WASM module');
-                    }
-                    this._initWasm(wasmModule);
-                    wasmModule = null;
-                } else if (!this._ready) {
-                    this._pendingMessages.push(msg);
-                } else if (!this._faulted) {
-                    this._handleMessage(msg);
-                }
-            } catch (error) {
-                if (msg.type === 'init') {
-                    wasmModule = null;
-                }
-                this._handleMessageError(error);
-            }
+            this._receiveMessage(event.data, wasmModule);
         };
+    }
+
+    _receiveMessage(msg: LevainMsg, wasmModule: WasmModuleSlot): void {
+        if (this._handleTerminalMessage(msg)) {
+            return;
+        }
+        try {
+            this._acceptMessage(msg, wasmModule);
+        } catch (error) {
+            if (msg.type === 'init') {
+                wasmModule.module = null;
+            }
+            this._handleMessageError(error);
+        }
+    }
+
+    _handleTerminalMessage(msg: LevainMsg): boolean {
+        if (msg.type === 'dispose') {
+            this._dispose();
+            return true;
+        }
+        if (msg.type === 'releaseDisposedBanks') {
+            if (this._disposed) {
+                this._releaseDisposedBanks();
+            }
+            return true;
+        }
+        if (this._disposed) {
+            return true;
+        }
+        if (!this._faulted) {
+            return false;
+        }
+        if (this._shouldAnswerAfterFault(msg)) {
+            this._answerAfterFault();
+        }
+        return true;
+    }
+
+    _shouldAnswerAfterFault(msg: LevainMsg): boolean {
+        return (
+            msg.type === 'beginSampleBank' || msg.type === 'releaseRetiredBank' || (msg.type === 'init' && !this._ready)
+        );
+    }
+
+    _acceptMessage(msg: LevainMsg, wasmModule: WasmModuleSlot): void {
+        if (msg.type === 'init') {
+            if (this._ready) {
+                return;
+            }
+            if (!wasmModule.module) {
+                throw new TypeError('LevainProcessor requires a compiled WASM module');
+            }
+            this._initWasm(wasmModule.module);
+            wasmModule.module = null;
+            return;
+        }
+        if (!this._ready) {
+            this._pendingMessages.push(msg);
+            return;
+        }
+        if (!this._faulted) {
+            this._handleMessage(msg);
+        }
     }
 
     _handleMessageError(error: unknown): void {
@@ -458,20 +268,26 @@ class LevainProcessor extends AudioWorkletProcessor {
             return;
         }
         if (this._bankRole === 'ready') {
-            const loadToken = this._bankLoadToken;
-            if (loadToken === null) {
-                throw new Error('Levain sample bank lost its load token before commit');
-            }
-            if (!inst.commit_sample_bank()) {
-                throw new Error('Levain DSP could not commit the staged sample bank');
-            }
-            this._completeSampleBankLoad(loadToken);
+            this._commitReadyBank(inst);
             return;
         }
-        if (this._bankRole !== 'owner') {
-            return;
+        if (this._bankRole === 'owner') {
+            this._commitOwnerBank(inst);
         }
+    }
 
+    _commitReadyBank(inst: LevainInstance): void {
+        const loadToken = this._bankLoadToken;
+        if (loadToken === null) {
+            throw new Error('Levain sample bank lost its load token before commit');
+        }
+        if (!inst.commit_sample_bank()) {
+            throw new Error('Levain DSP could not commit the staged sample bank');
+        }
+        this._completeSampleBankLoad(loadToken);
+    }
+
+    _commitOwnerBank(inst: LevainInstance): void {
         const bankKey = this._bankKey;
         if (!bankKey) {
             throw new Error('Levain sample bank ownership changed before publication');
@@ -549,7 +365,7 @@ class LevainProcessor extends AudioWorkletProcessor {
      * host that registered its port listener after the fault posted `error`
      * never saw it. A load that begins, or a release loop that asks, gets the
      * fault posted again: that is the only way either sees that no answer will
-     * come. Once disposed it posts no `error`; see ADR 0052's Message contract.
+     * come. Once disposed it posts no `error`.
      */
     _answerAfterFault(): void {
         this.port.postMessage({ type: 'error', message: this._faultMessage });
@@ -565,8 +381,7 @@ class LevainProcessor extends AudioWorkletProcessor {
             drainingProcessors.add(this);
         }
         this._pendingMessages = [];
-        this._queue = [];
-        this._queueHead = 0;
+        this._events.clear();
         try {
             this._leaveBankLoad(new Error('Levain processor was disposed during sample loading'));
             try {
@@ -648,58 +463,23 @@ class LevainProcessor extends AudioWorkletProcessor {
     }
 
     _enqueue(msg: LevainQueued): void {
-        let lo = this._queueHead;
-        let hi = this._queue.length;
-        while (lo < hi) {
-            const mid = (lo + hi) >>> 1;
-            const midMsg = this._queue[mid];
-            if (midMsg && midMsg.sampleFrame <= msg.sampleFrame) {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        this._queue.splice(lo, 0, msg);
+        this._events.enqueue(msg);
+    }
+
+    get _queue(): LevainQueued[] {
+        return this._events.queue;
+    }
+
+    get _queueHead(): number {
+        return this._events.head;
     }
 
     _discardQueuedNotes(): void {
-        let retained = 0;
-        for (let index = this._queueHead; index < this._queue.length; index++) {
-            const queued = this._queue[index];
-            if (queued?.type === 'cc') {
-                this._queue[retained] = queued;
-                retained++;
-            }
-        }
-        this._queue.length = retained;
-        this._queueHead = 0;
+        this._events.discardQueuedNotes();
     }
 
-    /** Drop every queued controller move stored playback posted, compacting in place (no allocation). */
     _discardQueuedStoredControllers(): void {
-        let retained = 0;
-        for (let index = this._queueHead; index < this._queue.length; index++) {
-            const queued = this._queue[index];
-            if (queued && !(queued.type === 'cc' && queued.stored === true)) {
-                this._queue[retained] = queued;
-                retained++;
-            }
-        }
-        this._queue.length = retained;
-        this._queueHead = 0;
-    }
-
-    _discardQueuedController(cc: number): void {
-        let retained = 0;
-        for (let index = this._queueHead; index < this._queue.length; index++) {
-            const queued = this._queue[index];
-            if (queued && !(queued.type === 'cc' && queued.cc === cc)) {
-                this._queue[retained] = queued;
-                retained++;
-            }
-        }
-        this._queue.length = retained;
-        this._queueHead = 0;
+        this._events.discardQueuedStoredControllers();
     }
 
     _handleMessage(msg: LevainMsg): void {
@@ -720,265 +500,18 @@ class LevainProcessor extends AudioWorkletProcessor {
             // A move stored playback posted speaks only for stored playback: it
             // leaves a performer's queued moves alone, and `discardStoredCc`,
             // sent before it, clears the stored ones.
-            this._discardQueuedController(msg.cc);
+            this._events.discardQueuedController(msg.cc);
         }
         this._dispatch(msg);
     }
 
-    _dispatch(msg: LevainMsg | LevainQueued): void {
-        const inst = this._instance;
-        if (!inst) {
-            return;
-        }
-        switch (msg.type) {
-            case 'init':
-                break;
-            case 'noteOn':
-                if (msg.articulationId === undefined) {
-                    inst.note_on_with_channel(msg.note, msg.velocity, msg.channel ?? 0);
-                } else {
-                    inst.note_on_with_channel_and_articulation(
-                        msg.note,
-                        msg.velocity,
-                        msg.channel ?? 0,
-                        msg.articulationId
-                    );
-                }
-                break;
-            case 'noteOff':
-                // Without a channel every voice at the pitch is released —
-                // the historical behaviour channel-unaware callers rely on.
-                if (msg.channel === undefined) {
-                    inst.note_off(msg.note);
-                } else {
-                    inst.note_off_on_channel(msg.note, msg.channel);
-                }
-                break;
-            case 'noteExpression':
-                // MPE per-note expression (audit MD-2). Scheduled expression
-                // carries the note's own start frame and is enqueued behind the
-                // noteOn at that frame, so the voice exists before it is bent.
-                inst.note_expression(msg.note, msg.channel, msg.bendSemitones, msg.pressure, msg.slide);
-                break;
-            case 'allNotesOff':
-                // Drop any not-yet-dispatched scheduled notes first so a queued
-                // future noteOn cannot retrigger after the release, nor a stale
-                // queued noteOff cut the next take short (#4631). Queued
-                // controllers stay: a controller change is state, not a note,
-                // and a dropped pedal-up would leave the pedal down. Compacting
-                // in place allocates nothing on the audio thread.
-                this._discardQueuedNotes();
-                inst.all_notes_off();
-                break;
-            case 'param': {
-                const rustName = PARAM_MAP[msg.name] ?? msg.name;
-                inst.set_param(rustName, msg.value);
-                break;
-            }
-            case 'cc':
-                // Reached with a frame when a queued controller falls due, and
-                // without one for a controller that has no frame to wait for.
-                inst.handle_cc(msg.cc, msg.value);
-                break;
-            case 'discardStoredCc':
-                // Queue-only: a controller already applied keeps its value, so a
-                // stop never changes where CC1, CC7 or CC11 currently stand.
-                this._discardQueuedStoredControllers();
-                break;
-            case 'bypass':
-                this._bypassed = msg.bypassed;
-                break;
-            case 'beginSampleBank':
-                this._beginSampleBank(msg.bankKey, msg.instrumentId, msg.loadToken);
-                break;
-            case 'abortSampleBank':
-                if (msg.loadToken === this._bankLoadToken) {
-                    this._rejectBankLoad(new Error('Levain sample bank load was aborted'));
-                }
-                break;
-            case 'beginSample': {
-                if (!this._ownsUpload(msg.loadToken)) {
-                    break;
-                }
-                const sampleId = inst.begin_sample(msg.frameCount, msg.channels, msg.sampleRate);
-                if (sampleId === undefined || sampleId !== msg.sampleId) {
-                    throw new Error('Levain DSP rejected sample-bank mutation or sample ordering');
-                }
-                break;
-            }
-            case 'sampleChunk':
-                if (this._ownsUpload(msg.loadToken)) {
-                    this._writeSampleChunk(inst, msg);
-                }
-                break;
-            case 'sealSample':
-                if (!this._ownsUpload(msg.loadToken)) {
-                    break;
-                }
-                if (!inst.seal_sample(msg.sampleId)) {
-                    throw new Error('Levain DSP could not seal a sample whose PCM is incomplete');
-                }
-                break;
-            case 'zoneDescriptorChunk': {
-                if (msg.loadToken !== this._bankLoadToken) {
-                    break;
-                }
-                if (msg.start !== this._nextZoneDescriptor) {
-                    throw new Error('Invalid Levain zone descriptor chunk');
-                }
-                validateZoneDescriptorChunk(msg.descriptors, this._nextZoneDescriptor);
-                for (const zone of msg.descriptors) {
-                    registerZoneDescriptor(inst, zone);
-                }
-                this._nextZoneDescriptor += msg.descriptors.length;
-                this.port.postMessage({
-                    type: 'zoneDescriptorChunkWritten',
-                    loadToken: msg.loadToken,
-                    start: msg.start,
-                });
-                break;
-            }
-            case 'addLegatoTransition': {
-                if (msg.loadToken !== this._bankLoadToken) {
-                    break;
-                }
-                inst.add_legato_transition(
-                    msg.interval,
-                    LEGATO_TRANSITION_TYPE_IDS[msg.transitionType] ?? 0,
-                    LEGATO_DYNAMIC_IDS[msg.dynamic] ?? 0,
-                    msg.sampleId,
-                    msg.crossfadeOutMs
-                );
-                break;
-            }
-            case 'reserveZoneTables':
-                if (msg.loadToken !== this._bankLoadToken) {
-                    break;
-                }
-                if (!inst.reserve_zone_tables(msg.numArticulations, msg.numMics, msg.lutEntries, msg.arenaEntries)) {
-                    throw new Error('Levain DSP refused the zone-table reservation');
-                }
-                break;
-            case 'zoneTableChunk':
-                if (msg.loadToken === this._bankLoadToken) {
-                    this._writeZoneTableChunk(inst, msg);
-                }
-                break;
-            case 'sealZoneTables':
-                if (msg.loadToken !== this._bankLoadToken) {
-                    break;
-                }
-                if (!inst.seal_zone_tables()) {
-                    throw new Error('Levain DSP could not seal zone tables that are incomplete');
-                }
-                break;
-            case 'commitSampleBank':
-                if (msg.loadToken !== this._bankLoadToken) {
-                    break;
-                }
-                this._commitSampleBank();
-                break;
-            case 'releaseRetiredBank':
-                this._releaseRetiredBank(inst, msg.loadToken);
-                break;
-            case 'dispose':
-                this._dispose();
-                break;
-            case 'releaseDisposedBanks':
-                // Answered by the port handler before dispatch.
-                break;
-        }
+    _dispatch(msg: LevainInboundMessage): void {
+        dispatchLevainMessage(this, msg);
     }
 
     /** Whether a sample upload message for `loadToken` is this processor's to apply: only the current load's owner uploads PCM. */
     _ownsUpload(loadToken: number): boolean {
         return loadToken === this._bankLoadToken && this._bankRole !== 'follower' && this._bankRole !== 'ready';
-    }
-
-    /**
-     * Copy one chunk into the storage `beginSample` reserved. The engine says
-     * where it goes and how much it takes (at most one chunk); a chunk that does
-     * not fit, or belongs to another sample, is refused before a byte is
-     * written. Allocates nothing in steady state: the memory view is cached and
-     * rebuilt only when `memory.grow()` detaches its buffer.
-     */
-    _writeSampleChunk(inst: LevainInstance, msg: LevainSampleChunkMsg): void {
-        const { loadToken, sampleId, floatOffset, data } = msg;
-        const memory = this._memory;
-        if (!memory) {
-            throw new Error('Levain sample chunk arrived before the engine memory existed');
-        }
-        const floats = data.length;
-        if (floats === 0 || floats > inst.sample_write_floats(sampleId)) {
-            throw new Error('Levain sample chunk does not fit the open sample');
-        }
-        const address = inst.sample_write_ptr(sampleId);
-        if (address === 0) {
-            throw new Error('Levain sample chunk does not belong to the open sample');
-        }
-        // Read after both calls above: neither allocates, but growth anywhere
-        // earlier in this message must not leave a stale view behind.
-        const buffer = memory.buffer;
-        if (this._memoryFloatsBuffer !== buffer || this._memoryFloats === null) {
-            this._memoryFloats = new Float32Array(buffer);
-            this._memoryFloatsBuffer = buffer;
-        }
-        this._memoryFloats.set(data, address / Float32Array.BYTES_PER_ELEMENT);
-        if (!inst.commit_sample_frames(sampleId, floats)) {
-            throw new Error('Levain DSP refused a sample chunk');
-        }
-        this.port.postMessage({ type: 'sampleChunkWritten', loadToken, sampleId, floatOffset });
-    }
-
-    /**
-     * Append one chunk of zone-table entries to the reserved tables. The
-     * engine's window holds one LUT chunk, so a longer chunk is refused before a
-     * word is written, and the engine checks every entry (order, bounds, arena
-     * refs, zone ids) before it appends any. Allocates nothing in steady state:
-     * the memory view is cached and rebuilt only when `memory.grow()` detaches
-     * its buffer.
-     */
-    _writeZoneTableChunk(inst: LevainInstance, msg: LevainZoneTableChunkMsg): void {
-        const memory = this._memory;
-        if (!memory) {
-            throw new Error('Levain zone-table chunk arrived before the engine memory existed');
-        }
-        const words = msg.data.length;
-        const wordsPerEntry = msg.table === 'lut' ? 2 : 1;
-        if (
-            (msg.table !== 'lut' && msg.table !== 'arena') ||
-            words === 0 ||
-            words % wordsPerEntry !== 0 ||
-            words > inst.zone_table_write_words()
-        ) {
-            throw new Error('Levain zone-table chunk does not fit the write window');
-        }
-        const address = inst.zone_table_write_ptr();
-        // Read after the calls above: neither allocates, but growth anywhere
-        // earlier in this message must not leave a stale view behind.
-        const buffer = memory.buffer;
-        if (this._memoryWordsBuffer !== buffer || this._memoryWords === null) {
-            this._memoryWords = new Uint32Array(buffer);
-            this._memoryWordsBuffer = buffer;
-        }
-        this._memoryWords.set(msg.data, address / Uint32Array.BYTES_PER_ELEMENT);
-        if (!this._commitZoneTableChunk(inst, msg.table, msg.start, words / wordsPerEntry)) {
-            throw new Error('Levain DSP refused a zone-table chunk');
-        }
-        this.port.postMessage({
-            type: 'zoneTableChunkWritten',
-            loadToken: msg.loadToken,
-            table: msg.table,
-            start: msg.start,
-        });
-    }
-
-    /** Ask the engine to append the `entries` it was just handed in its window to `table`. */
-    _commitZoneTableChunk(inst: LevainInstance, table: 'lut' | 'arena', start: number, entries: number): boolean {
-        if (table === 'lut') {
-            return inst.commit_zone_lut_chunk(start, entries);
-        }
-        return inst.commit_zone_arena_chunk(start, entries);
     }
 
     /**
@@ -999,40 +532,37 @@ class LevainProcessor extends AudioWorkletProcessor {
     }
 
     _drainQueue(limitFrame: number, inclusive = false): void {
-        while (this._queueHead < this._queue.length) {
-            const queued = this._queue[this._queueHead];
-            if (!queued || queued.sampleFrame > limitFrame || (!inclusive && queued.sampleFrame === limitFrame)) {
-                break;
-            }
-            this._dispatch(queued);
-            this._queueHead++;
-        }
-        if (this._queueHead >= this._queue.length) {
-            this._queue.length = 0;
-            this._queueHead = 0;
-        }
+        this._events.drain(limitFrame, inclusive);
     }
 
-    _renderSpans(renderOutput: LevainRenderOutput, output: LevainOutput, blockStart: number, frames: number): void {
-        renderOutput.beginQuantum(frames);
-        let cursor = 0;
-        while (this._queueHead < this._queue.length) {
-            const queued = this._queue[this._queueHead];
-            if (!queued) {
-                break;
-            }
-            const offset = Math.ceil(queued.sampleFrame - blockStart);
-            if (offset >= frames) {
-                break;
-            }
-            if (offset > cursor) {
-                renderOutput.writeSpan(output, frames, cursor, offset);
-                cursor = offset;
-            }
-            this._dispatch(queued);
-            this._queueHead++;
+    _renderOrDrain(output: LevainOutput, blockStart: number): void {
+        const frames = output[0].length;
+        const processFrames = Math.min(frames, 4096);
+        const blockEnd = blockStart + frames;
+
+        // Due controllers still apply while bypassed, so a newer immediate
+        // controller cannot be overwritten when the device leaves bypass.
+        const renderOutput = this._renderOutput;
+        if (this._bypassed || !this._memory || !renderOutput) {
+            this._events.drain(blockEnd);
+            return;
         }
-        renderOutput.writeSpan(output, frames, cursor, frames);
+
+        try {
+            if (processFrames > 0) {
+                this._events.drain(blockStart, true);
+            }
+
+            const next = this._events.queue[this._events.head];
+            if (processFrames > 0 && next && Math.ceil(next.sampleFrame - blockStart) < processFrames) {
+                this._events.renderSpans(renderOutput, output, blockStart, processFrames);
+            } else {
+                renderOutput.writeQuantum(output, processFrames);
+            }
+            this._events.drain(blockEnd);
+        } catch (error) {
+            this._faultWithError(error);
+        }
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -1049,34 +579,7 @@ class LevainProcessor extends AudioWorkletProcessor {
             return true;
         }
 
-        const frames = output[0].length;
-        const processFrames = Math.min(frames, 4096);
-        const blockEnd = blockStart + frames;
-
-        // Due controllers still apply while bypassed, so a newer immediate
-        // controller cannot be overwritten when the device leaves bypass.
-        const renderOutput = this._renderOutput;
-        if (this._bypassed || !this._memory || !renderOutput) {
-            this._drainQueue(blockEnd);
-            return true;
-        }
-
-        try {
-            if (processFrames > 0) {
-                this._drainQueue(blockStart, true);
-            }
-
-            const next = this._queue[this._queueHead];
-            if (processFrames > 0 && next && Math.ceil(next.sampleFrame - blockStart) < processFrames) {
-                this._renderSpans(renderOutput, output, blockStart, processFrames);
-            } else {
-                renderOutput.writeQuantum(output, processFrames);
-            }
-            this._drainQueue(blockEnd);
-        } catch (error) {
-            this._faultWithError(error);
-        }
-
+        this._renderOrDrain(output, blockStart);
         return true;
     }
 }

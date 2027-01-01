@@ -15,17 +15,13 @@ import { type AutomationPoint } from '../../models/AutomationViewTypes';
 import { interpolateAutomationValue } from '../automationTransformers';
 
 /**
- * AU-1 cross-conformance gate — editor-readout side. Do not delete without replacing.
+ * Cross-conformance gate — editor-readout side. Do not delete without replacing.
  *
  * `interpolateAutomationValue` is the third automation curve-value evaluator
  * (it feeds AutomationLaneRow's playhead value readout). It must agree with the
- * playback kernel (`#/utils/automationCurve`) or the number shown under the
- * cursor disagrees with what plays and bounces. Before this was folded onto the
- * kernel it was a fourth independent copy — and a lossy one: it clamped nothing
- * (`stairs` step counts of 0 / 1 / fractional / >32 went straight through) and
- * had no `bezier` branch at all (bezier lanes silently read as linear). This
- * spec pins it to the shared kernel across the same case table the live and
- * offline conformance specs use; if it re-forks, this trips.
+ * playback kernel or the number shown under the cursor disagrees with what
+ * plays and bounces. This test pins it to the shared kernel across the common
+ * case table; if it re-forks, this trips.
  */
 
 function pointsFromCase(curveCase: AutomationCurveCase): {

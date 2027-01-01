@@ -1,3 +1,7 @@
+import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
+
+import { CRUST_PARAM_IDS } from '../models/CrustParamIds';
 import { resetCrustMeters } from '../stores/crustStore';
 
 /**
@@ -7,4 +11,11 @@ import { resetCrustMeters } from '../stores/crustStore';
  */
 export function resetCrustPanelMeters(deviceId: string): void {
     resetCrustMeters(deviceId);
+
+    const target = resolveEligibleDeviceWriteTarget(deviceId);
+    if (target.status !== 'eligible') {
+        return;
+    }
+
+    updateDeviceParam(target.trackId, target.deviceId, CRUST_PARAM_IDS.resetLoudness, 1);
 }

@@ -9,6 +9,7 @@ import { type ReactElement, useRef, useEffect } from 'react';
 
 import { useThemeRevision } from '#/components/useThemeRevision';
 import { getTrackAnalyser } from '#/modules/AudioEngine/useCases';
+import { isWindowHidden, subscribeWindowHidden } from '#/utils/DOM/windowVisibility';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 type TrackLevelIndicatorProps = {
@@ -83,7 +84,7 @@ const startVisibleMeterFrames = (canvas: HTMLCanvasElement, draw: () => void, re
         if (disposed) {
             return;
         }
-        if (!visible || document.hidden) {
+        if (!visible || isWindowHidden()) {
             if (rafId !== null) {
                 cancelAnimationFrame(rafId);
                 rafId = null;
@@ -99,11 +100,11 @@ const startVisibleMeterFrames = (canvas: HTMLCanvasElement, draw: () => void, re
         visible = nextVisible;
         update();
     });
-    document.addEventListener('visibilitychange', update);
+    const stopFollowingVisibility = subscribeWindowHidden(update);
     return () => {
         disposed = true;
         stopObserving();
-        document.removeEventListener('visibilitychange', update);
+        stopFollowingVisibility();
         if (rafId !== null) {
             cancelAnimationFrame(rafId);
         }

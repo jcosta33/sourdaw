@@ -17,8 +17,8 @@ text is distributed beside this notice as Apache-2.0.txt. Sourdaw's worker
 contains a modified TypeScript adaptation of the operation registration.
 
 This notice and Apache-2.0 grant apply only to the Magenta.js source-code basis.
-They do not state or imply that the separately downloaded Magenta DDSP
-checkpoint artifacts are Apache-2.0. The checkpoint license remains unverified.
-Sourdaw does not bundle or redistribute those artifacts; the user's browser
-downloads the exact pinned bytes directly from Magenta only after an explicit
-download action and verifies them before publication or use.
+They do not state or imply that the Magenta DDSP checkpoint weights are
+Apache-2.0. The checkpoint license remains unverified. Sourdaw does not bundle
+or redistribute those weights, and DDSP checkpoint downloads are withheld from
+release and are not offered in the app. Offering downloads again requires a new
+admission decision backed by a verified checkpoint weight license.

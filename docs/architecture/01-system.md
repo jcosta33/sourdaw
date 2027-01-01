@@ -17,6 +17,8 @@ That belongs in the TypeScript and Rust architecture documents.
 
 This document is the top-level source of truth for system architecture.
 
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+
 Related agent skills: `state-and-write-paths` (state categories), `crdt-collaboration` (CRDT write path), `web-audio-engine` (channels/engine), `desktop-platform` (placement).
 
 ---

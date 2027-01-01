@@ -3,9 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REDO_NOT_APPLIED, UNDO_CONFLICT } from '#/modules/Command/useCases';
 import { readSecondsAtBeat, readTempoAtBeat } from '#/modules/Transport/stores';
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
 
+import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
 import { normalizeTrack, type Clip, type Track } from '../../../models/Track';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { bounceSelection } from '../bounceSelection';
 
 import type { TrackStoreState } from '../../../stores/trackStore';
@@ -255,6 +258,24 @@ function createTestAudioBuffer(): AudioBuffer {
     };
 }
 
+function createFadedEndAudioBuffer(): AudioBuffer {
+    const sampleRate = 48000;
+    const length = 2000;
+    const fadeFrames = Math.max(1, Math.floor(sampleRate * MICRO_FADE_SECONDS));
+    const channel = Float32Array.from({ length }, (_, index) => {
+        const framesLeft = length - index;
+        return framesLeft <= fadeFrames ? framesLeft / fadeFrames : 1;
+    });
+
+    return {
+        sampleRate,
+        length,
+        duration: length / sampleRate,
+        numberOfChannels: 1,
+        getChannelData: () => channel,
+    } as unknown as AudioBuffer;
+}
+
 function createAudioClip(overrides: Partial<Clip>): Clip {
     return {
         id: 'clip-1',
@@ -282,6 +303,15 @@ function createAudioTrack(overrides: Partial<Track> = {}): Track {
         clips: [createAudioClip({})],
         ...overrides,
     });
+}
+
+function takeLaneWithSelection(selected: boolean): TakeLane {
+    const lane = createTakeLane('track-1');
+    lane.takes = [
+        { ...createTake('clip-a', 'Selected take', 2, 6), id: 'take-selected', selected },
+        { ...createTake('clip-a', 'Other take', 0, 2), id: 'take-other', selected: false },
+    ];
+    return lane;
 }
 
 function setTrackStoreState(state: TrackStoreState): void {
@@ -459,6 +489,7 @@ describe('bounceSelection', () => {
     });
 
     afterEach(() => {
+        takeLaneStore.set({ lanes: [] });
         vi.useRealTimers();
         vi.restoreAllMocks();
     });
@@ -572,6 +603,40 @@ describe('bounceSelection', () => {
         const didWrite = await bounceSelection('missing-track', 0, 4);
 
         expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+        expect(didWrite).toBe(false);
+    });
+
+    it('refuses a routed MIDI source before rendering or writing', async () => {
+        const sourceTrack = createAudioTrack({ kind: 'midi', midiOutputTrackId: 'destination' });
+        setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+        const didWrite = await bounceSelection('track-1', 0, 4);
+
+        expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Clear its MIDI routing'), 'warning');
+        expect(didWrite).toBe(false);
+    });
+
+    it('refuses a routed MIDI destination before rendering or writing', async () => {
+        const destinationTrack = createAudioTrack({ kind: 'midi' });
+        const sourceTrack = createAudioTrack({
+            id: 'source-track',
+            name: 'Routed source',
+            kind: 'midi',
+            midiOutputTrackId: 'track-1',
+        });
+        setTrackStoreState({ tracks: [destinationTrack, sourceTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+        const didWrite = await bounceSelection('track-1', 0, 4);
+
+        expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Clear its MIDI routing'), 'warning');
         expect(didWrite).toBe(false);
     });
 
@@ -1552,6 +1617,49 @@ describe('bounceSelection', () => {
             expect(right?.fadeInBeats).toBe(0);
             expect(right?.fadeOutBeats).toBeCloseTo(2, 10);
             expect(right?.fadeOutStartGain).toBeCloseTo(0.5, 10);
+        });
+
+        it('suppresses the selection bounce right-edge micro-fade when a selected take ends at the selection end', async () => {
+            const sourceTrack = createAudioTrack({
+                clips: [createAudioClip({ id: 'clip-a', startBeat: 0, endBeat: 8 })],
+            });
+            takeLaneStore.set({ lanes: [takeLaneWithSelection(true)] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                return createFadedEndAudioBuffer();
+            });
+
+            expect(await bounceSelection('track-1', 2, 6)).toBe(true);
+
+            const bounced = mocks.trackStore.value?.tracks[0]?.clips.find((clip) => clip.id.startsWith('bounced-sel-'));
+            expect(bounced?.skipMicroFadeOut).toBe(true);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeIn')).toBe(false);
+        });
+
+        it('omits the selection bounce edge flags when no take is selected', async () => {
+            const sourceTrack = createAudioTrack({
+                clips: [createAudioClip({ id: 'clip-a', startBeat: 0, endBeat: 8 })],
+            });
+            takeLaneStore.set({ lanes: [takeLaneWithSelection(false)] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                return createFadedEndAudioBuffer();
+            });
+
+            expect(await bounceSelection('track-1', 2, 6)).toBe(true);
+
+            const bounced = mocks.trackStore.value?.tracks[0]?.clips.find((clip) => clip.id.startsWith('bounced-sel-'));
+            expect(bounced).toBeDefined();
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeIn')).toBe(false);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeOut')).toBe(false);
         });
     });
 });

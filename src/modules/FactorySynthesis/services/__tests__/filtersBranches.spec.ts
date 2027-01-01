@@ -5,15 +5,8 @@ import { biquad, biquadSweep } from '../filters';
 const SR = 48000;
 
 /**
- * Branch-focused specs for biquad filter coefficients. The existing
- * dspProcessing.spec.ts only tests lowpass, highpass, and peaking. These specs
- * add direct coverage for bandpass, lowshelf, and highshelf coefficient arms,
- * plus the biquadSweep exponential frequency interpolation and len === 1 guard.
- *
- * Strategy: each filter type is exercised on a known input and its
- * frequency-selective behavior is asserted via energy measurements on a
- * band-limited test signal. Lowpass/bandpass attenuate out-of-band content;
- * shelf filters shift energy of in-band content.
+ * Covers the bandpass, lowshelf, and highshelf coefficient arms, the exponential
+ * sweep frequency interpolation, and the single-sample sweep guard.
  */
 
 function sinusoid(freq: number, samples: number, sr: number = SR): Float32Array {
@@ -46,27 +39,20 @@ describe('biquad — bandpass', () => {
         const inBandAfter = energy(inBand);
         const outOfBandAfter = energy(outOfBand);
 
-        // In-band content survives (some energy retained after transient settles).
         expect(inBandAfter).toBeGreaterThan(0);
-        // Out-of-band content is more aggressively attenuated than in-band.
         const inBandRetention = inBandAfter / inBandBefore;
         const outOfBandRetention = outOfBandAfter / outOfBandBefore;
         expect(inBandRetention).toBeGreaterThan(outOfBandRetention);
     });
 
     it('bandpass has b0 = alpha (positive), distinct from lowpass b0 = (1-cosw)/2', () => {
-        // Bandpass: b0 = alpha, b2 = -alpha (anti-symmetric numerator).
-        // Lowpass: b0 = b2 = (1-cosw)/2 (symmetric numerator).
-        // For freq=1000 at 48kHz, alpha > (1-cosw)/2, so bandpass y0 > lowpass y0.
         const bp = new Float32Array(10);
         const lp = new Float32Array(10);
         bp[0] = 1;
         lp[0] = 1;
         biquad(bp, { type: 'bandpass', freq: 1000, q: 1 }, SR);
         biquad(lp, { type: 'lowpass', freq: 1000, q: 1 }, SR);
-        // y0 = b0. Bandpass alpha > lowpass (1-cosw)/2 at this frequency.
         expect(bp[0]).toBeGreaterThan(lp[0]);
-        // Both must be positive (the impulse passes through).
         expect(bp[0]).toBeGreaterThan(0);
     });
 });
@@ -80,8 +66,6 @@ describe('biquad — lowshelf', () => {
         biquad(buf, { type: 'lowshelf', freq: 500, q: 0.707, gainDb: 12 }, SR);
 
         const after = energy(buf);
-        // +12 dB gain ≈ 4× amplitude ≈ 16× energy. Low-frequency content should
-        // be boosted, not attenuated.
         expect(after).toBeGreaterThan(before);
     });
 
@@ -126,19 +110,13 @@ describe('biquad — highshelf', () => {
 
 describe('biquad — coefficient relationships', () => {
     it('lowpass and highpass produce measurably different impulse responses', () => {
-        // lowpass: b1 = 1 - cosw (positive), b0 = b2 = (1-cosw)/2.
-        // highpass: b1 = -(1 + cosw) (negative), b0 = b2 = (1+cosw)/2.
-        // For the same params, highpass b0 > lowpass b0 (since 1+cosw > 1-cosw for w0 in (0,π)).
-        // So the first impulse tap of highpass should exceed that of lowpass.
         const lp = new Float32Array(5);
         const hp = new Float32Array(5);
         lp[0] = 1;
         hp[0] = 1;
         biquad(lp, { type: 'lowpass', freq: 1000, q: 0.707 }, SR);
         biquad(hp, { type: 'highpass', freq: 1000, q: 0.707 }, SR);
-        // y0 = b0. highpass b0 = (1+cosw)/2 > lowpass b0 = (1-cosw)/2.
         expect(hp[0]).toBeGreaterThan(lp[0]);
-        // Both must be non-zero (the impulse reaches the filter).
         expect(lp[0]).not.toBe(0);
         expect(hp[0]).not.toBe(0);
     });
@@ -155,37 +133,25 @@ describe('biquad — coefficient relationships', () => {
 
 describe('biquadSweep — exponential frequency interpolation', () => {
     it('exponentially interpolates frequency between freqStart and freqEnd', () => {
-        // The midpoint of the sweep should correspond to the geometric mean of
-        // freqStart and freqEnd, not the arithmetic mean. We verify this
-        // indirectly: a sweep from 100 to 10000 over 2 samples has t=0 and t=1
-        // exactly (len === 2 → i/(len-1) gives 0 and 1). The coefficient at
-        // t=1 uses freqEnd, so the output must differ from a sweep ending at
-        // a different freqEnd.
         const bufA = new Float32Array(100).fill(0.5);
         const bufB = new Float32Array(100).fill(0.5);
         biquadSweep(bufA, { type: 'lowpass', freqStart: 100, freqEnd: 10000, q: 1 }, SR);
         biquadSweep(bufB, { type: 'lowpass', freqStart: 100, freqEnd: 1000, q: 1 }, SR);
-        // Different end frequencies → different filter trajectories → different energy.
         expect(energy(bufA)).not.toBeCloseTo(energy(bufB), 0);
     });
 
     it('len === 1 guard sets t = 1 (avoids division by zero for single-sample buffer)', () => {
         const buf = new Float32Array([0.5]);
-        // Must not produce NaN. len === 1 → t = 1 → freq = freqEnd.
         biquadSweep(buf, { type: 'lowpass', freqStart: 100, freqEnd: 5000, q: 1 }, SR);
         expect(Number.isFinite(buf[0])).toBe(true);
     });
 
     it('applies increasing attenuation when sweeping a lowpass from high to low frequency', () => {
-        // Start at 8000 Hz (passes most content), end at 100 Hz (cuts most content).
-        // The energy should be lower than a static highpass at the same Q — or more
-        // directly, the output should have less high-frequency energy than the input.
         const input = sinusoid(8000, SR * 0.05);
         const before = energy(input);
         const buf = sinusoid(8000, SR * 0.05);
         biquadSweep(buf, { type: 'lowpass', freqStart: 8000, freqEnd: 100, q: 0.707 }, SR);
         const after = energy(buf);
-        // As the cutoff drops below the signal frequency, energy is attenuated.
         expect(after).toBeLessThan(before);
     });
 
@@ -194,8 +160,6 @@ describe('biquadSweep — exponential frequency interpolation', () => {
         const bufStatic = sinusoid(1000, 500);
         biquadSweep(bufSweep, { type: 'peaking', freqStart: 1000, freqEnd: 1000, q: 1 }, SR);
         biquad(bufStatic, { type: 'peaking', freq: 1000, q: 1, gainDb: 0 }, SR);
-        // freqStart * (freqEnd/freqStart)^t = 1000 * 1^t = 1000 for all t.
-        // So the sweep reduces to a static filter at 1000 Hz.
         for (let i = 0; i < bufSweep.length; i++) {
             expect(bufSweep[i]).toBeCloseTo(bufStatic[i]!, 6);
         }
@@ -235,7 +199,6 @@ describe('biquad — default parameter fallbacks', () => {
 
     it('clamps q to a minimum of 0.0001 to avoid division by zero', () => {
         const buf = sinusoid(1000, 300);
-        // q = 0 → alpha = sinw / (2 * max(0.0001, 0)) = sinw / 0.0002. Finite.
         biquad(buf, { type: 'lowpass', freq: 1000, q: 0 }, SR);
         for (let i = 0; i < buf.length; i++) {
             expect(Number.isFinite(buf[i])).toBe(true);

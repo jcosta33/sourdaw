@@ -1,6 +1,6 @@
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
-import { isWithinBacteriaRuntimeParameterNamespace } from '../models/BacteriaRuntimeControl';
+import { isWithinBacteriaTopologyParameterNamespace } from '../models/BacteriaRuntimeControl';
 import {
     type RuntimeGraphDelta,
     type RuntimeGraphDeviceChainDelta,
@@ -11,7 +11,8 @@ import {
     type RuntimeGraphTrackStripInitializationDelta,
 } from '../models/RuntimeGraphDelta';
 
-const MAX_CORRELATION_REVISION_LENGTH = 256;
+// Real multi-branch captureProjectRevision() JSON lists every doc id and Automerge head hash.
+const MAX_CORRELATION_REVISION_LENGTH = 65_536;
 const MAX_DEVICE_COUNT = 64;
 const MAX_ID_LENGTH = 128;
 const MAX_NODE_COUNT = 2;
@@ -59,7 +60,7 @@ function compileDeviceParameterIds(value: unknown, deviceType: string): readonly
     if (
         !isUnknownArray(value) ||
         (value.length > MAX_PARAMETER_ID_COUNT &&
-            (deviceType !== DEVICE_TYPE_IDS.bacteria || !isWithinBacteriaRuntimeParameterNamespace(value)))
+            (deviceType !== DEVICE_TYPE_IDS.bacteria || !isWithinBacteriaTopologyParameterNamespace(value)))
     ) {
         return 'Runtime graph device parameter ids exceed the bounded contract';
     }

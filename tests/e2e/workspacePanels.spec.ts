@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Workspace Panels', () => {
     test.beforeEach(async ({ page }) => {
@@ -18,13 +18,14 @@ test.describe('Workspace Panels', () => {
         }
 
         // The AI chat panel empty state should appear
-        const chatPanelEmptyState = page.getByText('The kitchen is quiet');
+        const chatPanelEmptyState = page.getByText(
+            'Ask about music production, finding your way around, or your project.',
+            { exact: true }
+        );
         await expect(chatPanelEmptyState).toBeVisible();
 
-        // Check for basic chat UI element (ChatComposer placeholder usually says 'Message...' or similar)
-        // ChatComposer uses a standard textarea
-        const input = page.getByPlaceholder(/message/i).or(page.getByRole('textbox'));
-        await expect(input.first()).toBeVisible();
+        const input = page.getByRole('textbox', { name: 'Chat message input' });
+        await expect(input).toBeVisible();
 
         // Close it
         await toggleButton.click();
@@ -32,11 +33,8 @@ test.describe('Workspace Panels', () => {
     });
 
     test('Can toggle the Virtual Keyboard', async ({ page }) => {
-        const toggleButton = page.getByRole('button', { name: 'Toggle virtual keyboard' });
-        await expect(toggleButton).toBeVisible();
-
-        // Click to open
-        await toggleButton.click();
+        // Open it from the View menu
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
 
         // The virtual keyboard container should appear as a labelled region
         const keyboardContainer = page.getByRole('region', { name: /Virtual Piano Keyboard/i });
@@ -47,7 +45,7 @@ test.describe('Workspace Panels', () => {
         await expect(c4Key).toBeVisible();
 
         // Close it
-        await toggleButton.click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
 
         // Wait for the animation to finish closing
         await expect(keyboardContainer).not.toBeVisible();
@@ -67,15 +65,14 @@ test.describe('Workspace Panels', () => {
         await sessionTabButton.click();
 
         // The Session View panel should appear
-        // Depending on if the new project creates a default track, we see either the empty state or the grid
-        const emptyStateText = page.getByText('No session tracks yet');
-        const sceneHeader = page.getByText('Scene', { exact: true });
+        // Stop all stands in the view with and without tracks
+        const stopAll = page.getByRole('button', { name: 'Stop all clips' });
 
-        await expect(emptyStateText.or(sceneHeader)).toBeVisible();
+        await expect(stopAll).toBeVisible();
 
         // Close the bottom dock
         await bottomDockButton.click();
-        await expect(emptyStateText.or(sceneHeader)).not.toBeVisible();
+        await expect(stopAll).not.toBeVisible();
     });
 
     test('Can open Loop Station via bottom tab', async ({ page }) => {
@@ -90,7 +87,7 @@ test.describe('Workspace Panels', () => {
         await loopStationTabButton.click();
 
         // Check for Loop Station unique UI
-        const armButton = page.getByRole('button', { name: /Arm loop station/i });
+        const armButton = page.getByRole('button', { name: 'Arm keys', exact: true });
         await expect(armButton).toBeVisible();
 
         // Close the bottom dock

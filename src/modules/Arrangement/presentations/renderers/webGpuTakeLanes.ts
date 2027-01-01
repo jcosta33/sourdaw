@@ -1,17 +1,22 @@
 /** The take lanes of the WebGPU renderer: laid out, their names placed, then drawn. */
 
 import { type TakeLane } from '../../models/TakeLane';
-import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
+import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 import { getRenderedTrackTops } from '../../models/TimelineTrackExtent';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
-import { CLIP_LABEL_FONT } from './clipLabel';
+import { clipColor } from './clipAppearance';
+import { getClipLabelFont } from './clipLabel';
 import { type ClipLabelTexture } from './createClipLabelTextureCache';
 import { type TimelinePalette } from './timelinePalette';
 import {
     COMP_REGION_ALPHA,
     TAKE_NAME_INK,
     type DeviceView,
+    drawOrderClips,
+    drawnClipLeft,
+    drawnClipRight,
+    getRowStacking,
     type TakeBox,
     takeBox,
     takeLinePixels,
@@ -35,12 +40,59 @@ export type TakeName = { label: TimelineLabel; texture: ClipLabelTexture };
 
 type LaidTake = {
     take: TakeLane['takes'][number];
+    clipStacks: readonly (readonly string[])[];
     box: TakeBox;
     /** Null when the take is not named. */
     name: TakeName | null;
 };
 
 export type AcquireLabel = (label: TimelineLabel) => ClipLabelTexture | null;
+
+/** Where one clip of a row is drawn across, in device px, in the row's draw order. */
+type DrawnClipSpan = { color: string; left: number; right: number };
+
+function drawnClipSpans(clips: readonly ClipRenderModel[], view: DeviceView, trackColor: string): DrawnClipSpan[] {
+    const stacking = getRowStacking(clips);
+    return clips.map((clip, index) => ({
+        color: clipColor(clip, trackColor),
+        left: drawnClipLeft(clip.startBeat, view),
+        right: drawnClipRight(clip, view, stacking?.[index]?.endCovered ?? false),
+    }));
+}
+
+/** The distinct ordered stacks of clip colours drawn under a take's box, in draw order. */
+function clipStacksUnder(spans: readonly DrawnClipSpan[], left: number, right: number): string[][] {
+    const edges = new Set<number>([left, right]);
+    for (const span of spans) {
+        if (span.right <= left || span.left >= right) {
+            continue;
+        }
+        edges.add(Math.max(left, span.left));
+        edges.add(Math.min(right, span.right));
+    }
+    const ordered = Array.from(edges).sort((one, other) => one - other);
+    const stacks: string[][] = [];
+    const seen = new Set<string>();
+    for (let index = 0; index < ordered.length - 1; index++) {
+        const from = ordered[index];
+        const to = ordered[index + 1];
+        if (from === undefined || to === undefined || to <= from) {
+            continue;
+        }
+        const middle = (from + to) / 2;
+        const stack = spans.filter((span) => span.left <= middle && middle < span.right).map(({ color }) => color);
+        if (stack.length === 0) {
+            continue;
+        }
+        const key = stack.join('\u0000');
+        if (seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        stacks.push(stack);
+    }
+    return stacks;
+}
 
 /** How far a label's ink reaches right of its pen, in CSS px: the raster starts left of it. */
 export function inkWidth(texture: ClipLabelTexture, dpr: number): number {
@@ -66,7 +118,7 @@ function takeLabel(
         return null;
     }
     const fill = palette[TAKE_NAME_INK].css;
-    return { text: take.name, font: CLIP_LABEL_FONT, fill, xCssPx, baselineYCssPx, maxWidthCssPx };
+    return { text: take.name, font: getClipLabelFont(), fill, xCssPx, baselineYCssPx, maxWidthCssPx };
 }
 
 /** The take lanes whose track row is on the canvas, their takes and names placed. */
@@ -98,11 +150,13 @@ export function layOutTakeLanes(
         }
         const rowHeight = takeRowHeight(track.height, lane.takes.length);
         const row = { laneBottom: trackBottom, rowHeight };
+        const spans = drawnClipSpans(drawOrderClips(track), view, track.color);
         const takes = lane.takes.map((take, index) => {
             const box = takeBox(take, view, row, index);
+            const clipStacks = clipStacksUnder(spans, box.left, box.right);
             const label = takeNameShows(rowHeight) ? takeLabel(take, box, view, palette) : null;
             const texture = label ? acquire(label) : null;
-            return { take, box, name: label && texture ? { label, texture } : null };
+            return { take, clipStacks, box, name: label && texture ? { label, texture } : null };
         });
         return [{ lane, trackColor: track.color, trackTop, trackBottom, takes }];
     });
@@ -147,9 +201,9 @@ export function drawTakeLanes(
     const perBeat = model.pixelsPerBeat * dpr;
 
     for (const { lane, trackColor, trackTop, trackBottom, takes } of takeLanes) {
-        for (const { take, box, name } of takes) {
+        for (const { take, clipStacks, box, name } of takes) {
             const { left, right, top, bottom, stripBottom } = box;
-            const ink = palette.takeInk(trackColor, take.selected);
+            const ink = palette.takeInk(trackColor, clipStacks, take.selected);
             const width = takeLinePixels(take.selected, dpr);
             // Border lines no thicker than the box, which keeps them inside it.
             const line = Math.min(width, bottom - top);
@@ -158,7 +212,7 @@ export function drawTakeLanes(
             batch.rect(left, top, right, bottom);
             if (stripBottom > bottom) {
                 // Veiled as a take that is not chosen, whichever take stands over it.
-                const veil = palette.takeInk(trackColor, false);
+                const veil = palette.takeInk(trackColor, clipStacks, false);
                 batch.ink(veil.fill.rgba, veil.fillAlpha);
                 batch.rect(left, bottom, right, stripBottom);
             }

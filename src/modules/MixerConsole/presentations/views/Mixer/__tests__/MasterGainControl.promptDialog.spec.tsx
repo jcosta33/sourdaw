@@ -40,7 +40,7 @@ function openKeyboardEntry(key = 'ContextMenu'): void {
     expect(enter).toHaveFocus();
     // jsdom does not synthesize browser Enter/Space button clicks.
     fireEvent.click(enter);
-    expect(screen.getByRole('dialog', { name: 'Enter Master Gain' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Enter master gain' })).toBeInTheDocument();
 }
 
 describe('Master gain real prompt focus', () => {
@@ -54,19 +54,22 @@ describe('Master gain real prompt focus', () => {
     });
     afterEach(() => vi.restoreAllMocks());
 
-    it.each(['Enter', 'Set Gain', 'Escape', 'Cancel'])(
+    it.each(['Enter', 'Set gain', 'Escape', 'Cancel'])(
         'returns focus to the stable fader after real dialog %s',
         async (close) => {
             const onEnterValue = vi.fn();
             render(
                 <>
-                    <Control onEnterValue={onEnterValue} />
+                    {/* A closing dialog sends focus here when it has no live opener to return it to. */}
+                    <main data-focus-landmark="" tabIndex={-1}>
+                        <Control onEnterValue={onEnterValue} />
+                    </main>
                     <PromptDialog />
                 </>
             );
             const slider = screen.getByRole('slider', { name: 'Master gain' });
             openKeyboardEntry(close === 'Cancel' ? 'F10' : 'ContextMenu');
-            const input = screen.getByRole('textbox', { name: 'Enter Master Gain' });
+            const input = screen.getByRole('textbox', { name: 'Enter master gain' });
             fireEvent.change(input, { target: { value: '-6 dB' } });
             if (close === 'Enter' || close === 'Escape') {
                 fireEvent.keyDown(input, { key: close });
@@ -126,7 +129,7 @@ describe('Master gain real prompt focus', () => {
                 frames.clear();
             });
             if (replacement === 'new prompt') {
-                expect(screen.getByRole('textbox', { name: 'Enter Master Gain' })).toHaveFocus();
+                expect(screen.getByRole('textbox', { name: 'Enter master gain' })).toHaveFocus();
             } else {
                 expect(screen.getByRole('button', { name: 'Other control' })).toHaveFocus();
             }

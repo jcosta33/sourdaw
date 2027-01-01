@@ -19,7 +19,7 @@ function isUsageCounter(value: unknown): value is number | null {
 }
 
 function isUsageCounterName(value: unknown): value is ModelProviderUsageCounterName {
-    return typeof value === 'string' && MODEL_PROVIDER_USAGE_COUNTER_NAMES.some((counterName) => counterName === value);
+    return typeof value === 'string' && (MODEL_PROVIDER_USAGE_COUNTER_NAMES as readonly string[]).includes(value);
 }
 
 function isValidUnavailableCounters(value: unknown): value is readonly ModelProviderUsageCounterName[] {

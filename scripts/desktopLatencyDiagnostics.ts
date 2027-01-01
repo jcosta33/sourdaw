@@ -1,21 +1,10 @@
-/**
- * Everything the driver needs to say what the page itself reported while it
- * ran, and to confirm the harness plugin actually landed on a track rather
- * than trusting the load click alone.
- *
- * Split out of `measureDesktopLatency.ts` to keep that driver under the
- * repository's per-file line budget; these helpers still drive a live
- * `Page`, so — like that driver, and unlike `desktopLatencyReadings.ts` —
- * this file is not unit-testable without Playwright.
- */
-
 import { type Page } from 'playwright';
 
 import { hasLivePluginOnTrack } from './desktopLatencyReadings.ts';
 import { type DiagnosticsEntry, type DiagnosticsRecord } from './desktopLatencyRecord.ts';
 import { sleep } from './desktopLatencySleep.ts';
 
-/** `AppShell.tsx` — the status bar footer, which carries the engine dot this module reads on its own. */
+/** The status bar footer, which carries the engine dot this module reads on its own. */
 const STATUS_BAR_SELECTOR = 'footer[aria-label="Application status"]';
 
 export type Diagnostics = DiagnosticsRecord;
@@ -80,11 +69,11 @@ export async function readEngineTitle(page: Page): Promise<string> {
 
 /**
  * What actually sits at a target's own centre point, read through
- * `document.elementFromPoint` rather than the target's own visibility: a
- * click can fail because something else — traced on #3070, the onboarding
- * tour — is receiving pointer events at that point while the target itself
- * still reports as CSS-visible. A second click failure carries this so the
- * reason is legible without a live trace.
+ * `document.elementFromPoint` rather than the target's own visibility: a click
+ * can fail because something else — such as the onboarding tour — receives
+ * pointer events at that point while the target itself still reports as
+ * CSS-visible. A second click failure carries this so the reason is legible
+ * without a live trace.
  */
 export async function describeElementAtCentre(
     page: Page,

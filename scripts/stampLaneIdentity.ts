@@ -31,7 +31,7 @@ import {
 import { fail, isLaneBranch } from './prContract.ts';
 import { parseWorktrees, type Worktree } from './removeLane.ts';
 import { enableSharedWorktreeConfig, sharedConfigWriteEnv } from './sharedGitConfig.ts';
-import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from './trusted-github/import-scan.ts';
 
 export const STAMP_LANE_IDENTITY_USAGE = 'usage: pnpm lane:identity';
 

@@ -6,14 +6,21 @@ type Operations = {
         update:
             | {
                   kind: 'render';
-                  expectedFileId: string;
+                  expectedFileId: string | undefined;
                   expectedAudioBufferId: string | undefined;
-                  fileId: string;
+                  fileId: string | undefined;
                   audioBufferId: string;
               }
-            | { kind: 'restore'; fileId: string; audioBufferId: string | null | undefined }
+            | {
+                  kind: 'restore';
+                  fileId: string | null;
+                  audioBufferId: string | null | undefined;
+                  assetHash: string | null | undefined;
+              }
     ) => boolean;
     updateState: (clipId: string, state: ClipKneadState) => boolean;
+    /** Why Arrangement protects the clip from writes, or null. */
+    findWriteRefusal: (clipId: string) => string | null;
     captureRootIdentity: () => string;
 };
 let registered: Operations | null = null;
@@ -28,6 +35,7 @@ export const kneadClipOperations = {
         if (
             registered.updateAudio !== operations.updateAudio ||
             registered.updateState !== operations.updateState ||
+            registered.findWriteRefusal !== operations.findWriteRefusal ||
             registered.captureRootIdentity !== operations.captureRootIdentity
         ) {
             throw new Error('kneadClipOperations.configure: operations differ from the registered ones');

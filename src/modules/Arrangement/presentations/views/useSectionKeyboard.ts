@@ -1,5 +1,6 @@
 import { type FocusEvent, type KeyboardEvent, type RefObject, useState } from 'react';
 
+import { useItemFocusRecovery } from '#/components/useItemFocusRecovery';
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
 
 import { type ArrangementSection } from '../../models/Marker';
@@ -8,7 +9,6 @@ import { revealTimelineSpan } from '../../useCases/revealTimelineSpan';
 
 import { getFocusTarget, handleHeaderItemKey } from './headerItemKeys';
 import { useItemFocus } from './useItemFocus';
-import { useItemFocusRecovery } from './useItemFocusRecovery';
 import { useSectionCommands } from './useSectionCommands';
 
 type SectionView = { pixelsPerBeat: number; scrollX: number; viewWidth: number };

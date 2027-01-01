@@ -28,12 +28,10 @@ export const SC_LPF_FREQ_RANGE = { min: 1000, max: 20_000 } as const;
  * the [1, 4] range first.
  *
  * This is the panel's copy of the law the Arrangement descriptor now declares
- * for every other surface (`GlutenDescriptor.ts` `legalSet`, resolution
- * `floor`) and that `ConfigurableOversample::set_rate` mirrors in Rust. The
- * three used to disagree: this floored 3 to 2, the descriptor declared 3 legal,
- * and the engine sent it up to 4x. `GlutenPatch.spec.ts` holds this and the
- * descriptor together; `DeviceLegalParameterValues.json` holds the descriptor
- * and the engine together.
+ * for every other surface (`legalSet`, resolution `floor`) and that
+ * `ConfigurableOversample::set_rate` mirrors in Rust. The three used to
+ * disagree: this floored 3 to 2, the descriptor declared 3 legal, and the
+ * engine sent it up to 4x.
  */
 export function clampOversampling(value: number): OversamplingFactor {
     if (value <= 1) {
@@ -44,6 +42,54 @@ export function clampOversampling(value: number): OversamplingFactor {
     }
     // 2 and 3 both resolve to 2 (3 snaps down to the supported 2× factor).
     return 2;
+}
+
+export type GlutenPresetMetadataSnapshot = {
+    presetName: string | null;
+};
+
+/** Reads the persisted preset display name from a version-1 chunk; unknown versions or invalid values yield `null`. */
+export function glutenPresetMetadataFromState(
+    state: { version: number; data: { [key: string]: unknown } } | undefined
+): GlutenPresetMetadataSnapshot {
+    if (state?.version !== 1) {
+        return { presetName: null };
+    }
+    const rawName = state.data.presetName;
+    if (typeof rawName !== 'string' || rawName.trim().length === 0) {
+        return { presetName: null };
+    }
+    return { presetName: rawName };
+}
+
+/**
+ * Applies preset metadata to a version-1 chunk while preserving disclosure and unrelated keys.
+ * Returns `deviceState: null` when removing `presetName` leaves the chunk empty.
+ */
+export function applyGlutenPresetMetadataToDeviceState<TValue>(
+    prior: { version: number; data: { [key: string]: TValue } } | null,
+    metadata: GlutenPresetMetadataSnapshot
+):
+    | { status: 'unsupported-version' }
+    | { status: 'ok'; deviceState: { version: number; data: { [key: string]: TValue | string } } | null } {
+    if (prior && prior.version !== 1) {
+        return { status: 'unsupported-version' };
+    }
+    const nextData: { [key: string]: TValue | string } = {};
+    if (prior) {
+        for (const [key, value] of Object.entries(prior.data)) {
+            if (key !== 'presetName') {
+                nextData[key] = value;
+            }
+        }
+    }
+    if (metadata.presetName !== null) {
+        nextData.presetName = metadata.presetName;
+    }
+    if (Object.keys(nextData).length === 0) {
+        return { status: 'ok', deviceState: null };
+    }
+    return { status: 'ok', deviceState: { version: 1, data: nextData } };
 }
 
 export type GlutenPatch = {
@@ -143,8 +189,8 @@ export const DEFAULT_PATCH: GlutenPatch = {
     // an oversampled path that does not run, with the click back to 1× refused —
     // and engaging a FET or Diode Stage two would have made a 2× nobody chose
     // real. The seven FET and Diode presets state `oversampling: 2` themselves
-    // so none of them changes what it renders. `GlutenDescriptor`'s declared
-    // default moves with this.
+    // so none of them changes what it renders. The Arrangement descriptor's
+    // declared default moves with this.
     oversampling: 1,
     lookahead: 0,
     scLpfFreq: 20000,

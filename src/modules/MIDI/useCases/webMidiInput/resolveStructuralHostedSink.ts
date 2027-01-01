@@ -15,10 +15,15 @@ import type { Device, Track } from '#/modules/Arrangement/stores';
  */
 export function resolveStructuralHostedSink(
     instrumentTrack: Track | undefined,
-    deps: Pick<NativeNoteSinkDependencies, 'takesCarriedNativeNotes'>
+    deps: Pick<NativeNoteSinkDependencies, 'takesCarriedNativeNotes'>,
+    targetTrack?: Track
 ): Device | null {
-    return resolveHostedLiveSink(instrumentTrack, {
-        isDeviceCarriedByNativeSession: () => true,
-        takesCarriedNativeNotes: deps.takesCarriedNativeNotes,
-    });
+    return resolveHostedLiveSink(
+        instrumentTrack,
+        {
+            isDeviceCarriedByNativeSession: () => true,
+            takesCarriedNativeNotes: deps.takesCarriedNativeNotes,
+        },
+        targetTrack
+    );
 }

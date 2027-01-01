@@ -3,8 +3,9 @@ import { type ReactElement } from 'react';
 import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
 
 import { type queryClient } from '#/app/queryClient';
-import { Row } from '#/components/layout';
-import { AppShell, WorkspaceMobileGate } from '#/modules/WorkspaceShell/presentations/views';
+import { DawFailureScreen } from '#/components/daw/DawFailureScreen';
+import { Button } from '#/components/ui/button';
+import { AppShell, UnlitTitleStrip, WorkspaceMobileGate } from '#/modules/WorkspaceShell/presentations/views';
 
 type AppRouterContext = {
     queryClient: typeof queryClient;
@@ -27,13 +28,18 @@ export function RootLayout(): ReactElement {
 
 export function RootError(): ReactElement {
     return (
-        <Row justify="center" className="h-screen w-screen bg-background">
-            <div className="text-center">
-                <h1 className="text-xl font-semibold text-foreground">Something went wrong</h1>
-                <p className="mt-2 text-sm text-muted-foreground">
-                    An unexpected error occurred. Please reload the application.
-                </p>
-            </div>
-        </Row>
+        <div className="h-screen w-screen">
+            <DawFailureScreen
+                title="Something went wrong"
+                titleId="route-failure-title"
+                note="An unexpected error occurred. Please reload the application."
+                titleStrip={<UnlitTitleStrip />}
+                actions={
+                    <Button variant="primary" size="lg" type="button" onClick={() => window.location.reload()}>
+                        Reload App
+                    </Button>
+                }
+            />
+        </div>
     );
 }

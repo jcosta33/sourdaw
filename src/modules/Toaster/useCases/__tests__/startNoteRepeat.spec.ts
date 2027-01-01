@@ -30,7 +30,7 @@ describe('startNoteRepeat', () => {
         startNoteRepeat('dev-1', 3, 100, 120, '1/4');
 
         expect(mocks.triggerToasterPad).toHaveBeenCalledTimes(1);
-        expect(mocks.triggerToasterPad).toHaveBeenCalledWith('dev-1', 3, 100);
+        expect(mocks.triggerToasterPad).toHaveBeenCalledWith('dev-1', 3, 100, undefined);
 
         const session = activeNoteRepeatSessions.get('dev-1');
         expect(session).toBeDefined();
@@ -66,7 +66,7 @@ describe('startNoteRepeat', () => {
 
         // Two triggers now: start + first retrigger.
         expect(mocks.triggerToasterPad).toHaveBeenCalledTimes(2);
-        expect(mocks.triggerToasterPad).toHaveBeenLastCalledWith('dev-1', 0, 100);
+        expect(mocks.triggerToasterPad).toHaveBeenLastCalledWith('dev-1', 0, 100, undefined);
 
         // nextTriggerTime advanced by one interval.
         const session = activeNoteRepeatSessions.get('dev-1');

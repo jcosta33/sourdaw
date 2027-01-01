@@ -5,6 +5,8 @@
 
 import { type ReactElement, useRef } from 'react';
 
+import { cn } from '#/utils/Styles/cn';
+
 import type { SliceMarker } from '../../models/CrumbsTypes';
 
 type SliceOverlayProps = {
@@ -18,6 +20,65 @@ type SliceOverlayProps = {
 
 /** One frame-position nudge per arrow-key press for keyboard marker adjustment. */
 const KEYBOARD_NUDGE_FRAMES = 1;
+
+/** Past this share of the sample, a marker's name no longer fits on the right of its line. */
+const LABEL_ON_LEFT_PAST_PERCENT = 90;
+
+type SliceMarkerHandleProps = {
+    marker: SliceMarker;
+    totalFrames: number;
+    isActive: boolean;
+    height: number;
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
+    onKeyDown: (e: React.KeyboardEvent) => void;
+};
+
+const SliceMarkerHandle = ({
+    marker,
+    totalFrames,
+    isActive,
+    height,
+    onPointerDown,
+    onKeyDown,
+}: SliceMarkerHandleProps): ReactElement => {
+    const positionPercent = (marker.framePosition / totalFrames) * 100;
+    // The line stands 4px into the handle, and it and its edge need the screen's last 2px.
+    const left = `min(${positionPercent}% - 4px, 100% - 6px)`;
+    const isLabelOnLeft = positionPercent > LABEL_ON_LEFT_PAST_PERCENT;
+    const labelSideClassName = isLabelOnLeft ? 'right-[calc(50%+3px)]' : 'left-[calc(50%+4px)]';
+
+    return (
+        <div
+            role="slider"
+            tabIndex={0}
+            aria-label={`Slice marker ${marker.label}`}
+            aria-valuemin={0}
+            aria-valuemax={totalFrames}
+            aria-valuenow={marker.framePosition}
+            className="pointer-events-auto absolute top-0 cursor-col-resize"
+            style={{ left, width: 8, height }}
+            onPointerDown={onPointerDown}
+            onKeyDown={onKeyDown}
+        >
+            <div
+                className={cn(
+                    'absolute top-0 left-1/2 border-l ring-1 ring-screen',
+                    isActive ? 'border-text-primary' : 'border-screen-label'
+                )}
+                style={{ height }}
+            />
+            <div
+                className={cn(
+                    'absolute -bottom-px text-[11px] leading-[14px]',
+                    labelSideClassName,
+                    isActive ? 'text-text-primary' : 'text-screen-label'
+                )}
+            >
+                {marker.label}
+            </div>
+        </div>
+    );
+};
 
 export const SliceOverlay = ({
     markers,
@@ -98,46 +159,17 @@ export const SliceOverlay = ({
 
     return (
         <div ref={overlayRef} className="pointer-events-none absolute inset-0" style={{ height }}>
-            {markers.map((marker, index) => {
-                const x = (marker.framePosition / totalFrames) * 100;
-                const isActive = index === activeSliceIndex;
-                return (
-                    <div
-                        key={marker.id}
-                        role="slider"
-                        tabIndex={0}
-                        aria-label={`Slice marker ${marker.label}`}
-                        aria-valuemin={0}
-                        aria-valuemax={totalFrames}
-                        aria-valuenow={marker.framePosition}
-                        className="pointer-events-auto absolute top-0 cursor-col-resize"
-                        style={{
-                            left: `calc(${x}% - 4px)`,
-                            width: 8,
-                            height,
-                        }}
-                        onPointerDown={(e) => handlePointerDown(index, marker.id, e)}
-                        onKeyDown={(e) => handleKeyDown(index, marker, e)}
-                    >
-                        <div
-                            className="absolute left-1/2 top-0 w-px"
-                            style={{
-                                height,
-                                backgroundColor: isActive ? 'rgba(96, 200, 224, 0.9)' : 'rgba(96, 200, 224, 0.4)',
-                            }}
-                        />
-                        <div
-                            className="absolute left-1/2 top-0 -translate-x-1/2 rounded-b px-1 text-[7px] font-bold"
-                            style={{
-                                backgroundColor: isActive ? 'rgba(96, 200, 224, 0.6)' : 'rgba(96, 200, 224, 0.25)',
-                                color: 'white',
-                            }}
-                        >
-                            {marker.label}
-                        </div>
-                    </div>
-                );
-            })}
+            {markers.map((marker, index) => (
+                <SliceMarkerHandle
+                    key={marker.id}
+                    marker={marker}
+                    totalFrames={totalFrames}
+                    isActive={index === activeSliceIndex}
+                    height={height}
+                    onPointerDown={(e) => handlePointerDown(index, marker.id, e)}
+                    onKeyDown={(e) => handleKeyDown(index, marker, e)}
+                />
+            ))}
         </div>
     );
 };

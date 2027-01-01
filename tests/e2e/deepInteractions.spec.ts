@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
+import { expectPianoRollScaleKey, togglePianoRollScaleKey } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -118,10 +119,9 @@ test.describe('MIDI editor note interactions', () => {
     });
 
     test('Fold-to-scale toggle flips aria-pressed', async ({ page }) => {
-        const fold = page.getByRole('button', { name: 'Toggle fold to scale' });
-        const before = await fold.getAttribute('aria-pressed');
-        await fold.click();
-        await expect(fold).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expectPianoRollScaleKey(page, 'Fold', false);
+        await togglePianoRollScaleKey(page, 'Fold');
+        await expectPianoRollScaleKey(page, 'Fold', true);
     });
 
     test('Creating a note enables the Undo button', async ({ page }) => {
@@ -185,7 +185,7 @@ test.describe('Preferences deep interactions', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(page, 'toggle-preferences');
         await page
             .getByRole('dialog')
             .filter({ hasText: /Preferences/i })
@@ -196,12 +196,12 @@ test.describe('Preferences deep interactions', () => {
         await page.keyboard.press('Escape');
     });
 
-    test('Navigating to Performance exposes the audio-processing-profile selector', async ({ page }) => {
+    test('Navigating to Audio exposes the audio-processing-profile choice', async ({ page }) => {
         const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
-        await dialog.getByRole('button', { name: 'Performance', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Audio', exact: true }).click();
 
-        const profile = dialog.getByRole('combobox', { name: 'Audio processing profile' });
+        const profile = dialog.getByRole('radiogroup', { name: 'Audio processing profile' });
         await expect(profile).toBeVisible();
-        expect(await profile.locator('option').count()).toBeGreaterThanOrEqual(2);
+        await expect(profile.getByRole('radio')).toHaveCount(2);
     });
 });

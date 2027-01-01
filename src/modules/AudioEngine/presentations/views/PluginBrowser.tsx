@@ -1,37 +1,25 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, type ReactNode, useState } from 'react';
 
-import {
-    Search,
-    ChevronDown,
-    ChevronRight,
-    Plug,
-    RefreshCw,
-    Loader2,
-    Plus,
-    AlertCircle,
-    Info,
-    Monitor,
-} from 'lucide-react';
+import { Search, ChevronDown, ChevronRight, RefreshCw, Loader2, Plus, AlertCircle, Info } from 'lucide-react';
 
-import { DawEmptyState } from '#/components/daw/DawEmptyState';
-import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { DawBrowserGroupTitle } from '#/components/daw/DawBrowserGroupTitle';
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { pluginScanStore, defaultPluginScanState, type PluginScanState } from '#/modules/PluginHost/stores';
 import { SUPPORTED_PLUGIN_FORMATS, isSupportedPluginFormat, startPluginScan } from '#/modules/PluginHost/useCases';
-import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
+import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
 
 // A scanned-plugin row, projected from the Plugin store's state contract. The
-// Plugin model type stays private (AGENTS.md § Model isolation); this consumer
-// reads the shape it renders off the public store-state contract instead.
+// Plugin model type stays private (docs/architecture/03-typescript-module.md
+// §Model isolation across modules); this consumer reads the shape it renders
+// off the public store-state contract instead.
 type ScannedPlugin = PluginScanState['scannedPlugins'][number];
 
 type PluginBrowserProps = {
@@ -42,13 +30,31 @@ type PluginBrowserProps = {
 // VST is a registered trademark of Steinberg Media Technologies GmbH. The badge
 // carries the wire format name only, never Steinberg's logo.
 const FORMAT_COLORS: Record<string, string> = {
-    clap: 'bg-[var(--color-accent-mint)]/20 text-[var(--color-accent-mint)]',
-    vst3: 'bg-[var(--color-accent-indigo)]/20 text-[var(--color-accent-indigo)]',
+    clap: 'bg-[var(--color-accent-mint)]/(--label-tint-share) text-[var(--color-accent-mint)]',
+    vst3: 'bg-[var(--color-accent-indigo)]/(--label-tint-share) text-[var(--color-accent-indigo)]',
 };
 
 // Grouping follows the host's own supported set, so a format the host gains is
 // never scanned, offered, and then missing a group to appear in.
 const FORMAT_ORDER = SUPPORTED_PLUGIN_FORMATS;
+
+const GROUP_TITLE = 'External Plugins';
+const SENTENCE_CLASS_NAME = 'text-xs leading-[1.3] text-text-secondary';
+
+/** A titled group of the browser: the title, the plugin count when there is one, then the content, flat. */
+const PluginGroup = ({ count, children }: { count: number; children: ReactNode }): ReactElement => (
+    <div role="group" aria-label={GROUP_TITLE} className="flex flex-col gap-[7px]">
+        <Row justify="between">
+            <DawBrowserGroupTitle tone="plain">{GROUP_TITLE}</DawBrowserGroupTitle>
+            {count > 0 ? (
+                <span className="pr-2.5 text-[11px] leading-[1.3] text-[var(--color-browser-row-meta)] tabular-nums">
+                    {count}
+                </span>
+            ) : null}
+        </Row>
+        <Stack gap={1}>{children}</Stack>
+    </div>
+);
 
 export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserProps): ReactElement | null => {
     const state = useStore(pluginScanStore, defaultPluginScanState);
@@ -59,23 +65,9 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
 
     if (!hasNativePlugins) {
         return (
-            <Stack gap={1}>
-                <Row gap={1} className="px-1 py-0.5 pt-2">
-                    <Plug className="size-3 text-muted-foreground" aria-hidden="true" />
-                    <DawEyebrowLabel size="sm">External Plugins</DawEyebrowLabel>
-                </Row>
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <DawEmptyState
-                            compact
-                            icon={<Monitor className="size-5" aria-hidden="true" />}
-                            title="CLAP and VST®3 plugins"
-                            description="Desktop app required"
-                        />
-                    </TooltipTrigger>
-                    <TooltipContent side="top">{DISABLED_REASONS.nativePlugins}</TooltipContent>
-                </Tooltip>
-            </Stack>
+            <PluginGroup count={0}>
+                <p className={cn('px-1', SENTENCE_CLASS_NAME)}>CLAP and VST®3 plugins require the desktop app</p>
+            </PluginGroup>
         );
     }
 
@@ -122,29 +114,17 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
     };
 
     return (
-        <Stack gap={1}>
-            <Row gap={1} className="px-1 py-0.5 pt-2">
-                <Plug className="size-3 text-muted-foreground" aria-hidden="true" />
-                <DawEyebrowLabel size="sm">External Plugins</DawEyebrowLabel>
-                <span className="ml-auto text-[9px] text-muted-foreground">{supportedPlugins.length}</span>
-            </Row>
+        <PluginGroup count={supportedPlugins.length}>
             {supportedPlugins.length === 0 && !state.isScanning ? (
-                <div className="px-2 py-3">
-                    <DawEmptyState
-                        compact
-                        icon={<Plug className="size-4" aria-hidden="true" />}
-                        title="No external plugins found"
-                        action={
-                            <Button variant="default" size="xs" className="gap-1" onClick={handleScan}>
-                                <RefreshCw className="size-3" aria-hidden="true" />
-                                Scan Plugins
-                            </Button>
-                        }
-                    />
-                </div>
+                <Stack gap={2} align="start" className="px-1">
+                    <p className={SENTENCE_CLASS_NAME}>No external plugins found</p>
+                    <Button size="sm" onClick={handleScan}>
+                        Scan Plugins
+                    </Button>
+                </Stack>
             ) : null}
             {state.isScanning ? (
-                <Row gap={2} className="px-2 py-2">
+                <Row gap={2} className="px-1 py-1">
                     <Loader2 className="size-3 animate-spin text-lit" aria-hidden="true" />
                     <DawInlineHint className="animate-pulse px-0 py-0 text-[10px] text-muted-foreground">
                         Scanning for plugins...
@@ -252,7 +232,7 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
                     ))}
                 </div>
             ) : null}
-        </Stack>
+        </PluginGroup>
     );
 };
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sanitizeTrackSnapshot } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
 
 /**
  * The CRDT projection normalizes devices field-by-field against a whitelist, so a

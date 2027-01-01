@@ -1,4 +1,4 @@
-import { clone, getObjectId } from '@automerge/automerge';
+import { change, clone, getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
@@ -33,6 +33,7 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 
 import { createCrumbsSampleProjectAccess } from '../createCrumbsSampleProjectAccess';
 import { initDeviceStateReconciliation } from '../initDeviceStateReconciliation';
+import { captureOfflineDeviceSetup } from '../prepareOfflineDeviceSetup';
 import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
 
 const native = vi.hoisted(() => ({
@@ -41,6 +42,7 @@ const native = vi.hoisted(() => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: vi.fn(),
+    retireCrumbsWorkletsForRootReplacement: vi.fn(() => ({ token: Symbol('root'), trackIds: [], diagnostics: [] })),
 }));
 
 type Root = { tracks: { tracks: Track[] } };
@@ -56,6 +58,8 @@ const FIRST_PEAKS = [-0.9, 0.8, -0.7, 0.6];
 const SECOND_PEAKS = [-0.2, 0.3, -0.1, 0.4];
 const TRACK = 'crumbs-app-track';
 let fixtureSequence = 0;
+let incarnationSequence = 0;
+const incarnations = new Map<string, string>();
 let deviceId: string;
 let held: HeldNative | undefined;
 const modeWaiters = new Map<number, () => void>();
@@ -146,6 +150,18 @@ async function finishCurrentDrop(path: string, count: number): Promise<void> {
     expect(screen.getByText(path.slice(1), { exact: true })).toBeInTheDocument();
 }
 
+/** A peak reply as the preload carries it: the addon's little-endian `f32` bytes. */
+function peakBytes(peaks: unknown): Uint8Array {
+    if (!Array.isArray(peaks)) {
+        throw new TypeError('Expected waveform peaks');
+    }
+    const view = new DataView(new ArrayBuffer(peaks.length * Float32Array.BYTES_PER_ELEMENT));
+    for (const [index, value] of peaks.entries()) {
+        view.setFloat32(index * Float32Array.BYTES_PER_ELEMENT, Number(value), true);
+    }
+    return new Uint8Array(view.buffer);
+}
+
 function expectSecondWaveform(): void {
     const calls = paint.mock.calls.slice(-3);
     expect(calls).toHaveLength(3);
@@ -155,19 +171,34 @@ function expectSecondWaveform(): void {
     expect(calls[2]?.[1]).toBeCloseTo(19.2);
 }
 
-beforeEach(async () => {
+async function setupAuthorityFixture({
+    nativeEnabled,
+    initialDeviceState,
+}: {
+    nativeEnabled: boolean;
+    initialDeviceState?: Track['devices'][number]['deviceState'];
+}): Promise<void> {
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     fillActionDispatchRegisteredPorts();
     setCrumbsEventBus({ emit: () => Promise.resolve() });
     desktopBridgeDescriptor = Object.getOwnPropertyDescriptor(window, 'sourdaw');
-    Object.defineProperty(window, 'sourdaw', {
-        configurable: true,
-        value: { invoke: native.invoke } satisfies Pick<SourdawDesktopBridge, 'invoke'>,
-    });
+    if (nativeEnabled) {
+        Object.defineProperty(window, 'sourdaw', {
+            configurable: true,
+            value: {
+                invoke: native.invoke,
+                invokeBinaryResponse: async (command, input) => peakBytes(await native.invoke(command, input)),
+                listen: () => () => {},
+            } satisfies Pick<SourdawDesktopBridge, 'invoke' | 'invokeBinaryResponse' | 'listen'>,
+        });
+    } else {
+        Reflect.deleteProperty(window, 'sourdaw');
+    }
     deviceId = `crumbs-app-${++fixtureSequence}`;
     held = undefined;
     modeWaiters.clear();
     native.invoke.mockReset();
+    incarnations.clear();
     native.invoke.mockImplementation(async (command, input) => {
         const sampleArgument = input?.[1];
         if (command === 'set_crumbs_mode') {
@@ -175,9 +206,40 @@ beforeEach(async () => {
             return undefined;
         }
         if (command === 'create_crumbs') {
+            if (typeof input?.[0] !== 'string') {
+                throw new TypeError('Expected instance id');
+            }
+            incarnations.set(input[0], String(++incarnationSequence));
             return { attached: true };
         }
+        if (command === 'destroy_crumbs') {
+            if (typeof input?.[0] === 'string') {
+                incarnations.delete(input[0]);
+            }
+            return undefined;
+        }
+        if (command === 'get_crumbs_recording_state') {
+            if (typeof input?.[0] !== 'string') {
+                throw new TypeError('Expected instance id');
+            }
+            const incarnation = incarnations.get(input[0]);
+            if (!incarnation) {
+                throw new Error('Missing instance');
+            }
+            return {
+                instance_id: input[0],
+                instance_incarnation: incarnation,
+                take_id: '0',
+                revision: '0',
+                phase: 'idle',
+                first_input: null,
+                failure: null,
+            };
+        }
         if (command === 'load_sample') {
+            if (input?.[2] !== undefined && (typeof input[0] !== 'string' || input[2] !== incarnations.get(input[0]))) {
+                throw new Error('Stale instance incarnation');
+            }
             let sampleId = 2;
             if (sampleArgument === '/a.wav') {
                 sampleId = 1;
@@ -250,16 +312,26 @@ beforeEach(async () => {
     disposeNative = syncCrumbsNativeInstances();
     const track = createTrack({ id: TRACK, name: 'Sampler', kind: 'midi', withoutDefaultDevice: true });
     const unrelated = createTrack({ id: 'ordinary-track', name: 'Ordinary', kind: 'midi', withoutDefaultDevice: true });
-    trackStore.set({ tracks: [{ ...track, devices: [device()] }, unrelated], selectedTrackId: TRACK, ghostClips: [] });
+    const initialDevice = device();
+    if (initialDeviceState !== undefined) {
+        initialDevice.deviceState = initialDeviceState;
+    }
+    trackStore.set({
+        tracks: [{ ...track, devices: [initialDevice] }, unrelated],
+        selectedTrackId: TRACK,
+        ghostClips: [],
+    });
     flushAutomergeStorageWrites();
     const view = render(<CrumbsPanel deviceId={deviceId} />);
-    const faceplate = view.container.querySelector<HTMLElement>('.crumbs-faceplate');
-    if (!faceplate) {
+    const mounted = view.container.querySelector<HTMLElement>('[aria-label="Crumbs controls"]');
+    if (!mounted) {
         throw new Error('The actual Crumbs panel must mount');
     }
-    panel = faceplate;
-    await waitFor(() => expect(screen.getByText('Ready', { exact: true })).toBeInTheDocument());
-});
+    panel = mounted;
+    if (nativeEnabled) {
+        await waitFor(() => expect(screen.getByText('Ready', { exact: true })).toBeInTheDocument());
+    }
+}
 
 afterEach(async () => {
     cleanup();
@@ -296,6 +368,306 @@ afterEach(async () => {
 });
 
 describe('Crumbs waveform authority from the actual application producer', () => {
+    beforeEach(() => setupAuthorityFixture({ nativeEnabled: true }));
+    it('clears the outgoing sample when an empty project reuses the device identity', async () => {
+        const emptyProject = clone(root());
+        await finishCurrentDrop('/a.wav', 1);
+        expect(screen.getByText('a.wav', { exact: true })).toBeInTheDocument();
+        const projectedA = trackStore.value?.tracks.find((track) => track.id === TRACK)?.devices[0];
+        if (!projectedA) {
+            throw new Error('Expected the projected Crumbs device');
+        }
+        expect(captureOfflineDeviceSetup(projectedA)).toMatchObject({
+            kind: 'builtin-crumbs',
+            value: { filePath: '/a.wav' },
+        });
+
+        await act(async () => {
+            replaceCrdtDoc({ id: 'root', doc: emptyProject });
+            projectCrdtToStores({ resetProjections: true });
+        });
+        expect(screen.queryByText('a.wav', { exact: true })).not.toBeInTheDocument();
+        const projectedB = trackStore.value?.tracks.find((track) => track.id === TRACK)?.devices[0];
+        if (!projectedB) {
+            throw new Error('Expected the replacement Crumbs device');
+        }
+        const capturedB = captureOfflineDeviceSetup(projectedB);
+        expect(capturedB.kind).toBe('builtin-crumbs');
+        if (capturedB.kind !== 'builtin-crumbs') {
+            throw new Error('Expected Crumbs offline capture');
+        }
+        expect(capturedB.value?.filePath ?? null).toBeNull();
+
+        await act(async () => {
+            fireEvent.click(within(panel).getByRole('tab', { name: 'Slice' }));
+            await awaitModeCompletions(2);
+            flushAutomergeStorageWrites();
+        });
+        await waitFor(() =>
+            expect(rawDevice().deviceState).toMatchObject({ data: { mode: 'slice', activeSample: null } })
+        );
+    });
+
+    it('replaces the native carrier for an empty same-ID project without resetting projections', async () => {
+        const emptyProject = clone(root());
+        await finishCurrentDrop('/a.wav', 1);
+        const aIncarnation = incarnations.get(deviceId);
+        expect(aIncarnation).toBeDefined();
+        expect(native.invoke).toHaveBeenCalledWith('load_sample', [deviceId, '/a.wav', aIncarnation]);
+        const beforeReplacement = native.invoke.mock.calls.length;
+
+        await act(async () => {
+            replaceCrdtDoc({ id: 'root', doc: emptyProject });
+            projectCrdtToStores({ resetProjections: false });
+        });
+        await waitFor(() => {
+            const calls = native.invoke.mock.calls.slice(beforeReplacement);
+            const destroy = calls.findIndex(
+                ([command, input]) => command === 'destroy_crumbs' && input?.[0] === deviceId
+            );
+            const create = calls.findIndex(
+                ([command, input]) => command === 'create_crumbs' && input?.[0] === deviceId
+            );
+            expect(destroy).toBeGreaterThanOrEqual(0);
+            expect(create).toBeGreaterThan(destroy);
+        });
+        expect(
+            native.invoke.mock.calls
+                .slice(beforeReplacement)
+                .some(
+                    ([command, input]) => command === 'load_sample' && input?.[0] === deviceId && input[1] === '/a.wav'
+                )
+        ).toBe(false);
+    });
+
+    it('loads a panel drop on the successor carrier after projection and outgoing destruction settle', async () => {
+        const emptyProject = clone(root());
+        await finishCurrentDrop('/a.wav', 1);
+        const outgoingIncarnation = incarnations.get(deviceId);
+        expect(outgoingIncarnation).toBeDefined();
+        const destroyEntered = Promise.withResolvers<void>();
+        const destroyResponse = Promise.withResolvers<void>();
+        const loadEntered = Promise.withResolvers<void>();
+        const loadResponse = Promise.withResolvers<void>();
+        const invoke = native.invoke.getMockImplementation();
+        if (!invoke) {
+            throw new Error('Expected the desktop command fixture');
+        }
+        let holdDestroy = true;
+        native.invoke.mockImplementation(async (command, input) => {
+            if (command === 'destroy_crumbs' && input?.[0] === deviceId && holdDestroy) {
+                holdDestroy = false;
+                destroyEntered.resolve();
+                await destroyResponse.promise;
+            }
+            if (command === 'load_sample' && input?.[1] === '/successor.wav') {
+                loadEntered.resolve();
+                await loadResponse.promise;
+            }
+            return invoke(command, input);
+        });
+        const beforeReplacement = native.invoke.mock.calls.length;
+        const successorLoads = () =>
+            native.invoke.mock.calls.filter(
+                ([command, input]) => command === 'load_sample' && input?.[1] === '/successor.wav'
+            );
+
+        disposeProjection();
+        let projectionDeferred = true;
+        try {
+            await act(async () => {
+                replaceCrdtDoc({ id: 'root', doc: emptyProject });
+                await destroyEntered.promise;
+            });
+            expect(rawDevice().deviceState?.data.activeSample ?? null).toBeNull();
+            await act(async () => {
+                drop('/successor.wav');
+            });
+            expect(within(panel).getByText('Loading...', { exact: true })).toBeInTheDocument();
+            expect(successorLoads()).toHaveLength(0);
+            expect(incarnations.get(deviceId)).toBe(outgoingIncarnation);
+
+            await act(async () => {
+                projectCrdtToStores({ resetProjections: false });
+                disposeProjection = setupProjectionBridge();
+                projectionDeferred = false;
+            });
+            expect(successorLoads()).toHaveLength(0);
+            expect(incarnations.get(deviceId)).toBe(outgoingIncarnation);
+            expect(within(panel).queryByText('a.wav', { exact: true })).not.toBeInTheDocument();
+
+            await act(async () => {
+                destroyResponse.resolve();
+                await loadEntered.promise;
+            });
+            const successorIncarnation = incarnations.get(deviceId);
+            expect(successorIncarnation).toBeDefined();
+            expect(successorIncarnation).not.toBe(outgoingIncarnation);
+            expect(successorLoads()).toEqual([['load_sample', [deviceId, '/successor.wav', successorIncarnation]]]);
+            expect(within(panel).getByText('Loading...', { exact: true })).toBeInTheDocument();
+
+            await act(async () => {
+                loadResponse.resolve();
+            });
+            await waitFor(() => {
+                expect(within(panel).getByText('successor.wav', { exact: true })).toBeInTheDocument();
+                expect(within(panel).getByText('Ready', { exact: true })).toBeInTheDocument();
+            });
+            flushAutomergeStorageWrites();
+            expect(rawDevice().deviceState).toMatchObject({
+                data: { activeSample: { filePath: '/successor.wav', fileName: 'successor.wav' } },
+            });
+            const projected = trackStore.value?.tracks.find((track) => track.id === TRACK)?.devices[0];
+            if (!projected) {
+                throw new Error('Expected the successor Crumbs device');
+            }
+            expect(captureOfflineDeviceSetup(projected, { projectOnly: true, calibration: null })).toMatchObject({
+                kind: 'builtin-crumbs',
+                value: { filePath: '/successor.wav' },
+            });
+            expect(successorLoads()).toHaveLength(1);
+            expect(
+                native.invoke.mock.calls
+                    .slice(beforeReplacement)
+                    .some(([command, input]) => command === 'load_sample' && input?.[1] === '/a.wav')
+            ).toBe(false);
+        } finally {
+            await act(async () => {
+                destroyResponse.resolve();
+                loadResponse.resolve();
+                if (projectionDeferred) {
+                    projectCrdtToStores({ resetProjections: false });
+                    disposeProjection = setupProjectionBridge();
+                }
+            });
+        }
+    });
+
+    it('restores the saved successor sample on a fresh same-ID carrier without resetting projections', async () => {
+        const savedB = change(clone(root()), (document) => {
+            const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];
+            if (!target) {
+                throw new Error('Expected the successor device');
+            }
+            target.deviceState = {
+                version: 1,
+                data: {
+                    mode: 'quick',
+                    activeSample: {
+                        sampleId: 2,
+                        sampleRate: 48000,
+                        channels: 1,
+                        frameCount: 2000,
+                        durationSecs: 2000 / 48000,
+                        detectedRoot: 60,
+                        detectedBpm: null,
+                        category: 'tonal',
+                        filePath: '/b.wav',
+                        fileName: 'b.wav',
+                    },
+                },
+            };
+        });
+        await finishCurrentDrop('/a.wav', 1);
+        const aIncarnation = incarnations.get(deviceId);
+        expect(aIncarnation).toBeDefined();
+        expect(native.invoke).toHaveBeenCalledWith('load_sample', [deviceId, '/a.wav', aIncarnation]);
+        const beforeReplacement = native.invoke.mock.calls.length;
+        await act(async () => {
+            replaceCrdtDoc({ id: 'root', doc: savedB });
+            projectCrdtToStores({ resetProjections: false });
+        });
+        await waitFor(() => {
+            const calls = native.invoke.mock.calls.slice(beforeReplacement);
+            const destroy = calls.findIndex(
+                ([command, input]) => command === 'destroy_crumbs' && input?.[0] === deviceId
+            );
+            const create = calls.findIndex(
+                ([command, input]) => command === 'create_crumbs' && input?.[0] === deviceId
+            );
+            expect(destroy).toBeGreaterThanOrEqual(0);
+            expect(create).toBeGreaterThan(destroy);
+            const bIncarnation = incarnations.get(deviceId);
+            expect(bIncarnation).toBeDefined();
+            expect(bIncarnation).not.toBe(aIncarnation);
+            expect(
+                calls.some(
+                    ([command, input]) =>
+                        command === 'load_sample' &&
+                        input?.[0] === deviceId &&
+                        input[1] === '/b.wav' &&
+                        input[2] === bIncarnation
+                )
+            ).toBe(true);
+        });
+        expect(
+            native.invoke.mock.calls
+                .slice(beforeReplacement)
+                .some(
+                    ([command, input]) => command === 'load_sample' && input?.[0] === deviceId && input[1] === '/a.wav'
+                )
+        ).toBe(false);
+        expect(await screen.findByText('b.wav', { exact: true })).toBeInTheDocument();
+        const projectedB = trackStore.value?.tracks.find((track) => track.id === TRACK)?.devices[0];
+        if (!projectedB) {
+            throw new Error('Expected the successor device');
+        }
+        expect(captureOfflineDeviceSetup(projectedB)).toMatchObject({
+            kind: 'builtin-crumbs',
+            value: { filePath: '/b.wav' },
+        });
+    });
+
+    it('preserves the saved successor mode when a queued drop cannot load after a restore refusal', async () => {
+        await finishCurrentDrop('/saved.wav', 1);
+        const savedB = change(clone(root()), (document) => {
+            const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];
+            if (!target?.deviceState) {
+                throw new Error('Expected the saved successor device');
+            }
+            target.deviceState.data.mode = 'slice';
+        });
+        const modeRequested = Promise.withResolvers<void>();
+        const modeResponse = Promise.withResolvers<void>();
+        const invoke = native.invoke.getMockImplementation();
+        if (!invoke) {
+            throw new Error('Expected the desktop command fixture');
+        }
+        native.invoke.mockImplementation((command, input) => {
+            if (command === 'set_crumbs_mode' && input?.[1] === 'slice') {
+                modeRequested.resolve();
+                return modeResponse.promise;
+            }
+            return invoke(command, input);
+        });
+
+        await act(async () => {
+            replaceCrdtDoc({ id: 'root', doc: savedB });
+            projectCrdtToStores({ resetProjections: false });
+            await modeRequested.promise;
+        });
+        expect(screen.getByText('saved.wav', { exact: true })).toBeInTheDocument();
+        expect(screen.getByText('Loading...', { exact: true })).toBeInTheDocument();
+        await act(async () => {
+            drop('/refused.wav');
+        });
+
+        await act(async () => {
+            modeResponse.reject(new Error('Native mode restoration refused'));
+        });
+        flushAutomergeStorageWrites();
+        expect(screen.getByText('Engine unavailable', { exact: true })).toBeInTheDocument();
+        expect(
+            native.invoke.mock.calls.some(
+                ([command, input]) => command === 'load_sample' && input?.[1] === '/refused.wav'
+            )
+        ).toBe(false);
+        expect(rawDevice().deviceState).toMatchObject({
+            data: { mode: 'slice', activeSample: { filePath: '/saved.wav' } },
+        });
+        expect(within(panel).getByRole('tab', { name: 'Slice', selected: true })).toBeInTheDocument();
+    });
+
     it('retains a pending owner when another actual Crumbs device loads independently', async () => {
         const request = await beginHeldDrop('peaks');
         const otherId = `${deviceId}-independent`;
@@ -312,7 +684,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             });
         });
         const view = render(<CrumbsPanel deviceId={otherId} />);
-        const otherPanel = view.container.querySelector<HTMLElement>('.crumbs-faceplate');
+        const otherPanel = view.container.querySelector<HTMLElement>('[aria-label="Crumbs controls"]');
         if (!otherPanel) {
             throw new Error('Expected the independent Crumbs panel');
         }
@@ -368,6 +740,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
         expect(screen.getByText('a.wav', { exact: true })).toBeInTheDocument();
         expect(paint.mock.calls.slice(-2)[0]?.[1]).toBeCloseTo(6.4);
         expect(rawDevice().deviceState).toMatchObject({ data: { activeSample: { filePath: '/a.wav', sampleId: 1 } } });
+        access.dispose();
     });
 
     it.each(['telemetry', 'peaks'] as const)('keeps rendered B paired after A settles from %s', async (boundary) => {
@@ -381,8 +754,9 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             } else {
                 request.response.resolve(FIRST_PEAKS);
             }
-            await awaitModeCompletions(2);
+            await request.response.promise;
         });
+        expect(modeCompletions()).toBe(1);
         expect(screen.getByText('b.wav', { exact: true })).toBeInTheDocument();
         expect(rawDevice().deviceState).toMatchObject({ data: { activeSample: { filePath: '/b.wav' } } });
         expect(paint).not.toHaveBeenCalled();
@@ -408,17 +782,32 @@ describe('Crumbs waveform authority from the actual application producer', () =>
     ] as const)('refuses outgoing %s publication after actual %s replacement', async (boundary, replacement) => {
         const request = await beginHeldDrop(boundary);
         const saved = clone(root());
+        // The required post-replacement rebuild builds an empty successor carrier;
+        // keep its saved sample empty so the stale outgoing sample publication remains observable.
+        const emptySuccessor = () =>
+            change(clone(saved), (document) => {
+                const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];
+                if (!target) {
+                    throw new Error('Expected the successor Crumbs device');
+                }
+                target.deviceState = { version: 1, data: { mode: 'quick', activeSample: null } };
+            });
         const installation = captureProjectRootIdentity();
-        // Keep the view on its preceding projection while committed truth changes.
-        // This is the window before native cleanup; no newer load/leaf may mask the lifetime guard.
-        disposeProjection();
+        const replacesRoot = replacement === 'root' || replacement === 'root-recreate';
+        // Non-root replacements keep the view on its preceding projection while committed
+        // truth changes: this is the window before native cleanup; no newer load/leaf may
+        // mask the lifetime guard. Root/root-recreate keep projection active so the required
+        // rebuild hydrates the new empty successor tracks instead of the outgoing view.
+        if (!replacesRoot) {
+            disposeProjection();
+        }
         await act(async () => {
             if (replacement === 'root') {
-                replaceCrdtDoc({ id: 'root', doc: clone(saved) });
+                replaceCrdtDoc({ id: 'root', doc: emptySuccessor() });
                 expect(captureProjectRootIdentity()).not.toBe(installation);
             } else if (replacement === 'root-recreate') {
                 removeCrdtDoc('root');
-                replaceCrdtDoc({ id: 'root', doc: clone(saved) });
+                replaceCrdtDoc({ id: 'root', doc: emptySuccessor() });
                 expect(captureProjectRootIdentity()).not.toBe(installation);
             } else if (replacement === 'device') {
                 editDevices((devices) => {
@@ -488,18 +877,22 @@ describe('Crumbs waveform authority from the actual application producer', () =>
                 expect(getObjectId(rawDevice())).toBe(getObjectId(saved.tracks.tracks[0]?.devices[0]));
             }
         });
-        disposeProjection = setupProjectionBridge();
+        if (!replacesRoot) {
+            disposeProjection = setupProjectionBridge();
+        }
         paint.mockClear();
+        const modesBeforeOldCompletion = modeCompletions();
         await act(async () => {
             if (boundary === 'telemetry') {
                 request.response.resolve(0);
             } else {
                 request.response.resolve(FIRST_PEAKS);
             }
-            // This command is emitted after handleFileDrop awaited the old loader's settlement.
-            await awaitModeCompletions(1);
+            await request.response.promise;
         });
-        expect(screen.getByText('a.wav', { exact: true })).toBeInTheDocument();
+        expect(modeCompletions()).toBe(modesBeforeOldCompletion);
+        const expectedSampleCount = replacement === 'root' || replacement === 'root-recreate' ? 0 : 1;
+        expect(screen.queryAllByText('a.wav', { exact: true })).toHaveLength(expectedSampleCount);
         expect(paint).not.toHaveBeenCalled();
         if (boundary === 'telemetry') {
             expect(
@@ -511,7 +904,89 @@ describe('Crumbs waveform authority from the actual application producer', () =>
         await act(async () => {
             projectCrdtToStores();
         });
-        await finishCurrentDrop('/b.wav', 2);
-        expectSecondWaveform();
+        const currentPanel = screen
+            .getByRole('tablist', { name: 'Sampler mode' })
+            .closest<HTMLElement>('[aria-label="Crumbs controls"]');
+        if (!currentPanel) {
+            throw new Error('Expected the current Crumbs panel');
+        }
+        await act(async () => {
+            drop('/b.wav', currentPanel);
+        });
+        await waitFor(() => expect(screen.getByText('b.wav', { exact: true })).toBeInTheDocument());
+        await waitFor(() => expectSecondWaveform());
+        expect(modeCompletions()).toBeGreaterThan(modesBeforeOldCompletion);
+    });
+});
+
+describe('Crumbs project replacement in the browser', () => {
+    beforeEach(() =>
+        setupAuthorityFixture({
+            nativeEnabled: false,
+            initialDeviceState: {
+                version: 1,
+                data: {
+                    mode: 'quick',
+                    activeSample: {
+                        sampleId: 1,
+                        sampleRate: 48000,
+                        channels: 1,
+                        frameCount: 1000,
+                        durationSecs: 1000 / 48000,
+                        detectedRoot: 60,
+                        detectedBpm: null,
+                        category: 'tonal',
+                        filePath: '/a.wav',
+                        fileName: 'a.wav',
+                    },
+                },
+            },
+        })
+    );
+
+    it.each([true, false])('clears a persisted sample with resetProjections=%s', async (resetProjections) => {
+        expect(await screen.findByText('a.wav', { exact: true })).toBeInTheDocument();
+        const projectedA = trackStore.value?.tracks.find((track) => track.id === TRACK)?.devices[0];
+        if (!projectedA) {
+            throw new Error('Expected the projected Crumbs device');
+        }
+        expect(captureOfflineDeviceSetup(projectedA)).toMatchObject({
+            kind: 'builtin-crumbs',
+            value: { filePath: '/a.wav' },
+        });
+        const emptyProject = change(clone(root()), (document) => {
+            const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];
+            if (!target) {
+                throw new Error('Expected the replacement Crumbs device');
+            }
+            target.deviceState = { version: 1, data: { mode: 'quick', activeSample: null } };
+        });
+        await act(async () => {
+            replaceCrdtDoc({ id: 'root', doc: emptyProject });
+            projectCrdtToStores({ resetProjections });
+        });
+        const panelShowsA = screen.queryByText('a.wav', { exact: true }) !== null;
+        const projectedB = trackStore.value?.tracks.find((track) => track.id === TRACK)?.devices[0];
+        if (!projectedB) {
+            throw new Error('Expected the replacement Crumbs device');
+        }
+        const capturedB = captureOfflineDeviceSetup(projectedB);
+        if (capturedB.kind !== 'builtin-crumbs') {
+            throw new Error('Expected Crumbs offline capture');
+        }
+        const capturedPath = capturedB.value?.filePath ?? null;
+        await act(async () => {
+            fireEvent.click(
+                within(screen.getByRole('tablist', { name: 'Sampler mode' })).getByRole('tab', { name: 'Slice' })
+            );
+            flushAutomergeStorageWrites();
+        });
+        await waitFor(() => expect(rawDevice().deviceState).toMatchObject({ data: { mode: 'slice' } }));
+        const state = rawDevice().deviceState;
+        expect({ panelShowsA, capturedPath, state }).toMatchObject({
+            panelShowsA: false,
+            capturedPath: null,
+            state: { data: { mode: 'slice', activeSample: null } },
+        });
     });
 });

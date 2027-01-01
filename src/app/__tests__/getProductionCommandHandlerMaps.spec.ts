@@ -5,6 +5,7 @@ import { getBacteriaHandlers } from '#/modules/Bacteria/useCases';
 import { clearHandlerRegistry, undoStore } from '#/modules/Command/stores';
 import { getExecutableCommandRegistrations, registerProductionCommandHandlers } from '#/modules/Command/useCases';
 import { getCrustHandlers } from '#/modules/Crust/useCases';
+import { getElasticAudioHandlers } from '#/modules/ElasticAudio/useCases';
 import { getGlutenHandlers } from '#/modules/Gluten/useCases';
 import { getGrinderHandlers } from '#/modules/Grinder/useCases';
 import { getLevainHandlers } from '#/modules/Levain/useCases';
@@ -84,7 +85,7 @@ describe('getProductionCommandHandlerMaps', () => {
         );
 
         // Pattern instance actions share the Arrangement map rather than a separate map.
-        expect(handlerMaps).toHaveLength(45);
+        expect(handlerMaps).toHaveLength(46);
         expect(new Set(actionTypes).size).toBe(actionTypes.length);
         const arrangementHandlers = getArrangementHandlers();
         for (const actionType of [
@@ -94,6 +95,19 @@ describe('getProductionCommandHandlerMaps', () => {
         ] as const) {
             expect(allHandlers.filter((entry) => entry.actionType === actionType)).toEqual([
                 { actionType, handler: arrangementHandlers[actionType] },
+            ]);
+        }
+        const elasticHandlers = getElasticAudioHandlers();
+        for (const actionType of [
+            'openElasticEditor',
+            'closeElasticEditor',
+            'elasticSetSensitivity',
+            'elasticSetTool',
+            'setWarpAlgorithm',
+            'setWarpPitchShift',
+        ] as const) {
+            expect(allHandlers.filter((entry) => entry.actionType === actionType)).toEqual([
+                { actionType, handler: elasticHandlers[actionType] },
             ]);
         }
         expect(actionTypes).toContain('editTempoMap');
@@ -131,7 +145,7 @@ describe('getProductionCommandHandlerMaps', () => {
         expect(undoStore.value?.past.map((entry) => entry.label)).toEqual(['Current action']);
 
         const registrations = getExecutableCommandRegistrations();
-        expect(registrations).toHaveLength(123);
+        expect(registrations).toHaveLength(125);
         expect(registrations.map(({ actionType }) => actionType)).toContain('editMidiNotes');
         expect(registrations.map(({ actionType }) => actionType)).toContain('stripSilence');
         expect(registrations.map(({ actionType }) => actionType)).toContain('extractGroove');

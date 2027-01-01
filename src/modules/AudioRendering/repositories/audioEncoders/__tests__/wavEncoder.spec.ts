@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { getWavByteLength } from '../getWavByteLength';
 import { audioBufferToWav } from '../wavEncoder';
 
 function createMockAudioBuffer(channels: number, length: number, sampleRate: number): AudioBuffer {
@@ -30,6 +31,15 @@ function dataOffsetOf(view: DataView): number {
 }
 
 describe('audioBufferToWav', () => {
+    it('sizes float and padded PCM files using the emitted layout', async () => {
+        const buffer = createMockAudioBuffer(1, 3, 48000);
+        for (const bitDepth of [16, 24, 32] as const) {
+            const bytes = await audioBufferToWav(buffer, bitDepth);
+            expect(getWavByteLength(buffer, bitDepth)).toBe(bytes.byteLength);
+        }
+        expect(getWavByteLength({ length: 134217713, numberOfChannels: 1 }, 32)).toBe(536870910);
+        expect(getWavByteLength({ length: 134217714, numberOfChannels: 1 }, 32)).toBe(536870914);
+    });
     beforeEach(() => {
         vi.useFakeTimers();
     });

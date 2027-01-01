@@ -6,6 +6,7 @@ import { addSection } from '../../useCases/marker/sectionOperations/addSection';
 import { getMarkerState } from '../../useCases/timelineQueries';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isAddSectionSessionEntry } from './markerForwardSessionEntryValidators';
 
 type AddSectionAction = {
     payload: {
@@ -126,4 +127,5 @@ export const handleAddSection = createHandler<'addSection'>({
         );
     },
     undoable: true,
+    validateSessionEntry: isAddSectionSessionEntry,
 });

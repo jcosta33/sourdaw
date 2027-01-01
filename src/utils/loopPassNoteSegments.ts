@@ -23,9 +23,9 @@
 import { positiveLoopModulo } from './clipLoopOrigin';
 
 /**
- * Beats closer than this are one instant: the same tolerance
- * `src/modules/MIDI/models/SameBeatTolerance.ts` gives the loop machinery
- * (`src/utils` never imports domain modules, so the value is restated here).
+ * Beats closer than this are one instant: the same tolerance the loop machinery
+ * gives. Shared utils may never import domain modules, so the value is restated
+ * here.
  */
 const LOOP_PASS_BEAT_TOLERANCE = 1e-9;
 

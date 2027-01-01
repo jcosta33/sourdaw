@@ -1,14 +1,18 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
+import { PLUGIN_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { EffectsTab } from '../EffectsTab';
 
 import type { PluginDescriptorView as PluginDescriptor } from '../../../../models/PluginDescriptorViewTypes';
 import type { SidebarPanelActions } from '../SidebarTypes';
+
+// The shared setup stubs the tooltip out; the plain device rows are observed with the real one.
+vi.unmock('#/components/ui/tooltip');
 
 const arrangementMocks = vi.hoisted(() => ({
     executeAddDeviceAction: vi.fn(),
@@ -86,6 +90,26 @@ const createPanelActions = (): SidebarPanelActions => ({
 
 const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
+};
+
+// This environment presses no button for a key, so this does what a browser does with the key events: Enter presses
+// on every keydown, repeats included, and Space once at its release, unless the default was prevented. A Space whose
+// first keydown was prevented presses nothing at its release either.
+const holdKey = (button: HTMLElement, key: 'Enter' | ' ', repeats = 0): void => {
+    let isPressUnclaimed = true;
+    for (let held = 0; held <= repeats; held += 1) {
+        const isUnclaimed = fireEvent.keyDown(button, { key, repeat: held > 0 });
+        if (held === 0) {
+            isPressUnclaimed = isUnclaimed;
+        }
+        if (isUnclaimed && key === 'Enter') {
+            fireEvent.click(button);
+        }
+    }
+    const isReleaseUnclaimed = fireEvent.keyUp(button, { key });
+    if (isPressUnclaimed && isReleaseUnclaimed && key === ' ') {
+        fireEvent.click(button);
+    }
 };
 
 describe('EffectsTab', () => {
@@ -486,6 +510,187 @@ describe('EffectsTab', () => {
             await waitFor(() => expect(panelActions.showCrust).toHaveBeenCalledWith('device-77'));
             expect(panelActions.revealDevice).not.toHaveBeenCalled();
         });
+
+        const places = [
+            { place: 'a category', currentRoute: categoryRoute, searchQuery: '' },
+            { place: 'search results', currentRoute: { id: 'effects', title: 'Effects' }, searchQuery: 'eq' },
+        ];
+        const described = 'Effect · 0 params. Add "EQ" to selected track';
+
+        const renderEqRow = (place: (typeof places)[number], selectedTrackId: string | null = 'track-1') => {
+            render(
+                <TooltipProvider delayDuration={0}>
+                    <EffectsTab
+                        {...defaultProps}
+                        plugins={[eqPlugin]}
+                        currentRoute={place.currentRoute}
+                        searchQuery={place.searchQuery}
+                        selectedTrackId={selectedTrackId}
+                    />
+                </TooltipProvider>
+            );
+            return screen.getByRole('button', { name: 'EQ' });
+        };
+
+        it.each(places)('adds from a plain row in $place on a click, on Enter and on Space', (place) => {
+            const row = renderEqRow(place);
+            expect(row.tagName).toBe('BUTTON');
+
+            fireEvent.click(row);
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(1);
+            holdKey(row, 'Enter');
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(2);
+            holdKey(row, ' ');
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(3);
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenLastCalledWith('track-1', 'builtin-eq');
+        });
+
+        it.each(places)('adds once for a key held on a plain row in $place', (place) => {
+            const row = renderEqRow(place);
+
+            holdKey(row, 'Enter', 3);
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(1);
+            holdKey(row, ' ', 3);
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(2);
+        });
+
+        it.each(places)('drags a plain row from $place as a copy of its device', (place) => {
+            const row = renderEqRow(place);
+            const dataTransfer = { setData: vi.fn(), effectAllowed: '' };
+
+            fireEvent.dragStart(row, { dataTransfer });
+
+            expect(row).toHaveAttribute('draggable', 'true');
+            expect(dataTransfer.setData).toHaveBeenCalledExactlyOnceWith(
+                PLUGIN_DRAG_MIME_TYPE,
+                JSON.stringify({ name: 'EQ', id: 'builtin-eq' })
+            );
+            expect(dataTransfer.effectAllowed).toBe('copy');
+        });
+
+        it.each(places)('names a plain row in $place by its device and describes it, with no title', (place) => {
+            const row = renderEqRow(place);
+
+            expect(row).toHaveAccessibleName('EQ');
+            expect(row).toHaveAccessibleDescription(described);
+            expect(row).not.toHaveAttribute('title');
+        });
+
+        it.each(places)('shows that text on hover in $place and still describes the row once', async (place) => {
+            const row = renderEqRow(place);
+
+            fireEvent.pointerMove(row, { pointerType: 'mouse' });
+
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(described);
+            expect(row).toHaveAccessibleDescription(described);
+        });
+
+        it.each(places)('shows that text on keyboard focus in $place and still describes the row once', (place) => {
+            const row = renderEqRow(place);
+            const matches = row.matches.bind(row);
+            // This environment does not work out `:focus-visible`, so the test says the focus came from a key.
+            vi.spyOn(row, 'matches').mockImplementation(
+                (selectors: string) => selectors === ':focus-visible' || matches(selectors)
+            );
+
+            act(() => row.focus());
+
+            expect(screen.getByRole('tooltip')).toHaveTextContent(described);
+            expect(row).toHaveAccessibleDescription(described);
+        });
+
+        it.each(places)('marks a plain row in $place with a plus under the pointer and keyboard focus', (place) => {
+            const row = renderEqRow(place);
+
+            const mark = row.querySelector('.lucide-plus');
+            expect(mark).toHaveAttribute('aria-hidden', 'true');
+            expect(mark).toHaveClass(
+                'opacity-0',
+                'group-hover/browser-row:opacity-100',
+                'group-focus-visible/browser-row:opacity-100'
+            );
+            expect(row).toHaveClass('group/browser-row');
+        });
+
+        it.each(places)('asks for a track in $place and offers no plus without one', (place) => {
+            const row = renderEqRow(place, null);
+
+            fireEvent.click(row);
+            holdKey(row, 'Enter');
+            holdKey(row, ' ');
+
+            expect(arrangementMocks.executeAddDeviceAction).not.toHaveBeenCalled();
+            expect(row).toHaveAccessibleDescription('Effect · 0 params. Drag to a track or select a track first');
+            expect(row.querySelector('.lucide-plus')).toBeNull();
+        });
+
+        it.each([
+            { groupName: 'EQ & Filter', groupId: 'eq-filter', id: 'builtin-eq', name: 'EQ' },
+            { groupName: 'Other', groupId: 'other', id: 'builtin-mystery', name: 'Mystery' },
+        ])('draws $name with the glyph of the $groupName group', ({ groupName, groupId, id, name }) => {
+            const renderAt = (routeId: string) => (
+                <TooltipProvider>
+                    <EffectsTab
+                        {...defaultProps}
+                        plugins={[createPlugin({ id, name })]}
+                        currentRoute={{ id: routeId, title: groupName }}
+                    />
+                </TooltipProvider>
+            );
+            const { rerender } = render(renderAt('effects'));
+            const groupGlyph = screen.getByRole('button', { name: groupName }).querySelector('svg')?.innerHTML;
+
+            rerender(renderAt(`effects-audiofx-${groupId}`));
+            const deviceGlyph = screen.getByRole('button', { name }).querySelector('svg');
+
+            expect(groupGlyph).toContain('<');
+            expect(deviceGlyph?.innerHTML).toBe(groupGlyph);
+            expect(deviceGlyph).toHaveClass('size-4');
+        });
+
+        it('lays the plain rows of a category against each other, under its cards', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[
+                        createPlugin({ id: 'gluten', name: 'Gluten' }),
+                        createPlugin({ id: 'builtin-compressor', name: 'Compressor' }),
+                        createPlugin({ id: 'builtin-gate', name: 'Gate' }),
+                    ]}
+                    currentRoute={{ id: 'effects-audiofx-dynamics', title: 'Dynamics' }}
+                />
+            );
+
+            const first = screen.getByRole('button', { name: 'Compressor' });
+            const second = screen.getByRole('button', { name: 'Gate' });
+            const list = first.parentElement;
+
+            expect(second.parentElement).toBe(list);
+            expect(list).toHaveClass('flex-col');
+            expect(list?.className).not.toContain('gap-');
+            expect(list).not.toContainElement(screen.getByRole('button', { name: /^Gluten/ }));
+        });
+
+        it('keeps the search order when a card stands between plain rows', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[
+                        createPlugin({ id: 'builtin-eq', name: 'EQ' }),
+                        createPlugin({ id: 'crust', name: 'Crust' }),
+                        createPlugin({ id: 'builtin-gain', name: 'Gain' }),
+                    ]}
+                    searchQuery="effect"
+                />
+            );
+
+            const before = screen.getByRole('button', { name: 'EQ' });
+            const card = screen.getByRole('button', { name: /^Crust/ });
+            const after = screen.getByRole('button', { name: 'Gain' });
+
+            expect(before.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+            expect(card.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        });
     });
 
     describe('Audio FX category placement', () => {
@@ -531,10 +736,237 @@ describe('EffectsTab', () => {
         });
     });
 
+    describe('admitted catalog grouping', () => {
+        // The real built-in descriptors, so a new admitted id that matches no
+        // group fails here instead of landing in Other.
+        const admittedEffects = getPlatformPlugins().filter(
+            (plugin) => plugin.category !== 'instrument' && plugin.id !== 'yeast'
+        );
+
+        it('files every admitted built-in effect into a group, leaving no Other row', () => {
+            renderWithTooltip(<EffectsTab {...defaultProps} plugins={admittedEffects} />);
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            expect(body.queryByRole('button', { name: 'Other' })).not.toBeInTheDocument();
+        });
+
+        it.each([
+            { routeId: 'effects-audiofx-dynamics', name: 'Transient Shaper' },
+            { routeId: 'effects-audiofx-utility', name: 'Knead' },
+        ])('lists $name under $routeId', ({ routeId, name }) => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={admittedEffects}
+                    currentRoute={{ id: routeId, title: routeId }}
+                />
+            );
+
+            expect(within(screen.getByTestId('browser-route-body')).getByText(name)).toBeInTheDocument();
+        });
+    });
+
+    describe('focus after Back', () => {
+        it('returns keyboard focus to the group row that opened the route', () => {
+            const pushRoute = vi.fn();
+            const eqPlugin = createPlugin({ id: 'builtin-eq', name: 'EQ', category: 'effect' });
+            const groupRoute = { id: 'effects-audiofx-eq-filter', title: 'EQ & Filter' };
+            const renderAt = (currentRoute: { id: string; title: string }) => (
+                <TooltipProvider>
+                    <EffectsTab
+                        {...defaultProps}
+                        plugins={[eqPlugin]}
+                        pushRoute={pushRoute}
+                        currentRoute={currentRoute}
+                    />
+                </TooltipProvider>
+            );
+            const { rerender } = render(renderAt({ id: 'effects', title: 'Effects' }));
+
+            const row = screen.getByRole('button', { name: 'EQ & Filter' });
+            row.focus();
+            fireEvent.click(row);
+            expect(pushRoute).toHaveBeenCalledWith(groupRoute);
+
+            rerender(renderAt(groupRoute));
+            rerender(renderAt({ id: 'effects', title: 'Effects' }));
+
+            expect(screen.getByRole('button', { name: 'EQ & Filter' })).toHaveFocus();
+        });
+    });
+
+    describe('root layout', () => {
+        const playDoughNames = ['Dutch Oven', 'Gluten', 'Grinder', 'Bacteria', 'Crust', 'Proof'];
+        const grainRowNames = ['EQ & Filter', 'Dynamics', 'Time & Space', 'Saturation & Drive', 'Utility'];
+        const grainPlugins = [
+            createPlugin({ id: 'builtin-eq', name: 'EQ', category: 'effect' }),
+            createPlugin({ id: 'builtin-compressor', name: 'Compressor', category: 'effect' }),
+            createPlugin({ id: 'builtin-reverb', name: 'Reverb', category: 'effect' }),
+            createPlugin({ id: 'builtin-distortion', name: 'Distortion', category: 'effect' }),
+            createPlugin({ id: 'builtin-gain', name: 'Gain', category: 'effect' }),
+        ];
+
+        const expectInDocumentOrder = (elements: readonly HTMLElement[]): void => {
+            for (const [index, element] of elements.entries()) {
+                const next = elements[index + 1];
+                if (next) {
+                    expect(element.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+                }
+            }
+        };
+
+        it('lists the six Play Dough cards in the drawn order, whatever order the catalog gives', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[...premiumPlugins, createPlugin({ id: 'builtin-eq', name: 'EQ', category: 'effect' })]}
+                />
+            );
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            const playDough = within(body.getByRole('group', { name: 'Play Dough' }));
+            expect(playDough.getAllByRole('button')).toHaveLength(playDoughNames.length);
+
+            const playDoughHeading = body.getByText('Play Dough');
+            const cards = playDoughNames.map((name) => {
+                const card = playDough.getByRole('button', { name: new RegExp(`^${name}`, 'i') });
+                expect(within(card).getByText(name, { exact: true })).toBeVisible();
+                return card;
+            });
+            const standardGrainHeading = body.getByText('Standard Grain');
+            const eqRow = body.getByRole('button', { name: 'EQ & Filter' });
+            expectInDocumentOrder([playDoughHeading, ...cards, standardGrainHeading, eqRow]);
+            expect(body.queryByRole('button', { name: /^Scoring/i })).not.toBeInTheDocument();
+        });
+
+        it('shows no Play Dough card for a device missing from the effects list', () => {
+            renderWithTooltip(
+                <EffectsTab {...defaultProps} plugins={premiumPlugins.filter((plugin) => plugin.id !== 'bacteria')} />
+            );
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            expect(body.queryByRole('button', { name: /^Bacteria/i })).not.toBeInTheDocument();
+            expect(body.getByRole('button', { name: /^Crust/i })).toBeInTheDocument();
+        });
+
+        it('hides the Play Dough heading when none of its devices is available', () => {
+            renderWithTooltip(<EffectsTab {...defaultProps} plugins={grainPlugins} />);
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            expect(body.queryByText('Play Dough')).not.toBeInTheDocument();
+            expect(body.getByText('Standard Grain')).toBeInTheDocument();
+        });
+
+        it('lists the Standard Grain rows in order with their subtitles and no counts', () => {
+            renderWithTooltip(<EffectsTab {...defaultProps} plugins={grainPlugins} />);
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            const rows = [...grainRowNames, 'Effect Chains', 'MIDI Effects'].map((name) =>
+                body.getByRole('button', { name })
+            );
+            expectInDocumentOrder(rows);
+            expect(rows[0]).toHaveTextContent('Cuts, boosts & sweeps');
+            expect(rows[1]).toHaveTextContent('Compress, limit, gate');
+            expect(rows[2]).toHaveTextContent('Reverb, delay, chorus');
+            expect(rows[3]).toHaveTextContent('Overdrive & bitcrush');
+            expect(rows[4]).toHaveTextContent('Gain, pan & width');
+            expect(rows[5]).toHaveTextContent('Vocals & mastering');
+            expect(rows[6]).toHaveTextContent('Arps, chords & scales');
+            expect(body.queryByText(/^\d+$/)).not.toBeInTheDocument();
+        });
+
+        it('shows the Other row only when an effect matches no group', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[
+                        ...grainPlugins,
+                        createPlugin({ id: 'builtin-mystery', name: 'Mystery', category: 'effect' }),
+                    ]}
+                />
+            );
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            const rows = ['Utility', 'Other', 'Effect Chains'].map((name) => body.getByRole('button', { name }));
+            expectInDocumentOrder(rows);
+            expect(rows[1]).toHaveTextContent('Miscellaneous');
+        });
+
+        it('shows no Other row when every effect is categorized', () => {
+            renderWithTooltip(<EffectsTab {...defaultProps} plugins={grainPlugins} />);
+
+            expect(screen.queryByRole('button', { name: 'Other' })).not.toBeInTheDocument();
+        });
+
+        it('files the built-in De-esser under Dynamics, not Other', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[createPlugin({ id: 'builtin-deesser', name: 'De-esser', category: 'effect' })]}
+                />
+            );
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            expect(body.getByRole('button', { name: 'Dynamics' })).toBeInTheDocument();
+            expect(body.queryByRole('button', { name: 'Other' })).not.toBeInTheDocument();
+        });
+
+        it('shows no Effect Chains row when there are no FX chain presets', () => {
+            arrangementMocks.getFactoryPresets.mockReturnValue([]);
+            renderWithTooltip(<EffectsTab {...defaultProps} plugins={grainPlugins} />);
+
+            expect(screen.queryByRole('button', { name: 'Effect Chains' })).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'MIDI Effects' })).toBeInTheDocument();
+        });
+
+        it('pushes every row onto its route under the row label', () => {
+            const pushRoute = vi.fn();
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[
+                        ...grainPlugins,
+                        createPlugin({ id: 'builtin-mystery', name: 'Mystery', category: 'effect' }),
+                    ]}
+                    pushRoute={pushRoute}
+                />
+            );
+            const body = within(screen.getByTestId('browser-route-body'));
+            const rows = [
+                ['EQ & Filter', 'effects-audiofx-eq-filter'],
+                ['Dynamics', 'effects-audiofx-dynamics'],
+                ['Time & Space', 'effects-audiofx-time-space'],
+                ['Saturation & Drive', 'effects-audiofx-distortion'],
+                ['Utility', 'effects-audiofx-utility'],
+                ['Other', 'effects-audiofx-other'],
+                ['Effect Chains', 'effects-fxpresets'],
+                ['MIDI Effects', 'effects-midifx'],
+            ] as const;
+
+            for (const [label] of rows) {
+                fireEvent.click(body.getByRole('button', { name: label }));
+            }
+
+            expect(pushRoute.mock.calls).toEqual(rows.map(([label, id]) => [{ id, title: label }]));
+        });
+
+        it('shows the Utility row alone when Gain is the only effect', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[createPlugin({ id: 'builtin-gain', name: 'Gain', category: 'effect' })]}
+                />
+            );
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            expect(body.getByRole('button', { name: 'Utility' })).toBeInTheDocument();
+            expect(body.queryByRole('button', { name: 'Dynamics' })).not.toBeInTheDocument();
+        });
+    });
+
     describe('route spacing', () => {
         it.each([
-            { routeId: 'effects', searchQuery: '', text: 'Seeds & Spores' },
-            { routeId: 'effects-audiofx', searchQuery: '', text: 'EQ & Filter' },
+            { routeId: 'effects', searchQuery: '', text: 'Standard Grain' },
             { routeId: 'effects-audiofx-eq-filter', searchQuery: '', text: 'Parametric EQ' },
             { routeId: 'effects-fxpresets', searchQuery: '', text: 'Vocal Chain' },
             { routeId: 'effects-midifx', searchQuery: '', text: 'Yeast' },

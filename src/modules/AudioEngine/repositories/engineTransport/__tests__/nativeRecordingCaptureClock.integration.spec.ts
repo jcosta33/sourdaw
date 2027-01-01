@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { captureProjectRootIdentity, createCrdtDoc, removeCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { desktopInvoke } from '#/utils/desktopBridge';
 
+import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import {
     nativeEnginePlayheadFeed,
     pollNativeEnginePlayheadOnce,
@@ -51,6 +53,7 @@ describe('dated native recording capture through the real parser and feed', () =
     });
 
     beforeEach(() => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         stopNativeEnginePlayheadFeed();
         nativeEnginePlayheadFeed.inFlightEpoch = null;
         nativeLiveGraphSession.captureAdmissions = [];
@@ -63,6 +66,7 @@ describe('dated native recording capture through the real parser and feed', () =
     });
     afterEach(() => {
         stopNativeEnginePlayheadFeed();
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         nativeLiveGraphSession.audibleCarrier = false;
         vi.restoreAllMocks();
     });

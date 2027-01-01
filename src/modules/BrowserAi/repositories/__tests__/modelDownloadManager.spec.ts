@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZipArchiveError } from '#/infra/archive/extractGuardedZip';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
+const releaseGate = vi.hoisted(() => ({ ddsp: true }));
+
+vi.mock('#/infra/release/modelReleaseAdmission', () => ({ MODEL_RELEASE_ADMISSION: releaseGate }));
+
 import { type ModelDownloadProgressPayload } from '../../models/ModelDownloadProgress';
 import { type ModelStorageWriteStage } from '../../models/ModelStorageWorkerProtocol';
 import { modelRegistryStore } from '../../stores/modelRegistryStore';
@@ -105,6 +109,7 @@ const baseSpec = {
 };
 
 beforeEach(() => {
+    releaseGate.ddsp = true;
     channelConstructions = 0;
     openChannels = 0;
     vi.clearAllMocks();
@@ -143,6 +148,23 @@ afterEach(() => {
 });
 
 describe('downloadModel storage worker stream', () => {
+    it('rejects DDSP downloads before storage or network side effects when release admission is withheld', async () => {
+        releaseGate.ddsp = false;
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+
+        await expect(downloadModel({ spec: baseSpec })).rejects.toThrow(
+            'DDSP model artifacts are not admitted in this release'
+        );
+
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(beginModelWrite).not.toHaveBeenCalled();
+        expect(writeModelChunk).not.toHaveBeenCalled();
+        expect(commitModelWrite).not.toHaveBeenCalled();
+        expect(requestPersistentStorage).not.toHaveBeenCalled();
+        expect(channelConstructions).toBe(0);
+    });
+
     it('keeps one network chunk in flight and transfers every chunk to the worker', async () => {
         const firstWrite = deferred<number>();
         let writes = 0;

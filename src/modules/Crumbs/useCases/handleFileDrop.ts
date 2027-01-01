@@ -9,7 +9,7 @@ import { isAudioFile } from '#/utils/audioFileExtensions';
 
 import { getDroppedCrumbsFilePath } from '../repositories/get-dropped-crumbs-file-path';
 import { isCrumbsNativeAvailable } from '../repositories/is-crumbs-native-available';
-import { crumbsStore } from '../stores/crumbsStore';
+import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
 
 import { loadSampleFromPath } from './loadSample';
 import { switchCrumbsMode } from './setCrumbsMode';
@@ -27,6 +27,31 @@ function categoryToMode(category: SampleCategory): CrumbsMode {
         case 'unknown':
         default:
             return 'quick';
+    }
+}
+
+async function loadDroppedCrumbsSample(instanceId: string, file: File): Promise<void> {
+    const captureOwner = crumbsSampleProjectAccess.current;
+    const owner = captureOwner?.(instanceId);
+    if (!captureOwner || owner === null || owner === undefined) {
+        return;
+    }
+    function isCurrentOwner(): boolean {
+        return crumbsSampleProjectAccess.current === captureOwner && captureOwner?.(instanceId) === owner;
+    }
+    const filePath = await getDroppedCrumbsFilePath({ file });
+
+    if (!filePath || !isCurrentOwner()) {
+        return;
+    }
+
+    const readAcceptedCategory = await loadSampleFromPath(instanceId, filePath);
+    if (!isCurrentOwner()) {
+        return;
+    }
+    const category = readAcceptedCategory?.();
+    if (category !== undefined) {
+        await switchCrumbsMode(instanceId, categoryToMode(category));
     }
 }
 
@@ -51,15 +76,5 @@ export async function handleCrumbsFileDrop(instanceId: string, event: DragEvent)
         return;
     }
 
-    const filePath = await getDroppedCrumbsFilePath({ file });
-
-    if (filePath) {
-        await loadSampleFromPath(instanceId, filePath);
-
-        const state = crumbsStore.value?.[instanceId];
-        if (state?.activeSample) {
-            const suggestedMode = categoryToMode(state.activeSample.category);
-            await switchCrumbsMode(instanceId, suggestedMode);
-        }
-    }
+    await loadDroppedCrumbsSample(instanceId, file);
 }

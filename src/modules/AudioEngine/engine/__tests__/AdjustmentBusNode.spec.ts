@@ -123,10 +123,9 @@ describe('AdjustmentBusNode', () => {
         expect(deviceGain.connect).toHaveBeenCalled();
     });
 
-    // A stored width layer holds no Steep Mono Bass setting, so it must sound as it did before the
-    // switch existed (ADR 0067): only the legacy single high-pass at the default 1 dB Q reaches the
-    // side path. The real-render spec createStereoWidenerMonoBass.spec.ts measures that path at 1.122
-    // at the crossover, the response main rendered.
+    // A stored width layer holds no Steep Mono Bass setting, so it must sound as it did before
+    // the switch existed: only the legacy single high-pass at the default 1 dB Q reaches the
+    // side path.
     it('builds a stored width layer on the legacy mono-bass path, before and after a width change', () => {
         const built: OfflineDeviceNode[] = [];
         const bus = new AdjustmentBusNode({
@@ -179,11 +178,9 @@ describe('AdjustmentBusNode', () => {
     });
 
     it('reverb param map only emits keys the reverb device actually applies', () => {
-        // Regression: ADJUSTMENT_PARAM_MAP.reverb once mapped a `Decay` knob to
-        // `rev-decay`, but `applyReverbParams` has no `rev-decay` branch — so the
-        // adjustment-layer Decay knob was a silent no-op. Every internal key the
-        // reverb map emits must reach an audio param when handed to the reverb
-        // device, otherwise the UI implies a control that does nothing.
+        // Every internal key the reverb map emits must reach an audio param when
+        // handed to the reverb device, otherwise the UI implies a control that
+        // does nothing.
         const mappedKeys = Object.values(ADJUSTMENT_PARAM_MAP.reverb);
 
         for (const internalKey of mappedKeys) {
@@ -267,18 +264,15 @@ describe('AdjustmentBusNode param conversion & lifecycle', () => {
         const source = createMockAudioNode('gain');
         const audioSource = asAudioNode(source);
         bus.connectSource(audioSource);
-        // disconnect should call source.disconnect(inputNode) and drop the source.
         bus.disconnectSource(audioSource);
         expect(source.disconnect).toHaveBeenCalledWith(bus.inputNode);
         expect(bus.hasSource(audioSource)).toBe(false);
-        // Disconnecting a source that is not tracked is a no-op (no throw).
         expect(() => bus.disconnectSource(createMockAudioNode('gain') as unknown as AudioNode)).not.toThrow();
     });
 
     it('disconnectSource swallows a WebAudio disconnect error (already-detached edge)', () => {
         const bus = eqBus();
         const source = createMockAudioNode('gain');
-        // Make disconnect throw to simulate an already-removed edge.
         source.disconnect.mockImplementation(() => {
             throw new Error('already detached');
         });
@@ -293,10 +287,8 @@ describe('AdjustmentBusNode param conversion & lifecycle', () => {
         const dest1 = createMockAudioNode('gain');
         const dest2 = createMockAudioNode('gain');
         bus.connectDestination(asAudioNode(dest1));
-        // Same destination again → no-op (no second connect).
         bus.connectDestination(asAudioNode(dest1));
         expect(bus.outputNode.connect).toHaveBeenCalledTimes(1);
-        // New destination → disconnect old, connect new.
         bus.connectDestination(asAudioNode(dest2));
         expect(bus.outputNode.disconnect).toHaveBeenCalledWith(dest1);
         expect(bus.outputNode.connect).toHaveBeenCalledWith(dest2);
@@ -304,14 +296,12 @@ describe('AdjustmentBusNode param conversion & lifecycle', () => {
 
     it('disconnectDestination detaches the current destination (and no-ops when none)', () => {
         const bus = eqBus();
-        // No destination yet → no-op.
         bus.disconnectDestination();
         expect(bus.outputNode.disconnect).not.toHaveBeenCalled();
         const dest = createMockAudioNode('gain');
         bus.connectDestination(asAudioNode(dest));
         bus.disconnectDestination();
         expect(bus.outputNode.disconnect).toHaveBeenCalledWith(dest);
-        // A second disconnect is a no-op (destination already cleared).
         vi.mocked(bus.outputNode.disconnect).mockClear();
         bus.disconnectDestination();
         expect(bus.outputNode.disconnect).not.toHaveBeenCalled();
@@ -323,7 +313,6 @@ describe('AdjustmentBusNode param conversion & lifecycle', () => {
         const dest = createMockAudioNode('gain');
         bus.connectDestination(asAudioNode(dest));
         expect(bus.outputNode.connect).not.toHaveBeenCalled();
-        // setBlend after dispose does not schedule.
         const before = vi.mocked(ctx.createGain).mock.results.length;
         bus.setBlend(0.5);
         expect(vi.mocked(ctx.createGain).mock.results.length).toBe(before);
@@ -332,19 +321,16 @@ describe('AdjustmentBusNode param conversion & lifecycle', () => {
     it('setParams is a no-op after dispose', () => {
         const bus = eqBus();
         bus.dispose();
-        // No throw; applyParams path not reached.
         expect(() => bus.setParams({ 'High Gain': 3 })).not.toThrow();
     });
 
     it('pan setParams falls through when no panNode was built (defensive guard)', () => {
-        // eq bus has no panNode → the pan branch's setParams early-returns.
         const bus = eqBus();
         expect(() => bus.setParams({ Pan: 50 })).not.toThrow();
     });
 
     it('convertParamValue scales reverb Size, saturation Tone, and stereo-width Width', () => {
         vi.stubGlobal('AudioBuffer', MockAudioBuffer);
-        // reverb Size: value/100 (0..100 → 0..1).
         const reverb = new AdjustmentBusNode({
             context: asBaseAudioContext(ctx),
             effectType: 'reverb',
@@ -352,7 +338,6 @@ describe('AdjustmentBusNode param conversion & lifecycle', () => {
             builtinDevices: engineDeviceCollaborators,
         });
         expect(reverb.inputNode).toBeDefined();
-        // saturation Tone: 200 + (value/100)*19800.
         const sat = new AdjustmentBusNode({
             context: asBaseAudioContext(ctx),
             effectType: 'saturation',
@@ -360,7 +345,6 @@ describe('AdjustmentBusNode param conversion & lifecycle', () => {
             builtinDevices: engineDeviceCollaborators,
         });
         expect(sat.inputNode).toBeDefined();
-        // stereo-width Width: value/100.
         const width = new AdjustmentBusNode({
             context: asBaseAudioContext(ctx),
             effectType: 'stereo-width',
@@ -385,7 +369,6 @@ describe('AdjustmentBusNode param conversion & lifecycle', () => {
     it('dispose is idempotent', () => {
         const bus = eqBus();
         bus.dispose();
-        // Second dispose is a no-op.
         expect(() => bus.dispose()).not.toThrow();
     });
 
@@ -396,7 +379,6 @@ describe('AdjustmentBusNode param conversion & lifecycle', () => {
             parameters: {},
             builtinDevices: engineDeviceCollaborators,
         });
-        // pan maps to deviceType null → deviceNode null, panNode present.
         expect(bus.inputNode).toBeDefined();
         expect(ctx.createStereoPanner).toHaveBeenCalled();
     });

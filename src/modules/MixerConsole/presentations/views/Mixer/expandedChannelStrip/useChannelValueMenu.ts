@@ -10,18 +10,21 @@ import {
 
 import { trackStore } from '#/modules/Arrangement/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
-import { FADER_MAX_GAIN, formatGainDb, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { promptUser } from '#/utils/Notification/promptUser';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
-import { parseMasterGainEntry } from '../parseMasterGainEntry';
+import { GAIN_ENTRY_PROMPT, isUnchangedEntry, parseMasterGainEntry } from '../parseMasterGainEntry';
+
+import { focusFirstMenuItem, isContextMenuKey } from './menuKeyboard';
 
 type ValueMenuKind = 'gain' | 'pan';
 
-export type ChannelValueMenuAnchor = { x: number; y: number; keyboardOpen: boolean };
+export type ChannelValueMenuAnchor = { x: number; y: number };
 
 export type ChannelValueMenuController = {
     menu: ChannelValueMenuAnchor | null;
@@ -71,15 +74,15 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         prefix: 'gain',
         resetValue: 1,
         getValue: (track) => track.gain,
-        initialValue: (value) => `${formatGainDb(value)} dB`,
+        initialValue: (value) => withMinusSign(`${formatGainDb(value)} dB`),
         parseEntry: parseMasterGainEntry,
         isInRange: (value) => value >= 0 && value <= FADER_MAX_GAIN,
         prompt: {
-            title: 'Enter Track Gain',
-            message: `Enter track gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
-            confirmLabel: 'Set Gain',
+            title: 'Enter track gain',
+            message: GAIN_ENTRY_PROMPT,
+            confirmLabel: 'Set gain',
         },
-        entryErrorMessage: 'Enter a valid track gain in dB, or -∞ for silence.',
+        entryErrorMessage: 'Enter a valid track gain in dB, or −∞ for silence.',
         copyErrorMessage: 'Could not copy track gain to the clipboard.',
         readErrorMessage: 'Could not read track gain from the clipboard.',
         clipboardErrorMessage: 'Clipboard does not contain a valid track gain value.',
@@ -92,9 +95,9 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         parseEntry: parsePanEntry,
         isInRange: (value) => value >= -50 && value <= 50,
         prompt: {
-            title: 'Enter Track Pan',
-            message: 'Enter track pan from -50 (hard left) to 50 (hard right), with 0 at center.',
-            confirmLabel: 'Set Pan',
+            title: 'Enter track pan',
+            message: 'From -50 (hard left) to 50 (hard right), with 0 at center.',
+            confirmLabel: 'Set pan',
         },
         entryErrorMessage: 'Enter a finite track pan value from -50 to 50.',
         copyErrorMessage: 'Could not copy track pan to the clipboard.',
@@ -238,6 +241,8 @@ function resetValueMenu(context: ValueMenuContext): void {
 }
 
 async function enterValueMenu(context: ValueMenuContext): Promise<void> {
+    // The prompt hands focus back to whatever holds it as it opens, and the menu's entry goes with the menu.
+    getSlider(context.controlRef)?.focus();
     const receipt = captureValueMenuReceipt(context);
     if (!receipt) {
         return;
@@ -253,7 +258,7 @@ async function enterValueMenu(context: ValueMenuContext): Promise<void> {
         return;
     }
     restoreValueMenuFocus(context, receipt);
-    if (input === null || input === initialValue) {
+    if (input === null || isUnchangedEntry(input, initialValue)) {
         return;
     }
     const value = context.spec.parseEntry(input);
@@ -342,7 +347,7 @@ function openValueMenuFromPointer(
 ): void {
     event.preventDefault();
     event.stopPropagation();
-    openValueMenu(context, closers, { x: event.clientX, y: event.clientY, keyboardOpen: false });
+    openValueMenu(context, closers, { x: event.clientX, y: event.clientY });
 }
 
 function openValueMenuFromKeyboard(
@@ -350,10 +355,7 @@ function openValueMenuFromKeyboard(
     closers: ValueMenuClosers,
     event: KeyboardEvent<HTMLDivElement>
 ): void {
-    if (
-        !context.controlRef.current?.contains(event.target as Node) ||
-        (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey))
-    ) {
+    if (!context.controlRef.current?.contains(event.target as Node) || !isContextMenuKey(event)) {
         return;
     }
     event.preventDefault();
@@ -362,7 +364,6 @@ function openValueMenuFromKeyboard(
     openValueMenu(context, closers, {
         x: bounds?.left ?? 0,
         y: bounds?.bottom ?? 0,
-        keyboardOpen: true,
     });
 }
 
@@ -415,8 +416,8 @@ function useChannelValueMenu(options: UseChannelValueMenuOptions): ChannelValueM
     const closeMenu = (): void => setMenu(null);
     useContextMenuDismiss(menuRef, closeMenu);
     useEffect(() => {
-        if (menu?.keyboardOpen) {
-            menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus();
+        if (menu) {
+            focusFirstMenuItem(menuRef.current);
         }
     }, [menu]);
     return {

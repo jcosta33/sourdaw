@@ -1,12 +1,12 @@
 /**
- * GitHub I/O for `pnpm pr:supersede`. This module owns the GraphQL shapes and the shell port that
- * reach GitHub: pull-request inspection, the live review threads that name the old pull request's
- * findings, issue comments, comment creation and deletion, and closure. The transaction and its
- * marker contract live in `supersedePullRequest.ts`, which drives this port and never touches `gh`.
+ * GitHub I/O for pull-request supersession. This module owns the GraphQL shapes and the shell port
+ * that reach GitHub: pull-request inspection, the live review threads that name the old pull
+ * request's findings, issue comments, comment creation and deletion, and closure. The transaction
+ * and its marker contract are not here: the transaction drives this port and never touches `gh`.
  *
- * The review-thread read reuses `reviewRepair.ts`'s comment fragment and numeric-database-id reader,
- * so this command binds a finding's `databaseId` the same way the other review commands already do
- * rather than inventing a second shape.
+ * The review-thread read reuses the shared comment fragment and numeric-database-id reader, so this
+ * command binds a finding's `databaseId` the same way the other review commands already do rather
+ * than inventing a second shape.
  */
 
 import {
@@ -155,7 +155,7 @@ function assertComparisonCounts(value: CommitComparison, ahead: boolean, behind:
 }
 
 function readCommitComparison(output: string, endpoint: string, ancestor: string): CommitComparison {
-    const value = parseJson(output, 'supersession commit ancestry') as {
+    const value = parseJson<{
         url?: unknown;
         status?: unknown;
         ahead_by?: unknown;
@@ -164,7 +164,7 @@ function readCommitComparison(output: string, endpoint: string, ancestor: string
         base_commit?: { sha?: unknown };
         merge_base_commit?: { sha?: unknown };
         commits?: unknown;
-    };
+    }>(output, 'supersession commit ancestry');
     if (
         value?.url !== `https://api.github.com/${endpoint}` ||
         value.base_commit?.sha !== ancestor ||

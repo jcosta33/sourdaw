@@ -1,4 +1,5 @@
-import { DOC_PREFIX_ROOT, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { captureProjectRootIdentity, DOC_PREFIX_ROOT, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
 
 import { reconcileGrandBouleDevicesFromProject } from './reconcileGrandBouleDevicesFromProject';
 
@@ -17,14 +18,6 @@ import { reconcileGrandBouleDevicesFromProject } from './reconcileGrandBouleDevi
  * reconciliation a local commit performs, so a peer's temperament 5 wins over
  * the stale store exactly as the user's own commit would.
  *
- * The repository's local-write hint (`localSlots`) is not visible through the
- * public `subscribeToCrdtChanges` seam, so a change a local CRDT-backed store
- * wrote triggers this path too. That is harmless rather than redundant work:
- * after the local commit the store and the document agree, so the hydrate's
- * diff gate leaves the store untouched, and the ready engine is re-pushed with
- * the values it already holds through the same `setTemperament`/`setParam`
- * doors a panel pick uses.
- *
  * A transient morph drag holds store state the document has not committed
  * (`dispatchGrandBouleMorphEdit`'s `isTransient` half) and exposes no in-flight
  * signal a subscription could honour, so the document stays the authority: a
@@ -34,6 +27,8 @@ import { reconcileGrandBouleDevicesFromProject } from './reconcileGrandBouleDevi
 export function initGrandBouleDocumentReconciliation(): () => void {
     let subscribed = true;
     let sweepScheduled = false;
+    let previousRoot = captureProjectRootIdentity();
+    let previousTracks = trackStore.value?.tracks;
     const unsubscribe = subscribeToCrdtChanges((docId) => {
         // Project stores live in the root document, the same filter the
         // projection bridge applies: a specific other doc id is a branch
@@ -57,7 +52,10 @@ export function initGrandBouleDocumentReconciliation(): () => void {
             if (!subscribed) {
                 return;
             }
-            reconcileGrandBouleDevicesFromProject();
+            const currentRoot = captureProjectRootIdentity();
+            reconcileGrandBouleDevicesFromProject(currentRoot === previousRoot ? previousTracks : undefined);
+            previousRoot = currentRoot;
+            previousTracks = trackStore.value?.tracks;
         });
     });
     return () => {

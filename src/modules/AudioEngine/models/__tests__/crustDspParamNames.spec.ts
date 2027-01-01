@@ -27,10 +27,10 @@ describe('Crust DSP parameter names', () => {
     });
 
     /**
-     * `builtin_named_parameter` (`crates/sourdaw-native/src/commands/graph.rs`)
-     * refuses a key that is not lowercase ASCII, digits and underscores, and
-     * that refusal takes the whole chain mapping with it. Every name this table
-     * produces therefore has to satisfy the shape before it is ever sent.
+     * `builtin_named_parameter` refuses a key that is not lowercase ASCII, digits
+     * and underscores, and that refusal takes the whole chain mapping with it.
+     * Every name this table produces therefore has to satisfy the shape before
+     * it is ever sent.
      */
     it('produces only names the engine parameter carrier admits', () => {
         for (const name of Object.values(CRUST_DSP_PARAM_NAMES)) {

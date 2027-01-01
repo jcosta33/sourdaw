@@ -8,9 +8,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
  * B's server. The pieces here bind a run to its own checkout: an env-driven
  * port (so each lane claims a distinct one), and a serving-checkout marker
  * asserted before any existing server is reused. Kept free of any dependency
- * beyond node builtins: vite.config.ts, playwright.config.ts, the e2e global
- * setup, and the agent ui-scripts all import it, and the ui-scripts run under
- * Node type stripping without a bundler.
+ * beyond node builtins: the dev-server and Playwright configuration, the e2e
+ * global setup and the agent UI commands all import it, and those commands run
+ * under Node type stripping without a bundler.
  */
 
 export const SOURDAW_E2E_PORT_ENV = 'SOURDAW_E2E_PORT';
@@ -64,7 +64,7 @@ export const SOURDAW_E2E_RUN_TOKEN_HEADER = 'X-Sourdaw-Run-Token';
 
 /**
  * The identity marker exists only when the dev server runs `--mode e2e`. A
- * human's plain `pnpm dev` and the WebGPU admission proof's server
+ * human's plain development server and the WebGPU admission proof's server
  * deliberately run without that mode, so they carry no marker and reuse of
  * them stays allowed.
  */
@@ -138,7 +138,7 @@ export async function originAnswers(origin: string): Promise<boolean> {
  * Assert that the server at `origin` belongs to `expectedRoot` before this
  * run reuses it. A marker naming a different checkout aborts with both roots
  * and the origin, naming the port. A missing marker passes outside recovery:
- * only e2e-mode servers carry one (see isSourdawE2eServeMode).
+ * only e2e-mode servers carry one.
  */
 export async function assertServingCheckoutIdentity(origin: string, expectedRoot: string): Promise<void> {
     let servingRoot: string | null;
@@ -157,7 +157,7 @@ export async function assertServingCheckoutIdentity(origin: string, expectedRoot
 
 /**
  * A built shard run (CI together with `E2E_SPECS`) already owns an e2e build and preview. No CI workflow
- * selects specs this way now; the mode remains until #8657 removes it.
+ * sets `E2E_SPECS` now that pull requests run no end-to-end tests; the mode remains supported.
  */
 export function isBuiltE2eShardRun(environment: Partial<Pick<NodeJS.ProcessEnv, 'CI' | 'E2E_SPECS'>>): boolean {
     return Boolean(environment.CI) && environment.E2E_SPECS !== undefined;

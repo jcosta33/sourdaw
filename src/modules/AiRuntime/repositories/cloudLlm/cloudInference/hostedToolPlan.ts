@@ -1,9 +1,8 @@
 import { type HostedToolPlanUsage } from '../../../models/HostedToolPlanUsage';
 import { type ToolCallResult } from '../../../transformers/toolCallParser';
 
-// Re-exported so every existing adapter import keeps resolving `HostedToolPlanUsage` from
-// this path; the type itself lives in `models/` because `errors/ToolPlanningRejectedError.ts`
-// carries it too, and only `useCases/` may reach into `repositories/`.
+// Re-exported so existing adapter imports keep resolving `HostedToolPlanUsage` here; the
+// model layer owns the shape because the rejected-tool error carries it too.
 export { type HostedToolPlanUsage };
 
 /**
@@ -44,12 +43,10 @@ export type HostedToolChoiceDirective = ({ mode: 'auto' } | { mode: 'required'; 
 export const AUTO_TOOL_CHOICE: HostedToolChoiceDirective = { mode: 'auto' };
 
 /**
- * Admits a wire usage figure only as a safe non-negative integer, mirroring
- * `modelProviderProtocol.ts`'s own `isUsageCounter` guard on the pushed usage event.
- * A provider that reports a fractional or negative figure (for example a sampled or
- * averaged `prompt_tokens`) would otherwise throw out of `admitEvent` and destroy an
- * already-admitted tool plan; reading `null` for that field here is the same
- * "no figure reported" outcome the protocol already tolerates.
+ * Admits a wire usage figure only as a safe non-negative integer. A provider that reports a
+ * fractional or negative figure (for example a sampled or averaged `prompt_tokens`) would
+ * otherwise throw out of `admitEvent` and destroy an already-admitted tool plan; reading `null`
+ * for that field here is the same "no figure reported" outcome the protocol already tolerates.
  */
 export function readHostedTokenCount(value: unknown): number | null {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;

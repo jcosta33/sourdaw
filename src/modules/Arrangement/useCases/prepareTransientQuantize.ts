@@ -27,6 +27,7 @@ import { captureLiveTempoSourceClock } from './clipEditing/captureLiveTempoSourc
 import { consumedStretchFactor } from './clipEditing/consumedStretchFactor';
 import { getClipIdCensus } from './clipEditing/getClipIdCensus';
 import { prepareAudioClipCutFields } from './clipEditing/prepareAudioClipCutFields';
+import { resolveEffectiveCompRegions } from './comping/resolveEffectiveCompRegions';
 
 type PrepareTransientQuantizeInput = {
     clipId: string;
@@ -119,7 +120,7 @@ function participatesInTakes(track: Track, clip: Clip): boolean {
         (lane) =>
             lane.takes.some((take) => take.clipId === clip.id) ||
             (lane.trackId === track.id &&
-                lane.activeCompRegions.some(
+                resolveEffectiveCompRegions(lane, track.clips).some(
                     (region) => region.startBeat < clip.endBeat && region.endBeat > clip.startBeat
                 ))
     );

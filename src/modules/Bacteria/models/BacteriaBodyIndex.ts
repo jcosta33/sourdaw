@@ -3,11 +3,10 @@ import { BACTERIA_BUILTIN_BODIES, type BacteriaConvolutionIr } from './BacteriaP
 /**
  * The engine's and the document's `convolutionIr` for a band with no body,
  * which the engine reads as pass-through. A built-in body is its position in
- * {@link BACTERIA_BUILTIN_BODIES} (`crates/daw-dsp/src/bacteria/convolution.rs`).
+ * {@link BACTERIA_BUILTIN_BODIES}.
  *
- * Every patch saved before the Body stage could choose a body holds `''`, and
- * those bands have always passed their audio through, so `''` keeps meaning
- * exactly that.
+ * Patches saved before bodies could be selected hold `''`, and those bands
+ * have always passed their audio through, so `''` keeps meaning exactly that.
  */
 export const NO_BODY_INDEX = -1;
 

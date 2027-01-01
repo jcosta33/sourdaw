@@ -619,21 +619,27 @@ describe('MIDI note transforms through AppAction execution', () => {
         }
     );
 
-    it.each(invalidMidiTargets)(
-        'refuses an atomic transform against a %s target before notes or undo change',
-        async (invalidTarget) => {
+    it.each(
+        atomicTransformCases.flatMap((testCase) =>
+            invalidMidiTargets.map((invalidTarget) => ({
+                ...testCase,
+                invalidTarget,
+            }))
+        )
+    )(
+        'refuses $name atomically against a $invalidTarget target with its clip reason before notes or undo change',
+        async (testCase) => {
             const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
             seedNotes(before);
-            setInvalidMidiTarget(invalidTarget);
+            setInvalidMidiTarget(testCase.invalidTarget);
 
-            const result = await executeAppActionBatch(
-                [{ type: 'setAllVelocities', payload: { clipId: CLIP_ID, velocity: 96 } }],
-                { requireCompensation: true }
-            );
+            const result = await executeAppActionBatch([structuredClone(testCase.action)], {
+                requireCompensation: true,
+            });
 
             expect(result).toEqual({
                 status: 'rejected',
-                reason: 'Action is not compensable inside an atomic batch: setAllVelocities',
+                reason: `Action conflicts with current project state: ${testCase.action.type}: Clip "${CLIP_ID}" is not a writable MIDI clip`,
                 actions: [],
             });
             expect(currentNotes()).toEqual(before);
@@ -641,6 +647,26 @@ describe('MIDI note transforms through AppAction execution', () => {
             expect(undoStore.value?.future).toEqual([]);
         }
     );
+
+    it('keeps a projected no-op atomic transform on a locked clip on the validation path', async () => {
+        const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
+        seedNotes(before);
+        setInvalidMidiTarget('locked');
+
+        const result = await executeAppActionBatch(
+            [{ type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 0 } }],
+            { requireCompensation: true }
+        );
+
+        expect(result).toEqual({
+            status: 'conflicted',
+            reason: `Action conflicts with current project state: transposeNotes: Clip "${CLIP_ID}" is not a writable MIDI clip`,
+            actions: [],
+        });
+        expect(currentNotes()).toEqual(before);
+        expect(undoStore.value?.past).toEqual([]);
+        expect(undoStore.value?.future).toEqual([]);
+    });
 
     it.each(
         atomicTransformCases.flatMap((testCase) =>
@@ -953,7 +979,12 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
             { groupId: 'transpose-humanize', groupLabel: 'Transpose and humanize' }
         );
         expect(forwardResult, JSON.stringify(forwardResult)).toMatchObject({ status: 'committed' });
-        const expectedForward = humanizeMidiNotes(transposeMidiNotes({ notes: before, semitones: 7 }), 0.4, 0.4, 19);
+        const expectedForward = humanizeMidiNotes({
+            notes: transposeMidiNotes({ notes: before, semitones: 7 }),
+            timingAmount: 0.4,
+            velocityAmount: 0.4,
+            seed: 19,
+        });
         expectBatchRoundTrip(before, expectedForward, 'Transpose and humanize');
 
         await expect(undo()).resolves.toEqual({ headConsumed: true });
@@ -972,7 +1003,7 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
         );
         expect(reverseResult).toMatchObject({ status: 'committed' });
         const expectedReverse = transposeMidiNotes({
-            notes: humanizeMidiNotes(before, 0.4, 0.4, 23),
+            notes: humanizeMidiNotes({ notes: before, timingAmount: 0.4, velocityAmount: 0.4, seed: 23 }),
             semitones: -3,
         });
         expectBatchRoundTrip(before, expectedReverse, 'Humanize and transpose');
@@ -1594,6 +1625,66 @@ describe('grouped MIDI note-edit batch CRDT authority (#7475)', () => {
         Container.clear();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    it('projects selected humanization between add and transpose for grouped CRDT undo and redo', async () => {
+        const before = [atomicNote('a', 60, 0.5), atomicNote('b', 67, 1.25)];
+        const added = { id: 'added', pitch: 72, startBeat: 2, duration: 0.5, velocity: 80, probability: 100 };
+        seedNotes(before);
+        flushAutomergeStorageWrites();
+
+        const humanized = humanizeMidiNotes({
+            notes: [...before, added],
+            timingAmount: 1,
+            velocityAmount: 1,
+            seed: 17,
+            noteIds: ['a', 'added'],
+        });
+        const expectedAfter = transposeMidiNotes({ notes: humanized, semitones: 2, noteIds: ['added'] });
+        const readDocNotes = () => {
+            const doc = getCrdtDoc('root') as { midi?: { notesByClipId?: Record<string, MidiNote[]> } } | null;
+            return doc?.midi?.notesByClipId?.[CLIP_ID];
+        };
+        const result = await executeAppActionBatch(
+            [
+                { type: 'addNotes', payload: { clipId: CLIP_ID, notes: [added] } },
+                {
+                    type: 'humanizeNotes',
+                    payload: { clipId: CLIP_ID, amount: 1, velocityAmount: 1, seed: 17, noteIds: ['a', 'added'] },
+                },
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 2, noteIds: ['added'] } },
+            ],
+            { groupId: 'selected-humanize-prefix', groupLabel: 'Add, humanize and transpose' }
+        );
+        flushAutomergeStorageWrites();
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(currentNotes()).toEqual(expectedAfter);
+        expect(readDocNotes()).toEqual(expectedAfter);
+        expect(expectedAfter[0]?.velocity).toBe(68);
+        expect(expectedAfter[2]?.velocity).toBe(92);
+        expect(expectedAfter[2]?.pitch).toBe(74);
+        expect(expectedAfter[2]?.startBeat).not.toBe(added.startBeat);
+        expect(expectedAfter[1]).toEqual(before[1]);
+        const entries = undoHistoryStore.value?.past ?? [];
+        expect(entries).toHaveLength(3);
+        expect(entries[2]).toMatchObject({
+            kind: 'action',
+            inverseAction: {
+                type: 'restoreMidiClipNotes',
+                payload: { clipId: CLIP_ID, notes: humanized, expectedNotes: expectedAfter },
+            },
+        });
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        flushAutomergeStorageWrites();
+        expect(currentNotes()).toEqual(before);
+        expect(readDocNotes()).toEqual(before);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(currentNotes()).toEqual(expectedAfter);
+        expect(readDocNotes()).toEqual(expectedAfter);
     });
 
     it('keeps raw CRDT doc and midiStore aligned across commit, single undo, and single redo', async () => {

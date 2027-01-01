@@ -9,16 +9,13 @@ const notifyUserMock = vi.hoisted(() =>
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: notifyUserMock }));
 
 /**
- * The storage-full notice is once per session, and "the session" is module state
- * inside `storageFullNotice.ts`. Every case that touches the notice — including
- * the negative controls — gets its own module graph, the way a real boot does.
+ * The storage-full notice is once per session, and "the session" is module
+ * state. Every case that touches the notice — including the negative controls —
+ * gets its own module graph, the way a real boot does.
  *
- * This is not defensive tidiness. An earlier version of this file ran its first
- * case against the static import, and that case spent the once-per-session flag
- * before any other case ran: the negative control then passed because the notice
- * was already used up, not because nothing fired it. Adding
- * `reportStorageFullOnce()` to the *success* path of `trySet` left all four
- * green.
+ * A case that ran against the shared static import would spend the
+ * once-per-session flag before any other case ran, so the negative control could
+ * pass because the notice was already used up, not because nothing fired it.
  *
  * `booted: true` models a running app: the composition root has registered the
  * notification bus and called `flushDeferredStorageNotice`. `booted: false`
@@ -44,15 +41,15 @@ async function loadPreferences({ booted }: { booted: boolean }): Promise<{
 }
 
 /**
- * A refused preference write used to throw out of the click handler.
+ * A refused preference write must not throw out of the click handler.
  *
  * `createStore.set` calls `storage.set` directly — only the constructor seed and
  * `trySet` route through the guarded path — so on a sealed origin these writes
- * were not "applied but not persisted". They threw, synchronously, from a React
- * event handler, and `registerGlobalErrorHandlers` only listens for
- * `unhandledrejection`, so nothing caught them and the interaction was
- * discarded outright. `autoSave` could not be switched on even for the current
- * session, and the user was told nothing. See #1557.
+ * would throw synchronously from a React event handler, and
+ * `registerGlobalErrorHandlers` only listens for `unhandledrejection`, so
+ * nothing would catch them and the interaction would be discarded outright.
+ * `autoSave` could not be switched on even for the current session, and the
+ * user would be told nothing.
  */
 function blockEveryDurableWrite(): void {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -115,7 +112,7 @@ describe('preference writes when localStorage refuses the write', () => {
 
     // The discriminator, in a graph that has never seen a refusal. Without it,
     // `reportStorageFullOnce()` on the *success* path of `trySet` goes
-    // undetected — which is exactly how this file passed before.
+    // undetected.
     it('says nothing while writes are landing', async () => {
         const { updatePreferences, readAutoSave } = await loadPreferences({ booted: true });
 

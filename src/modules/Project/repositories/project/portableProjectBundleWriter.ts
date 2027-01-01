@@ -21,6 +21,7 @@ import {
     type PortableProjectManifest,
     type PortableStoredFile,
 } from '../../models/PortableProjectBundle';
+import { ProjectFileTooLargeError } from '../../models/ProjectFileTooLargeError';
 
 import type { ProjectData } from '../../models/ProjectData';
 
@@ -145,7 +146,7 @@ async function writeAudioAssets(
 
     for (const [bufferId, source] of Object.entries(audioBuffers)) {
         checkContinue?.();
-        if (source.length <= 0) {
+        if (source.length === 0) {
             throw new Error(`Audio buffer "${bufferId}" has invalid length: ${String(source.length)}`);
         }
         const summary = await streamFloat32Wav(source, () => undefined, { checkContinue });
@@ -217,7 +218,43 @@ async function writeOriginalMediaAssets(
     return originalEntries;
 }
 
+function isProjectBundleSizeLimitError(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    if (error instanceof RangeError && /invalid string length/i.test(error.message)) {
+        return true;
+    }
+    return (
+        error.message === 'ZIP archive exceeds maximum supported size' ||
+        error.message.startsWith('ZIP archive byte limit exceeds ') ||
+        error.message.startsWith('ZIP entry exceeds uncompressed byte limit: ') ||
+        error.message.startsWith('ZIP entry count exceeds ') ||
+        error.message.includes('exceeds 32-bit ZIP limit') ||
+        error.message.includes('exceeds 32-bit RIFF size limit') ||
+        error.message.includes('WAV byte rate exceeds 32-bit limit')
+    );
+}
+
 export async function writePortableProjectBundle(
+    input: WritePortableProjectBundleInput
+): Promise<PortableProjectManifest> {
+    try {
+        return await writePortableProjectBundleBytes(input);
+    } catch (error) {
+        if (error instanceof ProjectFileTooLargeError) {
+            throw error;
+        }
+        if (isProjectBundleSizeLimitError(error)) {
+            throw new ProjectFileTooLargeError('Project export exceeds the maximum portable project file size', {
+                cause: error,
+            });
+        }
+        throw error;
+    }
+}
+
+async function writePortableProjectBundleBytes(
     input: WritePortableProjectBundleInput
 ): Promise<PortableProjectManifest> {
     const {
@@ -243,7 +280,7 @@ export async function writePortableProjectBundle(
     let documentFile: PortableStoredFile | undefined;
     if (rootDocumentBytes !== null) {
         if (rootDocumentBytes.byteLength > MAX_DOCUMENT_BYTES) {
-            throw new Error(`Portable project document exceeds ${String(MAX_DOCUMENT_BYTES)} bytes`);
+            throw new ProjectFileTooLargeError(`Portable project document exceeds ${String(MAX_DOCUMENT_BYTES)} bytes`);
         }
         const docHash = hashBytesSha256(rootDocumentBytes);
         const docPath = `document.${extractSha256Hex(docHash)}.automerge`;
@@ -252,7 +289,7 @@ export async function writePortableProjectBundle(
 
     const snapshotBytes = TEXT_ENCODER.encode(JSON.stringify(stripEmbeddedAudioBuffers(snapshot)));
     if (snapshotBytes.byteLength > MAX_SNAPSHOT_BYTES) {
-        throw new Error(`Portable project snapshot exceeds ${String(MAX_SNAPSHOT_BYTES)} bytes`);
+        throw new ProjectFileTooLargeError(`Portable project snapshot exceeds ${String(MAX_SNAPSHOT_BYTES)} bytes`);
     }
     const snapshotHash = hashBytesSha256(snapshotBytes);
     const snapshotPath = `snapshot.${extractSha256Hex(snapshotHash)}.json`;
@@ -272,10 +309,10 @@ export async function writePortableProjectBundle(
         manifest.document = documentFile;
     }
 
-    // manifest.json is written last as the bundle commit point.
+    // The manifest is written last as the bundle commit point.
     const manifestBytes = TEXT_ENCODER.encode(JSON.stringify(manifest));
     if (manifestBytes.byteLength > MAX_MANIFEST_BYTES) {
-        throw new Error(`Portable project manifest exceeds ${String(MAX_MANIFEST_BYTES)} bytes`);
+        throw new ProjectFileTooLargeError(`Portable project manifest exceeds ${String(MAX_MANIFEST_BYTES)} bytes`);
     }
     const manifestCrc = createCrc32();
     manifestCrc.update(manifestBytes);

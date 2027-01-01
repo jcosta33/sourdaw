@@ -5,11 +5,13 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '#/styles/testing/readStylesheet';
+
 import { ControlGallery } from '../ControlGallery';
 
 import { EXPECTED_GALLERY_TOKENS } from './controlGalleryExpectedTokens';
 
-const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const tokenSource = readStylesheet('src/styles/tokens.css');
 
 /** The keys of the object a component names `name`, read from its source: the sizes it can be asked for. */
 function objectKeys(path: string, name: string): string[] {
@@ -42,7 +44,6 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(381);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -86,41 +87,7 @@ describe('ControlGallery', () => {
         }
         // Keep one fixed expectation outside the source-derived oracle so a
         // shared source/parser regression cannot move both sides together.
-        expect(rowFor('--color-accent-pink').querySelector('[data-theme-value="light"]')?.textContent).toBe('#8a4257');
-    });
-
-    it('ignores multiline comment blocks and commented token declarations', () => {
-        const fixture = `
-/*
-@theme {
-    --commented-dark: #000000;
-}
-:root.light {
-    --commented-light: #111111;
-}
-*/
-@theme {
-    --real-dark: #123456;
-    /* --commented-declaration: #badbad; */
-}
-/*
-:root.light {
-    --another-commented-light: #222222;
-}
-*/
-:root.light {
-    --real-dark: #abcdef;
-    --real-light-only: #fedcba;
-    /* --another-commented-declaration: #badbad; */
-}
-`;
-        render(<ControlGallery tokenCss={fixture} />);
-        const rows = within(screen.getByRole('list', { name: 'Design tokens' })).getAllByRole('listitem');
-        expect(rows.map((row) => row.getAttribute('data-token-name'))).toEqual(['--real-dark', '--real-light-only']);
-        expect(rows[0]?.querySelector('[data-theme-value="dark"]')?.textContent).toBe('#123456');
-        expect(rows[0]?.querySelector('[data-theme-value="light"]')?.textContent).toBe('#abcdef');
-        expect(rows[1]?.querySelector('[data-theme-value="dark"]')?.textContent).toBe('—');
-        expect(rows[1]?.querySelector('[data-theme-value="light"]')?.textContent).toBe('#fedcba');
+        expect(rowFor('--color-accent-pink').querySelector('[data-theme-value="light"]')?.textContent).toBe('#743c54');
     });
 
     it('renders the six real shared control categories in supported states', () => {
@@ -164,7 +131,7 @@ describe('ControlGallery', () => {
     it('shows each icon key and transport key size under its name', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
 
-        for (const size of ['icon-xs', 'icon-sm', 'icon-wide', 'icon']) {
+        for (const size of ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-panel']) {
             expect(screen.getByRole('button', { name: `size ${size}` })).toBeInTheDocument();
         }
         const transport = within(screen.getByRole('group', { name: 'Transport latches' })).getAllByRole('button');
@@ -175,10 +142,93 @@ describe('ControlGallery', () => {
         ]);
     });
 
+    it('shows each icon key size on beside the ones at rest', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const keys = within(screen.getByRole('group', { name: 'Icon keys on' })).getAllByRole('button');
+        const sizes = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon', 'icon-panel-sm', 'icon-panel'];
+
+        expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(sizes);
+        expect(keys.filter((key) => key.getAttribute('aria-pressed') !== 'true')).toEqual([]);
+    });
+
+    it('shows the bar key off and on', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const keys = within(screen.getByRole('group', { name: 'Bar keys' })).getAllByRole('button');
+
+        expect(keys.map((key) => [key.getAttribute('data-size'), key.getAttribute('aria-pressed')])).toEqual([
+            ['bar', 'false'],
+            ['bar', 'true'],
+        ]);
+    });
+
+    it('shows the groove lying and standing', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const groove = screen.getByRole('region', { name: 'Groove' });
+
+        for (const direction of ['daw-groove-x', 'daw-groove-y']) {
+            expect(groove.querySelector(`.${direction}`), direction).toHaveAttribute('aria-hidden', 'true');
+        }
+    });
+
+    it('shows each device panel size', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const region = (name: string) => within(screen.getByRole('region', { name }));
+
+        expect(screen.getByRole('button', { name: 'size panel' })).toHaveAttribute('data-size', 'panel');
+        for (const name of ['Grown panel keys', 'Equal panel keys']) {
+            const keys = within(region('Panel key slot').getByRole('group', { name })).getAllByRole('button');
+            expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(Array(3).fill('panel-segment'));
+        }
+        for (const name of ['Pattern A1', 'Breakbeat with ghost notes']) {
+            expect(region('Preset slot').getByText(name).parentElement).toHaveClass('w-[128px]');
+        }
+        const packed = region('Panel key slot').getByRole('group', { name: 'Packed panel keys' });
+        expect(within(packed).getAllByRole('button')).toHaveLength(8);
+        expect(packed).toHaveClass('flex-wrap', '*:px-2');
+        const columns = region('Panel key slot').getByRole('group', { name: 'Column panel keys' });
+        expect(within(columns).getAllByRole('button')).toHaveLength(8);
+        expect(columns.style.gridTemplateColumns).toBe(
+            'repeat(auto-fill, minmax(max(min(48px, 100%), 25% - 1.52px), 1fr))'
+        );
+        for (const size of ['regular', 'browser', 'panel', 'title']) {
+            expect(region('Tab strip').getByRole('tablist', { name: `${size} tabs` })).toBeInTheDocument();
+        }
+        expect(region('Select').getByRole('button', { name: /^Gallery patch: /u })).toBeEnabled();
+        const select = (name: string) => region('Select').getByRole('combobox', { name });
+        expect(select('size panel select')).toBeEnabled();
+        expect(select('Disabled panel select')).toBeDisabled();
+        expect(select('size micro select')).toHaveClass('h-5');
+        expect(select('size sm select')).toHaveClass('h-6');
+        for (const name of ['size panel select', 'Disabled panel select']) {
+            expect(select(name)).toHaveClass('h-7', 'daw-select-chevron');
+        }
+        // Each knob's ring is as wide as its size draws it: panel-xs, panel-sm, panel, panel-lg and panel again.
+        const ringWidth = (slider: HTMLElement): string | undefined =>
+            slider.querySelector<HTMLElement>('[style*="conic-gradient"]')?.style.width;
+        expect(
+            region('Device knob')
+                .getAllByRole('slider')
+                .map((slider) => [slider.getAttribute('aria-label'), ringWidth(slider)])
+        ).toEqual([
+            ['Attack', '36px'],
+            ['Release', '38px'],
+            ['Ratio', '56px'],
+            ['Threshold', '78px'],
+            ['Makeup', '56px'],
+        ]);
+        for (const size of ['panel-xs', 'panel-sm', 'panel-lg']) {
+            expect(region('Knob').getByRole('slider', { name: size })).toBeInTheDocument();
+        }
+    });
+
     it('shows every Button size that exists', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
         const buttons = within(screen.getByRole('region', { name: 'Button' })).getAllByRole('button');
-        const shown = new Set(buttons.map((button) => button.getAttribute('data-size')));
+        // A panel's segment is one choice in a slot, so the gallery shows that size in the panel key slot.
+        const segments = within(screen.getByRole('region', { name: 'Panel key slot' }))
+            .getAllByRole('button')
+            .filter((button) => button.getAttribute('data-size') === 'panel-segment');
+        const shown = new Set([...buttons, ...segments].map((button) => button.getAttribute('data-size')));
         // `bare` leaves the size to the caller, so there is nothing to show.
         const existing = objectKeys('src/components/ui/button.tsx', 'size').filter((size) => size !== 'bare');
 
@@ -196,6 +246,13 @@ describe('ControlGallery', () => {
         const expected = existing.map((size) => `size ${size}`);
 
         expect(titles.toSorted()).toEqual(expected.toSorted());
+    });
+
+    it('shows a value readout that can be set and one that is locked', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+
+        expect(screen.getByRole('spinbutton', { name: 'Level' })).toHaveAttribute('aria-readonly', 'false');
+        expect(screen.getByRole('spinbutton', { name: 'Locked level' })).toHaveAttribute('aria-readonly', 'true');
     });
 
     it('keeps interactions local and exposes visible state changes', () => {

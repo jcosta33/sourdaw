@@ -61,7 +61,11 @@ const createBridgeMock = (platform = 'linux') => ({
         toggleMaximize: vi.fn().mockResolvedValue(true),
         close: vi.fn().mockResolvedValue(undefined),
         isMaximized: vi.fn().mockResolvedValue(false),
+        isHidden: vi.fn().mockResolvedValue(false),
+        isFullScreen: vi.fn().mockResolvedValue(true),
+        listenFullScreen: vi.fn().mockReturnValue(() => undefined),
         listenMaximized: vi.fn().mockReturnValue(() => undefined),
+        listenHidden: vi.fn().mockReturnValue(() => undefined),
     },
 });
 
@@ -200,6 +204,17 @@ describe('desktopBridge', () => {
             expect(bridge.windowControls.toggleMaximize).toHaveBeenCalledTimes(1);
             expect(bridge.windowControls.isMaximized).toHaveBeenCalledTimes(1);
         });
+
+        it('should hand the full-screen query and subscription through', async () => {
+            const bridge = installBridge('darwin');
+            const listener = vi.fn();
+
+            await expect(desktopWindowControls().isFullScreen()).resolves.toBe(true);
+            desktopWindowControls().listenFullScreen(listener);
+
+            expect(bridge.windowControls.isFullScreen).toHaveBeenCalledTimes(1);
+            expect(bridge.windowControls.listenFullScreen).toHaveBeenCalledWith(listener);
+        });
     });
 
     describe('display scaling', () => {
@@ -292,7 +307,11 @@ describe('desktopBridge', () => {
             installBridge();
 
             await expect(
-                desktopInvoke('load_sample', { instanceId: new Uint8Array([1]), filePath: '/kick.wav' })
+                desktopInvoke('load_sample', {
+                    instanceId: new Uint8Array([1]),
+                    filePath: '/kick.wav',
+                    expectedIncarnation: '1',
+                })
             ).rejects.toThrow('load_sample may carry bytes only as its final argument');
         });
     });

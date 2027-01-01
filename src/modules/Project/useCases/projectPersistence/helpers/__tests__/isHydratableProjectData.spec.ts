@@ -172,6 +172,48 @@ function buildValidProjectData(): HydratableProjectData {
     };
 }
 
+describe('isHydratableProjectData mixer snapshot collections', () => {
+    const snapshot = {
+        id: 'verse',
+        name: 'Verse',
+        createdAt: 1,
+        channels: [{ trackId: 'track-1', gain: 0.5, pan: -10, muted: false, soloed: true }],
+    };
+
+    it('accepts legacy omission and losslessly readable current collections', () => {
+        const project = buildValidProjectData();
+        const { projectId: _projectId, ...legacyMeta } = project.meta;
+        expect(isHydratableProjectData({ ...project, version: 1, meta: legacyMeta })).toBe(true);
+        expect(isHydratableProjectData(project)).toBe(true);
+        expect(isHydratableProjectData({ ...project, mixerSnapshots: { snapshots: [] } })).toBe(true);
+        expect(isHydratableProjectData({ ...project, mixerSnapshots: { snapshots: [snapshot] } })).toBe(true);
+    });
+
+    it.each([
+        { name: 'an explicit undefined', payload: undefined },
+        { name: 'null', payload: null },
+        { name: 'an unknown shape', payload: { schemaVersion: 1, snapshots: {} } },
+        { name: 'duplicate snapshot IDs', payload: { snapshots: [snapshot, { ...snapshot, name: 'Duplicate' }] } },
+        { name: 'an unknown field', payload: { snapshots: [{ ...snapshot, extra: true }] } },
+        {
+            name: 'one malformed channel among valid data',
+            payload: {
+                snapshots: [
+                    snapshot,
+                    {
+                        id: 'bridge',
+                        name: 'Bridge',
+                        createdAt: 2,
+                        channels: [{ trackId: 'track-1', gain: 0.7, pan: 10, muted: false }],
+                    },
+                ],
+            },
+        },
+    ])('rejects a present collection containing $name', ({ payload }) => {
+        expect(isHydratableProjectData({ ...buildValidProjectData(), mixerSnapshots: payload })).toBe(false);
+    });
+});
+
 describe('isHydratableProjectData', () => {
     it.each(['active MIDI', 'saved arrangement', 'inline clip'])(
         'rejects malformed %s expression before import',
@@ -629,6 +671,67 @@ describe('isHydratableProjectData', () => {
                         freezeProjectId: project.meta.createdAt,
                     },
                 },
+            })
+        ).toBe(false);
+    });
+
+    it('adopts saved loop PCM, preserves a missing owner, and rejects a present non-audio owner', () => {
+        const project = buildValidProjectData();
+        const bufferId = 'loop-pcm';
+        const track = { ...validTrack, id: 'saved-loop-track', clips: [] };
+        const loop = {
+            id: 'saved-loop',
+            trackId: track.id,
+            row: 0,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: bufferId,
+            layers: [{ id: bufferId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+            volume: 1,
+            quantize: false,
+            fadeBeats: 0,
+        };
+        const stereo = { sampleRate: 48_000, numberOfChannels: 2, channelData: ['left', 'right'] };
+        const arrangement = { id: 'saved-arrangement', name: 'Saved arrangement' };
+        const snapshot = {
+            ...project,
+            arrangement: { tracks: [] },
+            arrangements: [
+                arrangement,
+                {
+                    ...arrangement,
+                    id: 'with-loops',
+                    tracks: {
+                        tracks: [{ ...track, freezeState: { status: 'frozen', frozenBufferId: bufferId } }],
+                        selectedTrackId: null,
+                    },
+                },
+            ],
+            loopStation: { slots: [loop] },
+            audioBuffers: { [bufferId]: stereo },
+        };
+
+        expect(isHydratableProjectData(snapshot)).toBe(true);
+        expect(
+            isHydratableProjectData({
+                ...snapshot,
+                audioBuffers: { [bufferId]: { ...stereo, freezeProjectId: project.meta.createdAt } },
+            })
+        ).toBe(false);
+        // A concurrently removed owner is preserved so the merged project can open with its committed PCM.
+        expect(
+            isHydratableProjectData({
+                ...snapshot,
+                loopStation: { slots: [{ ...loop, trackId: 'missing-track' }] },
+            })
+        ).toBe(true);
+        // A present track with the loop's id but a non-audio kind is still not a valid loop owner.
+        expect(
+            isHydratableProjectData({
+                ...snapshot,
+                arrangements: [
+                    { ...arrangement, tracks: { tracks: [{ ...track, kind: 'midi' }], selectedTrackId: null } },
+                ],
             })
         ).toBe(false);
     });

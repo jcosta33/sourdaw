@@ -3,12 +3,9 @@
  * NIGHTLY-ONLY conformance suite for the export sample-rate converter.
  *
  * PR CI must not run it: it renders sweeps through every ordered rate pair and measures them.
- * The gate is off by default, so a normal `pnpm test:run` collects zero cases here and loads no
+ * The gate is off by default, so a normal test run collects zero cases here and loads no
  * product code (the product is imported inside `beforeAll`, behind the gate). The nightly job
- * sets `SOURDAW_EXPORT_CONFORMANCE=1`. To run it locally:
- *
- *   SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused --show-output -- \
- *       pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.sampleRate.spec.ts
+ * sets `SOURDAW_EXPORT_CONFORMANCE=1`.
  *
  * Thresholds. The conversion is held to the low-pass filter that AES17 puts in front of a
  * measurement: AES17-1998 (r2004) section 4.2.1.1 and 4.2.1.2. Pass-band response deviates by no

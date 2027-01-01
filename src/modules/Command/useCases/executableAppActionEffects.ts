@@ -351,6 +351,17 @@ export const executableAppActionEffectsByType = {
         dimensions: ['project-timing'],
         scope: 'project',
     },
+    deleteTime: {
+        dimensions: ['project-timing', 'arrangement', 'clip-audio', 'midi-content', 'automation'],
+        scope: 'project',
+        creates: ['clip', 'notes', 'section'],
+        removes: ['clip', 'notes', 'automation-lane', 'marker', 'section'],
+    },
+    duplicateTimeRange: {
+        dimensions: ['project-timing', 'arrangement', 'clip-audio', 'midi-content', 'automation'],
+        scope: 'project',
+        creates: ['clip', 'notes'],
+    },
     setPlayback: {
         dimensions: ['transport'],
         conditional: [

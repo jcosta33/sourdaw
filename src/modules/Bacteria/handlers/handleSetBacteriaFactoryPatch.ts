@@ -1,4 +1,8 @@
-import { applyDevicePatchState, captureDevicePatchCommitValidation } from '#/modules/Arrangement/useCases';
+import {
+    applyDevicePatchState,
+    captureDevicePatchCommitValidation,
+    matchesDevicePatchState,
+} from '#/modules/Arrangement/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { projectTransitionEpoch } from '#/modules/Project/stores';
 import { createHandler } from '#/utils/createHandler';
@@ -6,6 +10,7 @@ import { type HandlerExecutionResult, type HandlerValidationContext } from '#/ut
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../events/bacteriaAppActions';
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '../models/BacteriaFactoryPatchDeviceState';
 import { bacteriaFactoryPatchPublication } from '../useCases/bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import { readBacteriaFactoryPatchTarget } from '../useCases/bacteriaParamBridge/readBacteriaFactoryPatchTarget';
 import { reconcileBacteriaFactoryPatch } from '../useCases/bacteriaParamBridge/reconcileBacteriaFactoryPatch';
@@ -18,20 +23,60 @@ import {
 
 type Payload = BacteriaFactoryPatchAction['payload'];
 type Admission = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
+type MatchedTarget = NonNullable<ReturnType<typeof readBacteriaFactoryPatchTarget>>;
 const admissions = new WeakMap<BacteriaFactoryPatchAction, Admission>();
 
+function readMatchingTarget(
+    payload: Payload,
+    expected: BacteriaFactoryPatchSnapshot,
+    context?: HandlerValidationContext
+): MatchedTarget | null {
+    const target = readBacteriaFactoryPatchTarget(
+        payload.deviceId,
+        Object.keys(expected.parameterValues),
+        payload.trackId,
+        context
+    );
+    if (!target) {
+        return null;
+    }
+    if (!valuesEqual(target.deviceIds, payload.deviceIds)) {
+        return null;
+    }
+    if (
+        !matchesDevicePatchState(
+            target.state.deviceState,
+            expected.deviceState,
+            resolveBacteriaFactoryPatchDeviceStateDataKeys(payload.deviceStateDataKeys)
+        ) ||
+        !valuesEqual(target.state.parameterValues, expected.parameterValues)
+    ) {
+        return null;
+    }
+    return target;
+}
+
 function targetMatches(
-    { deviceId, trackId, deviceIds }: Payload,
+    payload: Payload,
     expected: BacteriaFactoryPatchSnapshot,
     context?: HandlerValidationContext
 ): boolean {
-    const target = readBacteriaFactoryPatchTarget(deviceId, Object.keys(expected.parameterValues), trackId, context);
-    return (
-        target !== null &&
-        valuesEqual(target.deviceIds, deviceIds) &&
-        valuesEqual(target.state.deviceState, expected.deviceState) &&
-        valuesEqual(target.state.parameterValues, expected.parameterValues)
-    );
+    return readMatchingTarget(payload, expected, context) !== null;
+}
+
+type FactoryPatchTransition = {
+    expected: MatchedTarget['state'];
+    next: MatchedTarget['state'];
+};
+
+function planTransition(payload: Payload, target: MatchedTarget): FactoryPatchTransition {
+    return {
+        expected: target.state,
+        next: {
+            deviceState: payload.after.deviceState,
+            parameterValues: payload.after.parameterValues,
+        },
+    };
 }
 
 function admit(action: BacteriaFactoryPatchAction, context?: HandlerValidationContext): boolean {
@@ -45,6 +90,7 @@ function admit(action: BacteriaFactoryPatchAction, context?: HandlerValidationCo
         deviceId,
         parameterIds: Object.keys(before.parameterValues),
         requireCurrentProjection: true,
+        deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(action.payload.deviceStateDataKeys),
     });
     if (!authority) {
         return false;
@@ -75,16 +121,27 @@ function writeFactoryPatch(
     payload: Payload,
     proof: ReturnType<Admission['start']> | undefined
 ): HandlerExecutionResult {
-    const { deviceId, before, after } = payload;
+    const { deviceId, before } = payload;
     let transferred = false;
     try {
         if (proof) {
             bacteriaFactoryPatchPublication.hold(payload);
         }
-        if (!applyDevicePatchState({ deviceId, expected: before, next: after })) {
+        const target = readMatchingTarget(payload, before);
+        if (!target) {
             return { status: 'conflict' };
         }
-        if (proof && !proof.captureWrittenState(after)) {
+        const transition = planTransition(payload, target);
+        if (
+            !applyDevicePatchState({
+                deviceId,
+                ...transition,
+                deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(payload.deviceStateDataKeys),
+            })
+        ) {
+            return { status: 'conflict' };
+        }
+        if (proof && !proof.captureWrittenState(transition.next)) {
             return { status: 'conflict' };
         }
         const reconcile = createReconcile(payload);

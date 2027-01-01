@@ -15,7 +15,7 @@ import {
 } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
 import { parsePrepareReviewArgs, prepareReview, shellPort } from './prepareReview.ts';
-import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from './trusted-github/import-scan.ts';
 
 function localImportClosure(entryFile: string, readFile: (path: string) => string): readonly string[] {
     const closure = new Set<string>();

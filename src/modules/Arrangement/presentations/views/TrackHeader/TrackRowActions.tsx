@@ -33,7 +33,7 @@ type SlotProps = {
     children: ReactNode;
 };
 
-/** A control's place beside the name; `main.css` sizes it and draws it for the row that is pointed at. */
+/** A control's place beside the name; CSS sizes it and draws it for the row that is pointed at. */
 const Slot = ({ shownAtRest, holdsMore, holdsVariation, children }: SlotProps): ReactElement => (
     <span
         data-rest={shownAtRest ? 'shown' : 'hidden'}
@@ -133,8 +133,8 @@ export const MoreSlot = ({ track }: { track: Track }): ReactElement => (
 
 /**
  * The row's secondary controls, after the name, which shortens to make room for the ones drawn.
- * It takes back the line's gap, so it lies against the name. In a narrow column `main.css` orders its
- * keys among the line's own items.
+ * It takes back the line's gap, so it lies against the name. In a narrow column CSS orders its keys
+ * among the line's own items.
  */
 export const TrackRowActions = ({ track }: { track: Track }): ReactElement => {
     // A VCA has no audio path: nothing to arm and no clips for a lane to hold.

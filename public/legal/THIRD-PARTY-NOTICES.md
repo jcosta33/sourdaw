@@ -2,10 +2,10 @@
 
 ## Desktop runtime
 
-Desktop builds bundle [Electron 45.6.1](https://github.com/electron/electron/tree/5be310e6f2e0fe786f6496fb7cfbf113f99c8139)
+Desktop builds bundle [Electron 45.8.3](https://github.com/electron/electron/tree/3063fa910c04f81378d6d50fe1927cad605131bf)
 under the MIT license. That release embeds
-[Chromium 156.0.8078.129](https://chromium.googlesource.com/chromium/src/+/1a2e4e6fe632976b81792a677a258fff32de7c05)
-and [Node v24.23.0](https://github.com/nodejs/node/tree/77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5).
+[Chromium 156.0.8078.159](https://chromium.googlesource.com/chromium/src/+/cabfd9f86d24cac5d80b14fe5922086df8517f4d)
+and [Node v24.24.0](https://github.com/nodejs/node/tree/5ce7963b998f5e944b6f18def1dbe23e7e2e164d).
 Its media runtime includes
 [FFmpeg](https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f)
 under LGPL-2.1-or-later.
@@ -59,6 +59,33 @@ The report identifies exact registry packages and versions, including the MPL-2.
 whose corresponding source is available from those same crates.io package versions. Dedicated
 runtime notices below remain authoritative for their narrower component closures.
 
+## MPL-2.0 corresponding source
+
+Native Rust dependencies include crates under the Mozilla Public License 2.0, listed with their exact
+versions in [DEPENDENCY-LICENSES.txt](./DEPENDENCY-LICENSES.txt), which also carries the full MPL-2.0
+license text. These crates are built from unmodified upstream crates.io package sources and linked
+into the native and WebAssembly modules shipped with Sourdaw. Their direct source-archive download
+URLs are:
+
+- option-ext@0.2.0: https://crates.io/api/v1/crates/option-ext/0.2.0/download
+- symphonia@0.6.1: https://crates.io/api/v1/crates/symphonia/0.6.1/download
+- symphonia-bundle-flac@0.6.1: https://crates.io/api/v1/crates/symphonia-bundle-flac/0.6.1/download
+- symphonia-bundle-mp3@0.6.1: https://crates.io/api/v1/crates/symphonia-bundle-mp3/0.6.1/download
+- symphonia-codec-aac@0.6.1: https://crates.io/api/v1/crates/symphonia-codec-aac/0.6.1/download
+- symphonia-codec-adpcm@0.6.1: https://crates.io/api/v1/crates/symphonia-codec-adpcm/0.6.1/download
+- symphonia-codec-alac@0.6.1: https://crates.io/api/v1/crates/symphonia-codec-alac/0.6.1/download
+- symphonia-codec-pcm@0.6.1: https://crates.io/api/v1/crates/symphonia-codec-pcm/0.6.1/download
+- symphonia-codec-vorbis@0.6.1: https://crates.io/api/v1/crates/symphonia-codec-vorbis/0.6.1/download
+- symphonia-common@0.6.1: https://crates.io/api/v1/crates/symphonia-common/0.6.1/download
+- symphonia-core@0.6.1: https://crates.io/api/v1/crates/symphonia-core/0.6.1/download
+- symphonia-format-caf@0.6.1: https://crates.io/api/v1/crates/symphonia-format-caf/0.6.1/download
+- symphonia-format-isomp4@0.6.1: https://crates.io/api/v1/crates/symphonia-format-isomp4/0.6.1/download
+- symphonia-format-mkv@0.6.1: https://crates.io/api/v1/crates/symphonia-format-mkv/0.6.1/download
+- symphonia-format-ogg@0.6.1: https://crates.io/api/v1/crates/symphonia-format-ogg/0.6.1/download
+- symphonia-format-riff@0.6.1: https://crates.io/api/v1/crates/symphonia-format-riff/0.6.1/download
+- symphonia-metadata@0.6.1: https://crates.io/api/v1/crates/symphonia-metadata/0.6.1/download
+- triple_buffer@9.0.1: https://crates.io/api/v1/crates/triple_buffer/9.0.1/download
+
 ## Adapted DSP source
 
 The stock Faust oscillator, filter and reverb definitions in `src/helpers/faustCurrentSound.lib`
@@ -88,11 +115,11 @@ Apache-2.0 GraphModel Roll operation.
 
 See [TensorFlow.js-NOTICE.txt](./TensorFlow.js-NOTICE.txt),
 [Magenta.js-NOTICE.txt](./Magenta.js-NOTICE.txt), [Apache-2.0.txt](./Apache-2.0.txt), and
-[seedrandom-MIT.txt](./seedrandom-MIT.txt). These runtime notices do not grant or characterize the
-separately downloaded DDSP checkpoint artifacts. The checkpoint license remains unverified.
-Sourdaw does not bundle or redistribute those artifacts; the user's browser downloads the exact
-pinned bytes directly from Magenta only after an explicit download action and verifies them before
-publication or use.
+[seedrandom-MIT.txt](./seedrandom-MIT.txt). These runtime notices do not grant or characterize DDSP
+checkpoint weights. The checkpoint license remains unverified. Sourdaw
+does not bundle or redistribute those weights. DDSP checkpoint downloads are withheld from release
+behind the closed `MODEL_RELEASE_ADMISSION.ddsp` product gate: the app offers no checkpoint download.
+Offering downloads again requires a new admission decision backed by a verified checkpoint weight license.
 
 ## WebLLM SDK notices
 
@@ -161,6 +188,40 @@ record is in [Llama-NOTICE.txt](./Llama-NOTICE.txt). The conversion's card attri
 70B Instruct model but does not map it to an exact checkpoint revision. It runs on the same pinned
 WebGPU library repository as the Qwen models above.
 
+## Whisper speech model
+
+Voice dictation downloads `ggml-base.en.bin` on an explicit user gesture from
+[ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1)
+at revision `5359861c739e955e79d9a303bcbc70fb988958b1`. The OpenAI Whisper model weights are distributed
+under the MIT license; the exact OpenAI MIT terms are in
+[Whisper-MIT-LICENSE.txt](./Whisper-MIT-LICENSE.txt). The native Rust binding `whisper-rs` 0.16.0 is
+separately licensed under the Unlicense, with its terms in
+[DEPENDENCY-LICENSES.txt](./DEPENDENCY-LICENSES.txt).
+
+## Kokoro TTS model
+
+Browser and desktop text-to-speech downloads Kokoro v1.0 ONNX from
+[onnx-community/Kokoro-82M-v1.0-ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/1939ad2a8e416c0acfeecc08a694d14ef25f2231)
+at revision `1939ad2a8e416c0acfeecc08a694d14ef25f2231`, a quantized ONNX conversion of
+[hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M). Model weights and the 21 voice embeddings
+are licensed under Apache-2.0; the license text is in [Apache-2.0.txt](./Apache-2.0.txt). The exact model
+and voice bytes are pinned by SHA-256 and byte count before use.
+
+Upstream's Kokoro README identifies training-set audio sources with CC BY 3.0 (Koniwa `tnc`) and CC BY 4.0
+(SIWIS) attribution links under Creative Commons Attribution. The upstream CC BY section from
+`hexgrad/Kokoro-82M` is reproduced verbatim below:
+
+```text
+### Creative Commons Attribution
+
+The following CC BY audio was part of the dataset used to train Kokoro v1.0.
+
+| Audio Data | Duration Used | License | Added to Training Set After |
+| ---------- | ------------- | ------- | --------------------------- |
+| [Koniwa](https://github.com/koniwa/koniwa) `tnc` | <1h | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/deed.ja) | v0.19 / 22 Nov 2024 |
+| [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353) | <11h | [CC BY 4.0](https://datashare.ed.ac.uk/bitstream/handle/10283/2353/license_text) | v0.19 / 22 Nov 2024 |
+```
+
 ## Plugin interfaces
 
 Sourdaw hosts CLAP and VST®3 plugins by declaring each format's interfaces through the `clap-sys` and
@@ -168,6 +229,8 @@ Sourdaw hosts CLAP and VST®3 plugins by declaring each format's interfaces thro
 authors' MIT and Apache-2.0 texts but no notice from the interface authors, so the notices those
 interfaces require are reproduced in
 [PLUGIN-INTERFACE-NOTICES.txt](./PLUGIN-INTERFACE-NOTICES.txt).
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Fonts
 

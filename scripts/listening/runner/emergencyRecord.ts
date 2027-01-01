@@ -6,7 +6,7 @@ import type { EmergencyOutcome } from './deviceSession';
 
 /**
  * Synchronous, so it can run in the emergency path before `process.exit`: writes the
- * outcome of the interrupted run into `run.json` and clears the pending-restore record when
+ * outcome of the interrupted run into the run record and clears the pending-restore record when
  * the restore read back ok. A held output keeps the record. Never throws.
  */
 export function recordEmergency(

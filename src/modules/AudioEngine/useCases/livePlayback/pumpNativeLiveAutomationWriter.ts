@@ -1,12 +1,12 @@
 /**
- * Push the next slice of the pass's automation at the engine (#3068, D3.c.4b).
+ * Push the next slice of the pass's automation at the engine.
  *
  * Driven by the playhead feed's own progress tick, which is the cadence
- * `crates/sourdaw-native/src/commands/graph.rs` names when it assigns the
- * per-pass re-arm to the automation owner: this side holds the curve, learns
- * the loop region, and already polls the position on a cadence it can send
- * from. The engine's queue holds a window rather than a curve, so a pass
- * consumes what it walks past and the loop seam does not put it back.
+ * the engine names when it assigns the per-pass re-arm to the automation owner:
+ * this side holds the curve, learns the loop region, and already polls the
+ * position on a cadence it can send from. The engine's queue holds a window
+ * rather than a curve, so a pass consumes what it walks past and the loop seam
+ * does not put it back.
  *
  * ── One batch at a time, and cursors only on acceptance ───────────────────
  *
@@ -22,8 +22,9 @@
  * ── How much a pump may send ──────────────────────────────────────────────
  *
  * As much as the engine's ledger will take, which is the capacity minus what
- * that ledger still believes is queued. The mirror follows `graph.rs` exactly:
- * a stamp releases when the echoed playhead has passed its *start* frame, or —
+ * that ledger still believes is queued. The mirror follows the engine's ledger
+ * exactly: a stamp releases when the echoed playhead has passed its *start*
+ * frame, or —
  * the seam half of `proven_popped`, for the stamps a loop's pinned playhead
  * never passes — once `SEAMS_PROVING_A_WHOLE_PASS` seams have closed since the
  * wrap count the stamp anchored at and its start frame is below the frame the
@@ -58,6 +59,7 @@ import { applyVcaControlsToSnapshot } from './applyVcaControlsToSnapshot';
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { changedStripControls } from './changedStripControls';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
+import { isNativeHostedTouchHeld } from './isNativeHostedTouchHeld';
 import { liveAutomationTargetKey as targetKey } from './liveAutomationTargetKey';
 import {
     AUTOMATION_QUEUE_CAPACITY,
@@ -106,7 +108,7 @@ type Admission = Readonly<{
     newStamps: readonly LiveAutomationQueuedStamp[];
 }>;
 
-/** `seconds_to_frames` in `graph.rs`, which is what every stamp is compared as. */
+/** The frame a time is compared as, matching how the engine places a stamp. */
 function frameAt(seconds: number, sampleRate: number): number {
     return Math.round(seconds * sampleRate);
 }
@@ -161,7 +163,7 @@ function readBeforeThePassOpened(pass: LiveAutomationWriterPass, batchesApplied:
  *
  * The engine walked the pass's writes out of its queue on the way to the loop
  * end and wrapping does not put them back, so every pass after the first is
- * sent the region entire. This is the per-pass re-arm `graph.rs` leaves to this
+ * sent the region entire. This is the per-pass re-arm the engine leaves to this
  * owner.
  *
  * The wrap counter answers that question from the second snapshot on. It cannot
@@ -201,13 +203,11 @@ function takeLoopSeam(input: { pass: LiveAutomationWriterPass; positionSeconds: 
 }
 
 /**
- * Drop what the engine's echo proves popped — `proven_popped` in `graph.rs`,
- * both halves.
+ * Drop what the engine's echo proves popped — both halves of `proven_popped`.
  *
  * Both the playhead proof and the seam proof first require the write's admitting
  * fenced batch to be at or behind the echoed batch horizon (`batchesApplied >=
- * stamp.admittedBatch`, matching `proven_popped` in
- * `crates/sourdaw-native/src/commands/graph.rs`).
+ * stamp.admittedBatch`, matching the engine's own `proven_popped`).
  * Until then the engine has not even drained that batch (or has not yet been
  * handed it), so neither proof may release the stamp.
  *
@@ -248,9 +248,9 @@ function releaseLanded(
 }
 
 /**
- * `proven_popped` in `crates/sourdaw-native/src/commands/graph.rs`: both proofs
- * gate on `admittedBatch <= batchesApplied`, followed by the playhead proof and
- * the seam proof.
+ * The engine's `proven_popped`: both proofs gate on
+ * `admittedBatch <= batchesApplied`, followed by the playhead proof and the seam
+ * proof.
  */
 function provenPopped(
     pass: LiveAutomationWriterPass,
@@ -356,7 +356,7 @@ function queuedByGroup(pass: LiveAutomationWriterPass): Map<string, number> {
 /**
  * Whether the engine still holds the device this slot writes.
  *
- * `graph.rs` refuses a whole `write-device-parameter` batch with `unknown
+ * The engine refuses a whole `write-device-parameter` batch with `unknown
  * device` when any target names a device its graph no longer has — so one
  * plugin removed under a pass in flight would stop every other target's cursor
  * too, and no cursor advancing means the identical poisoned batch goes out
@@ -557,7 +557,7 @@ function reportSaturation(pass: LiveAutomationWriterPass, group: string, unserve
  * whose parameters share one engine queue cannot be over-admitted by handing
  * each of them the whole capacity. A group of one slot — every strip position —
  * takes its curve in order; a group of several shares the ceiling in due-time
- * order (see {@link admitGroupInDueOrder}).
+ * order.
  */
 function admitWindow(input: {
     pass: LiveAutomationWriterPass;
@@ -567,8 +567,9 @@ function admitWindow(input: {
     const { pass } = input;
     const horizon = input.positionSeconds + AUTOMATION_WINDOW_SECONDS;
     const depths = queuedByGroup(pass);
-    const drafts = pass.targets
-        .filter(engineStillHoldsSlotDevice)
+    const carriedTargets = pass.targets.filter(engineStillHoldsSlotDevice);
+    const drafts = carriedTargets
+        .filter((slot) => !isNativeHostedTouchHeld(slot.target))
         .map((slot): SlotDraft => ({ slot, writes: [], queued: slot.queued, cursorAdvance: 0, newStamps: [] }));
     for (const target of input.holds) {
         const draft = drafts.find((row) => targetKey(row.slot.target) === targetKey(target));

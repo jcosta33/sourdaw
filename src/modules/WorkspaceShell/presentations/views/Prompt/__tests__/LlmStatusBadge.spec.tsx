@@ -1,22 +1,39 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { aiBackendPreferenceStore, hostedLlmProviderStatusStore, machineMemoryStore } from '#/modules/AiRuntime/stores';
+import {
+    aiBackendPreferenceStore,
+    hostedLlmProviderStatusStore,
+    llmStatusStore,
+    machineMemoryStore,
+} from '#/modules/AiRuntime/stores';
 import { configureCloudProvider, removeCloudProvider } from '#/modules/AiRuntime/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 
+import { pickedLocalModelStore } from '../../../../stores/pickedLocalModelStore';
 import { LlmStatusBadge } from '../LlmStatusBadge';
 
 import type { listOfferedLocalModels } from '#/modules/AiRuntime/useCases';
 
 type MachineMemoryReading = Parameters<typeof listOfferedLocalModels>[0];
 
-// Nothing here is stubbed: the badge resolves its backend through the real
-// admission chain, so the capability report is the only input that decides what
-// it renders.
+const openPreferencesSection = vi.hoisted(() => vi.fn());
+
+vi.mock('../../../../useCases/dialogs/openPreferencesSection', () => ({ openPreferencesSection }));
+
+// Stands in for the model a real load would have left on the engine; null reads the engine's own.
+const engine = vi.hoisted((): { lastLoadedModelId: string | null } => ({ lastLoadedModelId: null }));
+
+vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => {
+    const original = await importOriginal<typeof import('#/modules/AiRuntime/useCases')>();
+    return { ...original, getActiveModelId: () => engine.lastLoadedModelId ?? original.getActiveModelId() };
+});
+
+// The backend is never stubbed: the badge resolves it through the real admission
+// chain, so the capability report is the only input that decides what it renders.
 const verifiedWebGpuReport = {
     capability: 'supported' as const,
     webGpu: { status: 'supported' as const },
@@ -44,6 +61,8 @@ describe('LlmStatusBadge', () => {
         capabilityStore.set({ phase: 'idle' });
         // Settled, so the badge's mount-time read is a no-op for cases that are not about the reading.
         machineMemoryStore.set({ state: 'unavailable' });
+        engine.lastLoadedModelId = null;
+        pickedLocalModelStore.set({ modelId: null });
     });
 
     it('reports that availability is still being checked while detection is pending', () => {
@@ -89,18 +108,20 @@ describe('LlmStatusBadge', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
 
-        const downloadButton = screen.getByRole('button', { name: /^Download & Load/ });
-        expect(downloadButton).toHaveTextContent('Download & Load Pro');
+        const downloadButton = screen.getByRole('button', { name: /^Download and load/ });
+        const consentLine = screen.getByText(/^Downloads and verifies this model/);
+        const consent = 'Downloads and verifies this model for private use in this browser.';
+        expect(downloadButton).toHaveTextContent('Download and load Pro');
+        expect(consentLine).toHaveTextContent(`${consent} It needs ~10.3 GB of GPU memory.`);
+        expect(screen.getByText('Runs on this computer')).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: /^Standard/ }));
-        expect(downloadButton).toHaveTextContent('Download & Load Standard');
+        expect(downloadButton).toHaveTextContent('Download and load Standard');
+        expect(consentLine).toHaveTextContent(`${consent} It needs ~4.3 GB of GPU memory.`);
 
         fireEvent.click(screen.getByRole('button', { name: /^Light/ }));
-        expect(downloadButton).toHaveTextContent('Download & Load Light');
-
-        expect(
-            screen.getByText('Downloads and verifies this model for private use in this browser.')
-        ).toBeInTheDocument();
+        expect(downloadButton).toHaveTextContent('Download and load Light');
+        expect(consentLine).toHaveTextContent(`${consent} It needs ~2.7 GB of GPU memory.`);
     });
 
     it('calls onLoad and closes the popover when the download button is clicked in idle state', () => {
@@ -109,15 +130,16 @@ describe('LlmStatusBadge', () => {
         render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={onLoad} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
-        const downloadButton = screen.getByRole('button', { name: /^Download & Load/ });
+        const downloadButton = screen.getByRole('button', { name: /^Download and load/ });
         expect(downloadButton).toBeInTheDocument();
 
         fireEvent.click(downloadButton);
         expect(onLoad).toHaveBeenCalled();
-        expect(screen.queryByRole('button', { name: /^Download & Load/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Download and load/ })).not.toBeInTheDocument();
     });
 
-    it('opens the ready-state popover with model details and unload option', () => {
+    it('opens the ready-state popover with the loaded model and an unload key that unloads', () => {
+        llmStatusStore.set({ state: 'ready', backend: 'webllm', modelId: 'webllm-llama-3-8b' });
         render(
             <LlmStatusBadge
                 status={{ state: 'ready', backend: 'webllm', modelId: 'webllm-llama-3-8b' }}
@@ -127,10 +149,158 @@ describe('LlmStatusBadge', () => {
 
         const readyButton = screen.getByRole('button', { name: 'AI Ready' });
         expect(readyButton).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Unload from Memory' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Unload' })).not.toBeInTheDocument();
 
         fireEvent.click(readyButton);
-        expect(screen.getByRole('button', { name: 'Unload from Memory' })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'AI Model Status' })).toBeInTheDocument();
+        expect(screen.getByText('webllm-llama-3-8b is loaded')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Unload' }));
+
+        expect(llmStatusStore.value).toEqual({ state: 'idle' });
+        expect(screen.queryByRole('dialog', { name: 'AI Model Status' })).not.toBeInTheDocument();
+    });
+
+    describe('the model menu', () => {
+        // Throws unless exactly one row says it is chosen.
+        const chosenRow = (): HTMLElement =>
+            within(screen.getByRole('group', { name: 'Local models' })).getByRole('button', { pressed: true });
+
+        beforeEach(() => {
+            capabilityStore.set({ phase: 'done', report: verifiedWebGpuReport });
+            aiBackendPreferenceStore.set('auto');
+            hostedLlmProviderStatusStore.set(null);
+            openPreferencesSection.mockClear();
+        });
+
+        it('marks a clicked row, which is a native button, without loading it', () => {
+            const onLoad = vi.fn();
+            render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={onLoad} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
+            const standard = screen.getByRole('button', { name: /^Standard/ });
+
+            // A native button turns Enter and Space into this click.
+            expect(standard.tagName).toBe('BUTTON');
+            standard.focus();
+            expect(standard).toHaveFocus();
+            fireEvent.click(standard);
+
+            expect(chosenRow()).toBe(standard);
+            expect(onLoad).not.toHaveBeenCalled();
+        });
+
+        it('opens the AI section of Preferences for a hosted model and closes', () => {
+            render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
+
+            fireEvent.click(screen.getByRole('button', { name: 'Use a hosted model…' }));
+
+            expect(openPreferencesSection).toHaveBeenCalledWith({ section: 'ai' });
+            expect(screen.queryByRole('dialog', { name: 'AI Model Setup' })).not.toBeInTheDocument();
+        });
+
+        it('keeps the unload key while another row is picked for the next load', () => {
+            const onLoad = vi.fn();
+            const { rerender } = render(
+                <LlmStatusBadge
+                    status={{ state: 'ready', backend: 'webllm', modelId: 'Qwen3-8B-q4f16_1-MLC' }}
+                    onLoad={onLoad}
+                />
+            );
+            fireEvent.click(screen.getByRole('button', { name: 'AI Ready' }));
+            expect(chosenRow()).toHaveAccessibleName(/^Pro/);
+
+            fireEvent.click(screen.getByRole('button', { name: /^Standard/ }));
+
+            expect(chosenRow()).toHaveAccessibleName(/^Standard/);
+            expect(screen.getByText('Pro is loaded, ~10.3 GB')).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /^Download and load/ })).not.toBeInTheDocument();
+            expect(onLoad).not.toHaveBeenCalled();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Unload' }));
+            rerender(<LlmStatusBadge status={{ state: 'idle' }} onLoad={onLoad} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
+
+            expect(screen.getByRole('button', { name: 'Download and load Standard' })).toBeInTheDocument();
+        });
+
+        it('still marks a row picked while a model is loaded after the menu is closed and reopened', () => {
+            render(
+                <LlmStatusBadge
+                    status={{ state: 'ready', backend: 'webllm', modelId: 'Qwen3-8B-q4f16_1-MLC' }}
+                    onLoad={vi.fn()}
+                />
+            );
+            const trigger = screen.getByRole('button', { name: 'AI Ready' });
+            fireEvent.click(trigger);
+            fireEvent.click(screen.getByRole('button', { name: /^Standard/ }));
+
+            fireEvent.click(trigger);
+            expect(screen.queryByRole('dialog', { name: 'AI Model Status' })).not.toBeInTheDocument();
+            fireEvent.click(trigger);
+
+            expect(chosenRow()).toHaveAccessibleName(/^Standard/);
+        });
+
+        it('keeps the just unloaded model marked and reloads it when no row was picked', () => {
+            const light = 'Qwen3-1.7B-q4f16_1-MLC';
+            const ready = { state: 'ready' as const, backend: 'webllm' as const, modelId: light };
+            llmStatusStore.set({ state: 'idle' });
+            const { rerender } = render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={vi.fn()} />);
+            // A load started elsewhere, after this badge mounted.
+            engine.lastLoadedModelId = light;
+            act(() => {
+                llmStatusStore.set(ready);
+            });
+            rerender(<LlmStatusBadge status={ready} onLoad={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: 'AI Ready' }));
+
+            fireEvent.click(screen.getByRole('button', { name: 'Unload' }));
+            rerender(<LlmStatusBadge status={{ state: 'idle' }} onLoad={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
+
+            expect(chosenRow()).toHaveAccessibleName(/^Light/);
+            expect(screen.getByRole('button', { name: 'Download and load Light' })).toBeInTheDocument();
+        });
+
+        it('names the hosted provider and model, with no local rows and no download key', async () => {
+            await act(async () => {
+                await configureCloudProvider({
+                    provider: 'openai-compatible',
+                    model: 'local-hosted-model',
+                    baseUrl: 'http://localhost:1234/v1',
+                    authentication: 'none',
+                    apiKey: '',
+                });
+            });
+            aiBackendPreferenceStore.set('cloud');
+            try {
+                const { rerender } = render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={vi.fn()} />);
+                fireEvent.click(screen.getByRole('button', { name: 'Hosted AI' }));
+
+                expect(screen.getByText('OpenAI-compatible · local-hosted-model')).toBeInTheDocument();
+                expect(screen.getByRole('dialog')).toHaveTextContent(
+                    'Configured credentials are verified on the first request.'
+                );
+                expect(screen.queryByRole('group', { name: 'Local models' })).not.toBeInTheDocument();
+                expect(screen.queryByRole('button', { name: /^Download and load/ })).not.toBeInTheDocument();
+                expect(screen.queryByRole('button', { name: 'Unload' })).not.toBeInTheDocument();
+
+                rerender(
+                    <LlmStatusBadge
+                        status={{ state: 'ready', backend: 'cloud', modelId: 'local-hosted-model' }}
+                        onLoad={vi.fn()}
+                    />
+                );
+
+                expect(screen.getByRole('button', { name: 'Unload' })).toBeInTheDocument();
+                expect(screen.queryByText(/is loaded/)).not.toBeInTheDocument();
+            } finally {
+                aiBackendPreferenceStore.set('auto');
+                await act(async () => {
+                    await removeCloudProvider();
+                });
+            }
+        });
     });
 
     describe('the local models this machine can run', () => {
@@ -221,22 +391,27 @@ describe('LlmStatusBadge', () => {
         it.each([
             { label: 'unavailable', reading: { state: 'unavailable' } as const },
             { label: 'unread', reading: { state: 'unread' } as const },
-        ])('lists every shipped tier with its memory figure when the reading is $label', async ({ reading }) => {
+        ])('lists every shipped tier with its download and use when the reading is $label', async ({ reading }) => {
             await openPicker(reading);
 
-            expect(screen.getByRole('button', { name: light })).toHaveTextContent('~2.7 GB');
-            expect(screen.getByRole('button', { name: standard })).toHaveTextContent('~4.3 GB');
-            expect(screen.getByRole('button', { name: pro })).toHaveTextContent('~10.3 GB');
+            const lightRow = screen.getByRole('button', { name: light });
+            expect(lightRow).toHaveTextContent('~0.99 GB');
+            expect(lightRow).toHaveTextContent('Chat and MIDI ideas, no project edits');
+            const standardRow = screen.getByRole('button', { name: standard });
+            expect(standardRow).toHaveTextContent('~2.28 GB');
+            expect(standardRow).toHaveTextContent('Better chat and MIDI ideas, no project edits');
+            const proRow = screen.getByRole('button', { name: pro });
+            expect(proRow).toHaveTextContent('~4.63 GB');
+            expect(proRow).toHaveTextContent('Plans project edits. Recommended');
             expect(screen.queryByRole('button', { name: large })).not.toBeInTheDocument();
         });
 
         it('lists the Large model as one that plans project edits, with its memory figure', async () => {
             await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
 
-            const card = screen.getByRole('button', { name: large });
-            expect(card).toHaveTextContent('plans project edits');
-            expect(card).toHaveTextContent('~42.1 GB');
-            expect(card).toHaveTextContent('~31.80 GB');
+            const row = screen.getByRole('button', { name: large });
+            expect(row).toHaveTextContent('Plans project edits. Needs ~42.1 GB of GPU memory');
+            expect(row).toHaveTextContent('~31.80 GB');
         });
 
         describe('the Llama 3.1 Community License duties', () => {
@@ -246,29 +421,31 @@ describe('LlmStatusBadge', () => {
                 'Llama 3.1 is licensed under the Llama 3.1 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.';
             const consent = 'Downloads and verifies this model for private use in this browser.';
 
-            it('shows the notice on the Large card and in the consent line once Large is selected', async () => {
+            it('shows the notice on the Large row and in the consent line once Large is selected', async () => {
                 await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
 
-                const card = screen.getByRole('button', { name: large });
-                expect(card).toHaveTextContent(builtWithLlama);
-                expect(card).toHaveTextContent(licenceName);
-                expect(card).toHaveTextContent(attribution);
+                const row = screen.getByRole('button', { name: large });
+                expect(row).toHaveTextContent(builtWithLlama);
+                expect(row).toHaveTextContent(licenceName);
+                expect(row).toHaveTextContent(attribution);
 
-                fireEvent.click(card);
+                fireEvent.click(row);
+
+                expect(screen.getByRole('button', { name: 'Download and load Large' })).toBeInTheDocument();
                 const consentLine = screen.getByText(new RegExp(`^${consent.replace('.', '\\.')}`));
                 expect(consentLine).toHaveTextContent(builtWithLlama);
                 expect(consentLine).toHaveTextContent(licenceName);
                 expect(consentLine).toHaveTextContent(attribution);
             });
 
-            it('keeps the notice off the Qwen cards and their consent line', async () => {
+            it('keeps the notice off the Qwen rows and their consent line', async () => {
                 await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
 
                 for (const name of [light, standard, pro]) {
                     expect(screen.getByRole('button', { name })).not.toHaveTextContent(builtWithLlama);
                 }
                 fireEvent.click(screen.getByRole('button', { name: pro }));
-                const consentLine = screen.getByText(consent);
+                const consentLine = screen.getByText(`${consent} It needs ~10.3 GB of GPU memory.`);
                 expect(consentLine).not.toHaveTextContent(builtWithLlama);
                 expect(consentLine).not.toHaveTextContent(licenceName);
             });
@@ -284,14 +461,57 @@ describe('LlmStatusBadge', () => {
                 expect(obligations).toMatch(builtWithLlama);
                 expect(obligations).toMatch(licenceName);
             });
+
+            it('opens the legal notices, license and acceptable use policy directly from the Large selection', async () => {
+                await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
+                fireEvent.click(screen.getByRole('button', { name: large }));
+
+                const legalNotices = screen.getByRole('button', { name: 'Legal notices' });
+                const licenseButton = screen.getByRole('button', { name: 'Llama 3.1 license' });
+                const policyButton = screen.getByRole('button', { name: 'Acceptable Use Policy' });
+
+                const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+                try {
+                    fireEvent.click(legalNotices);
+                    expect(openSpy).toHaveBeenCalledWith('/legal/THIRD-PARTY-NOTICES.md', '_blank');
+
+                    fireEvent.click(licenseButton);
+                    expect(openSpy).toHaveBeenCalledWith('/legal/Llama-3.1-LICENSE.txt', '_blank');
+
+                    fireEvent.click(policyButton);
+                    expect(openSpy).toHaveBeenCalledWith('/legal/Llama-3.1-ACCEPTABLE-USE-POLICY.txt', '_blank');
+                } finally {
+                    openSpy.mockRestore();
+                }
+            });
+
+            it('does not render the Llama direct license buttons for a Qwen selection', async () => {
+                await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
+                fireEvent.click(screen.getByRole('button', { name: pro }));
+
+                expect(screen.queryByRole('button', { name: 'Llama 3.1 license' })).toBeNull();
+                expect(screen.queryByRole('button', { name: 'Acceptable Use Policy' })).toBeNull();
+                expect(screen.queryByRole('button', { name: 'Legal notices' })).toBeNull();
+            });
+
+            it('styles the model-row license notice with legible size and contrast classes', async () => {
+                await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
+
+                // Unit test asserts the class tokens; rendered legibility is verified in the app.
+                const row = screen.getByRole('button', { name: large });
+                const notice = within(row).getByText(builtWithLlama);
+                expect(notice).toHaveClass('text-caption', 'text-text-tertiary');
+                expect(notice).not.toHaveClass('text-[9px]');
+                expect(notice.className).not.toContain('text-text-tertiary/');
+            });
         });
 
         it('selects the largest offered model, not the unoffered default, and loads that one', async () => {
             const onLoad = vi.fn();
             await openPicker({ state: 'known', totalBytes: 8_000_000_000, gpuBudgetBytes: null }, onLoad);
 
-            const downloadButton = screen.getByRole('button', { name: /^Download & Load/ });
-            expect(downloadButton).toHaveTextContent('Download & Load Standard');
+            const downloadButton = screen.getByRole('button', { name: /^Download and load/ });
+            expect(downloadButton).toHaveTextContent('Download and load Standard');
 
             fireEvent.click(downloadButton);
             expect(onLoad).toHaveBeenCalledWith('Qwen3-4B-q4f16_1-MLC');
@@ -301,7 +521,7 @@ describe('LlmStatusBadge', () => {
             await openPicker({ state: 'known', totalBytes: 1_000_000_000, gpuBudgetBytes: null });
 
             expect(screen.getByText(/1\.0 GB of memory, and no local model fits/)).toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: /^Download & Load/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /^Download and load/ })).not.toBeInTheDocument();
             expect(screen.queryByRole('button', { name: light })).not.toBeInTheDocument();
         });
 
@@ -310,7 +530,7 @@ describe('LlmStatusBadge', () => {
 
             expect(screen.getByText(/GPU can hold 1\.0 GB, and no local model fits/)).toBeInTheDocument();
             expect(screen.queryByText(/64\.0 GB of memory/)).not.toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: /^Download & Load/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /^Download and load/ })).not.toBeInTheDocument();
         });
     });
 
@@ -323,7 +543,8 @@ describe('LlmStatusBadge', () => {
             hostedLlmProviderStatusStore.set(null);
         });
 
-        // The engine's active model id is the Pro default: the model the retry used to fall back to.
+        // The engine's active model id is the Pro default, which is not what the
+        // picker selects on an 8 GB machine.
         it('retries with the largest offered model, not the unoffered active default, on an 8 GB machine', () => {
             machineMemoryStore.set({ state: 'known', totalBytes: 8_000_000_000, gpuBudgetBytes: null });
             const onLoad = vi.fn();
@@ -345,14 +566,14 @@ describe('LlmStatusBadge', () => {
             expect(screen.queryByText(/Built with Llama/)).not.toBeInTheDocument();
         });
 
-        it('shows the Llama notice before retrying the Large download, and loads only on Download & Load', async () => {
+        it('shows the Llama notice before retrying the Large download, and loads only on its key', async () => {
             machineMemoryStore.set({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
             const onLoad = vi.fn();
             const { rerender } = render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={onLoad} />);
             fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
             fireEvent.click(screen.getByRole('button', { name: /^Large/ }));
             // The first attempt closes the panel, as it does for a user; it then fails.
-            fireEvent.click(screen.getByRole('button', { name: 'Download & Load Large' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Download and load Large' }));
             onLoad.mockClear();
             rerender(<LlmStatusBadge status={errorStatus} onLoad={onLoad} />);
 
@@ -366,11 +587,52 @@ describe('LlmStatusBadge', () => {
                 'Llama 3.1 is licensed under the Llama 3.1 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.'
             );
             expect(screen.getByRole('alert')).toHaveTextContent('The model download failed.');
+            // This failure names no model, so the key does not claim to retry one.
+            expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
 
-            fireEvent.click(screen.getByRole('button', { name: 'Download & Load Large' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Download and load Large' }));
 
             expect(onLoad).toHaveBeenCalledTimes(1);
             expect(onLoad).toHaveBeenCalledWith('Llama-3.1-70B-Instruct-q3f16_1-MLC');
+        });
+
+        it('keeps the retry menu and its consent when another row is picked after a failed Large load', () => {
+            machineMemoryStore.set({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
+            const onLoad = vi.fn();
+            const { rerender } = render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={onLoad} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
+            fireEvent.click(screen.getByRole('button', { name: /^Large/ }));
+            fireEvent.click(screen.getByRole('button', { name: 'Download and load Large' }));
+            onLoad.mockClear();
+            rerender(<LlmStatusBadge status={errorStatus} onLoad={onLoad} />);
+            const trigger = screen.getByRole('button', { name: 'Retry Model Download' });
+            fireEvent.click(trigger);
+
+            fireEvent.click(screen.getByRole('button', { name: /^Pro/ }));
+
+            expect(screen.getByRole('button', { name: 'Download and load Pro' })).toBeInTheDocument();
+            expect(screen.getByText(/^Downloads and verifies this model/)).toHaveTextContent(
+                'It needs ~10.3 GB of GPU memory.'
+            );
+
+            // Closed, the trigger opens the menu again rather than downloading.
+            fireEvent.click(trigger);
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Retry Model Download' }));
+            expect(onLoad).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('button', { name: 'Download and load Pro' }));
+            expect(onLoad).toHaveBeenCalledExactlyOnceWith('Qwen3-8B-q4f16_1-MLC');
+
+            rerender(<LlmStatusBadge status={{ state: 'loading', progress: 0, text: 'Loading' }} onLoad={onLoad} />);
+            rerender(
+                <LlmStatusBadge
+                    status={{ state: 'ready', backend: 'webllm', modelId: 'Qwen3-8B-q4f16_1-MLC' }}
+                    onLoad={onLoad}
+                />
+            );
+
+            expect(screen.getByRole('button', { name: 'AI Ready' })).toBeInTheDocument();
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         });
 
         it('offers no local retry when no local model fits', () => {
@@ -421,9 +683,9 @@ describe('LlmStatusBadge', () => {
 
             fireEvent.click(screen.getByRole('button', { name: 'AI Ready' }));
 
-            expect(screen.getByText('Light')).toBeInTheDocument();
-            expect(screen.getByText('Active · ~2.7 GB RAM')).toBeInTheDocument();
-            expect(screen.queryByText('Pro')).not.toBeInTheDocument();
+            expect(screen.getByText('Light is loaded, ~2.7 GB')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /^Light/ })).toHaveAttribute('aria-pressed', 'true');
+            expect(screen.getByRole('button', { name: /^Pro/ })).toHaveAttribute('aria-pressed', 'false');
         });
     });
 
@@ -446,7 +708,13 @@ describe('LlmStatusBadge', () => {
         }
 
         it.each([
-            { label: 'storage', status: storageRefusal, trigger: 'Not enough storage', sentence: /4\.63 GB.*1\.20 GB/ },
+            {
+                label: 'storage',
+                status: storageRefusal,
+                trigger: 'Not enough storage',
+                sentence: /4\.63 GB.*1\.20 GB/,
+                keyName: 'Retry',
+            },
             {
                 label: 'shader-f16',
                 status: {
@@ -457,6 +725,7 @@ describe('LlmStatusBadge', () => {
                 },
                 trigger: 'Needs shader-f16',
                 sentence: /lacks the WebGPU shader-f16 feature/,
+                keyName: 'Download and load Pro',
             },
             {
                 label: 'gpu memory',
@@ -468,25 +737,44 @@ describe('LlmStatusBadge', () => {
                 },
                 trigger: 'Not enough GPU memory',
                 sentence: /needs ~10\.3 GB of GPU memory/,
+                keyName: 'Retry',
             },
-        ])('labels a $label refusal and explains it in full once opened', ({ status, trigger, sentence }) => {
+        ])('labels a $label refusal and explains it in full once opened', ({ status, trigger, sentence, keyName }) => {
             renderRefused(status);
 
             expect(screen.queryByRole('button', { name: 'Retry Model Download' })).not.toBeInTheDocument();
             fireEvent.click(screen.getByRole('button', { name: trigger }));
 
             expect(screen.getByRole('alert')).toHaveTextContent(sentence);
+            expect(screen.getByRole('button', { name: keyName })).toBeInTheDocument();
         });
 
-        it('offers the model chooser and Download & Load beside the refusal, loading the chosen model', () => {
+        it('offers the model rows and the download key beside the refusal, loading the chosen model', () => {
             const onLoad = vi.fn();
             renderRefused(storageRefusal, onLoad);
 
             fireEvent.click(screen.getByRole('button', { name: 'Not enough storage' }));
             fireEvent.click(screen.getByRole('button', { name: /^Light/ }));
-            fireEvent.click(screen.getByRole('button', { name: /^Download & Load Light/ }));
+            fireEvent.click(screen.getByRole('button', { name: /^Download and load Light/ }));
 
             expect(onLoad).toHaveBeenCalledWith('Qwen3-1.7B-q4f16_1-MLC');
+        });
+
+        it('labels the key Retry only while the refused model is the selected one', () => {
+            const onLoad = vi.fn();
+            renderRefused(storageRefusal, onLoad);
+            fireEvent.click(screen.getByRole('button', { name: 'Not enough storage' }));
+            expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /^Download and load/ })).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /^Light/ }));
+            expect(screen.getByRole('button', { name: 'Download and load Light' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /^Pro/ }));
+            fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+            expect(onLoad).toHaveBeenCalledExactlyOnceWith('Qwen3-8B-q4f16_1-MLC');
         });
 
         it('keeps a plain error as the retry button', () => {
@@ -539,9 +827,9 @@ describe('LlmStatusBadge', () => {
             expect(screen.queryByText(/Anthropic/)).not.toBeInTheDocument();
         });
 
-        // Red when the badge names the preference or the configured hosted provider instead of the
-        // backend of the generating status. Which backend answers under automatic routing is
-        // `inference.spec.ts`'s; this case only feeds the badge a local attempt beside those distractors.
+        // Red when the badge names the preference or the configured hosted
+        // provider instead of the backend of the generating status. This case
+        // only feeds the badge a local attempt beside those distractors.
         it('names the backend of the generating status, never the preference or the configured hosted provider', () => {
             aiBackendPreferenceStore.set('auto');
             hostedLlmProviderStatusStore.set({

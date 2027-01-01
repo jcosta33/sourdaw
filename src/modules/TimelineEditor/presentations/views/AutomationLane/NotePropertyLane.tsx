@@ -9,21 +9,20 @@
  * always, plus every opened clip that owns a selected note. Each note is
  * addressed through its own clip — every `setValue`/`setValues` call and every
  * undo closure routes by owner clip, the same ownership rule the piano roll's
- * keyboard paths use (`buildNoteOwnershipMaps` in `usePianoRollInteractions`).
- * A single-clip selection therefore behaves exactly as a primary-only lane
- * always did. Opened clips the selection does not touch stay out of the lane;
- * their bars would be uneditable-in-spirit decoration and would crowd the hit
- * test.
+ * keyboard paths use. A single-clip selection therefore behaves as a
+ * primary-only lane. Opened clips the selection does not touch stay out of the
+ * lane; their bars would be uneditable-in-spirit decoration and would crowd
+ * the hit test.
  *
  * ## The canvas covers the viewport, not the clip
  *
  * The backing store spans the visible slice of the scroll container this lane
  * is laid out inside, and every bar is drawn translated by that container's
  * `scrollLeft`, so canvas x `0` is the beat at the left edge of the viewport.
- * The element is `position: sticky` inside a wrapper that carries the full
- * content width (`PianoRoll.tsx`, `ClipView/AutomationLane.tsx`), so CSS layout
- * owns the scroll extent and the canvas never has to — the same split
- * `usePianoRollRenderer` uses for the roll above.
+ * The element is `position: sticky` inside the `ClipView` automation-lane wrapper
+ * that carries the full content width, so CSS layout owns the scroll extent and
+ * the canvas never has to — the same split `usePianoRollRenderer` uses for the
+ * roll above.
  *
  * Nothing here may size the backing store from the clip. A canvas dimension is
  * finite, so `beats * beatWidth * devicePixelRatio` had to fit inside it, which
@@ -34,28 +33,18 @@
  */
 import { type ReactElement, type RefObject } from 'react';
 
-import { useStore } from '#/infra/store/useStore';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { midiStore } from '#/modules/MIDI/stores';
-
 import { useLaneDragSession } from '../../hooks/useLaneDragSession';
 
 import {
     type MidiNote,
     type NoteCurvePoint,
-    type NotePropertyMidiState,
-    type NotePropertyTrackState,
     type NotePropertyWriter,
     type PianoRollTakeNotes,
-    DEFAULT_NOTE_PROPERTY_MIDI_STATE,
-    DEFAULT_NOTE_PROPERTY_TRACK_STATE,
-    buildLaneNotes,
     buildRampHandleGeometry,
-    colorForClipInTracks,
-    selectLaneSelection,
 } from './notePropertyLane/notePropertyLaneModel';
 import { NotePropertyLaneRampOverlay } from './notePropertyLane/NotePropertyLaneRampOverlay';
 import { useNotePropertyLaneGesture } from './notePropertyLane/useNotePropertyLaneGesture';
+import { useNotePropertyLaneNotes } from './notePropertyLane/useNotePropertyLaneNotes';
 import { useNotePropertyLaneRenderer } from './notePropertyLane/useNotePropertyLaneRenderer';
 
 type NotePropertyLaneProps = {
@@ -115,20 +104,14 @@ export const NotePropertyLane = ({
     ...writer
 }: NotePropertyLaneProps & NotePropertyWriter): ReactElement => {
     const { hasActiveDrag, beginDrag, dragHandlers } = useLaneDragSession();
-    const midiState = useStore<NotePropertyMidiState>(midiStore, DEFAULT_NOTE_PROPERTY_MIDI_STATE);
-    const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
-
-    const laneNotes = buildLaneNotes({
+    const { laneNotes, selectedEntries, sortedSelected, colorForClip } = useNotePropertyLaneNotes({
         clipId,
-        notesByClipId: midiState.notesByClipId,
         primaryClipNotes,
         openedClipNotes,
         selectedNoteIds,
     });
-    const { selectedEntries, sortedSelected } = selectLaneSelection(laneNotes, selectedNoteIds);
-    const colorForClip = (ownerClipId: string): string => colorForClipInTracks(trackState, ownerClipId);
 
-    const { canvasRef, containerRef } = useNotePropertyLaneRenderer({
+    const { canvasRef, containerRef, height, width } = useNotePropertyLaneRenderer({
         scrollRef,
         laneNotes,
         selectedNoteIds,
@@ -144,6 +127,7 @@ export const NotePropertyLane = ({
         containerRef,
         scrollRef,
         laneNotes,
+        selectedNoteIds,
         selectedEntries,
         sortedSelected,
         beatWidth,
@@ -170,12 +154,11 @@ export const NotePropertyLane = ({
             {...dragHandlers}
         >
             {/*
-             * The backing store covers only the visible slice (see the block
-             * comment at the top of this file), so the canvas stays pinned to
-             * the left edge of the scrollport while the container around it —
-             * which carries the clip's full width — scrolls past. The ramp
-             * overlay below is plain DOM in content coordinates and keeps
-             * scrolling natively.
+             * The backing store covers only the visible slice, so the canvas
+             * stays pinned to the left edge of the scrollport while the
+             * container around it — which carries the clip's full width —
+             * scrolls past. The ramp overlay below is plain DOM in content
+             * coordinates and keeps scrolling natively.
              */}
             <canvas
                 ref={canvasRef}
@@ -183,7 +166,14 @@ export const NotePropertyLane = ({
                 style={{ touchAction: 'none' }}
                 onPointerDown={handleCanvasPointerDown}
             />
-            {ramp !== null ? <NotePropertyLaneRampOverlay ramp={ramp} onRampDrag={handleRampDrag} /> : null}
+            {ramp !== null ? (
+                <NotePropertyLaneRampOverlay
+                    ramp={ramp}
+                    laneWidth={width}
+                    laneHeight={height}
+                    onRampDrag={handleRampDrag}
+                />
+            ) : null}
         </div>
     );
 };

@@ -143,7 +143,7 @@ export async function importAudioFile(
         let buffer: AudioBuffer;
 
         try {
-            const result = await decodeAudioFile(file, hold);
+            const result = await decodeAudioFile(file, hold, { shouldContinue });
             bufferId = result.id;
             buffer = result.buffer;
         } catch {

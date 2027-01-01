@@ -5,8 +5,7 @@
 //! Linear FIRs — executing every weight with its sign and position, and
 //! honoring the file's config (channels, dilations, kernel sizes, activations,
 //! gating). Weight layouts mirror NeuralAmpModelerCore exactly; parity against
-//! the C++ core is pinned by the fixtures under `fixtures/` and their golden
-//! outputs (see `tests` in `wavenet.rs`, `lstm.rs`, `convnet.rs`).
+//! the C++ core is pinned by golden outputs.
 //!
 //! Loading happens once on the control path: every buffer is allocated at
 //! construction and `process` is allocation-free (audio-thread safe).
@@ -387,8 +386,8 @@ mod parity {
     /// NAMCore's own outputs are only block-size invariant to ~9.6e-7 relative
     /// RMS (Eigen's block GEMM reorders float sums), so the pinned tolerance
     /// sits an order of magnitude above that self-variance. Measured parity of
-    /// this runtime against the C++ core: wavenet.nam 1.1e-6, lstm.nam 7.4e-7,
-    /// gated synthetic 1.4e-7, convnet synthetic 8.8e-9 — pinned at 1e-5.
+    /// this runtime against the C++ core ranges from 8.8e-9 to 1.1e-6, pinned
+    /// at 1e-5.
     const PARITY_TOLERANCE: f64 = 1.0e-5;
     const SAMPLE_COUNT: usize = 384;
 
@@ -467,9 +466,8 @@ mod parity {
         assert_eq!(per_sample, chunked, "block chunking must not change output");
     }
 
-    /// The issue's information-loss probe, inverted at the runtime: swapping
-    /// two weights inside the model must move the output — every weight now
-    /// executes with its sign and position.
+    /// Swapping two weights inside the model must move the output — every
+    /// weight executes with its sign and position.
     #[test]
     fn weight_mutation_changes_the_output() {
         let original = read_fixture("wavenet.nam");

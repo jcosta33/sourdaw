@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 
+import { crumbsRecordingOwners, type CrumbsRecordingOwner } from '../../stores/crumbsRecordingStore';
 import { crumbsStore, ensureInstance, setActiveSample, setLoading, setTune } from '../../stores/crumbsStore';
 import { configureCrumbsSampleProjectAccess } from '../configureCrumbsSampleProjectAccess';
 import { loadSampleFromPath } from '../loadSample';
@@ -23,6 +24,26 @@ const sample: SampleMeta = {
     fileName: 'a.wav',
 };
 
+function recordingOwner(): CrumbsRecordingOwner {
+    return {
+        active: true,
+        latest: {
+            instance_id: 'inst1',
+            instance_incarnation: '1',
+            take_id: '0',
+            revision: '0',
+            phase: 'idle',
+            first_input: null,
+            failure: null,
+        },
+        buffered: null,
+        request: null,
+        setup: Promise.resolve(),
+        reconciling: null,
+        unlisten: null,
+    };
+}
+
 describe('smart loop native response', () => {
     const invoke = vi.fn();
     let owner: number | null;
@@ -32,6 +53,7 @@ describe('smart loop native response', () => {
         crumbsStore.set({});
         ensureInstance('inst1');
         setActiveSample('inst1', sample);
+        crumbsRecordingOwners.set('inst1', recordingOwner());
         owner = 1;
         dispose = configureCrumbsSampleProjectAccess(() => owner);
         invoke.mockReset();
@@ -41,6 +63,7 @@ describe('smart loop native response', () => {
         (window as unknown as Record<string, unknown>).sourdaw = { invoke };
     });
     afterEach(() => {
+        crumbsRecordingOwners.delete('inst1');
         vi.clearAllTimers();
         vi.useRealTimers();
         vi.restoreAllMocks();

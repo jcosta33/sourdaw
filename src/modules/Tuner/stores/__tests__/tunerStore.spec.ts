@@ -10,10 +10,10 @@ import {
 } from '../tunerStore';
 
 describe('tunerStore type/const dedup', () => {
-    // The store must re-export the canonical definitions from models/TunerState
-    // rather than maintaining its own byte-identical copies. A duplicate copy is a
-    // distinct object literal, so referential identity is the seam that proves the
-    // two paths resolve to one source and cannot silently drift apart.
+    // The store must re-export the canonical definitions rather than maintaining
+    // its own byte-identical copies. A duplicate copy is a distinct object
+    // literal, so referential identity is the seam that proves the two paths
+    // resolve to one source and cannot silently drift apart.
     it('re-exports the same DEFAULT_TUNER_STATE reference as the model', () => {
         expect(STORE_DEFAULT).toBe(MODEL_DEFAULT);
     });
@@ -49,14 +49,13 @@ describe('updateTunerTelemetry', () => {
         updateTunerTelemetry('d1', { frequency: 329.6, cents: -4.2, confidence: 0.9, active: true });
 
         const state = tunerStore.value?.d1;
-        // Telemetry fields overwritten.
         expect(state?.frequency).toBe(329.6);
         expect(state?.cents).toBe(-4.2);
         expect(state?.confidence).toBe(0.9);
         expect(state?.active).toBe(true);
         // The one user preference this store owns, preserved across the tick.
         // (The concert-A reference is not one of them — it is a DSP input and
-        // lives on `Device.parameterValues`; see `models/A4Reference.ts`.)
+        // lives on `Device.parameterValues`.)
         expect(state?.mode).toBe('strobe');
     });
 

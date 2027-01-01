@@ -21,19 +21,15 @@ import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteracti
 import { useTimelineInteractions } from '../useTimelineInteractions';
 
 /**
- * Regression specs for the selection/drag commit core. Unlike
- * `useTimelineInteractions.spec.tsx`, these specs run the REAL selection,
- * move, and duplicate use cases against the REAL track/selection stores —
- * geometry (hit testing, snapping, render model), useTimelineFileDrop,
- * removeClipSatelliteData, and other side-effect sinks are mocked. The
- * mocked-out sibling spec cannot see selection collapse or per-clip undo
- * behavior at all.
- *
- * Since slice three the gesture ends in a registered-action dispatch, so each
- * commit test captures the dispatched action and applies it through the REAL
- * registered handler — describe, execute, inverse — mirroring the two kernel
- * calls the dispatch pipeline would make. Undo/redo round trips therefore
- * prove the handler pair, not a gesture-internal callback.
+ * Regression specs for the selection/drag commit core. These specs run the
+ * real selection, move, and duplicate use cases against the real
+ * track/selection stores — geometry (hit testing, snapping, render model),
+ * useTimelineFileDrop, removeClipSatelliteData, and other side-effect sinks
+ * are mocked. A mocked-out suite cannot see selection collapse or per-clip
+ * undo behavior at all. Each commit test captures the dispatched action and
+ * applies it through the real registered handler — describe, execute, inverse —
+ * mirroring the two kernel calls the dispatch pipeline would make. Undo/redo
+ * round trips therefore prove the handler pair, not a gesture-internal callback.
  */
 
 const mocks = vi.hoisted(() => {
@@ -70,6 +66,7 @@ const mocks = vi.hoisted(() => {
         rippleMoveClip: vi.fn(),
         broadcastPresence: vi.fn(),
         setWorkspaceMode: vi.fn(),
+        showBottomDockEditor: vi.fn(),
         toggleLoop: vi.fn(),
         getTransportState: vi.fn(),
         setLoopRegion: vi.fn(),
@@ -82,7 +79,7 @@ const mocks = vi.hoisted(() => {
         duplicateClipNotes: vi.fn(),
         removeMidiClipData: vi.fn(),
         // These exports are reachable through imported project services, but
-        // this gesture spec does not exercise those services.
+        // this gesture test does not exercise those services.
         unrelatedService: vi.fn(() => {
             throw new Error('Unexpected project service call in selection drag spec');
         }),
@@ -117,7 +114,7 @@ vi.mock('#/modules/WorkspaceShell/stores', async (importOriginal) => ({
         },
     },
 }));
-// One fixture carries both the active tool (workspace) and the ripple and
+// One mock value carries both the active tool (workspace) and the ripple and
 // automation-visibility fields (timeline editing), so each case seeds both.
 vi.mock('../../../stores/timelineEditingStore', () => ({
     timelineEditingStore: {
@@ -128,6 +125,7 @@ vi.mock('../../../stores/timelineEditingStore', () => ({
 }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     setWorkspaceMode: mocks.setWorkspaceMode,
+    showBottomDockEditor: mocks.showBottomDockEditor,
 }));
 vi.mock('#/modules/Transport/useCases', () => ({
     toggleLoop: mocks.toggleLoop,
@@ -156,7 +154,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 vi.mock('#/modules/Automation/useCases', () => ({
     shiftClipAutomation: mocks.shiftClipAutomation,
     duplicateClipAutomation: mocks.duplicateClipAutomation,
-    // The single-clip move and its inverse: the fixtures carry no lanes.
+    // The single-clip move and its inverse: these cases carry no lanes.
     getClipAutomationMoveState: vi.fn(() => ({ previous: [], next: [] })),
     clipAutomationMoveStateMatches: vi.fn(() => true),
     restoreClipAutomationMoveState: vi.fn(() => true),
@@ -167,10 +165,9 @@ vi.mock('#/modules/Automation/useCases', () => ({
     buildOfflineModulatorPlans: vi.fn(() => []),
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
-    // Full factory, not importOriginal: the spec never exercises the inline
-    // note paths, and loading the real barrel would drag in MIDI's whole
-    // Project/CrdtDocument graph for the side-effect sinks and the discard
-    // inverse's session guard.
+    // Full factory, not importOriginal: this test never exercises the inline
+    // note paths, and loading the real barrel would drag in its whole project
+    // graph for the side-effect sinks and the discard inverse's session guard.
     duplicateClipNotes: mocks.duplicateClipNotes,
     getNotesForClip: vi.fn(() => []),
     projectMidiNotesByClipIdThroughRestores: mocks.projectMidiNotesByClipIdThroughRestores,
@@ -287,7 +284,7 @@ const clipOnTrack = (trackId: string, clipId: string): Clip | undefined =>
     trackStore.value?.tracks.find((track) => track.id === trackId)?.clips.find((clip) => clip.id === clipId);
 
 // The registered handlers these dispatch round trips run — a local map
-// rather than the full clipHandlers registry, so this spec's import graph (and
+// rather than the full clipHandlers registry, so this test's import graph (and
 // its barrel-mock surface) stays limited to what the tests exercise.
 const dispatchedHandlers = {
     moveClip: handleMoveClip,
@@ -544,14 +541,12 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
         it('keeps each clip’s track offset when the selection is dragged across tracks', () => {
             setupThreeTracks();
-            // Drag c1 down one track (t1 → t2), same beat.
             mocks.getTrackAtY.mockReturnValue({ index: 1, id: 't2' });
             const { result } = renderInteractions();
 
             mouseDown(result, 0, 20);
             mouseMove(result, 0, 120);
 
-            // Preview: c1 lands on t2, c2 follows with its +1 offset onto t3.
             expect(clipDragPreviewRef.current?.positions.get('c1')?.trackId).toBe('t2');
             expect(clipDragPreviewRef.current?.positions.get('c2')?.trackId).toBe('t3');
 
@@ -633,11 +628,9 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 applyCapturedAction(action!);
             });
 
-            // Original untouched on the source track.
             expect(clipOnTrack('t1', 'c1')?.startBeat).toBe(0);
             expect(trackStore.value?.tracks.find((track) => track.id === 't1')?.clips).toHaveLength(1);
 
-            // Copy on the DESTINATION track at the drop beat.
             const t2Clips = trackStore.value?.tracks.find((track) => track.id === 't2')?.clips ?? [];
             expect(t2Clips).toHaveLength(1);
             expect(t2Clips[0]).toMatchObject({ trackId: 't2', startBeat: 8, endBeat: 12, name: 'c1 (copy)' });
@@ -664,7 +657,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(clipOnTrack('t2', 'c9')).toBeDefined();
 
             act(() => commit!.undo());
-            // The innocent destination-track clip survives; only the copy goes.
             expect(clipOnTrack('t2', 'c9')).toBeDefined();
             expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(1);
             expect(clipOnTrack('t1', 'c1')).toBeDefined();
@@ -785,7 +777,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 applyCapturedAction(action!);
             });
 
-            // The locked clip never left its track; the unlocked one moved.
             expect(clipOnTrack('t1', 'c1')?.startBeat).toBe(0);
             expect(clipOnTrack('t2', 'c2')?.startBeat).toBe(4);
             expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringMatching(/[Ll]ock/), 'warning');
@@ -863,8 +854,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 offsetBeat: 0,
                 mode: 'move',
             });
-            // Drag the group down one track: c1 (audio) onto t2 (midi) is
-            // rejected; c2 (midi) continues to t3 (midi).
             mocks.getTrackAtY.mockReturnValue({ index: 1, id: 't2' });
             mocks.buildTimelineRenderModel.mockReturnValue({ tracks: modelTracks(tracks), tempo: 120 });
             const { result } = renderInteractions();
@@ -1007,7 +996,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(clipOnTrack('t1', 'c3')?.startBeat).toBe(9);
             expect(clipOnTrack('t1', 'c4')?.startBeat).toBe(13);
 
-            // Both moved clips AND both ripple-shifted neighbors return.
             act(() => commit!.undo());
             expect(clipOnTrack('t1', 'c1')?.startBeat).toBe(0);
             expect(clipOnTrack('t1', 'c2')?.startBeat).toBe(4);
@@ -1097,7 +1085,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 commit = applyCapturedAction(action!);
             });
 
-            // Sequential application: c3 shifts 8 → 10 → 12.
             expect(clipOnTrack('t1', 'c1')?.startBeat).toBe(2);
             expect(clipOnTrack('t1', 'c2')?.startBeat).toBe(6);
             expect(clipOnTrack('t1', 'c3')?.startBeat).toBe(12);
@@ -1165,7 +1152,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 offsetBeat: 0,
                 mode,
             }));
-            // Same-track drop, +2 beats: copies at c1→2 (t1) and c2→4 (t2).
             mocks.getTrackAtY.mockReturnValue({ index: 0, id: 't1' });
             mocks.buildTimelineRenderModel.mockReturnValue({ tracks: modelTracks(tracks), tempo: 120 });
             const { result } = renderInteractions();
@@ -1176,7 +1162,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
             expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
 
-            // One fresh group id shared by the per-clip dispatches (#3622 shape).
+            // One fresh group id shared by the per-clip dispatches.
             const actions = dispatchedActions();
             expect(actions).toHaveLength(2);
             const groupIds = mocks.executeUserAppAction.mock.calls.map(
@@ -1197,7 +1183,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                     commit.undo();
                 }
             });
-            // Exactly the two copies go; both originals survive.
             expect(trackStore.value?.tracks.find((track) => track.id === 't1')?.clips).toHaveLength(1);
             expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(1);
             expect(clipOnTrack('t1', 'c1')).toBeDefined();
@@ -1373,8 +1358,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             mouseDown(result, 0, 20);
             mouseUp(result, 0, 20);
 
-            // Press 2: a plain click on an unrelated single clip, released
-            // without movement.
             mocks.hitTestClip.mockReturnValueOnce({ clipId: 'c3', trackId: 't2' });
             mocks.beginClipDrag.mockReturnValueOnce({
                 clipId: 'c3',
@@ -1417,12 +1400,10 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
             mouseDown(result, 0, 20);
 
-            // First move lands over t2: the locked clip is rejected there.
             mocks.getTrackAtY.mockReturnValue({ index: 1, id: 't2' });
             mouseMove(result, 200, 120);
             expect(canvas.style.cursor).toBe('not-allowed');
 
-            // Second move leaves every track row (below the last one).
             mocks.getTrackAtY.mockReturnValue(null);
             mouseMove(result, 200, 900);
 
@@ -1884,7 +1865,14 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             });
 
         const buttonEvent = (button: number, x: number, y: number) =>
-            ({ button, clientX: x, clientY: y, preventDefault: vi.fn() }) as any;
+            ({
+                button,
+                clientX: x,
+                clientY: y,
+                preventDefault: vi.fn(),
+            }) as unknown as Parameters<
+                ReturnType<typeof renderInteractions>['result']['current']['handleContextMenu']
+            >[0];
 
         const range = () => clipSelectionStore.value?.marqueeSelection;
 
@@ -2152,6 +2140,261 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             mouseUp(result, 202, 20);
 
             expect(range()).toBeNull();
+        });
+    });
+
+    describe('a non-primary button during any active gesture', () => {
+        const buttonEvent = (button: number, x: number, y: number) =>
+            ({
+                button,
+                clientX: x,
+                clientY: y,
+                preventDefault: vi.fn(),
+            }) as unknown as Parameters<
+                ReturnType<typeof renderInteractions>['result']['current']['handleContextMenu']
+            >[0];
+
+        const rightClickAndContextMenu = (
+            result: ReturnType<typeof renderInteractions>['result'],
+            x: number,
+            y: number
+        ) => {
+            const contextEvent = buttonEvent(2, x, y);
+            act(() => {
+                result.current.handleMouseDown(buttonEvent(2, x, y));
+                result.current.handleMouseUp(buttonEvent(2, x, y));
+                result.current.handleContextMenu(contextEvent);
+            });
+            return contextEvent;
+        };
+
+        const setupSingleClip = (mode: 'move' | 'trim-start' | 'stretch', clipType: 'audio' | 'midi' = 'audio') => {
+            const clip = makeClip({ id: 'c1', trackId: 't1', startBeat: 2, endBeat: 6, type: clipType });
+            const tracks = [makeTrack('t1', clipType, [clip])];
+            trackStore.set({ ...defaultTrackState, tracks });
+            clipSelectionStore.set({ selectedClipId: 'c1', selectedClipIds: ['c1'], marqueeSelection: null });
+            mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+            let edge: 'left' | 'right' | 'body' = 'body';
+            if (mode === 'trim-start') {
+                edge = 'left';
+            } else if (mode === 'stretch') {
+                edge = 'right';
+            }
+            mocks.hitTestClipEdge.mockReturnValue({ clipId: 'c1', edge });
+            mocks.beginClipDrag.mockReturnValue({
+                clipId: 'c1',
+                sourceTrackId: 't1',
+                startBeat: 2,
+                endBeat: 6,
+                offsetBeat: 0,
+                mode,
+            });
+            mocks.buildTimelineRenderModel.mockReturnValue({ tracks: modelTracks(tracks), tempo: 120 });
+            mocks.getTrackAtY.mockReturnValue({ id: 't1', index: 0 });
+            mocks.workspaceStoreValue.value = { activeTool: 'select', automationVisibility: 'hidden' };
+            return clip;
+        };
+
+        beforeEach(() => {
+            midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
+        });
+
+        it('keeps a clip move alive on right-click and commits at the final beat on left-button release', () => {
+            setupSingleClip('move');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20);
+            mouseMove(result, 400, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 400, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 600, 20);
+            mouseUp(result, 600, 20);
+
+            expect(dispatchedActions()).toEqual([
+                { type: 'moveClip', payload: { clipId: 'c1', trackId: 't1', startBeat: 6 } },
+            ]);
+        });
+
+        it('keeps a clip trim-start alive on right-click and commits at the final beat on left-button release', () => {
+            setupSingleClip('trim-start');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20);
+            mouseMove(result, 300, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 300, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 400, 20);
+            mouseUp(result, 400, 20);
+
+            expect(dispatchedActions()).toEqual([
+                { type: 'trimClipStart', payload: { clipId: 'c1', newStartBeat: 4 } },
+            ]);
+        });
+
+        it('keeps a clip stretch (trim-end) alive on right-click and commits at the final beat on left-button release', () => {
+            setupSingleClip('stretch');
+            const { result } = renderInteractions();
+            mouseDown(result, 600, 20);
+            mouseMove(result, 700, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 700, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 800, 20);
+            mouseUp(result, 800, 20);
+
+            expect(dispatchedActions()).toEqual([{ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 8 } }]);
+        });
+
+        it('keeps a slip drag alive on right-click and commits at the final offset on left-button release', () => {
+            setupSingleClip('move', 'midi');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20, { ctrlKey: true, shiftKey: true });
+            mouseMove(result, 300, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 300, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 500, 20);
+            mouseUp(result, 500, 20);
+
+            expect(dispatchedActions()).toEqual([
+                { type: 'slipClipContent', payload: { clipId: 'c1', clipType: 'midi', offset: 3 } },
+            ]);
+        });
+
+        it('keeps an inline note drag alive on right-click and commits at the final beat and pitch on left-button release', () => {
+            setupSingleClip('move', 'midi');
+            mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1', noteId: 'n1', noteHeight: 20 });
+            const previous = midiStore.value;
+            midiStore.set({
+                notesByClipId: { c1: [{ id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }] },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+
+            try {
+                const { result } = renderInteractions();
+                mouseDown(result, 100, 40);
+                mouseMove(result, 200, 20);
+
+                const contextEvent = rightClickAndContextMenu(result, 200, 20);
+
+                expect(contextEvent.preventDefault).toHaveBeenCalled();
+                expect(result.current.contextMenu).toBeNull();
+                expect(mocks.commitInlineMidiNoteMove).not.toHaveBeenCalled();
+
+                mouseMove(result, 300, 0);
+                mouseUp(result, 300, 0);
+
+                expect(mocks.commitInlineMidiNoteMove).toHaveBeenCalledWith({
+                    clipId: 'c1',
+                    noteId: 'n1',
+                    pitch: 62,
+                    startBeat: 3,
+                });
+            } finally {
+                midiStore.set(previous);
+            }
+        });
+
+        it('keeps an automation drag alive on right-click and commits on left-button release', () => {
+            mocks.workspaceStoreValue.value = { activeTool: 'automation', automationVisibility: 'panel' };
+            mocks.handleAutomationTool.mockImplementation((_y, _beat, _scrollY, autoDragRef) => {
+                autoDragRef.current = { laneId: 'lane-1', points: [{ beat: 1, value: 0.5 }] };
+            });
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 200, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(mocks.commitInlineAutomationPaint).not.toHaveBeenCalled();
+
+            mouseUp(result, 300, 20);
+
+            expect(mocks.commitInlineAutomationPaint).toHaveBeenCalledWith({
+                laneId: 'lane-1',
+                points: [{ beat: 1, value: 0.5 }],
+            });
+        });
+
+        it('keeps a draw drag alive on right-click and commits at the final beat on left-button release', () => {
+            mocks.workspaceStoreValue.value = { activeTool: 'draw', automationVisibility: 'hidden' };
+            mocks.handleDrawTool.mockImplementation((_x, _y, _beat, drawDragRef) => {
+                drawDragRef.current = { trackId: 't1', startBeat: 1, clipType: 'midi' };
+            });
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            mouseMove(result, 300, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 300, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 500, 20);
+            mouseUp(result, 500, 20);
+
+            expect(dispatchedActions()).toEqual([
+                {
+                    type: 'drawClip',
+                    payload: {
+                        trackId: 't1',
+                        startBeat: 1,
+                        endBeat: 5,
+                        name: 'Clip 1',
+                        type: 'midi',
+                        ripple: false,
+                    },
+                },
+            ]);
+        });
+
+        it('opens the clip context menu for a macOS Ctrl+click press raised with button 0', () => {
+            setupSingleClip('move');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20, { ctrlKey: true });
+
+            const contextEvent = buttonEvent(0, 200, 20);
+            act(() => {
+                result.current.handleContextMenu(contextEvent);
+            });
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toMatchObject({ kind: 'clip', clipId: 'c1', trackId: 't1' });
+        });
+
+        it('still collapses a multi-selection press to the clicked clip after a right-click press and release', () => {
+            setupTwoSelectedClips();
+            const { result } = renderInteractions();
+            mouseDown(result, 10, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 10, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(clipSelectionStore.value?.selectedClipIds).toEqual(['c1', 'c2']);
+
+            mouseUp(result, 10, 20);
+
+            expect(clipSelectionStore.value?.selectedClipIds).toEqual(['c1']);
         });
     });
 });

@@ -98,7 +98,7 @@ impl BandExciter {
             match self.sat_type {
                 SaturationType::Tape => {
                     let bias = 0.15 * self.drive;
-                    (drive_amount * (s + bias)).tanh() - bias.tanh()
+                    (drive_amount * (s + bias)).tanh() - (drive_amount * bias).tanh()
                 }
                 SaturationType::Tube => {
                     let asym = 0.3 * self.drive;
@@ -110,7 +110,7 @@ impl BandExciter {
                 }
                 SaturationType::Warm => {
                     let bias = 0.05;
-                    (drive_amount * 0.5 * (s + bias)).tanh() - bias.tanh()
+                    (drive_amount * 0.5 * (s + bias)).tanh() - (drive_amount * 0.5 * bias).tanh()
                 }
             }
         };

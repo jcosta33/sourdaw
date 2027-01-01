@@ -5,6 +5,7 @@ import { downloadBlob } from '#/utils/downloadFile';
 
 import { type PortableBundleByteSink } from '../../models/PortableProjectBundle';
 import { PROJECT_FILE_EXTENSION } from '../../models/ProjectData';
+import { ProjectFileTooLargeError } from '../../models/ProjectFileTooLargeError';
 import { saveProjectToFile } from '../nativeProjectFiles/saveProjectToFile';
 
 type WindowWithFilePicker = Window & {
@@ -20,7 +21,8 @@ type DownloadProjectFileInput = {
     writeBundle: (sink: PortableBundleByteSink, checkContinue: () => void) => Promise<void>;
 };
 
-export type DownloadProjectFileOutcome = 'written' | 'cancelled' | 'rejected-stale';
+export type DownloadProjectFileOutcome =
+    { status: 'written'; fileName: string } | { status: 'cancelled' } | { status: 'rejected-stale' };
 
 class DownloadWriteStaleError extends Error {
     override readonly name = 'DownloadWriteStaleError';
@@ -33,7 +35,7 @@ async function writeToPickerHandle(
     checkContinue: () => void
 ): Promise<DownloadProjectFileOutcome> {
     if (!shouldWrite()) {
-        return 'rejected-stale';
+        return { status: 'rejected-stale' };
     }
     const writable = await handle.createWritable();
     let closed = false;
@@ -47,7 +49,7 @@ async function writeToPickerHandle(
         checkContinue();
         await writable.close();
         closed = true;
-        return 'written';
+        return { status: 'written', fileName: handle.name };
     } catch (error) {
         if (!closed) {
             try {
@@ -57,7 +59,7 @@ async function writeToPickerHandle(
             }
         }
         if (error instanceof DownloadWriteStaleError) {
-            return 'rejected-stale';
+            return { status: 'rejected-stale' };
         }
         throw error;
     }
@@ -97,7 +99,7 @@ async function writeToAnchorFallback(input: {
 }): Promise<DownloadProjectFileOutcome> {
     const { filename, shouldWrite, checkContinue, writeBundle } = input;
     if (!shouldWrite()) {
-        return 'rejected-stale';
+        return { status: 'rejected-stale' };
     }
     const parts: Uint8Array<ArrayBuffer>[] = [];
     let accumulatedBytes = 0;
@@ -106,22 +108,24 @@ async function writeToAnchorFallback(input: {
             checkContinue();
             accumulatedBytes += chunk.byteLength;
             if (accumulatedBytes > MAX_GUARDED_ZIP_BYTES) {
-                throw new Error(`Project export exceeds maximum archive size (${String(MAX_GUARDED_ZIP_BYTES)} bytes)`);
+                throw new ProjectFileTooLargeError(
+                    `Project export exceeds maximum archive size (${String(MAX_GUARDED_ZIP_BYTES)} bytes)`
+                );
             }
             parts.push(chunk);
         }, checkContinue);
     } catch (error) {
         if (error instanceof DownloadWriteStaleError) {
-            return 'rejected-stale';
+            return { status: 'rejected-stale' };
         }
         throw error;
     }
     if (!shouldWrite()) {
-        return 'rejected-stale';
+        return { status: 'rejected-stale' };
     }
     const blob = new Blob(parts, { type: 'application/octet-stream' });
     downloadBlob(blob, filename);
-    return 'written';
+    return { status: 'written', fileName: filename };
 }
 
 /**
@@ -137,7 +141,7 @@ export async function downloadProjectFile({
     writeBundle,
 }: DownloadProjectFileInput): Promise<DownloadProjectFileOutcome> {
     if (!shouldWrite()) {
-        return 'rejected-stale';
+        return { status: 'rejected-stale' };
     }
     const safeName = projectName.replaceAll(/[^a-zA-Z0-9_-]/g, '_');
     const filename = `${safeName}.sourdaw`;
@@ -148,12 +152,16 @@ export async function downloadProjectFile({
             filters: [{ name: 'Sourdaw Project', extensions: ['sourdaw'] }],
         });
         if (!filePath) {
-            return 'cancelled';
+            return { status: 'cancelled' };
         }
         if (!shouldWrite()) {
-            return 'rejected-stale';
+            return { status: 'rejected-stale' };
         }
-        return saveProjectToFile(filePath, writeBundle, shouldWrite);
+        const written = await saveProjectToFile(filePath, writeBundle, shouldWrite);
+        if (written === 'rejected-stale') {
+            return { status: 'rejected-stale' };
+        }
+        return { status: 'written', fileName: filePath.split(/[/\\]/).at(-1) ?? filePath };
     }
 
     function checkContinue(): void {
@@ -164,7 +172,7 @@ export async function downloadProjectFile({
 
     const picked = await openSaveFilePickerHandle(filename);
     if (picked.status === 'cancelled') {
-        return 'cancelled';
+        return { status: 'cancelled' };
     }
     if (picked.handle !== null) {
         return writeToPickerHandle(picked.handle, writeBundle, shouldWrite, checkContinue);

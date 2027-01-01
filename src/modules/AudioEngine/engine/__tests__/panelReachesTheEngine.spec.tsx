@@ -30,60 +30,38 @@ beforeEach(() => {
 /**
  * Does a panel control write to the object that renders the audio?
  *
- * ## Why nothing else answers this
+ * Other gates prove a declared parameter id has a matching DSP arm, count sink
+ * identifiers, or prove both registries claim a device type — none asks which
+ * object a knob addresses. Each is satisfied by a control that fires a handler,
+ * hits an existing parameter, calls a setter, and delivers the value
+ * *somewhere*. A mock-call assertion cannot answer this either, because the
+ * mock *is* called — just on the wrong instance.
  *
- * Three gates already stand around this area and all three pass on every known
- * instance of the defect. `descriptorEngineParamWeld` proves a declared
- * parameter id has a matching Rust `set_param` arm — it never asks whether a
- * panel uses the descriptor path at all. `deviceWriteBoundaryClosure` counts
- * sink identifiers per file — a control that reaches *no* sink is invisible to
- * a count that was recorded while it already reached none. `offlineDeviceCoverage`
- * proves both registries claim the device type — not which object a knob
- * addresses. Each of them is satisfied by a control that fires a handler, hits
- * an existing parameter, calls a setter, and delivers the value *somewhere*.
- *
- * The only file in the repo that could see it is
- * `Levain/presentations/views/__tests__/levainPanelReachesTheEngine.spec.tsx`,
- * and what makes it able to is not the device it covers: it drives the real
- * panel with a real gesture and then reads the value **off an engine object**,
- * comparing it against a second, independently produced statement of the same
- * value. A mock-call assertion cannot do that, because in every defect below
- * the mock *is* called — just on the wrong instance.
- *
- * ## The generalisation
- *
- * Levain's second statement is its offline render (`prepareOfflineLevain`), and
- * only three modules have one. The property that generalises is not "offline",
- * it is **two objects that must agree and are not fed from each other**:
+ * The property is **two objects that must agree and are not fed from each
+ * other**:
  *
  *  - the **panel's own rendered readout** — `aria-valuenow` on the control the
  *    user moved, which the panel derives from its module store, and
  *  - the **strip's device node** — a real `TrackNode` device entry, reached
  *    through the real `TrackNode.updateParam` lookup.
  *
- * Neither is computed from the other. The readout moving proves the gesture
- * landed and the control is live rather than dead; the node receiving the same
- * number proves it landed *in the thing that makes sound*. A control that
- * writes a session store and a native backend instance satisfies the first and
- * fails the second, which is exactly the shape being retired.
+ * The readout moving proves the gesture landed and the control is live rather
+ * than dead; the node receiving the same number proves it landed *in the thing
+ * that makes sound*.
  *
  * Deriving the expected value from the readout rather than from a literal is
- * deliberate and is *not* the tautology this campaign has been bitten by: the
- * readout is produced by the presentation layer from module state, the actual
- * is produced by the audio engine's device lookup, and the two paths share no
- * code. A guard that asserted the node merely received *something* would pass
- * on a write that sent the wrong number.
+ * deliberate: the readout is produced by the presentation layer from module
+ * state, the actual is produced by the audio engine's device lookup, and the
+ * two paths share no code. A guard that asserted the node merely received
+ * *something* would pass on a write that sent the wrong number.
  *
- * ## Why the singleton is stubbed and the strip is not
- *
- * `audioEngine` is constructed at module load with no `AudioContext`
- * (`createWebAudioEngine.ts:1686`), so under jsdom it sits in `fallbackMode`
- * and every `updateDeviceParam` returns before reaching a strip. The stub below
- * replaces **only that instance**, and forwards into a real `TrackNode`. The
- * device-id lookup, the missing-controller guard and the `setParam` dispatch in
+ * `audioEngine` is constructed at module load with no `AudioContext`, so under
+ * jsdom it sits in `fallbackMode` and every `updateDeviceParam` returns before
+ * reaching a strip. The stub below replaces **only that
+ * instance**, and forwards into a real `TrackNode`. The device-id lookup, the
+ * missing-controller guard and the `setParam` dispatch in
  * `TrackNode.updateParam` are the production ones — a write addressed to a
- * device the strip does not hold still lands nowhere, which is the failure mode
- * under test one layer down.
+ * device the strip does not hold still lands nowhere.
  */
 
 const harness = vi.hoisted(() => ({
@@ -134,8 +112,7 @@ function createInterceptedEngine(): ReturnType<typeof createAudioEngine> {
 /**
  * Every device the product offers, read under a stubbed native runtime because
  * `getPlatformPlugins` hides `platform: 'native'` entries from a browser build
- * and native is the superset. Same source `offlineDeviceCoverage` uses: it is
- * authored for the Content Browser, so nobody edits it to move a test.
+ * and native is the superset.
  */
 function readFullDeviceCatalog(): readonly string[] {
     Object.defineProperty(window, 'sourdaw', { value: {}, configurable: true });
@@ -150,9 +127,8 @@ function readFullDeviceCatalog(): readonly string[] {
  * Which catalog ids actually open a panel, asked of the production dispatcher
  * rather than listed here. `showDevicePanelForType` emits `panel.showDevice`
  * only for a type in its map, so a device that gains a panel joins this
- * population without anyone editing this file — and then fails the partition
- * below until it is classified. Four hand-maintained device lists in this
- * campaign have been wrong; this one cannot be.
+ * population without anyone editing the list — and then fails the partition
+ * below until it is classified.
  */
 function readPanelledDeviceTypes(): readonly string[] {
     const emitted: string[] = [];
@@ -176,13 +152,13 @@ function readPanelledDeviceTypes(): readonly string[] {
 const PANELLED_DEVICE_TYPES = readPanelledDeviceTypes();
 
 /**
- * Devices this file drives end to end. Keys are checked against the derived
+ * Devices driven end to end here. Keys are checked against the derived
  * population in both directions below.
  */
 const COVERED_DEVICE_TYPES = ['builtin-crumbs'] as const;
 
 /**
- * Devices this file cannot drive, with the reason each one resists. This table
+ * Devices not driven here, with the reason each one resists. This table
  * is the deliverable half of the guard: it is what stops "cover the easy
  * devices, skip the ones with the bugs" from being invisible. An entry is a
  * statement of work outstanding, not an exemption — the value is read by nobody
@@ -297,11 +273,9 @@ function installStrip(deviceId: string, deviceType: string): StripHarness {
             },
         },
         // The control surface `wasmDeviceRegistry` publishes on the rendering
-        // Crumbs node (`AudioEngineState.ts:336`). `setMode` sat on it with zero
-        // callers for the whole life of the mode defect — the node was always
-        // reachable, nothing reached it. The app seam's `crumbs.modeChanged`
-        // subscription (`initCrumbsModePush`) is what reaches it now, and this
-        // records what it was told.
+        // Crumbs node. `setMode` had no caller until the app seam's
+        // `crumbs.modeChanged` subscription (`initCrumbsModePush`) reached it;
+        // this records what it was told.
         crumbsControls: {
             ready: true,
             startPadAudition: () => undefined,
@@ -371,9 +345,9 @@ function seedTrackWithDevice(deviceId: string, deviceType: string): void {
  * `getByRole('slider', { name })` cannot be used: every `RotaryKnob` in the
  * Crumbs panel renders with the fallback accessible name "Parameter control",
  * because the wrapper draws the label in a sibling element instead of passing
- * it down (`CrumbsControls.tsx:39-73`). That is a real accessibility defect and
- * a separate piece of work — this walks the rendered tree the way a sighted
- * user reads it instead, from the visible label up to the control it names.
+ * it down. That is a real accessibility defect and a separate piece of work —
+ * this walks the rendered tree the way a sighted user reads it instead, from
+ * the visible label up to the control it names.
  */
 function knobByLabel(controlLabel: string): HTMLElement {
     for (const labelNode of screen.getAllByText(controlLabel)) {
@@ -401,10 +375,10 @@ function readout(controlLabel: string): number {
 /**
  * Drag one knob, which is the gesture that produces a *transient* edit.
  *
- * The keyboard path commits instead (`RotaryKnob.tsx:344` sends
- * `isTransient: false`), and a commit dispatches through `executeAppAction`,
- * which needs the whole Automerge document stood up. A drag is the shorter
- * route to the same question and is what a user actually does to a knob.
+ * The keyboard path commits instead (it sends `isTransient: false`), and a
+ * commit dispatches through `executeAppAction`, which needs the whole Automerge
+ * document stood up. A drag is the shorter route to the same question and is
+ * what a user actually does to a knob.
  */
 function dragKnob(controlLabel: string, pixelsUp: number): void {
     const control = knobByLabel(controlLabel);
@@ -436,7 +410,7 @@ describe('Crumbs panel edits reach the node in the track strip', () => {
         // document up for that is out of proportion — the question here is the
         // audible preview, which is the transient half — but leaving the dispatch
         // unregistered turns every teardown into an unhandled rejection that
-        // fails the file independently of any assertion. Registering the
+        // fails the run independently of any assertion. Registering the
         // discriminant with a handler that does nothing keeps the commit path a
         // dispatch rather than a crash, and keeps it out of the measurement.
         registerHandlerMap({
@@ -449,15 +423,14 @@ describe('Crumbs panel edits reach the node in the track strip', () => {
     });
 
     // The mode push rides the app seam's `crumbs.modeChanged` subscription, so
-    // this describe connects the same two wires `bootstrap.ts` does: the Crumbs
-    // module's outbound emitter is pointed at a bus (`setCrumbsEventBus`;
-    // unset means silent by design, which is exactly the red this case showed
-    // before the wiring existed), and the real strip traversal is registered
-    // on that same bus. `registerDependencies` is the composition root's real
-    // bus and carries no bootstrap side effects. Like the handler registry
-    // above, this is once-per-file: nothing in this file emits the signal
-    // except a mode switch, and the traversal reads the harness fresh per
-    // event.
+    // this describe connects the same two wires the composition root does: the
+    // Crumbs module's outbound emitter is pointed at a bus
+    // (`setCrumbsEventBus`; unset means silent by design), and the real strip
+    // traversal is registered on that same bus. `registerDependencies` is the
+    // composition root's real bus and carries no bootstrap side effects. Like
+    // the handler registry above, this is registered once for the suite: nothing
+    // emits the signal except a mode switch, and the traversal reads the
+    // harness fresh per event.
     beforeAll(() => {
         setCrumbsEventBus(eventBus);
         initCrumbsModePush(eventBus);
@@ -474,10 +447,10 @@ describe('Crumbs panel edits reach the node in the track strip', () => {
     });
 
     it('sends a filter cutoff move to the strip node — the route that works', () => {
-        // Positive control. `filterCutoff` is one of the ten ids #1474 wired to
-        // `updateDeviceParam`, so this arm proves the harness can observe a
-        // correct route. Without it, a harness that observed nothing at all
-        // would "catch" every device below for the wrong reason.
+        // Positive control. `filterCutoff` is a working `updateDeviceParam`
+        // route, so this arm proves the harness can observe a correct route.
+        // Without it, a harness that observed nothing at all would "catch"
+        // every device below for the wrong reason.
         render(<CrumbsPanel deviceId={CRUMBS_DEVICE_ID} />);
 
         // Downwards: Crumbs opens with the filter wide open at the declared
@@ -529,13 +502,13 @@ describe('Crumbs panel edits reach the node in the track strip', () => {
         render(<CrumbsPanel deviceId={CRUMBS_DEVICE_ID} />);
 
         // The intent half is a conditional-rendering gate rather than a knob
-        // readout: the Pad bay section exists only in Drum mode, so its arrival
+        // readout: the pad group exists only in Drum mode, so its arrival
         // proves the panel really changed mode and did not just repaint a chip.
-        expect(screen.queryByText('Pad bay')).toBeNull();
+        expect(screen.queryByRole('group', { name: 'Pads' })).toBeNull();
 
         fireEvent.click(screen.getByText('Drum'));
 
-        expect(screen.queryByText('Pad bay')).not.toBeNull();
+        expect(screen.queryByRole('group', { name: 'Pads' })).not.toBeNull();
         expect(strip.modes).toContain('drum');
     });
 });

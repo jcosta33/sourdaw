@@ -20,14 +20,7 @@ vi.mock('#/components/daw/RotaryKnob', () => ({
 describe('ExpressionPanel', () => {
     it('should render', () => {
         const patch = createDefaultPatch('violin-1');
-        render(
-            <ExpressionPanel
-                expression={patch.expression}
-                legato={patch.legato}
-                onChangeExp={vi.fn()}
-                onChangeLeg={vi.fn()}
-            />
-        );
+        render(<ExpressionPanel expression={patch.expression} onChangeExp={vi.fn()} />);
         expect(
             screen.getByRole('img', { name: 'CC1 dynamics response: S-Curve, levels from pp to ff' })
         ).toBeInTheDocument();
@@ -37,23 +30,9 @@ describe('ExpressionPanel', () => {
 
     it('plots each selected CC1 response with its expected interior ordering', () => {
         const patch = createDefaultPatch('violin-1');
-        const { rerender } = render(
-            <ExpressionPanel
-                expression={patch.expression}
-                legato={patch.legato}
-                onChangeExp={vi.fn()}
-                onChangeLeg={vi.fn()}
-            />
-        );
+        const { rerender } = render(<ExpressionPanel expression={patch.expression} onChangeExp={vi.fn()} />);
         const readQuarterHeight = (curve: typeof patch.expression.cc1Curve, label: string): number => {
-            rerender(
-                <ExpressionPanel
-                    expression={{ ...patch.expression, cc1Curve: curve }}
-                    legato={patch.legato}
-                    onChangeExp={vi.fn()}
-                    onChangeLeg={vi.fn()}
-                />
-            );
+            rerender(<ExpressionPanel expression={{ ...patch.expression, cc1Curve: curve }} onChangeExp={vi.fn()} />);
             const chart = screen.getByRole('img', { name: `CC1 dynamics response: ${label}, levels from pp to ff` });
             expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
             const points = chart.querySelector('polyline')?.getAttribute('points');
@@ -72,50 +51,18 @@ describe('ExpressionPanel', () => {
         const patch = createDefaultPatch('violin-1');
         const onChangeExp = vi.fn();
 
-        render(
-            <ExpressionPanel
-                expression={patch.expression}
-                legato={patch.legato}
-                onChangeExp={onChangeExp}
-                onChangeLeg={vi.fn()}
-            />
-        );
+        render(<ExpressionPanel expression={patch.expression} onChangeExp={onChangeExp} />);
 
         fireEvent.click(screen.getByRole('button', { name: /logarithmic/i }));
 
         expect(onChangeExp).toHaveBeenCalledWith({ cc1Curve: 'logarithmic' });
     });
 
-    it('toggles legato.enabled through onChangeLeg', () => {
-        const patch = createDefaultPatch('violin-1');
-        const onChangeLeg = vi.fn();
-
-        render(
-            <ExpressionPanel
-                expression={patch.expression}
-                legato={{ ...patch.legato, enabled: true }}
-                onChangeExp={vi.fn()}
-                onChangeLeg={onChangeLeg}
-            />
-        );
-
-        fireEvent.click(screen.getByRole('button', { name: /legato on/i }));
-
-        expect(onChangeLeg).toHaveBeenCalledWith({ enabled: false });
-    });
-
     it('forwards the edited vibrato-depth value through onChangeExp', () => {
         const patch = createDefaultPatch('violin-1');
         const onChangeExp = vi.fn();
 
-        render(
-            <ExpressionPanel
-                expression={patch.expression}
-                legato={patch.legato}
-                onChangeExp={onChangeExp}
-                onChangeLeg={vi.fn()}
-            />
-        );
+        render(<ExpressionPanel expression={patch.expression} onChangeExp={onChangeExp} />);
 
         // The vibrato-depth knob is the only one with max=50.
         fireEvent.change(screen.getByTestId('knob-max-50'), { target: { value: '33' } });
@@ -127,14 +74,7 @@ describe('ExpressionPanel', () => {
         const patch = createDefaultPatch('violin-1');
         const onChangeExp = vi.fn();
 
-        render(
-            <ExpressionPanel
-                expression={patch.expression}
-                legato={patch.legato}
-                onChangeExp={onChangeExp}
-                onChangeLeg={vi.fn()}
-            />
-        );
+        render(<ExpressionPanel expression={patch.expression} onChangeExp={onChangeExp} />);
 
         // The vibrato rate-min knob is the only one with max=7 (rate-max uses max=9).
         fireEvent.change(screen.getByTestId('knob-max-7'), { target: { value: '5' } });
@@ -146,14 +86,7 @@ describe('ExpressionPanel', () => {
         const patch = createDefaultPatch('violin-1');
         const onChangeExp = vi.fn();
 
-        render(
-            <ExpressionPanel
-                expression={{ ...patch.expression, vibratoRateMax: 4 }}
-                legato={patch.legato}
-                onChangeExp={onChangeExp}
-                onChangeLeg={vi.fn()}
-            />
-        );
+        render(<ExpressionPanel expression={{ ...patch.expression, vibratoRateMax: 4 }} onChangeExp={onChangeExp} />);
 
         // Pushing rate-min (knob-max-7) to 6 Hz while rate-max is 4 Hz must
         // clamp to 4 — an inverted [min, max] sweep range is nonsensical.
@@ -166,14 +99,7 @@ describe('ExpressionPanel', () => {
         const patch = createDefaultPatch('violin-1');
         const onChangeExp = vi.fn();
 
-        render(
-            <ExpressionPanel
-                expression={patch.expression}
-                legato={patch.legato}
-                onChangeExp={onChangeExp}
-                onChangeLeg={vi.fn()}
-            />
-        );
+        render(<ExpressionPanel expression={patch.expression} onChangeExp={onChangeExp} />);
 
         // Default rate-min is 4 Hz; dragging rate-max (knob-max-9) down to 3 Hz
         // must clamp up to 4.

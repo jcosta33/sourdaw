@@ -4,15 +4,14 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION, instrumentGuidance } from './GuidanceProfiles';
 
 /**
- * Guidance for the Faust electric-piano and supersaw instruments, taken from
- * their `.dsp` sources in `PluginHost/useCases/faustEngine/dsp/`.
+ * Guidance for the Faust electric-piano and supersaw instruments.
  *
  * Both compile as `FaustPolyDspGenerator` instruments with eight voices
  * (`createFaustNode`). The poly voice allocator writes `freq`, `gate` and
  * `gain` on the voice it assigns at each note-on (`freq` = the MIDI pitch's
  * frequency, `gain` = velocity / 127), and a parameter write from the
  * inspector or an automation lane reaches every voice at once. Voice outputs
- * are summed. The FM instrument lives in `FaustInstrumentDescriptorsGuidanceFm.ts`.
+ * are summed.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;

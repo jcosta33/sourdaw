@@ -12,7 +12,11 @@ export function resizeSection(sectionId: string, newStartBeat: number, newEndBea
             if (state1.id !== sectionId) {
                 return state1;
             }
-            const { startBeat, endBeat } = computeResizedSectionSpan(newStartBeat, newEndBeat);
+            const { startBeat, endBeat } = computeResizedSectionSpan(
+                newStartBeat,
+                newEndBeat,
+                state1.endBeat - state1.startBeat
+            );
             return { ...state1, startBeat, endBeat };
         }),
     });

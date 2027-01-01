@@ -4,6 +4,7 @@ import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { removeTakesForClips } from '../comping/removeTakesForClips';
 
 import { commitMixerAutomation, type CommittedMixerAutomation } from './commitMixerAutomation';
+import { copyTrackMixerAutomation, type CopiedMixerAutomation } from './copyTrackMixerAutomation';
 
 /** Fader position of a track whose mixer moves now live in its bounced samples. */
 const COMMITTED_FADER_GAIN = 1;
@@ -31,6 +32,7 @@ export type WriteBounceResult = {
     writtenTrack: Track;
     insertedTrack?: Track;
     committedMixerAutomation: CommittedMixerAutomation | null;
+    copiedMixerAutomation: CopiedMixerAutomation | null;
     replacedClipIds: string[];
     retiredTakeLanes: readonly RetiredTakeLaneSnapshot[];
 };
@@ -59,6 +61,7 @@ function writeReplacedBounceTrack({
         tracksAfter: structuredClone(trackStore.value?.tracks ?? []),
         writtenTrack: replacedTrack,
         committedMixerAutomation,
+        copiedMixerAutomation: null,
         replacedClipIds,
         retiredTakeLanes,
     };
@@ -98,11 +101,13 @@ function writeNewBounceTrack({
     tracks[targetTrackIndex] = mutedSourceTrack;
     tracks.splice(targetTrackIndex + 1, 0, newTrack);
     trackStore.set({ ...freshState, tracks });
+    const copiedMixerAutomation = commitsMixer ? null : copyTrackMixerAutomation(targetTrack.id, newTrack.id);
     return {
         tracksAfter: structuredClone(trackStore.value?.tracks ?? []),
         writtenTrack: newTrack,
         insertedTrack: newTrack,
         committedMixerAutomation: null,
+        copiedMixerAutomation,
         replacedClipIds: [],
         retiredTakeLanes: [],
     };

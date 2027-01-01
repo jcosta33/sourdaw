@@ -138,12 +138,8 @@ function pickFromDeviceNode<TValue>(
 
 /**
  * Release held notes on every device that can hold one, through the generic
- * `controller.allNotesOff` every instrument descriptor already publishes
- * (`engine/wasmDeviceRegistry.ts`). This used to be a hand-kept branch per
- * device kind — a raw worklet postMessage for Fermenter/Toaster plus explicit
- * Grand Boule and Levain calls — which meant every new instrument had to
- * remember to add itself here or its voices would keep sounding through a stop
- * (audit MD-6). Reading the registry's own surface instead means it cannot drift.
+ * `controller.allNotesOff` every instrument descriptor already publishes.
+ * Reading the registry's own surface means it cannot drift.
  *
  * One message per device, not a 128-note fan-out: each engine's `allNotesOff`
  * releases every voice internally. Levain in particular uses it to skip the

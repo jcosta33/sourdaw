@@ -10,6 +10,7 @@ import {
     type GrinderPedal,
     type GrinderPedalType,
     DEFAULT_PATCH,
+    getGrinderSupportedChainOrder,
     isSupportedGrinderChainPedalType,
     migrateGrinderPatch,
 } from '../models/GrinderPatch';
@@ -115,6 +116,11 @@ export function replaceGrinderProjectParameters(
     const instances = grinderStore.value ?? {};
     const state = normalizeGrinderState(instances[deviceId]);
     const patch = presetName === undefined ? state.patch : { ...state.patch, name: presetName };
+    const next_patch = applyGrinderProjectParameters(
+        patch,
+        parameterValues,
+        grinderNeuralLibraryStore.value?.entries ?? []
+    );
     grinderStore.set({
         ...instances,
         [deviceId]: {
@@ -122,13 +128,55 @@ export function replaceGrinderProjectParameters(
             // The imported-neural library rides along so a record carrying a
             // capture's `neuralCustom*` keys can resolve back to its library
             // entry's full profile and name on project reload.
-            patch: applyGrinderProjectParameters(
-                patch,
-                parameterValues,
-                grinderNeuralLibraryStore.value?.entries ?? []
-            ),
+            patch: next_patch,
+            basePatch: alignBasePatchChainOrder(state.basePatch, next_patch),
         },
     });
+}
+
+function alignBaseChainOrder(
+    base_pedals: readonly GrinderPedal[],
+    project_pedals: readonly GrinderPedal[]
+): readonly GrinderPedal[] {
+    const base_supported = base_pedals.filter((pedal) => isSupportedGrinderChainPedalType(pedal.type));
+    const base_types = new Set(base_supported.map((pedal) => pedal.type));
+    if (base_types.size !== base_supported.length) {
+        return base_pedals;
+    }
+
+    const desired_types = getGrinderSupportedChainOrder(project_pedals, { include_missing: false }).filter(
+        (pedal_type) => base_types.has(pedal_type)
+    );
+    if (desired_types.length !== base_supported.length) {
+        return base_pedals;
+    }
+    const pedals_by_type = new Map(base_supported.map((pedal) => [pedal.type, pedal]));
+    const ordered = desired_types.map((pedal_type) => pedals_by_type.get(pedal_type));
+    if (ordered.includes(undefined)) {
+        return base_pedals;
+    }
+    if (base_supported.every((pedal, index) => pedal === ordered[index])) {
+        return base_pedals;
+    }
+
+    let next_supported_index = 0;
+    return base_pedals.map((pedal) => {
+        if (!isSupportedGrinderChainPedalType(pedal.type)) {
+            return pedal;
+        }
+        const ordered_pedal = ordered[next_supported_index] ?? pedal;
+        next_supported_index += 1;
+        return ordered_pedal;
+    });
+}
+
+function alignBasePatchChainOrder(base_patch: GrinderPatch, next_patch: GrinderPatch): GrinderPatch {
+    const pre_pedals = alignBaseChainOrder(base_patch.prePedals, next_patch.prePedals);
+    const post_pedals = alignBaseChainOrder(base_patch.postPedals, next_patch.postPedals);
+    if (pre_pedals === base_patch.prePedals && post_pedals === base_patch.postPedals) {
+        return base_patch;
+    }
+    return { ...base_patch, prePedals: [...pre_pedals], postPedals: [...post_pedals] };
 }
 
 function upsertPedal(
@@ -196,7 +244,7 @@ export function setGrinderMicParam<Key extends keyof GrinderMic>(
     });
 }
 
-function movePedalTypeInArray(
+export function movePedalTypeInArray(
     pedals: readonly GrinderPedal[],
     pedalType: GrinderPedalType,
     direction: 'left' | 'right'

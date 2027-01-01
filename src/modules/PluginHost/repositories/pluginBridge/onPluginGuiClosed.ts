@@ -7,7 +7,7 @@ function isPluginGuiClosed(value: unknown): value is PluginGuiClosed {
         return false;
     }
     const candidate = value as Partial<PluginGuiClosed>;
-    return typeof candidate.instance_id === 'string';
+    return typeof candidate.instance_id === 'string' && typeof candidate.window_label === 'string';
 }
 
 /**

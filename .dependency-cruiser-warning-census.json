@@ -1,0 +1,227 @@
+[
+  {
+    "type": "module",
+    "from": "src/modules/AiRuntime/repositories/webLlm/webLlmModelAdmissions.ts",
+    "to": "src/modules/AiRuntime/repositories/webLlm/webLlmModelAdmissions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "test-only",
+    "evidence": [
+      {
+        "file": "src/modules/AiRuntime/repositories/__tests__/webLlmProviderAdapter.spec.ts",
+        "reference": "import"
+      }
+    ]
+  },
+  {
+    "type": "module",
+    "from": "src/modules/Arrangement/events/arrangementMarkerAppActions.ts",
+    "to": "src/modules/Arrangement/events/arrangementMarkerAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/Arrangement/events/arrangementPatternInstanceAppActions.ts",
+    "to": "src/modules/Arrangement/events/arrangementPatternInstanceAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/Arrangement/events/arrangementSongStructureAppActions.ts",
+    "to": "src/modules/Arrangement/events/arrangementSongStructureAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/Arrangement/events/arrangementTemplateAppActions.ts",
+    "to": "src/modules/Arrangement/events/arrangementTemplateAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/AudioAnalysis/events/audioAnalysisAppActions.ts",
+    "to": "src/modules/AudioAnalysis/events/audioAnalysisAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/AudioEngine/events/audioEngineAppActions.ts",
+    "to": "src/modules/AudioEngine/events/audioEngineAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/BrowserAi/events/browserAiAppActions.ts",
+    "to": "src/modules/BrowserAi/events/browserAiAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/Collaboration/events/collaborationAppActions.ts",
+    "to": "src/modules/Collaboration/events/collaborationAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/Command/events/commandAppActions.ts",
+    "to": "src/modules/Command/events/commandAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/ControlRoom/events/controlRoomAppActions.ts",
+    "to": "src/modules/ControlRoom/events/controlRoomAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/CvGate/events/cvGateAppActions.ts",
+    "to": "src/modules/CvGate/events/cvGateAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/DawInterchange/events/dawInterchangeAppActions.ts",
+    "to": "src/modules/DawInterchange/events/dawInterchangeAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/PluginHost/events/pluginHostAppActions.ts",
+    "to": "src/modules/PluginHost/events/pluginHostAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/Project/events/projectAppActions.ts",
+    "to": "src/modules/Project/events/projectAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/ProjectVersioning/events/projectVersioningAppActions.ts",
+    "to": "src/modules/ProjectVersioning/events/projectVersioningAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/PunchRecording/events/punchRecordingAppActions.ts",
+    "to": "src/modules/PunchRecording/events/punchRecordingAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/SampleLibrary/events/sampleLibraryAppActions.ts",
+    "to": "src/modules/SampleLibrary/events/sampleLibraryAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/Setlist/events/setlistAppActions.ts",
+    "to": "src/modules/Setlist/events/setlistAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  },
+  {
+    "type": "module",
+    "from": "src/modules/WorkspaceShell/events/workspaceShellAppActions.ts",
+    "to": "src/modules/WorkspaceShell/events/workspaceShellAppActions.ts",
+    "rule": {
+      "severity": "warn",
+      "name": "no-orphans"
+    },
+    "classification": "truly-absent",
+    "evidence": []
+  }
+]

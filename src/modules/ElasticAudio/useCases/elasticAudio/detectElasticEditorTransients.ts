@@ -3,7 +3,6 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { captureElasticDetectionOwner } from './captureElasticDetectionOwner';
 import { elasticRootIdentityProviderState } from './elasticRootIdentityProviderState';
-import { markElasticDetectionComplete } from './markElasticDetectionComplete';
 import { transientDetectionRevision } from './transientDetectionRevision';
 
 /**
@@ -30,7 +29,6 @@ export async function detectElasticEditorTransients(clipId: string, sensitivity:
         ) {
             return false;
         }
-        markElasticDetectionComplete();
         return true;
     } catch (error) {
         if (!isAppActionAdmissionRefusal(error)) {

@@ -5,6 +5,7 @@ import { readListRestoreSlot } from '../../models/ListRestoreSlot';
 import { removeSection } from '../../useCases/marker/sectionOperations/removeSection';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isRemoveSectionSessionEntry } from './markerForwardSessionEntryValidators';
 
 function matchesOptionalField<TValue>(expected: TValue | undefined, live: TValue): boolean {
     return expected === undefined || expected === live;
@@ -88,4 +89,5 @@ export const handleRemoveSection = createHandler<'removeSection'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isRemoveSectionSessionEntry,
 });

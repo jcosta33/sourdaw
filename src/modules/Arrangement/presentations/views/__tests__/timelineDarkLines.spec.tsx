@@ -1,8 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/components/daw/signalTintStyle';
-import { contrastRatio, mix, readThemeToken, type THEMES } from '#/styles/testing/themeTokens';
+import {
+    SIGNAL_SECTION_TINT_CLASS,
+    SIGNAL_SHEER_BASE_CLASS,
+    SIGNAL_TOP_LINE_CLASS,
+} from '#/components/daw/signalTintStyle';
+import { contrastRatio, mix, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { liftSignalColor, parseCssColor } from '#/utils/UI/signalInk';
 
@@ -84,6 +88,7 @@ const renderBand = () =>
             onFadeDragStart={vi.fn()}
             onKeyDown={vi.fn()}
             onEdgeKeyDown={vi.fn()}
+            onSetRegionFades={vi.fn()}
             buttonRef={{ current: null }}
         />
     );
@@ -95,11 +100,19 @@ const gripToken = (element: Element): string => {
     return `--color-${captured(classes, /(?:^| )bg-(timeline-[\w-]+)/)}`;
 };
 
+/** Each layer's tint composited over `ground`, as one region paints it. */
+const tintedOver = (ground: string): string[] => {
+    // Throws unless a region's ground is see-through, which compositing the tint over another colour assumes.
+    captured(SIGNAL_SHEER_BASE_CLASS, /^\[--signal-tint-base:(transparent)\]$/);
+    const tintShare =
+        Number(captured(SIGNAL_SECTION_TINT_CLASS, /var\(--signal\)_(\d+)%,var\(--signal-tint-base,/)) / 100;
+    return LAYER_COLORS.map((color) => mix(toHex(liftSignalColor(color)), ground, tintShare));
+};
+
 /** The grounds a region grip can lie on: the slot, and each layer's tint over it, bare or under a fade. */
 const gripGrounds = (theme: (typeof THEMES)[number], fadeShare: number): string[] => {
     const slot = readThemeToken(theme, '--color-timeline-header-slot');
-    const tintShare = Number(captured(SIGNAL_SHEER_TINT_CLASS, /var\(--signal\)_(\d+)%/)) / 100;
-    const tints = LAYER_COLORS.map((color) => mix(toHex(liftSignalColor(color)), slot, tintShare));
+    const tints = tintedOver(slot);
     const ink = readThemeToken(theme, '--color-text-primary');
     const grounds = [slot, ...tints];
     if (fadeShare > 0) {
@@ -120,8 +133,8 @@ const EDGE_GRIPS = [
     { name: 'the end edge', find: () => screen.getByRole('separator', { name: 'Region end' }) },
 ];
 const FADE_GRIPS = [
-    { name: 'the fade-in handle', find: () => screen.getByRole('slider', { name: 'Fade in' }) },
-    { name: 'the fade-out handle', find: () => screen.getByRole('slider', { name: 'Fade out' }) },
+    { name: 'the fade-in handle', find: () => screen.getByRole('slider', { name: 'Fade in' }).firstElementChild! },
+    { name: 'the fade-out handle', find: () => screen.getByRole('slider', { name: 'Fade out' }).firstElementChild! },
 ];
 
 describe.each(EDGE_GRIPS)('the grip of $name in the light theme', ({ find }) => {
@@ -146,26 +159,77 @@ describe.each(FADE_GRIPS)('the grip of $name in the light theme', ({ find }) => 
     });
 });
 
-describe.each([...EDGE_GRIPS, ...FADE_GRIPS])('the grip of $name', ({ find }) => {
-    const fadeShare = (): number => {
-        const { container, unmount } = renderBand();
-        const share = find().getAttribute('role') === 'slider' ? container.querySelector('polygon') : null;
-        let value: number;
-        if (share) {
-            value = Number(captured(share.getAttribute('class') ?? '', /fill-text-primary\/(\d+)/));
-        } else {
-            value = 0;
-        }
-        unmount();
-        return value / 100;
-    };
+/** How strongly a fade covers the ground of the grip `find` returns: only a fade handle lies on one. */
+const fadeShareUnder = (find: () => Element): number => {
+    const { container, unmount } = renderBand();
+    const share = find().getAttribute('aria-hidden') === 'true' ? container.querySelector('polygon') : null;
+    let value: number;
+    if (share) {
+        value = Number(captured(share.getAttribute('class') ?? '', /fill-text-primary\/(\d+)/));
+    } else {
+        value = 0;
+    }
+    unmount();
+    return value / 100;
+};
 
+describe.each([...EDGE_GRIPS, ...FADE_GRIPS])('the grip of $name', ({ find }) => {
     it('stands 3:1 and no more from its grounds whenever it shows in the dark theme', () => {
         const grip = readThemeToken('dark', shownToken(find));
-        const worst = Math.min(...gripGrounds('dark', fadeShare()).map((ground) => contrastRatio(grip, ground)));
+        const grounds = gripGrounds('dark', fadeShareUnder(find));
+        const worst = Math.min(...grounds.map((ground) => contrastRatio(grip, ground)));
 
         expect(worst).toBeGreaterThanOrEqual(3);
         expect(worst).toBeLessThanOrEqual(3.1);
+    });
+});
+
+const EDGE_SHADOW = /(?:^| )shadow-\[0_0_0_1px_var\((--color-[\w-]+)\)\](?: |$)/;
+const EDGE_SIDES = ['1px_0', '-1px_0', '0_1px', '0_-1px'];
+
+/** The token a filter throws 1px to all four sides of a shape, or nothing when a side is missing. */
+const filterToken = (classes: string): string | undefined => {
+    const token = /drop-shadow\(1px_0_0_var\((--color-[\w-]+)\)\)/.exec(classes)?.[1];
+    if (token === undefined) {
+        return undefined;
+    }
+    const surrounds = EDGE_SIDES.every((side) => classes.includes(`drop-shadow(${side}_0_var(${token}))`));
+    if (!surrounds) {
+        return undefined;
+    }
+    return token;
+};
+
+/** The token of a grip's 1px edge: a shadow on an edge grip, a filter on the handle of a clipped fade grip. */
+const edgeToken = (grip: Element): string | undefined => {
+    const own = grip.getAttribute('class') ?? '';
+    const handle = grip.parentElement?.getAttribute('class') ?? '';
+    return EDGE_SHADOW.exec(own)?.[1] ?? filterToken(handle);
+};
+
+/** The colour a grip's fill shows as over `under`, which a see-through fill lets through. */
+const paintedGrip = (theme: (typeof THEMES)[number], fill: string, under: string): string => {
+    const share = /^color-mix\(in oklab, var\(--color-text-primary\) (\d+)%, transparent\)$/.exec(fill)?.[1];
+    if (share === undefined) {
+        return fill;
+    }
+    return mix(readThemeToken(theme, '--color-text-primary'), under, Number(share) / 100);
+};
+
+describe.each([...EDGE_GRIPS, ...FADE_GRIPS])('the grip of $name where regions overlap', ({ find }) => {
+    it.each(THEMES)('stands 3:1 from its own edge in the %s theme', (theme) => {
+        const fill = readThemeToken(theme, shownToken(find));
+        const fadeShare = fadeShareUnder(find);
+        const { unmount } = renderBand();
+        const edge = edgeToken(find());
+        unmount();
+        expect(edge).toBe('--color-timeline-header-slot');
+
+        const beside = readThemeToken(theme, '--color-timeline-header-slot');
+        const overlapped = gripGrounds(theme, fadeShare).flatMap((ground) => tintedOver(ground));
+        const ratios = overlapped.map((under) => contrastRatio(paintedGrip(theme, fill, under), beside));
+
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
     });
 });
 
@@ -189,12 +253,12 @@ describe('a clip’s ink on the tall overview strip', () => {
         expect(inkIn('dark')).toBe(lifted);
     });
 
-    it('has a tenth of the text colour mixed in in the light theme', () => {
+    it('has 25% of the text colour mixed in in the light theme', () => {
         expect(toHex(inkIn('light'))).not.toBe(toHex(lifted));
         expect(contrastRatio(toHex(inkIn('light')), '#ffffff')).toBeGreaterThan(
             contrastRatio(toHex(lifted), '#ffffff')
         );
-        expect(readThemeToken('light', '--timeline-overview-clip-ink-share')).toBe('10%');
+        expect(readThemeToken('light', '--timeline-overview-clip-ink-share')).toBe('25%');
     });
 });
 
@@ -271,8 +335,6 @@ describe('a timeline surface that takes focus', () => {
             <SectionBarMenu
                 menu={{ kind: 'empty', x: 0, y: 0, beat: 0 }}
                 menuRef={{ current: null }}
-                sectionIndex={0}
-                sectionCount={0}
                 shownColor={undefined}
                 onClose={noop}
                 onRename={noop}

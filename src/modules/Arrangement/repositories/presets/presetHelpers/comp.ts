@@ -4,9 +4,9 @@ type CompParameterId =
     'comp-threshold' | 'comp-ratio' | 'comp-attack' | 'comp-release' | 'comp-makeup' | 'comp-auto-makeup';
 
 /**
- * A built-in compressor preset. Auto Makeup is stated on: every factory
+ * A built-in compressor preset. Auto Makeup is on because every factory
  * compressor preset was voiced with the browser's makeup gain in the output,
- * and its makeup values assume it (ADR 0064).
+ * and its makeup values assume it.
  */
 export function comp(name: string, params: Partial<Record<CompParameterId, number>>): DevicePreset {
     return {

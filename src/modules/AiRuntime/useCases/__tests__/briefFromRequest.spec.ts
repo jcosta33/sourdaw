@@ -59,17 +59,9 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import {
-    isRecord,
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-} from './highLevelIntentWorkflowFixture';
+import { isRecord } from './highLevelIntentWorkflowFixture';
 import { landProjectEdit } from './landProjectEdit';
-import {
-    literalMetricIntakeTurn,
-    metricGoalAudioBuffer,
-    provideMetricGoalWindowBuffers,
-} from './metricGoalWorkflowFixture';
+import { metricGoalAudioBuffer, provideMetricGoalWindowBuffers } from './metricGoalWorkflowFixture';
 import { decodeReceiptContext, readReceiptSummary } from './receiptContextFixture';
 
 beforeEach(() => {
@@ -151,26 +143,6 @@ function scriptPlanningTurns(turns: readonly ScriptedPlanningTurn[]): ProviderRe
     return requests;
 }
 
-/** The brief interpretation: no target, dimension, constraint or slot, and no acoustic claim. */
-const briefIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) => {
-    const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-    const base = selectCreativeInterpretationCall({ catalog, modeId: 'brief' });
-    return [
-        {
-            ...base,
-            id: 'brief-intake',
-            arguments: {
-                ...base.arguments,
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-            },
-        },
-    ];
-};
-
-const literalIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) =>
-    literalMetricIntakeTurn(userMessage, schemas).map((call) => ({ ...call, id: 'literal-intake' }));
-
 function compileBrief(update: Record<string, unknown>, requestedDescriptors: readonly string[]): ScriptedPlanningTurn {
     return () => [
         {
@@ -222,7 +194,7 @@ const decline: ScriptedPlanningTurn = () => [
     },
 ];
 
-const BRIEF_ROUTE = [briefIntake, compileBrief(VIBE_UPDATE, []), proposeCompiled()];
+const BRIEF_ROUTE = [compileBrief(VIBE_UPDATE, []), proposeCompiled()];
 
 function readReceipt(userMessage: string, callId: string): Record<string, unknown> {
     const receipt = decodeReceiptContext(readReceiptSummary(userMessage).value).find(
@@ -483,12 +455,7 @@ describe('writing the production brief from a whole-project request (AC-001 of #
             expect(getPendingProposal().confirmation.actions.map((action) => action.type)).toEqual([
                 'setProductionBrief',
             ]);
-            const selector = requests[0]?.schemas.find(
-                (schema) => schema.function.name === 'selectCreativeInterpretation'
-            );
-            expect(selector?.function.description).toContain(
-                'When the whole request wants a character for the whole mix or project (for example a warmer mix), or describes'
-            );
+            expect(requests[0]?.schemas.map((schema) => schema.function.name)).toContain('brief.compile');
         });
     });
 
@@ -540,21 +507,6 @@ describe('writing the production brief from a whole-project request (AC-001 of #
         expect(requests).toHaveLength(BRIEF_ROUTE.length);
     });
 
-    it('answers brief.compile on a literal request with brief-not-requested and writes nothing', async () => {
-        const requests = scriptPlanningTurns([literalIntake, compileBrief(VIBE_UPDATE, []), decline]);
-        const before = readBrief();
-
-        await sendChatMessage(LITERAL_PROMPT);
-
-        expect(requests).toHaveLength(3);
-        expect(readReceipt(requests[2]?.userMessage ?? '', 'brief-compile')).toMatchObject({
-            status: 'failure',
-            error: { code: 'brief-not-requested', retryable: false },
-        });
-        expect(countCards()).toBe(0);
-        expect(readBrief()).toEqual(before);
-    });
-
     it('refuses a provider that names setProductionBrief as a command', async () => {
         const brief = { ...seededBrief(), revision: 5, vision: VISION };
         const named: ScriptedPlanningTurn = () => [
@@ -574,22 +526,17 @@ describe('writing the production brief from a whole-project request (AC-001 of #
                 arguments: { category: 'command', names: ['setProductionBrief'] },
             },
         ];
-        const requests = scriptPlanningTurns([
-            literalIntake,
-            discover,
-            named,
-            ...Array.from({ length: 6 }, () => decline),
-        ]);
+        const requests = scriptPlanningTurns([discover, named, ...Array.from({ length: 6 }, () => decline)]);
         const before = readBrief();
 
         await sendChatMessage(LITERAL_PROMPT);
 
-        expect(readReceipt(requests[2]?.userMessage ?? '', 'discover-brief')).toMatchObject({
+        expect(readReceipt(requests[1]?.userMessage ?? '', 'discover-brief')).toMatchObject({
             status: 'failure',
             data: null,
             error: { code: 'invalid-tool-arguments' },
         });
-        expect(chatStore.value?.messages.at(-1)?.error).toContain('undiscovered catalog command');
+        expect(chatStore.value?.messages.at(-1)?.error).toContain('unavailable catalog command');
         expect(countCards()).toBe(0);
         expect(readBrief()).toEqual(before);
     });
@@ -695,7 +642,7 @@ describe('writing the production brief from a whole-project request (AC-001 of #
         });
         audio.renderTrackSubgraphOffline.mockImplementation(async (input: RenderInput) => renderShelvedTone(input));
         const stemRole = { vision: 'A warmer low end', trackRoles: [{ trackId: STEM_ID, role: 'bass' }] };
-        scriptPlanningTurns([briefIntake, compileBrief(stemRole, ['warm']), proposeCompiled()]);
+        scriptPlanningTurns([compileBrief(stemRole, ['warm']), proposeCompiled()]);
 
         await sendChatMessage('make it warmer');
         // One render per target and document: the stem's whole-song, verse and chorus baselines are
@@ -761,7 +708,7 @@ describe('writing the production brief from a whole-project request (AC-001 of #
         });
         audio.renderTrackSubgraphOffline.mockImplementation(async (input: RenderInput) => renderShelvedTone(input));
         const stemRole = { vision: 'A warmer low end', trackRoles: [{ trackId: STEM_ID, role: 'bass' }] };
-        scriptPlanningTurns([briefIntake, compileBrief(stemRole, ['warm']), proposeCompiled()]);
+        scriptPlanningTurns([compileBrief(stemRole, ['warm']), proposeCompiled()]);
         await sendChatMessage('make it warmer');
         return getPendingProposal();
     }
@@ -791,7 +738,7 @@ describe('writing the production brief from a whole-project request (AC-001 of #
         });
         audio.renderTrackSubgraphOffline.mockImplementation(async (input: RenderInput) => renderShelvedTone(input));
         const stemRole = { vision: 'A warmer low end', trackRoles: [{ trackId: STEM_ID, role: 'bass' }] };
-        const requests = scriptPlanningTurns([briefIntake, compileBrief(stemRole, ['warm']), proposeCompiled()]);
+        const requests = scriptPlanningTurns([compileBrief(stemRole, ['warm']), proposeCompiled()]);
 
         await sendChatMessage('make it warmer');
 
@@ -814,7 +761,7 @@ describe('writing the production brief from a whole-project request (AC-001 of #
             (candidate) => candidate.pendingActionConfirmationId === batch?.id
         );
         expect(batchMessage?.content).toContain('Recipe values are catalogue defaults: the run is on a local backend');
-        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(3);
+        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(2);
     }, 15_000);
 
     // Red when a run whose value choice cannot fit its hostedTextPlanningTokens budget is still scheduled.
@@ -835,7 +782,7 @@ describe('writing the production brief from a whole-project request (AC-001 of #
         landProjectEdit(() => {
             trackStore.set({ tracks: [createTrack(DRUMS_ID, 'Drums')], selectedTrackId: null, ghostClips: [] });
         });
-        const visionOnly = [briefIntake, compileBrief({ vision: VISION }, []), proposeCompiled()];
+        const visionOnly = [compileBrief({ vision: VISION }, []), proposeCompiled()];
         scriptPlanningTurns(visionOnly);
         await sendChatMessage(VIBE_PROMPT);
         const briefOnly = getPendingProposal();
@@ -844,7 +791,7 @@ describe('writing the production brief from a whole-project request (AC-001 of #
         chatStore.set({ messages: [], isGenerating: false, enableReasoning: true, chatMode: 'prompt' });
         clearPendingActionConfirmations();
 
-        scriptPlanningTurns([briefIntake, compileBrief({ vision: VISION }, ['warm']), proposeCompiled()]);
+        scriptPlanningTurns([compileBrief({ vision: VISION }, ['warm']), proposeCompiled()]);
         await sendChatMessage('make it warmer');
 
         const { message, confirmation } = getPendingProposal();
@@ -860,7 +807,6 @@ describe('writing the production brief from a whole-project request (AC-001 of #
     describe('from the Prompt Bar', () => {
         const STEM_ID = 'track-stem';
         const warmStemRoute = (): ScriptedPlanningTurn[] => [
-            briefIntake,
             compileBrief({ vision: 'A warmer low end', trackRoles: [{ trackId: STEM_ID, role: 'bass' }] }, ['warm']),
             proposeCompiled(),
         ];
@@ -902,7 +848,7 @@ describe('writing the production brief from a whole-project request (AC-001 of #
             expect(countCards()).toBe(1);
             // The Prompt Bar planned once with the brief offered, then stopped before the vibe run measured anything:
             // every render here is the chat's own plan, the one baseline render the chat route alone takes.
-            expect(requests).toHaveLength(6);
+            expect(requests).toHaveLength(4);
             expect(requests[0]?.schemas.map((schema) => schema.function.name)).toContain('brief.compile');
             expect(audio.renderTrackSubgraphOffline).toHaveBeenCalledTimes(1);
             expect(agentRunLifecycle.get(submitted.runId)).toMatchObject({ phase: 'completed', batches: [] });
@@ -980,7 +926,6 @@ describe('brief.compile refusals', () => {
             context: getProjectContext(),
             sourceRunId: 'run-1',
             isBriefOffered: true,
-            isBriefRequested: () => true,
         });
     }
 
@@ -1056,7 +1001,6 @@ describe('brief.compile refusals', () => {
             context: getProjectContext(),
             sourceRunId: null,
             isBriefOffered: false,
-            isBriefRequested: () => true,
         });
 
         expect(result.commands).toBeNull();

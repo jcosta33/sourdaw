@@ -3,6 +3,7 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 import {
     addTracks,
     expectHandleClearOfControls,
+    expectRowsFillColumn,
     failMasterFreeze,
     HANDLE_CHECK_WIDTHS,
     scrollbarGutter,
@@ -34,7 +35,7 @@ test.describe('Track list header — test-id targeted', () => {
         const height = page.getByTestId('track-height-cycle');
         await expect(height).toBeVisible({ timeout: 10_000 });
         // The item names the current height.
-        await expect(height).toContainText('Track height');
+        await expect(height).toContainText('Track Height');
     });
 
     test('clicking track height cycle changes the label', async ({ page }) => {
@@ -45,7 +46,7 @@ test.describe('Track list header — test-id targeted', () => {
         const before = (await height.textContent()) ?? '';
         await height.click();
         await openTrackOptions(page);
-        await expect(height).toContainText('Track height');
+        await expect(height).toContainText('Track Height');
         await expect(height).not.toHaveText(before);
     });
 
@@ -88,6 +89,7 @@ test.describe('the track column without a scrollbar gutter', () => {
             await failMasterFreeze(page);
             await setColumnWidth(page, width);
             expect(await scrollbarGutter(page)).toBe(0);
+            await expectRowsFillColumn(page);
 
             await expectHandleClearOfControls(page);
         });

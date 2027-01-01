@@ -1059,13 +1059,47 @@ describe('handleSetDeviceParameter', () => {
         expect(accepted).toBe(false);
     });
 
-    // `docs/manual/devices/07-gluten.md` prints this flag as a promise to the
-    // user — "individual control moves *are* recorded" — and Grinder's page
-    // relies on it for the assistant route. The manual carried the opposite
-    // claim for a year because whoever routed `setGlutenParamWithAudio` through
-    // `executeAppAction` had no way to know a page depended on the outcome.
-    // Flipping this to `false` makes both pages wrong.
+    // This flag is a promise to the user — "individual control moves *are*
+    // recorded" — and the assistant route relies on it. Flipping this to
+    // `false` makes that promise wrong.
     it('is undoable', () => {
         expect(handleSetDeviceParameter.undoable).toBe(true);
+    });
+
+    it('returns conflict when a guarded replay passes guards but setDeviceParameter returns false, while unguarded returns no-write', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    frozen: false,
+                    devices: [{ id: 'd1', type: 'builtin-eq', parameterValues: { gain: 0.8 } }],
+                },
+            ],
+        });
+        mocks.setDeviceParameter.mockReturnValue(false);
+
+        expect(
+            handleSetDeviceParameter.execute({
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'd1',
+                    paramId: 'gain',
+                    value: 0.5,
+                    expectedTrackId: 't1',
+                    expectedDeviceType: 'builtin-eq',
+                    expectedDeviceIds: ['d1'],
+                    expectedValue: 0.8,
+                    expectedValuePresent: true,
+                    expectedTrackFrozen: false,
+                },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handleSetDeviceParameter.execute({
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'd1', paramId: 'gain', value: 0.5 },
+            })
+        ).toEqual({ status: 'no-write' });
     });
 });

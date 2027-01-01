@@ -31,7 +31,7 @@ test.describe('ProofChamber Decay + Mix knobs — keyboard response', () => {
     });
 
     test('Decay knob responds to keyboard', async ({ page }) => {
-        const decay = page.getByRole('slider', { name: 'Decay' }).first();
+        const decay = page.getByRole('slider', { name: 'Decay', exact: true });
         await expect(decay).toBeVisible({ timeout: 5000 });
         await decay.focus();
         const before = Number(await decay.getAttribute('aria-valuenow'));

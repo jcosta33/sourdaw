@@ -1,12 +1,12 @@
 import { type AgentObjectiveMetricEntry, type AgentObjectiveMetricId } from '../models/AgentObjectiveAnalysisTypes';
 import { buildAgentObjectiveMeasurements } from '../services/agentObjectiveAnalysis/buildAgentObjectiveMeasurements';
+import { measureDynamicRange } from '../services/agentObjectiveAnalysis/measureDynamicRange';
 import {
     prepareAgentObjectiveBuffer,
     prepareAgentObjectiveProgramme,
 } from '../services/agentObjectiveAnalysis/prepareAgentObjectiveBuffer';
 
 import { readAgentObjectiveOnsetTimes } from './readAgentObjectiveOnsetTimes';
-import { measureProgramAudio } from './referenceMixComparison/analyzeMix/measureProgramAudio';
 
 /**
  * The buffer half of an objective analysis: decoded audio in, the full metric
@@ -29,8 +29,7 @@ export type AgentObjectiveBufferMeasurement = {
 export function measureAgentObjectiveBuffer(buffer: AudioBuffer): AgentObjectiveBufferMeasurement {
     const prepared = prepareAgentObjectiveBuffer(buffer);
     const { channels, length, sampleRate, durationSeconds } = prepared;
-    const programAnalysis =
-        channels.length > 0 ? measureProgramAudio([prepareAgentObjectiveProgramme(prepared)]) : null;
+    const dynamicRangeDb = channels.length > 0 ? measureDynamicRange([prepareAgentObjectiveProgramme(prepared)]) : null;
     const onsetTimesSec = readAgentObjectiveOnsetTimes(prepared);
 
     return {
@@ -40,7 +39,7 @@ export function measureAgentObjectiveBuffer(buffer: AudioBuffer): AgentObjective
             sampleRate,
             durationSeconds,
             onsetTimesSec,
-            dynamicRangeDb: programAnalysis?.dynamicRange ?? null,
+            dynamicRangeDb,
         }),
         sampleRate,
         frameCount: length,

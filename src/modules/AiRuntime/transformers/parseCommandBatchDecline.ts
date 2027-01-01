@@ -10,11 +10,11 @@ type ParsedCommandBatchDecline =
     { status: 'accepted'; decline: CommandBatchDecline } | { status: 'rejected'; reason: string };
 
 function isDeclineKind(value: unknown): value is CommandBatchDecline['kind'] {
-    return COMMAND_BATCH_DECLINE_KINDS.some((kind) => kind === value);
+    return typeof value === 'string' && (COMMAND_BATCH_DECLINE_KINDS as readonly string[]).includes(value);
 }
 
 function isBoundedText(value: unknown, maxLength: number): value is string {
-    return typeof value === 'string' && value.length > 0 && value.length <= maxLength;
+    return typeof value === 'string' && value.trim().length > 0 && value.length <= maxLength;
 }
 
 /**

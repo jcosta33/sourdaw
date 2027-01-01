@@ -1,4 +1,8 @@
-import { OFFLINE_FAUST_REGISTRAR, OFFLINE_FAUST_RUNTIME } from '#/infra/audioWorklet/offlineFaustMessages';
+import {
+    OFFLINE_FAUST_MONO_RUNTIME,
+    OFFLINE_FAUST_REGISTRAR,
+    OFFLINE_FAUST_RUNTIME,
+} from '#/infra/audioWorklet/offlineFaustMessages';
 
 import processorUrl from '../worklets/offlineFaustProcessor.ts?worker&url';
 
@@ -23,9 +27,10 @@ async function loadOfflineFaustRuntime(context: OfflineAudioContext): Promise<vo
     const registrar = new URL(processorUrl, location.href).href;
     try {
         const script = `
-            import { FaustPolyDspGenerator } from ${JSON.stringify(vendor)};
+            import { FaustMonoDspGenerator, FaustPolyDspGenerator } from ${JSON.stringify(vendor)};
             import ${JSON.stringify(registrar)};
             Object.defineProperty(globalThis, ${JSON.stringify(OFFLINE_FAUST_RUNTIME)}, { value: FaustPolyDspGenerator });
+            Object.defineProperty(globalThis, ${JSON.stringify(OFFLINE_FAUST_MONO_RUNTIME)}, { value: FaustMonoDspGenerator });
         `;
         const bootstrap = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }));
         try {

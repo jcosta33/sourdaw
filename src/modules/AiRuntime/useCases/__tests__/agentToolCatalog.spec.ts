@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
-import { getAgentMeasurementMetricIds } from '#/modules/AudioAnalysis/useCases';
 import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
 
 import { DEVICE_MANIFEST_PARAMETER_PAGE_LIMIT } from '../../models/DeviceManifestPageLimits';
@@ -24,8 +23,6 @@ import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { getApplicationOwnedToolSchemas } from '../getApplicationOwnedToolSchemas';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { parsePromptToActions } from '../parsePromptToActions';
-
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 registerDeviceEnginePorts();
 
@@ -230,97 +227,30 @@ describe('agent tool catalog', () => {
         const answerSchema = getAgentToolCatalogSchemas().find(
             (schema) => schema.function.name === ANSWER_RESPOND_TOOL_NAME
         );
-        const identifier = { type: 'string', minLength: 1, maxLength: 256 };
-        const reference = {
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-                callId: identifier,
-                targetId: identifier,
-                metricId: { enum: getAgentMeasurementMetricIds() },
-                band: identifier,
-            },
-            required: ['callId', 'targetId', 'metricId'],
-        };
-        const statement = (kind: string, properties: Record<string, unknown>) => ({
-            type: 'object',
-            additionalProperties: false,
-            properties: { kind: { const: kind }, ...properties },
-            required: ['kind', ...Object.keys(properties)],
-        });
-        expect(answerSchema?.function.parameters).toEqual({
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-                intakeCallId: identifier,
-                statements: {
-                    type: 'array',
-                    minItems: 1,
-                    maxItems: 16,
-                    items: {
-                        oneOf: [
-                            statement('metric', { reference }),
-                            statement('difference', { left: reference, right: reference }),
-                            statement('ranking', {
-                                references: { type: 'array', minItems: 1, maxItems: 32, items: reference },
-                                operation: { enum: ['ascending', 'descending', 'minimum', 'maximum'] },
-                            }),
-                            statement('project-fact', {
-                                fact: { enum: ['summary', 'tempo', 'tracks', 'sections', 'transport', 'settings'] },
-                            }),
-                            statement('query-page', { callId: identifier }),
-                            statement('source-onsets', { callId: identifier }),
-                            statement('recipe', { callId: identifier, recipeId: identifier }),
-                            statement('limitation', {
-                                code: {
-                                    enum: [
-                                        'measurement-unavailable',
-                                        'timing-unavailable',
-                                        'bounded-evidence',
-                                        'perception-not-inferred',
-                                    ],
-                                },
-                            }),
-                        ],
-                    },
-                },
-            },
-            required: [],
-            anyOf: [
-                { type: 'object', properties: {}, required: [], additionalProperties: false },
-                { required: ['intakeCallId', 'statements'] },
-            ],
-        });
-        expect(answerSchema?.function.description).toContain('analysis.measure');
-        expect(answerSchema?.function.description).toContain('Alone');
-        expect(answerSchema?.function.description).toContain('callId');
         if (answerSchema === undefined) {
             throw new Error('Expected the answer schema');
         }
+        expect(answerSchema.function.description).toContain('alone');
+        expect(answerSchema.function.description).toContain('receiptIds');
         const parameters = answerSchema.function.parameters;
-        const completion = {
-            intakeCallId: 'intake',
-            statements: [{ kind: 'metric', reference: { callId: 'read', targetId: 'master', metricId: 'rms' } }],
-        };
-        expect(matchesJsonSchema({}, parameters)).toBe(true);
-        expect(matchesJsonSchema(completion, parameters)).toBe(true);
-        expect(matchesJsonSchema({ text: 'Invented', evidenceCallIds: [] }, parameters)).toBe(false);
-        expect(matchesJsonSchema({ ...completion, commands: [] }, parameters)).toBe(false);
-        expect(matchesJsonSchema({ ...completion, statements: [] }, parameters)).toBe(false);
-        expect(
-            matchesJsonSchema({ ...completion, statements: Array(17).fill(completion.statements[0]) }, parameters)
-        ).toBe(false);
+        expect(parameters.additionalProperties).toBe(false);
+        expect(parameters.required).toEqual(['answer']);
+        expect(matchesJsonSchema({}, parameters)).toBe(false);
+        expect(matchesJsonSchema({ answer: 'Tempo is 120 BPM.', receiptIds: ['read'] }, parameters)).toBe(true);
         expect(
             matchesJsonSchema(
                 {
-                    intakeCallId: 'intake',
-                    statements: [
-                        { kind: 'metric', reference: { callId: 'read', targetId: 'master', metricId: 'not-a-metric' } },
-                    ],
+                    answer: 'Use warm vocal EQ.',
+                    receiptIds: ['recipe'],
+                    suggestion: { callId: 'recipe', recipeId: 'vocal-warm', targetId: 'track-1' },
                 },
                 parameters
             )
-        ).toBe(false);
+        ).toBe(true);
+        expect(matchesJsonSchema({ text: 'Invented', evidenceCallIds: [] }, parameters)).toBe(false);
+        expect(matchesJsonSchema({ answer: 'Valid.', commands: [] }, parameters)).toBe(false);
+        expect(matchesJsonSchema({ answer: '' }, parameters)).toBe(false);
+        expect(matchesJsonSchema({ answer: 'Valid.', receiptIds: Array(17).fill('r-1') }, parameters)).toBe(false);
     });
 
     it('publishes a recipe-discovery contract whose role enum matches the mixing recipe catalog', () => {
@@ -483,11 +413,6 @@ describe('agent tool catalog', () => {
         ]);
 
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(async (_system, userMessage, schemas) => ({
-                status: 'complete',
-                toolCalls: literalMetricIntakeTurn(userMessage, schemas),
-                proposal: null,
-            }))
             .mockResolvedValueOnce({
                 status: 'complete',
                 toolCalls: [
@@ -533,7 +458,7 @@ describe('agent tool catalog', () => {
         expect(
             firstTurnSchemas.some((schema: ToolSchema) => schema.function.name === 'analysis.compareReference')
         ).toBe(false);
-        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[2]?.[1]).toContain('catalog-1');
+        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[1]?.[1]).toContain('catalog-1');
         expect(result.actions).toEqual([{ type: 'setTempo', payload: { bpm: 128 } }]);
     });
 
@@ -656,17 +581,11 @@ describe('agent tool catalog', () => {
     });
 
     it('rejects a direct primitive provider call before grounding when it did not enter through a catalog proposal', async () => {
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(async (_system, userMessage, schemas) => ({
-                status: 'complete',
-                toolCalls: literalMetricIntakeTurn(userMessage, schemas),
-                proposal: null,
-            }))
-            .mockResolvedValue({
-                status: 'complete',
-                toolCalls: [{ id: 'direct-set-tempo', name: 'setTempo', arguments: { bpm: 128 } }],
-                proposal: null,
-            });
+        vi.mocked(generateToolPlanningOutcome).mockResolvedValue({
+            status: 'complete',
+            toolCalls: [{ id: 'direct-set-tempo', name: 'setTempo', arguments: { bpm: 128 } }],
+            proposal: null,
+        });
         mockBridgeGroundedLlmToolCalls.mockReturnValue({
             actions: [{ type: 'setTempo', payload: { bpm: 128 } }],
             rejections: [],
@@ -685,26 +604,20 @@ describe('agent tool catalog', () => {
         expect(mockBridgeGroundedLlmToolCalls).not.toHaveBeenCalled();
     });
 
-    it('rejects a forged command batch proposal before grounding when this loop never disclosed its primitive', async () => {
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(async (_system, userMessage, schemas) => ({
-                status: 'complete',
-                toolCalls: literalMetricIntakeTurn(userMessage, schemas),
-                proposal: null,
-            }))
-            .mockResolvedValue({
-                status: 'complete',
-                toolCalls: [
-                    {
-                        id: 'forged-proposal',
-                        name: 'command.batch.propose',
-                        arguments: {
-                            commands: [{ name: 'setTempo', arguments: { bpm: 128 } }],
-                        },
+    it('rejects a command batch proposal referencing an unknown catalog command before grounding', async () => {
+        vi.mocked(generateToolPlanningOutcome).mockResolvedValue({
+            status: 'complete',
+            toolCalls: [
+                {
+                    id: 'forged-proposal',
+                    name: 'command.batch.propose',
+                    arguments: {
+                        commands: [{ name: 'inventedUnregisteredCommand', arguments: { bpm: 128 } }],
                     },
-                ],
-                proposal: null,
-            });
+                },
+            ],
+            proposal: null,
+        });
         mockBridgeGroundedLlmToolCalls.mockReturnValue({
             actions: [{ type: 'setTempo', payload: { bpm: 128 } }],
             rejections: [],
@@ -719,7 +632,7 @@ describe('agent tool catalog', () => {
         expect(result).toMatchObject({
             actions: [],
             rejectionReason:
-                'Provider planning rejected: Provider command proposal referenced an undiscovered catalog command.',
+                'Provider planning rejected: Provider command proposal referenced an unavailable catalog command.',
         });
         expect(mockBridgeGroundedLlmToolCalls).not.toHaveBeenCalled();
     });
@@ -870,28 +783,22 @@ describe('agent tool catalog', () => {
     });
 
     it('routes advertised render and analysis requests through proposal validation instead of execution', async () => {
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(async (_system, userMessage, schemas) => ({
-                status: 'complete',
-                proposal: null,
-                toolCalls: literalMetricIntakeTurn(userMessage, schemas),
-            }))
-            .mockResolvedValue({
-                status: 'complete',
-                proposal: null,
-                toolCalls: [
-                    {
-                        id: 'render-1',
-                        name: 'render.request',
-                        arguments: { sectionIds: ['chorus-1'] },
-                    },
-                    {
-                        id: 'analysis-1',
-                        name: 'analysis.request',
-                        arguments: { scope: 'mix' },
-                    },
-                ],
-            });
+        vi.mocked(generateToolPlanningOutcome).mockResolvedValue({
+            status: 'complete',
+            proposal: null,
+            toolCalls: [
+                {
+                    id: 'render-1',
+                    name: 'render.request',
+                    arguments: { sectionIds: ['chorus-1'] },
+                },
+                {
+                    id: 'analysis-1',
+                    name: 'analysis.request',
+                    arguments: { scope: 'mix' },
+                },
+            ],
+        });
         mockBridgeGroundedLlmToolCalls.mockImplementation(({ calls }: { calls: unknown }) => ({
             actions: [
                 { type: 'renderProjectSections', payload: { sectionIds: ['chorus-1'] } },

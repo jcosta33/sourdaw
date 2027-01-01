@@ -1,5 +1,6 @@
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { type TimeSignatureChange } from '../../models/TimeSignatureMap';
 import { type TransportState } from '../../models/TransportState';
 import { createPunchRegionPatch } from '../../useCases/transportControls/punchRegion';
 import { resolveLoopEnableRegion } from '../../useCases/transportControls/resolveLoopEnableRegion';
@@ -7,52 +8,23 @@ import { resolveNextLoopRegion } from '../../useCases/transportControls/resolveN
 
 import { isValidLoopRegion, normalizeLoopRegionBounds } from './isLoopRegionSessionEntry';
 import { isValidPunchRegion, type PunchRegion } from './isPunchRegionSessionEntry';
-
-const VALID_TIME_SIGNATURE_DENOMINATORS = new Set([2, 4, 8, 16]);
+import { applyTimeSignatureActionToProjection, createPlannedTimeSignatureState } from './plannedTimeSignatureChanges';
 
 function priorActions(context: HandlerValidationContext | undefined): readonly AppAction[] {
     return context === undefined ? [] : context.actions.slice(0, context.actionIndex);
 }
 
-export function isValidTimeSignature(numerator: number, denominator: number): boolean {
-    return (
-        Number.isInteger(numerator) &&
-        numerator >= 1 &&
-        numerator <= 32 &&
-        VALID_TIME_SIGNATURE_DENOMINATORS.has(denominator)
-    );
-}
+export { isValidTimeSignature, projectTimeSignatureThroughPriorBatchActions } from './plannedTimeSignatureChanges';
 
-/**
- * `executeAppActionBatch` validates and describes every action before any executes,
- * so a later transport action in one batch must predict from what earlier valid
- * siblings leave rather than the live pre-batch state. A write refused as a
- * conflict is not modelled because the batch then fails as a whole.
- */
-export function projectTimeSignatureThroughPriorBatchActions(
-    live: { numerator: number; denominator: number },
-    context: HandlerValidationContext | undefined
-): { numerator: number; denominator: number } {
-    let projected = live;
-    for (const action of priorActions(context)) {
-        if (
-            action.type === 'setTimeSignature' &&
-            isValidTimeSignature(action.payload.numerator, action.payload.denominator)
-        ) {
-            projected = {
-                numerator: action.payload.numerator,
-                denominator: action.payload.denominator,
-            };
-        }
-    }
-    return projected;
-}
-
-function applySetLoopEnabledToProjection(projected: TransportState, enabled: boolean): TransportState {
+function applySetLoopEnabledToProjection(
+    projected: TransportState,
+    enabled: boolean,
+    changes: readonly TimeSignatureChange[]
+): TransportState {
     if (!enabled) {
         return { ...projected, isLooping: false };
     }
-    const region = resolveLoopEnableRegion(projected);
+    const region = resolveLoopEnableRegion(projected, changes);
     if (region) {
         return { ...projected, ...region, isLooping: true };
     }
@@ -74,22 +46,16 @@ function applySetLoopRegionToProjection(projected: TransportState, startBeat: nu
     };
 }
 
-function applyLoopActionToProjection(projected: TransportState, action: AppAction): TransportState {
-    if (action.type === 'setTimeSignature') {
-        if (!isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
-            return projected;
-        }
-        return {
-            ...projected,
-            timeSignatureNumerator: action.payload.numerator,
-            timeSignatureDenominator: action.payload.denominator,
-        };
-    }
+function applyLoopActionToProjection(
+    projected: TransportState,
+    action: AppAction,
+    changes: readonly TimeSignatureChange[]
+): TransportState {
     if (action.type === 'setLoopEnabled') {
-        return applySetLoopEnabledToProjection(projected, action.payload.enabled);
+        return applySetLoopEnabledToProjection(projected, action.payload.enabled, changes);
     }
     if (action.type === 'toggleLoop') {
-        const next = resolveNextLoopRegion(projected);
+        const next = resolveNextLoopRegion(projected, changes);
         return next ? { ...projected, ...next } : projected;
     }
     if (action.type === 'setLoopRegion') {
@@ -104,13 +70,24 @@ function applyLoopActionToProjection(projected: TransportState, action: AppActio
     return projected;
 }
 
+/** Loop fields follow the same planned base meter and map as the time-signature projections. */
 export function projectLoopStateThroughPriorBatchActions(
     live: TransportState,
     context: HandlerValidationContext | undefined
 ): TransportState {
     let projected = live;
+    let timeSignature = createPlannedTimeSignatureState({
+        numerator: live.timeSignatureNumerator,
+        denominator: live.timeSignatureDenominator,
+    });
     for (const action of priorActions(context)) {
-        projected = applyLoopActionToProjection(projected, action);
+        projected = applyLoopActionToProjection(projected, action, timeSignature.changes);
+        timeSignature = applyTimeSignatureActionToProjection(timeSignature, action);
+        projected = {
+            ...projected,
+            timeSignatureNumerator: timeSignature.meter.numerator,
+            timeSignatureDenominator: timeSignature.meter.denominator,
+        };
     }
     return projected;
 }

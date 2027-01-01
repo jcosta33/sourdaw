@@ -1,4 +1,4 @@
-# ADR 0033: Agent risk approval contract
+# Architecture ADR 0033: Agent risk approval contract
 
 **Status:** Accepted
 

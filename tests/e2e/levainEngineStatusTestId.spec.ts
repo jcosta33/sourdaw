@@ -20,9 +20,9 @@ test.describe('Levain engine status', () => {
         await openLevain(page);
     });
 
-    test('the status LED reaches Engine ready and shows Ready', async ({ page }) => {
-        const led = page.getByRole('status', { name: 'Engine ready' });
-        await expect(led).toBeVisible({ timeout: 30_000 });
-        await expect(led).toHaveText('Ready');
+    test('the engine status reaches Engine ready and shows Ready', async ({ page }) => {
+        const status = page.getByRole('status', { name: 'Engine ready' });
+        await expect(status).toBeVisible({ timeout: 30_000 });
+        await expect(status).toHaveText('Ready');
     });
 });
