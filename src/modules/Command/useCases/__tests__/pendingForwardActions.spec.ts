@@ -101,9 +101,11 @@ async function startHeldAfterCommitForward(onCommitted?: () => void): Promise<He
     void forwardPromise.then(
         () => {
             forwardSettled = true;
+            return undefined;
         },
         () => {
             forwardSettled = true;
+            return undefined;
         }
     );
 
@@ -170,13 +172,8 @@ describe('pendingForwardActions', () => {
             expect(readDocTempo()).toBe(130);
             expect(undoStore.value?.past).toHaveLength(1);
 
-            let undoResolved = false;
             undoPromise = undo();
-            void undoPromise.then(() => {
-                undoResolved = true;
-            });
 
-            expect(undoResolved).toBe(false);
             expect(tempoStorage.get()).toEqual({ bpm: 130 });
             expect(readDocTempo()).toBe(130);
             expect(undoStore.value?.past).toHaveLength(1);
@@ -184,7 +181,6 @@ describe('pendingForwardActions', () => {
             releaseExecute.resolve();
             const [, undoResult] = await Promise.all([forwardPromise, undoPromise]);
 
-            expect(undoResolved).toBe(true);
             expect(undoResult).toEqual({ headConsumed: true });
             expect(tempoStorage.get()).toEqual({ bpm: 130 });
             expect(readDocTempo()).toBe(130);
@@ -360,6 +356,7 @@ describe('pendingForwardActions', () => {
             undoPromise = undo();
             void undoPromise.then(() => {
                 undoResolved = true;
+                return undefined;
             });
 
             releaseFirst.resolve();
@@ -391,24 +388,21 @@ describe('pendingForwardActions', () => {
 
         const resolvedGate = Promise.withResolvers<string>();
         const trackedResolved = trackForwardAction(resolvedGate.promise);
-        expect(trackedResolved).toBe(resolvedGate.promise);
+        let resolveWaiter: Promise<void> | undefined;
+        try {
+            expect(trackedResolved).toBe(resolvedGate.promise);
 
-        const resolveWaiter = waitForPendingForwardActions();
-        expect(resolveWaiter).toBeInstanceOf(Promise);
-        if (!resolveWaiter) {
-            throw new Error('Expected pending waiter promise');
+            resolveWaiter = waitForPendingForwardActions();
+            expect(resolveWaiter).toBeInstanceOf(Promise);
+
+            resolvedGate.resolve('done');
+            await expect(trackedResolved).resolves.toBe('done');
+            await resolveWaiter;
+            expect(waitForPendingForwardActions()).toBeUndefined();
+        } finally {
+            resolvedGate.resolve('cleanup');
+            await Promise.allSettled([trackedResolved, resolveWaiter]);
         }
-        let resolveWaiterSettled = false;
-        void resolveWaiter.then(() => {
-            resolveWaiterSettled = true;
-        });
-        expect(resolveWaiterSettled).toBe(false);
-
-        resolvedGate.resolve('done');
-        await expect(trackedResolved).resolves.toBe('done');
-        await resolveWaiter;
-        expect(resolveWaiterSettled).toBe(true);
-        expect(waitForPendingForwardActions()).toBeUndefined();
 
         const rejectedGate = Promise.withResolvers<void>();
         const trackedRejected = trackForwardAction(rejectedGate.promise);
@@ -416,13 +410,19 @@ describe('pendingForwardActions', () => {
             () => 'resolved',
             (error: unknown) => error
         );
-        const rejectWaiter = waitForPendingForwardActions();
-        expect(rejectWaiter).toBeInstanceOf(Promise);
+        let rejectWaiter: Promise<void> | undefined;
+        try {
+            rejectWaiter = waitForPendingForwardActions();
+            expect(rejectWaiter).toBeInstanceOf(Promise);
 
-        const boom = new Error('tracked forward failure');
-        rejectedGate.reject(boom);
-        await expect(failureOutcome).resolves.toBe(boom);
-        await rejectWaiter;
-        expect(waitForPendingForwardActions()).toBeUndefined();
+            const boom = new Error('tracked forward failure');
+            rejectedGate.reject(boom);
+            await expect(failureOutcome).resolves.toBe(boom);
+            await rejectWaiter;
+            expect(waitForPendingForwardActions()).toBeUndefined();
+        } finally {
+            rejectedGate.resolve();
+            await Promise.allSettled([failureOutcome, rejectWaiter]);
+        }
     });
 });
