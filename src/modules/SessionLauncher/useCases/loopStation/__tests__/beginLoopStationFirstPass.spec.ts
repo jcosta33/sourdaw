@@ -197,6 +197,12 @@ describe('fixed Loop Station first-pass capture', () => {
             slotId: 'slot',
             trackId: 'track',
             inputId: 'mic',
+            recoveryMetadata: expect.objectContaining({
+                projectId: null,
+                trackName: null,
+                startBeat: expect.any(Number),
+                latencySeconds: expect.any(Number),
+            }),
         });
         expect(readSlot()?.state).toBe('waiting');
         const owner = loopSlotAudio.get(slot.id);
@@ -248,6 +254,12 @@ describe('fixed Loop Station first-pass capture', () => {
             trackId: 'track',
             inputId: 'mic',
             startFrame: 22_000,
+            recoveryMetadata: expect.objectContaining({
+                projectId: null,
+                trackName: null,
+                startBeat: expect.any(Number),
+                latencySeconds: expect.any(Number),
+            }),
         });
         input.publishStart(22_000);
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(34_000));
@@ -279,6 +291,12 @@ describe('fixed Loop Station first-pass capture', () => {
             trackId: 'track',
             inputId: 'mic',
             startFrame: 21_500,
+            recoveryMetadata: expect.objectContaining({
+                projectId: null,
+                trackName: null,
+                startBeat: expect.any(Number),
+                latencySeconds: expect.any(Number),
+            }),
         });
         input.publishStart(21_500);
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(24_000));
@@ -308,6 +326,12 @@ describe('fixed Loop Station first-pass capture', () => {
             trackId: 'track',
             inputId: 'mic',
             startFrame: 23_000,
+            recoveryMetadata: expect.objectContaining({
+                projectId: null,
+                trackName: null,
+                startBeat: 4,
+                latencySeconds: expect.any(Number),
+            }),
         });
         input.publishStart(23_000);
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(25_000));

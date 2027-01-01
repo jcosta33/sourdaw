@@ -354,6 +354,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                     } else {
                         outputDelayNodesByTrack.delete(command.trackId);
                     }
+                    vcaState.setTrackOutput(command.trackId, command.target);
                 }
                 return null;
             }

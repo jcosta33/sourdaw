@@ -27,6 +27,12 @@ export type { TransportState } from './transportStore';
 
 export { readRecordingEngaged } from './readRecordingEngaged';
 export { recordingStartStore } from './recordingStartStore';
+export type {
+    RecoverableRecordingTakeItem,
+    RecoverableRecordingTakeSource,
+    RecoveredRecordingsStoreState,
+} from './recoveredRecordingsStore';
+export { defaultRecoveredRecordingsStoreState, recoveredRecordingsStore } from './recoveredRecordingsStore';
 
 export { readTempoAtBeat } from './readTempoAtBeat';
 export { readConstantTempoInRange } from './readConstantTempoInRange';

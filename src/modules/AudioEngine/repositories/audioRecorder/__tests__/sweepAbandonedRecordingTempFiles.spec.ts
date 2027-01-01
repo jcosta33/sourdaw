@@ -1,6 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+
+import {
+    RECORDING_ORPHAN_EXPIRY_MS,
+    recordingLockName,
+    recordingMetaFileName,
+    recordingPcmFileName,
+    type RecordingTakeMetadata,
+} from '../../../models/RecordingRecovery';
+import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
 
 import type { RecordingSession } from '../recordingSession';
 
@@ -13,27 +23,74 @@ vi.mock('#/infra/logger/appLogger', () => ({
     },
 }));
 
-type EntryHandle = { kind: 'file' } | { kind: 'directory' };
+type FakeEntry =
+    | {
+          kind: 'file';
+          bytes?: Uint8Array;
+          getFile?: () => Promise<{ size: number; text: () => Promise<string> }>;
+      }
+    | { kind: 'directory' };
 
 class FakeRecordingRoot {
-    files = new Map<string, EntryHandle>();
+    files = new Map<string, FakeEntry>();
     removed: string[] = [];
 
     // A real FileSystemDirectoryHandle aliases Symbol.asyncIterator to entries.
-    [Symbol.asyncIterator](): AsyncGenerator<[string, EntryHandle]> {
+    [Symbol.asyncIterator](): AsyncGenerator<[string, FakeEntry]> {
         return this.entries();
     }
 
-    async *entries(): AsyncGenerator<[string, EntryHandle]> {
+    async *entries(): AsyncGenerator<[string, FakeEntry]> {
         for (const [name, handle] of this.files) {
             yield [name, handle];
         }
+    }
+
+    async getFileHandle(name: string): Promise<FakeEntry> {
+        const entry = this.files.get(name);
+        if (!entry || entry.kind !== 'file') {
+            throw new DOMException(`File not found: ${name}`, 'NotFoundError');
+        }
+        return entry;
     }
 
     async removeEntry(name: string): Promise<void> {
         this.removed.push(name);
         this.files.delete(name);
     }
+
+    addFile(name: string, bytes: Uint8Array): void {
+        this.files.set(name, {
+            kind: 'file',
+            bytes,
+            getFile: async () => ({
+                size: bytes.byteLength,
+                text: async () => new TextDecoder().decode(bytes),
+            }),
+        });
+    }
+
+    addMetadata(meta: RecordingTakeMetadata): void {
+        this.addFile(recordingMetaFileName(meta.takeId), new TextEncoder().encode(JSON.stringify(meta)));
+    }
+}
+
+function makeMetadata(takeId: string, overrides: Partial<RecordingTakeMetadata> = {}): RecordingTakeMetadata {
+    return {
+        version: 1,
+        takeId,
+        tempFile: recordingPcmFileName(takeId),
+        projectId: 'project-1',
+        trackId: 'track-1',
+        trackName: 'Vocal',
+        startBeat: 4,
+        sampleRate: 48_000,
+        channelCount: 1,
+        latencySeconds: 0.01,
+        startedAtMs: Date.now() - 60_000,
+        source: 'arrangement',
+        ...overrides,
+    };
 }
 
 function make_live_session(trackId: string, tempFile: string): RecordingSession {
@@ -67,6 +124,7 @@ describe('sweepAbandonedRecordingTempFilesOnce', () => {
     let sweep: SweepModule['sweepAbandonedRecordingTempFilesOnce'];
     let activeSessions: SessionModule['activeSessions'];
     let recordingTempFilesBeingRead: SessionModule['recordingTempFilesBeingRead'];
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
 
     beforeEach(async () => {
         vi.resetModules();
@@ -74,7 +132,15 @@ describe('sweepAbandonedRecordingTempFilesOnce', () => {
         ({ activeSessions, recordingTempFilesBeingRead } = await import('../recordingSession'));
     });
 
-    it('removes a leftover temp file from an abandoned session', async () => {
+    afterEach(() => {
+        if (originalLocks) {
+            Object.defineProperty(navigator, 'locks', originalLocks);
+        } else {
+            Reflect.deleteProperty(navigator, 'locks');
+        }
+    });
+
+    it('removes an unrecoverable leftover temp file without metadata', async () => {
         const root = new FakeRecordingRoot();
         root.files.set('rec-tmp-crashed-take.pcm', { kind: 'file' });
         install_recording_storage(root);
@@ -84,7 +150,88 @@ describe('sweepAbandonedRecordingTempFilesOnce', () => {
         expect(root.files.size).toBe(0);
     });
 
-    it('never touches entries that are not abandoned recording temp files', async () => {
+    it('spares valid non-expired non-empty recoverable takes and their metadata', async () => {
+        const root = new FakeRecordingRoot();
+        const takeId = 'recoverable-1';
+        root.addFile(recordingPcmFileName(takeId), new Uint8Array(WAV_HEADER_BYTES + 16));
+        root.addMetadata(makeMetadata(takeId));
+        root.addFile('rec-tmp-no-meta.pcm', new Uint8Array(WAV_HEADER_BYTES + 16));
+        install_recording_storage(root);
+
+        sweep();
+        await vi.waitFor(() => expect(root.removed).toEqual(['rec-tmp-no-meta.pcm']));
+        expect(root.files.has(recordingPcmFileName(takeId))).toBe(true);
+        expect(root.files.has(recordingMetaFileName(takeId))).toBe(true);
+    });
+
+    it('sweeps zero-frame, expired, corrupt-metadata, crswap, and orphan-meta entries', async () => {
+        const root = new FakeRecordingRoot();
+        const zeroId = 'zero-frames';
+        root.addFile(recordingPcmFileName(zeroId), new Uint8Array(WAV_HEADER_BYTES));
+        root.addMetadata(makeMetadata(zeroId));
+
+        const expiredId = 'expired-take';
+        root.addFile(recordingPcmFileName(expiredId), new Uint8Array(WAV_HEADER_BYTES + 32));
+        root.addMetadata(makeMetadata(expiredId, { startedAtMs: Date.now() - RECORDING_ORPHAN_EXPIRY_MS - 1_000 }));
+
+        const corruptId = 'corrupt-meta';
+        root.addFile(recordingPcmFileName(corruptId), new Uint8Array(WAV_HEADER_BYTES + 32));
+        root.addFile(recordingMetaFileName(corruptId), new TextEncoder().encode('{bad json'));
+
+        root.addFile('rec-tmp-stale-swap.pcm.crswap', new Uint8Array(12));
+        root.addMetadata(makeMetadata('orphan-meta'));
+
+        install_recording_storage(root);
+
+        sweep();
+        await vi.waitFor(() =>
+            expect([...root.removed].sort()).toEqual(
+                [
+                    recordingPcmFileName(zeroId),
+                    recordingMetaFileName(zeroId),
+                    recordingPcmFileName(expiredId),
+                    recordingMetaFileName(expiredId),
+                    recordingPcmFileName(corruptId),
+                    recordingMetaFileName(corruptId),
+                    'rec-tmp-stale-swap.pcm.crswap',
+                    recordingMetaFileName('orphan-meta'),
+                ].sort()
+            )
+        );
+        expect(root.files.size).toBe(0);
+    });
+
+    it('spares any take, crswap, or metadata whose Web Lock is held by another tab', async () => {
+        const lockManager = createControlledLockManager();
+        Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager.locks });
+
+        const releaseLock = Promise.withResolvers<void>();
+        const lockHeld = Promise.withResolvers<void>();
+        void lockManager.locks.request(recordingLockName('other-tab'), () => {
+            lockHeld.resolve();
+            return releaseLock.promise;
+        });
+        await lockHeld.promise;
+
+        const root = new FakeRecordingRoot();
+        root.addFile(recordingPcmFileName('other-tab'), new Uint8Array(WAV_HEADER_BYTES));
+        root.addFile(`${recordingPcmFileName('other-tab')}.crswap`, new Uint8Array(8));
+        root.addMetadata(makeMetadata('other-tab'));
+        root.addFile('rec-tmp-unlocked.pcm', new Uint8Array(WAV_HEADER_BYTES));
+        install_recording_storage(root);
+
+        try {
+            sweep();
+            await vi.waitFor(() => expect(root.removed).toEqual(['rec-tmp-unlocked.pcm']));
+            expect(root.files.has(recordingPcmFileName('other-tab'))).toBe(true);
+            expect(root.files.has(`${recordingPcmFileName('other-tab')}.crswap`)).toBe(true);
+            expect(root.files.has(recordingMetaFileName('other-tab'))).toBe(true);
+        } finally {
+            releaseLock.resolve();
+        }
+    });
+
+    it('never touches entries that are not recording temp files', async () => {
         const root = new FakeRecordingRoot();
         root.files.set('rec-tmp-crashed-take.pcm', { kind: 'file' });
         root.files.set('rec-tmp.pcm', { kind: 'file' });

@@ -193,7 +193,7 @@ describe('createWebAudioOfflineBackend', () => {
                     kind: 'create-bus-strip',
                     busId: 'bus',
                     name: 'Downstream bus',
-                    state: REST,
+                    state: { ...REST, soloGateAuthoritative: true },
                     devices: [],
                     honorMuted: true,
                     contributesAudio: true,
@@ -203,6 +203,58 @@ describe('createWebAudioOfflineBackend', () => {
 
         expect(backend.getTrackStrip('lead')?.preFaderTap.gain.value).toBe(1);
         expect(backend.getTrackStrip('bus')?.preFaderTap.gain.value).toBe(1);
+        backend.dispose();
+    });
+
+    it('derives solo gates when soloGateAuthoritative is omitted while keeping pre-fader sends open on muted strips', async () => {
+        const { backend } = backendUnderTest();
+
+        await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'create-vca-track', vcaId: 'vca-1', name: 'Drums', gain: 1, muted: false, soloed: false },
+                {
+                    kind: 'create-track-strip',
+                    trackId: 'lead',
+                    name: 'Lead',
+                    state: { ...REST, vcaId: 'vca-1' },
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'create-track-strip',
+                    trackId: 'other',
+                    name: 'Other',
+                    state: { ...REST, muted: true },
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+            ],
+        });
+
+        const lead = backend.getTrackStrip('lead');
+        const other = backend.getTrackStrip('other');
+        expect(other?.preFaderTap.gain.value).toBe(1);
+        expect(other?.postFaderGain.gain.value).toBe(0);
+
+        await backend.apply({
+            schemaVersion: 1,
+            commands: [{ kind: 'set-strip-solo', trackId: 'lead', soloed: true }],
+        });
+        expect(lead?.preFaderTap.gain.value).toBe(1);
+        expect(other?.preFaderTap.gain.value).toBe(0);
+
+        await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'set-strip-solo', trackId: 'lead', soloed: false },
+                { kind: 'set-vca-solo', vcaId: 'vca-1', soloed: true },
+            ],
+        });
+        expect(lead?.preFaderTap.gain.value).toBe(1);
+        expect(other?.preFaderTap.gain.value).toBe(0);
         backend.dispose();
     });
 

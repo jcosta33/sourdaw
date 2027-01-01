@@ -1,5 +1,6 @@
 import { WAV_HEADER_BYTES } from '../../models/RecordingWavLimits';
 
+import { copyInterleavedFloat32Pcm } from './copyInterleavedFloat32Pcm';
 import { recordingTempFilesBeingRead, type RecordingSession } from './recordingSession';
 import { removeRecordingTempFile } from './removeRecordingTempFile';
 
@@ -149,7 +150,7 @@ async function readPcmWindows(input: {
         if (pcm.byteLength !== byteLength) {
             throw new Error('Recording PCM read returned an incomplete window');
         }
-        copyPcm(buffer, pcm, frame, channelCount);
+        copyInterleavedFloat32Pcm(buffer, pcm, frame, channelCount);
     }
     return buffer;
 }
@@ -336,22 +337,5 @@ function validateDataChunk(input: {
     }
     if (nextCursor !== fileSize) {
         throw new Error('Finalized recording WAV contains trailing bytes after its data chunk');
-    }
-}
-
-function copyPcm(buffer: AudioBuffer, pcm: ArrayBuffer, frame: number, channelCount: 1 | 2): void {
-    if (channelCount === 1) {
-        buffer.copyToChannel(new Float32Array(pcm), 0, frame);
-        return;
-    }
-    const left = buffer.getChannelData(0);
-    const right = buffer.getChannelData(1);
-    const interleaved = new DataView(pcm);
-    const bytesPerSample = Float32Array.BYTES_PER_ELEMENT;
-    const bytesPerFrame = 2 * bytesPerSample;
-    for (let index = 0; index < interleaved.byteLength / bytesPerFrame; index++) {
-        const offset = index * bytesPerFrame;
-        left[frame + index] = interleaved.getFloat32(offset, true);
-        right[frame + index] = interleaved.getFloat32(offset + bytesPerSample, true);
     }
 }

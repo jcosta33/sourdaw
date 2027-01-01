@@ -349,6 +349,12 @@ describe('Loop Station first-pass Record', () => {
                 trackId: 'track-a',
                 inputId: 'chosen-input',
                 startFrame: 24000,
+                recoveryMetadata: expect.objectContaining({
+                    projectId: null,
+                    trackName: null,
+                    startBeat: expect.any(Number),
+                    latencySeconds: expect.any(Number),
+                }),
             });
             toggleRecord('slot-a');
             expect(input.handle.stop).not.toHaveBeenCalled();
@@ -547,6 +553,12 @@ describe('Loop Station first-pass Record', () => {
                 slotId: 'slot-a',
                 trackId: 'track-a',
                 inputId: 'chosen-input',
+                recoveryMetadata: expect.objectContaining({
+                    projectId: null,
+                    trackName: null,
+                    startBeat: expect.any(Number),
+                    latencySeconds: expect.any(Number),
+                }),
             });
             expect(gesture.read).toHaveBeenCalledTimes(policy === 'parked' ? 0 : 1);
         }
@@ -588,6 +600,12 @@ describe('Loop Station first-pass Record', () => {
             slotId: 'slot-a',
             trackId: 'track-a',
             inputId: 'chosen-input',
+            recoveryMetadata: expect.objectContaining({
+                projectId: null,
+                trackName: null,
+                startBeat: expect.any(Number),
+                latencySeconds: expect.any(Number),
+            }),
         });
         expect(readSlot('slot-a')).toMatchObject({ state: 'waiting', layers: [] });
         expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
@@ -752,6 +770,12 @@ describe('Loop Station first-pass Record', () => {
                 trackId: 'track-a',
                 inputId: 'chosen-input',
                 prepareLivePreview: expect.any(Function),
+                recoveryMetadata: expect.objectContaining({
+                    projectId: null,
+                    trackName: null,
+                    startBeat: expect.any(Number),
+                    latencySeconds: expect.any(Number),
+                }),
             });
             expect(live.stop).not.toHaveBeenCalled();
 

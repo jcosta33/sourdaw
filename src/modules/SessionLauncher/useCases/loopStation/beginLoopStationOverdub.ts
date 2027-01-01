@@ -11,6 +11,8 @@ import {
     startLoopStationCapture,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
+import { transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { runAllEffects } from '#/utils/runEffects';
 
@@ -59,6 +61,15 @@ type PreparedOverdubTake = {
     mixed: AudioBuffer;
 };
 
+function buildOverdubRecoveryMetadata(trackName: string | null | undefined, playbackDelay: number) {
+    return {
+        projectId: getSettledProjectId() ?? null,
+        trackName: trackName ?? null,
+        startBeat: transportStore.value?.playheadPosition ?? 0,
+        latencySeconds: playbackDelay,
+    };
+}
+
 export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCapture })(
     ({ startCapture }) =>
         function beginLoopStationOverdub(slot: LoopSlot, feedback: number): void {
@@ -96,6 +107,7 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
                     trackId: slot.trackId,
                     inputId: track.inputId,
                     prepareLivePreview: preview.prepare,
+                    recoveryMetadata: buildOverdubRecoveryMetadata(track.name, playbackDelay),
                 });
                 observeOverdub({
                     slotId: slot.id,

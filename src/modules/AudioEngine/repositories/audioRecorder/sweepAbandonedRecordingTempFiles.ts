@@ -1,21 +1,24 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import { liveLoopRecordingTempFiles } from './loopRecordingTempFiles';
-import { activeSessions, recordingTempFilesBeingRead } from './recordingSession';
+import {
+    computeRecoverableFrameCount,
+    isRecoverableTakeExpired,
+    parseRecordingCrswapId,
+    parseRecordingMetaId,
+    parseRecordingTempId,
+    recordingMetaFileName,
+    recordingPcmFileName,
+} from '../../models/RecordingRecovery';
 
-/** Every take's OPFS temp file: `rec-tmp-<uuid>.pcm`, minted by
- * startAudioRecording and handed to the worker in its `init` message. */
-const RECORDING_TEMP_FILE_PATTERN = /^rec-tmp-.+\.pcm$/;
+import { isHeldRecordingName } from './isHeldRecordingName';
+import { readRecordingTakeMetadata } from './readRecordingTakeMetadata';
+import { withRecordingTakeLockIfAvailable } from './withRecordingTakeLockIfAvailable';
 
 /**
- * Remove `rec-tmp-*.pcm` entries a previous app run abandoned — a crash or
- * force-quit ends the session without any settlement, so nothing removed the
- * take's temp file. Runs once per app run, at the recording repository's
- * first use. Failures are non-fatal: the next run sweeps again.
- *
- * Names held by this run's live sessions are never touched: the enumeration
- * can race a session starting on the same first-use tick, and its file is a
- * name this sweep would otherwise match.
+ * Remove unrecoverable `rec-tmp-*` artifacts left behind by a crashed or
+ * force-quit run, while sparing any take held by an active session (this tab
+ * or another tab holding its Web Lock) and sparing valid, non-expired,
+ * non-empty takes so crash recovery can surface them.
  */
 export function sweepAbandonedRecordingTempFilesOnce(): void {
     if (sweepStarted) {
@@ -29,29 +32,121 @@ export function sweepAbandonedRecordingTempFilesOnce(): void {
 
 let sweepStarted = false;
 
-/**
- * Whether a recording session or an outstanding read still holds `name`.
- * Tested per entry rather than snapshotted before the loop: the enumeration
- * awaits the directory between entries, and a session registering mid-sweep
- * owns a name a pre-iteration snapshot would have missed.
- */
-function isHeldRecordingName(name: string): boolean {
-    if (recordingTempFilesBeingRead.has(name) || liveLoopRecordingTempFiles.has(name)) {
+async function fileExists(root: FileSystemDirectoryHandle, name: string): Promise<boolean> {
+    if (typeof (root as Partial<FileSystemDirectoryHandle>).getFileHandle !== 'function') {
+        return false;
+    }
+    try {
+        await root.getFileHandle(name);
         return true;
+    } catch {
+        return false;
     }
-    for (const session of activeSessions.values()) {
-        if (session.tempFile === name) {
-            return true;
+}
+
+async function tryRemoveEntry(root: FileSystemDirectoryHandle, name: string, removed: string[]): Promise<void> {
+    try {
+        await root.removeEntry(name);
+        removed.push(name);
+    } catch (error: unknown) {
+        logger.debug(`Leftover recording temp file ${name} could not be swept`, error);
+    }
+}
+
+async function isRecoverablePcmEntry(
+    root: FileSystemDirectoryHandle,
+    handle: FileSystemFileHandle,
+    takeId: string
+): Promise<boolean> {
+    const meta = await readRecordingTakeMetadata(takeId, root);
+    if (!meta || meta.takeId !== takeId) {
+        return false;
+    }
+    if (isRecoverableTakeExpired(meta.startedAtMs, Date.now())) {
+        return false;
+    }
+    if (typeof (handle as Partial<FileSystemFileHandle>).getFile !== 'function') {
+        return false;
+    }
+    try {
+        const file = await handle.getFile();
+        return computeRecoverableFrameCount(file.size, meta.channelCount) > 0;
+    } catch {
+        return false;
+    }
+}
+
+async function sweepPcmEntry(input: {
+    root: FileSystemDirectoryHandle;
+    name: string;
+    handle: FileSystemFileHandle;
+    takeId: string;
+    removed: string[];
+}): Promise<void> {
+    const { root, name, handle, takeId, removed } = input;
+    if (isHeldRecordingName(name)) {
+        return;
+    }
+    await withRecordingTakeLockIfAvailable(takeId, async () => {
+        if (isHeldRecordingName(name)) {
+            return;
         }
+        if (await isRecoverablePcmEntry(root, handle, takeId)) {
+            return;
+        }
+        await tryRemoveEntry(root, name, removed);
+        const metaName = recordingMetaFileName(takeId);
+        if (await fileExists(root, metaName)) {
+            await tryRemoveEntry(root, metaName, removed);
+        }
+    });
+}
+
+async function sweepCrswapEntry(
+    root: FileSystemDirectoryHandle,
+    name: string,
+    takeId: string,
+    removed: string[]
+): Promise<void> {
+    const pairedPcm = recordingPcmFileName(takeId);
+    if (isHeldRecordingName(pairedPcm)) {
+        return;
     }
-    return false;
+    await withRecordingTakeLockIfAvailable(takeId, async () => {
+        if (isHeldRecordingName(pairedPcm)) {
+            return;
+        }
+        await tryRemoveEntry(root, name, removed);
+    });
+}
+
+async function sweepOrphanMetaEntry(
+    root: FileSystemDirectoryHandle,
+    name: string,
+    takeId: string,
+    removed: string[]
+): Promise<void> {
+    const pairedPcm = recordingPcmFileName(takeId);
+    if (isHeldRecordingName(pairedPcm)) {
+        return;
+    }
+    await withRecordingTakeLockIfAvailable(takeId, async () => {
+        if (isHeldRecordingName(pairedPcm)) {
+            return;
+        }
+        if (!(await fileExists(root, pairedPcm))) {
+            await tryRemoveEntry(root, name, removed);
+        }
+    });
 }
 
 async function sweep(): Promise<string[]> {
-    if (typeof navigator === 'undefined' || typeof navigator.storage?.getDirectory !== 'function') {
+    const storage: Partial<StorageManager> | undefined =
+        typeof navigator === 'undefined' ? undefined : navigator.storage;
+    if (!storage || typeof storage.getDirectory !== 'function') {
         return [];
     }
-    const root = await navigator.storage.getDirectory();
+    const root = await storage.getDirectory();
     if (typeof Reflect.get(root, Symbol.asyncIterator) !== 'function') {
         return [];
     }
@@ -59,14 +154,22 @@ async function sweep(): Promise<string[]> {
     for await (const [name, handle] of root as AsyncIterable<
         [string, FileSystemFileHandle | FileSystemDirectoryHandle]
     >) {
-        if (handle.kind !== 'file' || !RECORDING_TEMP_FILE_PATTERN.test(name) || isHeldRecordingName(name)) {
+        if (handle.kind !== 'file') {
             continue;
         }
-        try {
-            await root.removeEntry(name);
-            removed.push(name);
-        } catch (error: unknown) {
-            logger.debug(`Leftover recording temp file ${name} could not be swept`, error);
+        const pcmId = parseRecordingTempId(name);
+        if (pcmId !== null) {
+            await sweepPcmEntry({ root, name, handle, takeId: pcmId, removed });
+            continue;
+        }
+        const crswapId = parseRecordingCrswapId(name);
+        if (crswapId !== null) {
+            await sweepCrswapEntry(root, name, crswapId, removed);
+            continue;
+        }
+        const metaId = parseRecordingMetaId(name);
+        if (metaId !== null) {
+            await sweepOrphanMetaEntry(root, name, metaId, removed);
         }
     }
     return removed;

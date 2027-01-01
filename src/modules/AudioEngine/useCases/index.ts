@@ -13,6 +13,9 @@ export { getFactoryDrumKitByIndex } from './audioEngineQueries/getFactoryDrumKit
 
 export { startAudioRecording } from './audioRecorder/startAudioRecording';
 export { startLoopStationCapture } from './audioRecorder/startLoopStationCapture';
+export { listRecoverableRecordings } from './audioRecorder/listRecoverableRecordings';
+export { readRecoveredRecordingPcm } from './audioRecorder/readRecoveredRecordingPcm';
+export { discardRecoverableRecording } from './audioRecorder/discardRecoverableRecording';
 export { startInputMonitoring } from './audioRecorder/startInputMonitoring';
 export { stopAudioRecording } from './audioRecorder/stopAudioRecording';
 export { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
