@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     AffectedUnitPlanFailure,
@@ -25,6 +25,7 @@ import {
     type AffectedUnitReason,
 } from '../prAffectedUnitPlan';
 import { manifestDigest } from '../prManifestDigest';
+import { prUnitTestDurationsMs } from '../prUnitTestDurations';
 
 import type { AffectedUnitGraph } from '../prAffectedUnitGraph';
 import type { ChangedRecord } from '../prValidationScopeCheckout';
@@ -1883,6 +1884,41 @@ describe('affected unit plan classification', () => {
         expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-budget-omitted' }));
         expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
         expect(calls.affected).toEqual([[expensive, uncovered].sort()]);
+    });
+
+    it('fails closed when an over-budget changed spec is paired with an unchanged over-budget source-affected spec and nothing fits', async () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const originalGet = prUnitTestDurationsMs.get.bind(prUnitTestDurationsMs);
+        const durationSpy = vi.spyOn(prUnitTestDurationsMs, 'get').mockImplementation((path) => {
+            if (path === SPEC_A) {
+                return MAX_SELECTED_UNIT_ESTIMATED_MS + 1;
+            }
+            return originalGet(path);
+        });
+        try {
+            const { content, calls } = await planFor([change(expensive), change(SOURCE)], {
+                unitSpecs: [expensive, SPEC_A],
+                selectedByPath: { [SOURCE]: [SPEC_A] },
+                combined: [expensive, SPEC_A],
+            });
+            expect(content.outcome).toBe('error');
+            expect(content.selectedSpecs).toEqual([]);
+            expect(content.selectedCount).toBe(0);
+            expect(content.affectedCount).toBe(2);
+            expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
+            expect(content.reasons).toContainEqual({
+                code: 'changed-spec-exceeds-budget',
+                path: expensive,
+                detail: 'estimatedMs 1236000 exceeds 600000',
+            });
+            expect(content.reasons).toContainEqual({ code: 'budget-subset-empty' });
+            expect(content.reasons).not.toContainEqual(
+                expect.objectContaining({ code: 'changed-spec-budget-omitted' })
+            );
+            expect(calls.affected).toEqual([[expensive, SOURCE].sort()]);
+        } finally {
+            durationSpy.mockRestore();
+        }
     });
 
     it('selects a changed spec that sorts after the path-sorted budget fill', async () => {
