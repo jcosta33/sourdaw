@@ -8,6 +8,7 @@ import {
 import { type UndoEntry } from '../models/UndoEntry';
 import { isActionEntry } from '../models/UndoEntry';
 import { nextUndoUnit, undoEntryLabel } from '../models/UndoUnit';
+import { waitForPendingForwardActions } from '../stores/pendingForwardActions';
 import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { beginUndoNavigation } from '../stores/undoNavigationStore';
 import { undoStore } from '../stores/undoStore';
@@ -18,7 +19,6 @@ import { executeAppActionBatch } from './executeAppActionBatch';
 import { getCommandHandler } from './getCommandHandler';
 import { recordAction } from './macro/recording/recordAction';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
-import { waitForPendingForwardActions } from './pendingForwardActions';
 import { REDO_NOT_APPLIED } from './redoResult';
 import { runCallbackTransition } from './runCallbackTransition';
 import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';

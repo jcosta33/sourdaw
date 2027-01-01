@@ -849,6 +849,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
 
         reportedCursorBeat = 1;
         fireEvent.keyDown(fader, { key: 'ArrowDown' });
+        fireEvent.keyDown(fader, { key: 'ArrowDown', repeat: true });
         expect(isRecordingAutomation(TRACK_ID, 'gain')).toBe(true);
 
         reportedCursorBeat = 2;
@@ -870,6 +871,6 @@ describe('mixer keyboard gesture coalescing and undo', () => {
             expect(undoLabels()).toEqual(['Set track gain']);
         });
         expect(isRecordingAutomation(TRACK_ID, 'gain')).toBe(false);
-        expect(storedTrack()?.gain).toBeCloseTo(0.799, 5);
+        expect(storedTrack()?.gain).toBeCloseTo(0.79, 5);
     });
 });

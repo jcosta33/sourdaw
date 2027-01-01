@@ -26,6 +26,7 @@ import {
 } from '../errors/AppActionExecutionError';
 import { type VersionedCommandEnvelope } from '../models/VersionedCommandEnvelope';
 import { runActionHistoryStaging } from '../stores/actionReplayCapabilities';
+import { trackForwardAction } from '../stores/pendingForwardActions';
 
 import { actionHistoryMetadataPort, type ActionHistoryMetadata } from './actionHistoryMetadataPort';
 import { admitAppAction } from './admitAppAction';
@@ -46,7 +47,6 @@ import { withHistoryReplayNavigation } from './historyReplayNavigation';
 import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
-import { trackForwardAction } from './pendingForwardActions';
 import { publishCommittedUndo } from './publishCommittedUndo';
 import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';

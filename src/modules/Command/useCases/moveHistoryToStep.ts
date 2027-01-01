@@ -1,9 +1,9 @@
 import { type UndoEntry } from '../models/UndoEntry';
 import { isInertUndoEntry } from '../models/UndoUnit';
+import { waitForPendingForwardActions } from '../stores/pendingForwardActions';
 import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
-import { waitForPendingForwardActions } from './pendingForwardActions';
 import { redo } from './redo';
 import { undo } from './undo';
 import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
