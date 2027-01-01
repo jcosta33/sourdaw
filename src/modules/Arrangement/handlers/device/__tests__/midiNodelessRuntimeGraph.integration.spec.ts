@@ -568,10 +568,10 @@ function seedSparseFermenterTrack(warm: boolean) {
     trackStore.set({ tracks: [track], selectedTrackId: track.id });
     flushAutomergeStorageWrites();
     if (warm) {
-        expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
-            acceptance: 'accepted',
-            application: 'applied',
-        });
+        const projected = projectTrackToLiveStrip({ trackId: track.id });
+        if (projected?.acceptance !== 'accepted' || projected.application !== 'applied') {
+            throw new Error(`Expected warm Fermenter strip initialization, got ${JSON.stringify(projected)}`);
+        }
     }
     const strip = readAudioEngine().getTrackStrip(track.id);
     const node = strip?.deviceNodes[0];
@@ -584,8 +584,8 @@ function seedSparseFermenterTrack(warm: boolean) {
         selectedTrackId: track.id,
     });
     flushAutomergeStorageWrites();
-    if (!warm) {
-        expect(readAudioEngine().getTrackStrip(track.id)).toBeUndefined();
+    if (!warm && readAudioEngine().getTrackStrip(track.id) !== undefined) {
+        throw new Error('Expected cold Fermenter track to have no live strip');
     }
     clearUndoHistory();
     removed.mockClear();
@@ -624,10 +624,8 @@ describe.each(['builtin-chorus', 'builtin-phaser'])('%s after a sparse Fermenter
             if (!strip || !instrument) {
                 throw new Error('Expected the retained Fermenter loading node and strip');
             }
-            if (warm) {
-                expect(strip).toBe(before.strip);
-                expect(instrument).toBe(before.node);
-            }
+            expect(before.strip).toBe(warm ? strip : undefined);
+            expect(before.node).toBe(warm ? instrument : undefined);
             expect(instrument.type).toBe('fermenter');
             if (!instrument.parameterIds) {
                 throw new Error('Expected Fermenter runtime parameter IDs');
