@@ -1304,6 +1304,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
                 window.dispatchEvent(new FocusEvent('blur'));
                 window.dispatchEvent(new FocusEvent('focus'));
                 trigger.focus();
+                entry.focus();
                 close();
 
                 const event = dispatchKey(trigger, { key: ' ' });
@@ -1431,12 +1432,11 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
                 expect(event.defaultPrevented).toBe(true);
             });
 
-            it('clears same-button pointerPressedButton during deferred focusin so a later focus shift does not claim another button', () => {
+            it('clears same-button pointerPressedButton during deferred focusin so a later script refocus does not claim it', () => {
                 openSessionWithCommandHandlers();
                 mocks.handleKeydown.mockReturnValue(true);
                 render(<Host />);
                 const first = mount(document.createElement('button'));
-                const second = mount(document.createElement('button'));
                 focusByPointer(first);
 
                 first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
@@ -1444,9 +1444,10 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
                 window.dispatchEvent(new FocusEvent('focus'));
                 first.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
                 first.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
-                second.focus();
+                first.blur();
+                first.focus();
 
-                const event = dispatchKey(second, { key: ' ' });
+                const event = dispatchKey(first, { key: ' ' });
 
                 expect(mocks.handleKeydown).not.toHaveBeenCalled();
                 expect(event.defaultPrevented).toBe(false);
