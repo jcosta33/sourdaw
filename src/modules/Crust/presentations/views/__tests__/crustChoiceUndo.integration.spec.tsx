@@ -464,7 +464,7 @@ describe('Crust switches and choices through real Command and CRDT', () => {
     it.each(['transparent', 'punchy', 'loud'] as const)('links %s to the algorithm the style names', (style) => {
         const styleIndex = encodeCrustValue('style', style);
         if (typeof styleIndex !== 'number') {
-            throw new Error(`No engine index for ${style}`);
+            throw new TypeError(`No engine index for ${style}`);
         }
 
         expect(linkedDeviceParameterValues('crust', 'style', styleIndex)).toEqual({
