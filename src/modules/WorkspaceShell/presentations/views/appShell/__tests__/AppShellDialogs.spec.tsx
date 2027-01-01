@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { Container } from '#/infra/di/Container';
 import { logger } from '#/infra/logger/appLogger';
+import { setVoiceToggleEventBus } from '#/modules/AiRuntime/useCases';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
 
@@ -16,6 +17,11 @@ import { useWorkspaceState } from '../../../hooks/useWorkspaceState';
 import { AppShellDialogs, type ShellDialogs, useOnboardingStart } from '../AppShellDialogs';
 
 let branchManagerShouldThrow = true;
+
+const mockVoiceToggleEventBus = {
+    emit: vi.fn().mockResolvedValue(undefined),
+    on: vi.fn(() => () => {}),
+};
 
 vi.mock('#/modules/CrdtDocument/presentations/views', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/presentations/views')>();
@@ -104,6 +110,7 @@ describe('AppShellDialogs BranchManager error boundary', () => {
     beforeEach(() => {
         Container.clear();
         fillAudioEngineToken();
+        setVoiceToggleEventBus(mockVoiceToggleEventBus);
         branchManagerShouldThrow = true;
         workspaceStore.set(defaultWorkspaceState);
         vi.spyOn(console, 'error').mockImplementation(() => {});
