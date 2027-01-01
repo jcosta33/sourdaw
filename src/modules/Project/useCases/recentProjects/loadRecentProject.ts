@@ -104,10 +104,10 @@ function handleDirectoryLoadError(
             superseded = isTransitionSuperseded(transaction, shouldProceed);
         }
         if (superseded) {
-            transaction.abandon?.();
+            transaction.abandon();
             return 'aborted';
         }
-        transaction.abandon?.();
+        transaction.abandon();
         logger.warn('Refused newer recent project directory version', error);
         notifyUser(getNewerProjectVersionMessage(), 'error');
         return 'newer-version';
@@ -179,10 +179,10 @@ function parseRecentProjectData(
     const versionCheck = checkProjectDataVersion(parsed);
     if (versionCheck.status === 'too-new') {
         if (isTransitionSuperseded(transaction, shouldProceed)) {
-            transaction.abandon?.();
+            transaction.abandon();
             return { status: 'outcome', outcome: 'aborted' };
         }
-        transaction.abandon?.();
+        transaction.abandon();
         logger.warn(`Newer project version (${versionCheck.version}) for key: ${key}`);
         notifyUser(getNewerProjectVersionMessage(), 'error');
         return { status: 'outcome', outcome: 'newer-version' };

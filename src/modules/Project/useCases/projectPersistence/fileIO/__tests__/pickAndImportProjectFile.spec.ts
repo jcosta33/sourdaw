@@ -1467,7 +1467,7 @@ describe('pickAndImportProjectFile', () => {
             );
         });
 
-        it.each([
+        it.each<[string, Record<string, unknown>]>([
             ['v1 manifest with version 2', { format: 'sourdaw-portable-v1', version: 2, futureBody: true }],
             ['v2 manifest missing v1 fields', { format: 'sourdaw-portable-v2', futureBody: true }],
         ])(

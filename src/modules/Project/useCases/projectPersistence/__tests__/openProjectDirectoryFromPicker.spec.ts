@@ -23,7 +23,9 @@ vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('../../../stores/projectStore', () => ({ projectStore: openProject }));
 vi.mock('../getProjectSnapshotKey', () => ({ getProjectSnapshotKey: () => 'recent-key' }));
-vi.mock('../helpers/runProjectLoadTransaction', () => ({ runProjectLoadTransaction: () => ({}) }));
+vi.mock('../helpers/runProjectLoadTransaction', () => ({
+    runProjectLoadTransaction: () => ({ abandon: vi.fn(), canActivate: () => true }),
+}));
 vi.mock('../loadProject', () => ({ loadProject: mocks.loadProject }));
 vi.mock('../pendingProjectReplacements', () => ({ pendingProjectReplacements: { capture: mocks.capture } }));
 vi.mock('../projectDirectoryRead', () => ({ prepareProjectDirectoryRead: mocks.prepareProjectDirectoryRead }));

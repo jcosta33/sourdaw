@@ -93,7 +93,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
             () => localTransaction.canActivate() && isStillChosen()
         );
         if (!isStillChosen()) {
-            localTransaction.abandon?.();
+            localTransaction.abandon();
             return false;
         }
         transaction = undefined;
@@ -110,7 +110,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         await rememberOpenedProjectDirectory(directory, root);
         return true;
     } catch (error) {
-        transaction?.abandon?.();
+        transaction?.abandon();
         return handleOpenDirectoryError(error);
     }
 }
