@@ -214,11 +214,10 @@ export const RotaryKnob = ({
         gestureAuthority,
         onChange,
         onGestureCancel,
-        computeNextValue: (input) =>
-            computeKnobKeyValue({ ...input, min, max, step, fineStep, defaultValue, bipolar }),
+        computeNextValue: (input) => computeKnobKeyValue({ ...input, min, max, step, fineStep, defaultValue, bipolar }),
     });
 
-    const { drivenValueStateRef, hasKeyboardTakeoverRef, syncDrivenVisual, syncDrivenVisualRef } = useDrivenValueVisual({
+    const drivenVisual = useDrivenValueVisual({
         drivenValueRef,
         draggingRef,
         hasEmittedTransientRef,
@@ -240,6 +239,7 @@ export const RotaryKnob = ({
             }
         },
     });
+    const { drivenValueStateRef, hasKeyboardTakeoverRef, syncDrivenVisual, syncDrivenVisualRef } = drivenVisual;
 
     const clearDragState = (): void => {
         const pointerId = activePointerIdRef.current;

@@ -161,7 +161,7 @@ export const Fader = ({
             computeFaderKeyValue({ ...input, min, max, step, fineStep, defaultValue, bipolar }),
     });
 
-    const { drivenValueStateRef, hasKeyboardTakeoverRef, syncDrivenVisual, syncDrivenVisualRef } = useDrivenValueVisual({
+    const drivenVisual = useDrivenValueVisual({
         drivenValueRef,
         draggingRef,
         hasEmittedTransientRef,
@@ -181,6 +181,7 @@ export const Fader = ({
             }
         },
     });
+    const { drivenValueStateRef, hasKeyboardTakeoverRef, syncDrivenVisual, syncDrivenVisualRef } = drivenVisual;
 
     /**
      * audit M-082: the single exit from a drag. Previously only `pointerup` on
