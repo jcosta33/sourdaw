@@ -17,7 +17,7 @@ function isInPortaledOverlay(element: Element): boolean {
  * Where focus goes once the focused row is gone: the first row after it in the
  * previous order that survives, else the nearest surviving row before it.
  */
-export function getNeighbourRowId(
+function getNeighbourRowId(
     previousIds: readonly string[],
     removedId: string,
     currentIds: readonly string[]
@@ -44,10 +44,7 @@ function isFocusAdrift(active: Element | null): boolean {
 
 function isFocusAdriftOrOnLandmark(active: Element | null): boolean {
     return (
-        active === null ||
-        active === document.body ||
-        !active.isConnected ||
-        active.hasAttribute('data-focus-landmark')
+        active === null || active === document.body || !active.isConnected || active.hasAttribute('data-focus-landmark')
     );
 }
 
@@ -72,7 +69,7 @@ export function getDrawnRow(grid: Element, trackId: string): HTMLElement | undef
  * to the workspace landmark when the track list unmounted and focus is adrift,
  * or to the surviving neighbour row (or grid) when the list remains mounted.
  */
-export function restoreTrackListFocusAfterKeyboardRemoval(
+export function restoreFocusAfterKeyboardRemoval(
     grid: HTMLElement | null,
     trackId: string,
     previousRowIds: readonly string[]

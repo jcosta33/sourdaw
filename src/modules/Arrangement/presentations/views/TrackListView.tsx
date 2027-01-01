@@ -30,7 +30,7 @@ import { isFromOutsideElement } from '../helpers/isFromOutsideElement';
 import {
     getDrawnRow,
     getDrawnRowIds,
-    restoreTrackListFocusAfterKeyboardRemoval,
+    restoreFocusAfterKeyboardRemoval,
     useTrackListFocusRestore,
 } from '../hooks/useTrackListFocusRestore';
 import { useTracks } from '../hooks/useTracks';
@@ -346,11 +346,7 @@ export const TrackListView = ({
                                 },
                                 {
                                     onCommitted: () => {
-                                        restoreTrackListFocusAfterKeyboardRemoval(
-                                            originalGrid,
-                                            trackId,
-                                            previousRowIds
-                                        );
+                                        restoreFocusAfterKeyboardRemoval(originalGrid, trackId, previousRowIds);
                                     },
                                 }
                             );

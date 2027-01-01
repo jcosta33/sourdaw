@@ -552,10 +552,10 @@ describe('deleting a track from the UI', () => {
 
     describe('focus restoration with the real confirmation dialog', () => {
         beforeEach(async () => {
-            const { confirmUser: actualConfirmUser } = await vi.importActual<
-                typeof import('#/utils/Notification/confirmUser')
-            >('#/utils/Notification/confirmUser');
-            vi.mocked(confirmUser).mockImplementation(actualConfirmUser);
+            const actual = await vi.importActual<typeof import('#/utils/Notification/confirmUser')>(
+                '#/utils/Notification/confirmUser'
+            );
+            vi.mocked(confirmUser).mockImplementation(actual.confirmUser);
         });
 
         it.each(['Delete', 'Backspace'])(
@@ -568,11 +568,11 @@ describe('deleting a track from the UI', () => {
                     </TooltipProvider>
                 );
 
-                let markStarted = () => {};
+                let markStarted: () => void = () => undefined;
                 const transactionStarted = new Promise<void>((resolve) => {
                     markStarted = resolve;
                 });
-                let releaseTransaction = () => {};
+                let releaseTransaction: () => void = () => undefined;
                 const heldTransaction = new Promise<void>((resolve) => {
                     releaseTransaction = resolve;
                 });
@@ -708,7 +708,7 @@ describe('deleting a track from the UI', () => {
             });
         });
 
-        it('preserves focus on an outside control when focus moves before deferred last-track removal commits', async () => {
+        it('preserves outside focus on deferred last-track removal', async () => {
             seedTracks([TRACK_ID], TRACK_ID);
             render(
                 <TooltipProvider>
@@ -716,11 +716,11 @@ describe('deleting a track from the UI', () => {
                 </TooltipProvider>
             );
 
-            let markStarted = () => {};
+            let markStarted: () => void = () => undefined;
             const transactionStarted = new Promise<void>((resolve) => {
                 markStarted = resolve;
             });
-            let releaseTransaction = () => {};
+            let releaseTransaction: () => void = () => undefined;
             const heldTransaction = new Promise<void>((resolve) => {
                 releaseTransaction = resolve;
             });
