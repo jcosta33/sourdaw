@@ -112,11 +112,11 @@ beforeAll(async () => {
         res.end('Not found');
     });
     server = activeServer;
-    await new Promise<void>((resolveListen, rejectListen) => {
-        activeServer.once('error', rejectListen);
+    await new Promise<void>((resolve, reject) => {
+        activeServer.once('error', reject);
         activeServer.listen(0, '127.0.0.1', () => {
-            activeServer.off('error', rejectListen);
-            resolveListen();
+            activeServer.off('error', reject);
+            resolve();
         });
     });
     const address = activeServer.address();
@@ -149,13 +149,13 @@ afterAll(async () => {
         } finally {
             if (activeServer?.listening) {
                 activeServer.closeAllConnections();
-                await new Promise<void>((resolveClose, rejectClose) => {
+                await new Promise<void>((resolve, reject) => {
                     activeServer.close((error) => {
                         if (error) {
-                            rejectClose(error);
+                            reject(error);
                             return;
                         }
-                        resolveClose();
+                        resolve();
                     });
                 });
             }
