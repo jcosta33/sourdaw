@@ -187,7 +187,11 @@ test.describe('Browser Panel', () => {
         await expect(searchInput).toHaveValue('');
         const effectsRootBody = browserPanel.getByTestId('browser-route-body');
         await expect(effectsRootBody).toBeVisible();
-        expectContentBox(await contentBoxOf(effectsRootBody, panel.left), { left: 10, width: 201 }, 'Effects root body');
+        expectContentBox(
+            await contentBoxOf(effectsRootBody, panel.left),
+            { left: 10, width: 201 },
+            'Effects root body'
+        );
         const effectsRootFooter = browserPanel.getByTestId('browser-route-footer');
         await expect(effectsRootFooter).toBeVisible();
         expectContentBox(
@@ -268,7 +272,11 @@ test.describe('Browser Panel', () => {
         await expect(backButton).toBeVisible();
         const categoryBody = browserPanel.getByTestId('browser-route-body');
         await expect(categoryBody).toBeVisible();
-        expectContentBox(await contentBoxOf(categoryBody, panel.left), { left: 10, width: 201 }, 'Category search body');
+        expectContentBox(
+            await contentBoxOf(categoryBody, panel.left),
+            { left: 10, width: 201 },
+            'Category search body'
+        );
 
         await searchInput.fill('');
         await expect(searchInput).toHaveValue('');
