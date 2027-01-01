@@ -5,12 +5,7 @@ import { DEFAULT_PATCH, type ProofPatch, cloneProofPatch } from '../../../models
 import { getProofState, proofStore, updateProofMeters } from '../../../stores/proofStore';
 import { PROOF_PRESETS } from '../../../useCases/proofPresets';
 import { ProofPanelHeader } from '../ProofPanelHeader';
-import {
-    PROOF_MODULE_BYPASS_KEYS,
-    PROOF_SECTIONS,
-    type ProofPatchChange,
-    type ProofSection,
-} from '../proofPanelModel';
+import { PROOF_MODULE_BYPASS_KEYS, PROOF_SECTIONS, type ProofPatchChange, type ProofSection } from '../proofPanelModel';
 
 const sampleRateMock = vi.fn<() => number>(() => 48_000);
 const updateDeviceParamMock = vi.fn();
