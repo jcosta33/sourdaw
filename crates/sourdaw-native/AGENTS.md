@@ -125,7 +125,7 @@ requires reconciliation. Test deliberate locates and moved loops beside same-bea
   refused by name, with the reason
   ([ADR 0031](../../.agents/decisions/0031-native-plugin-format-strategy.md)); it is never advertised
   and never loadable. VST is a registered trademark of Steinberg Media Technologies GmbH.
-  Ableton Link is an unsupported capability surface; no native Link library is linked.
+  Ableton Link is not built (Apache-2.0 vs. GPLv2+); add no Link commands or native Link library.
   MTS-ESP host support is absent; add no registration or publication until its ownership and
   distribution contracts are settled.
 - Plugin scanning is policy-gated (`host/plugin_scan_policy.rs`): absolute paths only, symlinks
@@ -143,5 +143,4 @@ requires reconciliation. Test deliberate locates and moved loops beside same-bea
 - Wire payload types are hand-maintained on both sides — no binding generator runs. A body's
   signature change must update the hand-written mirror types in the owning frontend module's
   `repositories/` bridge in the same change.
-- Command naming is snake_case; multi-command domains use a prefix (`collab_*`, `crumbs_*`,
-  `link_*`).
+- Command naming is snake_case; multi-command domains use a prefix (`collab_*`, `crumbs_*`).
