@@ -250,16 +250,36 @@ describe('affected unit plan classification', () => {
     });
 
     it.each([
-        ['.oxlintrc.json', 'D'],
         ['public/legal/RELINKING.md', 'R100'],
         ['scripts/releaseProof.ts', 'T'],
         ['electron/__tests__/webviewSecurity.spec.ts', 'U'],
-    ])('still routes %s with unsupported status %s to full fallback', async (path, status) => {
+    ])('still routes %s with unsupported or unexplained status %s to full fallback', async (path, status) => {
         const { content, calls } = await planFor([change(path, status)], { unitSpecs: [SPEC_A] });
         expect(content.outcome).toBe('full');
         expect(content.reasons).toContainEqual(
             expect.objectContaining({ code: 'change-status-not-modified', path, detail: status })
         );
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('routes deleted and verified renamed proven v1-independent inputs to not-applicable', async () => {
+        const deleted = '.oxlintrc.json';
+        const oldLegal = 'public/legal/RELINKING.md';
+        const newLegal = 'public/legal/NOTICE.md';
+        const { content, calls } = await planFor(
+            [change(deleted, 'D'), change(oldLegal, 'R100'), change(newLegal, 'R100')],
+            {
+                unitSpecs: [SPEC_A],
+                diffSummary: [`delete mode 100644 ${deleted}`, `rename ${oldLegal} => ${newLegal} (100%)`],
+            }
+        );
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toEqual([
+            { code: 'outside-v1-scope', path: deleted },
+            { code: 'outside-v1-scope', path: newLegal },
+            { code: 'outside-v1-scope', path: oldLegal },
+        ]);
         expect(content.selectedSpecs).toEqual([]);
         expect(calls.affected).toEqual([]);
     });
@@ -582,22 +602,25 @@ describe('affected unit plan classification', () => {
         expect(calls.affected).toEqual([]);
     });
 
-    it.each(['D', 'T', 'U', 'R100', 'C100'])('routes non-modified status %s to full fallback', async (status) => {
-        const { content, calls } = await planFor([change('src/removed.ts', status)], {
-            unitSpecs: [SPEC_A],
-        });
-        expect(content.outcome).toBe('full');
-        expect(content.reasons).toContainEqual(
-            expect.objectContaining({
-                code: 'change-status-not-modified',
-                path: 'src/removed.ts',
-                detail: status,
-            })
-        );
-        expect(content.selectedSpecs).toEqual([]);
-        expect(content.selectedCount).toBe(0);
-        expect(calls.affected).toEqual([]);
-    });
+    it.each(['T', 'U', 'R100', 'C100'])(
+        'routes unsupported or unexplained status %s to full fallback',
+        async (status) => {
+            const { content, calls } = await planFor([change('src/removed.ts', status)], {
+                unitSpecs: [SPEC_A],
+            });
+            expect(content.outcome).toBe('full');
+            expect(content.reasons).toContainEqual(
+                expect.objectContaining({
+                    code: 'change-status-not-modified',
+                    path: 'src/removed.ts',
+                    detail: status,
+                })
+            );
+            expect(content.selectedSpecs).toEqual([]);
+            expect(content.selectedCount).toBe(0);
+            expect(calls.affected).toEqual([]);
+        }
+    );
 
     it('keeps both sides of a rename in the classification', () => {
         const classification = classifyAffectedUnitChanges(
@@ -787,20 +810,20 @@ describe('affected unit plan classification', () => {
         expect(calls.affected).toEqual([]);
     });
 
-    it('does not duplicate a delete summary when the D record already forces full', () => {
+    it('consumes a delete summary for a D record without forcing full', () => {
         const path = 'src/modules/Sample/models/removed.ts';
         const classification = classifyAffectedUnitChanges([change(path, 'D')], [`delete mode 100644 ${path}`]);
-        expect(classification.fullReasons).toEqual([{ code: 'change-status-not-modified', path, detail: 'D' }]);
+        expect(classification.fullReasons).toEqual([]);
+        expect(classification.changedSpecs).toEqual([]);
+        expect(classification.changedSources).toEqual([]);
+        expect(classification.outsideV1Reasons).toEqual([]);
     });
 
     it('routes a duplicate delete summary for one deleted path to full fallback', () => {
         const path = 'src/modules/Sample/models/removed.ts';
         const summary = `delete mode 100644 ${path}`;
         const classification = classifyAffectedUnitChanges([change(path, 'D')], [summary, summary]);
-        expect(classification.fullReasons).toEqual([
-            { code: 'diff-summary-change', detail: summary },
-            { code: 'change-status-not-modified', path, detail: 'D' },
-        ]);
+        expect(classification.fullReasons).toEqual([{ code: 'diff-summary-change', detail: summary }]);
         expect(classification.changedSpecs).toEqual([]);
         expect(classification.changedSources).toEqual([]);
     });
@@ -810,25 +833,21 @@ describe('affected unit plan classification', () => {
         const acceptedSummary = `delete mode 100644 ${path}`;
         const duplicateSummary = `delete mode 100755 ${path}`;
         const classification = classifyAffectedUnitChanges([change(path, 'D')], [acceptedSummary, duplicateSummary]);
-        expect(classification.fullReasons).toEqual([
-            { code: 'diff-summary-change', detail: duplicateSummary },
-            { code: 'change-status-not-modified', path, detail: 'D' },
-        ]);
+        expect(classification.fullReasons).toEqual([{ code: 'diff-summary-change', detail: duplicateSummary }]);
         expect(classification.changedSpecs).toEqual([]);
         expect(classification.changedSources).toEqual([]);
     });
 
-    it('does not duplicate a rename summary when R records already force full', () => {
+    it('consumes a rename summary and keeps only the new path in changedSources', () => {
         const oldPath = 'src/modules/Sample/models/old.ts';
         const newPath = 'src/modules/Sample/models/new.ts';
         const classification = classifyAffectedUnitChanges(
             [change(oldPath, 'R100'), change(newPath, 'R100')],
             [`rename ${oldPath} => ${newPath} (100%)`]
         );
-        expect(classification.fullReasons).toEqual([
-            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
-            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
-        ]);
+        expect(classification.fullReasons).toEqual([]);
+        expect(classification.changedSources).toEqual([newPath]);
+        expect(classification.changedSpecs).toEqual([]);
     });
 
     it('does not duplicate a copy summary when C records already force full', () => {
@@ -844,17 +863,16 @@ describe('affected unit plan classification', () => {
         ]);
     });
 
-    it('does not duplicate a brace-form rename summary when its expanded paths are represented', () => {
+    it('consumes a brace-form rename summary when its expanded paths are represented', () => {
         const oldPath = 'src/modules/Sample/models/old.ts';
         const newPath = 'src/modules/Sample/models/new.ts';
         const classification = classifyAffectedUnitChanges(
             [change(oldPath, 'R083'), change(newPath, 'R083')],
             ['rename src/modules/Sample/models/{old.ts => new.ts} (83%)']
         );
-        expect(classification.fullReasons).toEqual([
-            { code: 'change-status-not-modified', path: newPath, detail: 'R083' },
-            { code: 'change-status-not-modified', path: oldPath, detail: 'R083' },
-        ]);
+        expect(classification.fullReasons).toEqual([]);
+        expect(classification.changedSources).toEqual([newPath]);
+        expect(classification.changedSpecs).toEqual([]);
     });
 
     it('consumes an empty-side brace rename summary when moving a file into a subdirectory', () => {
@@ -865,17 +883,11 @@ describe('affected unit plan classification', () => {
         const changes = [change(oldPath, 'R100'), change(newPath, 'R100')];
 
         const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
-        expect(consumed.fullReasons).toEqual([
-            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
-            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
-        ]);
+        expect(consumed.fullReasons).toEqual([]);
+        expect(consumed.changedSources).toEqual([newPath]);
 
         const reversed = classifyAffectedUnitChanges(changes, [representedSummary, reversedSummary]);
-        expect(reversed.fullReasons).toEqual([
-            { code: 'diff-summary-change', detail: reversedSummary },
-            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
-            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
-        ]);
+        expect(reversed.fullReasons).toEqual([{ code: 'diff-summary-change', detail: reversedSummary }]);
     });
 
     it('consumes an empty-side brace rename summary when moving a file out of a subdirectory', () => {
@@ -885,17 +897,11 @@ describe('affected unit plan classification', () => {
         const changes = [change(oldPath, 'R100'), change(newPath, 'R100')];
 
         const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
-        expect(consumed.fullReasons).toEqual([
-            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
-            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
-        ]);
+        expect(consumed.fullReasons).toEqual([]);
+        expect(consumed.changedSources).toEqual([newPath]);
 
         const duplicated = classifyAffectedUnitChanges(changes, [representedSummary, representedSummary]);
-        expect(duplicated.fullReasons).toEqual([
-            { code: 'diff-summary-change', detail: representedSummary },
-            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
-            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
-        ]);
+        expect(duplicated.fullReasons).toEqual([{ code: 'diff-summary-change', detail: representedSummary }]);
     });
 
     it('keeps an extra unmatched rename summary when R records represent only another rename', () => {
@@ -908,11 +914,8 @@ describe('affected unit plan classification', () => {
             [change(oldPath, 'R100'), change(newPath, 'R100')],
             [matchingSummary, unmatchedSummary]
         );
-        expect(classification.fullReasons).toEqual([
-            { code: 'diff-summary-change', detail: unmatchedSummary },
-            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
-            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
-        ]);
+        expect(classification.fullReasons).toEqual([{ code: 'diff-summary-change', detail: unmatchedSummary }]);
+        expect(classification.changedSources).toEqual([newPath]);
     });
 
     it('keeps an extra unmatched copy summary when C records represent only another copy', () => {
@@ -944,13 +947,8 @@ describe('affected unit plan classification', () => {
             [change(firstOld, 'R100'), change(firstNew, 'R100'), change(secondOld, 'R100'), change(secondNew, 'R100')],
             [firstSummary, secondSummary, reusedSummary]
         );
-        expect(classification.fullReasons).toEqual([
-            { code: 'diff-summary-change', detail: reusedSummary },
-            { code: 'change-status-not-modified', path: firstOld, detail: 'R100' },
-            { code: 'change-status-not-modified', path: firstNew, detail: 'R100' },
-            { code: 'change-status-not-modified', path: secondOld, detail: 'R100' },
-            { code: 'change-status-not-modified', path: secondNew, detail: 'R100' },
-        ]);
+        expect(classification.fullReasons).toEqual([{ code: 'diff-summary-change', detail: reusedSummary }]);
+        expect(classification.changedSources).toEqual([firstNew, secondNew]);
     });
 
     it('consumes one endpoint set for forward and reversed rename summaries', () => {
@@ -962,11 +960,8 @@ describe('affected unit plan classification', () => {
             [change(oldPath, 'R100'), change(newPath, 'R100')],
             [forwardSummary, reversedSummary]
         );
-        expect(classification.fullReasons).toEqual([
-            { code: 'diff-summary-change', detail: reversedSummary },
-            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
-            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
-        ]);
+        expect(classification.fullReasons).toEqual([{ code: 'diff-summary-change', detail: reversedSummary }]);
+        expect(classification.changedSources).toEqual([newPath]);
     });
 
     it('consumes one endpoint set for forward and reversed copy summaries', () => {
@@ -1168,6 +1163,263 @@ describe('affected unit plan classification', () => {
         expect(content.outcome).toBe('full');
         expect(content.reasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
         expect(calls.affected).toEqual([]);
+    });
+
+    it('plans PR #9166 clip-editing deletions alongside modified files as affected', async () => {
+        const deletedOrigin = 'src/modules/Arrangement/useCases/clipEditing/trimmedLoopOriginBeat.ts';
+        const deletedMidi = 'src/modules/Arrangement/useCases/clipEditing/trimmedMidiOffset.ts';
+        const modifiedClip = 'src/modules/Arrangement/useCases/clipEditing/projectClipFields.ts';
+        const modifiedRevert = 'src/modules/Command/useCases/revertAction.ts';
+        const modifiedReplay = 'src/modules/Command/useCases/executeAppActionReplayContext.ts';
+        const specRevert = 'src/modules/Command/useCases/__tests__/revertAction.spec.ts';
+        const specClip = 'src/modules/Arrangement/useCases/clipEditing/__tests__/projectClipFields.spec.ts';
+        const specReplay = 'src/modules/Command/useCases/__tests__/executeAppActionReplayContext.spec.ts';
+        const expectedSpecs = [specClip, specReplay, specRevert];
+        const { content, calls } = await planFor(
+            [
+                change(deletedOrigin, 'D'),
+                change(deletedMidi, 'D'),
+                change(modifiedClip),
+                change(modifiedRevert),
+                change(modifiedReplay),
+            ],
+            {
+                unitSpecs: [specRevert, specClip, specReplay, SPEC_OTHER],
+                selectedByPath: {
+                    [modifiedClip]: [specClip],
+                    [modifiedRevert]: [specRevert],
+                    [modifiedReplay]: [specReplay],
+                },
+                combined: expectedSpecs,
+                diffSummary: [`delete mode 100644 ${deletedOrigin}`, `delete mode 100644 ${deletedMidi}`],
+            }
+        );
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual(expectedSpecs);
+        expect(calls.affected).toEqual([[modifiedClip, modifiedReplay, modifiedRevert]]);
+        expect(calls.affected[0]).not.toContain(deletedOrigin);
+        expect(calls.affected[0]).not.toContain(deletedMidi);
+    });
+
+    it('plans PR #10513 Gluten component and spec deletions alongside modified files as affected', async () => {
+        const deletedHistory = 'src/modules/Gluten/presentations/components/GrHistory.tsx';
+        const deletedMeter = 'src/modules/Gluten/presentations/components/GrMeter.tsx';
+        const deletedHistorySpec = 'src/modules/Gluten/presentations/components/__tests__/GrHistory.spec.tsx';
+        const deletedMeterSpec = 'src/modules/Gluten/presentations/components/__tests__/GrMeter.spec.tsx';
+        const modifiedUndo = 'src/modules/Gluten/useCases/glutenParamBridge/glutenParameterUndo.ts';
+        const modifiedResting = 'src/modules/Gluten/useCases/glutenParamBridge/restingGlutenValue.ts';
+        const specUndo =
+            'src/modules/Gluten/useCases/glutenParamBridge/__tests__/glutenParameterUndo.integration.spec.ts';
+        const specResting = 'src/modules/Gluten/useCases/glutenParamBridge/__tests__/restingGlutenValue.spec.ts';
+        const expectedSpecs = [specUndo, specResting];
+        const { content, calls } = await planFor(
+            [
+                change(deletedHistory, 'D'),
+                change(deletedMeter, 'D'),
+                change(deletedHistorySpec, 'D'),
+                change(deletedMeterSpec, 'D'),
+                change(modifiedUndo),
+                change(modifiedResting),
+            ],
+            {
+                unitSpecs: [specUndo, specResting, SPEC_OTHER],
+                selectedByPath: {
+                    [modifiedUndo]: [specUndo],
+                    [modifiedResting]: [specResting],
+                },
+                combined: expectedSpecs,
+                diffSummary: [
+                    `delete mode 100644 ${deletedHistory}`,
+                    `delete mode 100644 ${deletedMeter}`,
+                    `delete mode 100644 ${deletedHistorySpec}`,
+                    `delete mode 100644 ${deletedMeterSpec}`,
+                ],
+            }
+        );
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual(expectedSpecs);
+        expect(calls.affected).toEqual([[modifiedUndo, modifiedResting]]);
+        for (const deleted of [deletedHistory, deletedMeter, deletedHistorySpec, deletedMeterSpec]) {
+            expect(calls.affected[0]).not.toContain(deleted);
+        }
+    });
+
+    it('plans PR #10548 Fermenter rename, deletions and added spec as affected', async () => {
+        const oldControls = 'src/modules/Fermenter/presentations/views/FermenterEngineControls.tsx';
+        const newControls = 'src/modules/Fermenter/presentations/components/EngineControls.tsx';
+        const deletedEq = 'src/modules/Fermenter/presentations/components/EqPanel.tsx';
+        const deletedMacro = 'src/modules/Fermenter/presentations/components/MacroMatrixEditor.tsx';
+        const deletedMacroSpec = 'src/modules/Fermenter/presentations/components/__tests__/MacroMatrixEditor.spec.tsx';
+        const addedSpec = 'src/modules/Fermenter/models/__tests__/FermenterWaveEngine.spec.ts';
+        const { content, calls } = await planFor(
+            [
+                change(oldControls, 'R056'),
+                change(newControls, 'R056'),
+                change(deletedEq, 'D'),
+                change(deletedMacro, 'D'),
+                change(deletedMacroSpec, 'D'),
+                change(addedSpec, 'A'),
+            ],
+            {
+                unitSpecs: [addedSpec, SPEC_A],
+                selectedByPath: { [newControls]: [addedSpec] },
+                combined: [addedSpec],
+                diffSummary: [
+                    'rename src/modules/Fermenter/presentations/{views/FermenterEngineControls.tsx => components/EngineControls.tsx} (56%)',
+                    `delete mode 100644 ${deletedEq}`,
+                    `delete mode 100644 ${deletedMacro}`,
+                    `delete mode 100644 ${deletedMacroSpec}`,
+                    `create mode 100644 ${addedSpec}`,
+                ],
+            }
+        );
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([addedSpec]);
+        expect(calls.affected).toEqual([[addedSpec, newControls]]);
+        for (const dropped of [oldControls, deletedEq, deletedMacro, deletedMacroSpec]) {
+            expect(calls.affected[0]).not.toContain(dropped);
+        }
+    });
+
+    it.each([
+        ['source', 'src/modules/Sample/models/removed.ts'],
+        ['spec', 'src/modules/Sample/__tests__/removed.spec.ts'],
+    ])('plans a standalone deleted %s as not-applicable with no-selected-specs', async (_label, path) => {
+        const { content, calls } = await planFor([change(path, 'D')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [`delete mode 100644 ${path}`],
+        });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.reasons).toEqual([{ code: 'no-selected-specs' }]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('queries only new paths for edited source and spec renames', async () => {
+        const oldSource = 'src/modules/Sample/models/beforeEdit.ts';
+        const newSource = 'src/modules/Sample/models/afterEdit.ts';
+        const oldSpec = 'src/modules/Sample/__tests__/beforeEdit.spec.ts';
+        const newSpec = 'src/modules/Sample/__tests__/afterEdit.spec.ts';
+        const { content, calls } = await planFor(
+            [change(oldSource, 'R075'), change(newSource, 'R075'), change(oldSpec, 'R090'), change(newSpec, 'R090')],
+            {
+                unitSpecs: [SPEC_A, newSpec],
+                selectedByPath: { [newSource]: [SPEC_A] },
+                combined: [SPEC_A],
+                diffSummary: [`rename ${oldSource} => ${newSource} (75%)`, `rename ${oldSpec} => ${newSpec} (90%)`],
+            }
+        );
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([newSpec, SPEC_A].sort());
+        expect(calls.affected).toEqual([[newSpec, newSource].sort()]);
+    });
+
+    it('keeps the lockfile full reason when paired with a deletion without change-status-not-modified', async () => {
+        const deleted = 'src/modules/Sample/models/removed.ts';
+        const { content, calls } = await planFor([change(deleted, 'D'), change('pnpm-lock.yaml')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [`delete mode 100644 ${deleted}`],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'global-config-input', path: 'pnpm-lock.yaml' }]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        ['package.json', 'global-config-input'],
+        ['src/setupTests.ts', 'test-runner-input'],
+    ])('forces full when deleting guarded file %s', async (path, code) => {
+        const { content, calls } = await planFor([change(path, 'D')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [`delete mode 100644 ${path}`],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code, path }]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        [
+            'from guarded src/setupTests.ts',
+            'src/setupTests.ts',
+            'src/other.ts',
+            'src/setupTests.ts',
+            'test-runner-input',
+        ],
+        ['to guarded src/setupTests.ts', 'src/other.ts', 'src/setupTests.ts', 'src/setupTests.ts', 'test-runner-input'],
+        ['from guarded package.json', 'package.json', 'package.backup.json', 'package.json', 'global-config-input'],
+        ['to guarded package.json', 'package.backup.json', 'package.json', 'package.json', 'global-config-input'],
+    ])('forces full when renaming %s', async (_label, oldPath, newPath, guardedPath, code) => {
+        const { content, calls } = await planFor([change(oldPath, 'R100'), change(newPath, 'R100')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [`rename ${oldPath} => ${newPath} (100%)`],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code, path: guardedPath }]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each(['120000', '160000'])('forces full via diff-summary-change when deleting mode %s', async (mode) => {
+        const path = 'src/modules/Sample/models/special-entry';
+        const summary = `delete mode ${mode} ${path}`;
+        const { content, calls } = await planFor([change(path, 'D')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'diff-summary-change', detail: summary }]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        'src/modules/Sample/models/queried.ts?raw',
+        'src/modules/Sample/models/hashed#fragment.ts',
+    ])('forces full via graph-path-unsupported when renaming to %s', async (newPath) => {
+        const oldPath = 'src/modules/Sample/models/plain.ts';
+        const { content, calls } = await planFor([change(oldPath, 'R100'), change(newPath, 'R100')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [`rename ${oldPath} => ${newPath} (100%)`],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            {
+                code: 'graph-path-unsupported',
+                path: newPath,
+                detail: 'Vitest related query treats ? and # as query or fragment',
+            },
+        ]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('forces full via diff-summary-change when a rename also carries a mode change summary', async () => {
+        const oldPath = 'src/modules/Sample/models/old.ts';
+        const newPath = 'src/modules/Sample/models/new.ts';
+        const modeSummary = `mode change 100644 => 100755 ${newPath}`;
+        const { content, calls } = await planFor([change(oldPath, 'R080'), change(newPath, 'R080')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [`rename ${oldPath} => ${newPath} (80%)`, modeSummary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'diff-summary-change', detail: modeSummary }]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it('drops only the initial source in a chained rename and queries both destination paths', async () => {
+        const pathA = 'src/modules/Sample/models/a.ts';
+        const pathB = 'src/modules/Sample/models/b.ts';
+        const pathC = 'src/modules/Sample/models/c.ts';
+        const { content, calls } = await planFor(
+            [change(pathA, 'R100'), change(pathB, 'R100'), change(pathB, 'R090'), change(pathC, 'R090')],
+            {
+                unitSpecs: [SPEC_A, SPEC_B],
+                selectedByPath: { [pathB]: [SPEC_A], [pathC]: [SPEC_B] },
+                combined: [SPEC_A, SPEC_B],
+                diffSummary: [`rename ${pathA} => ${pathB} (100%)`, `rename ${pathB} => ${pathC} (90%)`],
+            }
+        );
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A, SPEC_B]);
+        expect(calls.affected).toEqual([[pathB, pathC]]);
     });
 
     it.each([
