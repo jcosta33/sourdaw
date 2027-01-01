@@ -433,7 +433,6 @@ const extraTargetsByActionType: {
     elasticRemoveMarker: noExtraTargets,
     elasticToggleMarkerLock: noExtraTargets,
     elasticSetTool: noExtraTargets,
-    toggleNodeView: noExtraTargets,
     setClapAuxReturn: noExtraTargets,
     setControlSurface: noExtraTargets,
     addCvOutput: noExtraTargets,

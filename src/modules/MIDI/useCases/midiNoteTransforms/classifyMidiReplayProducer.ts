@@ -404,7 +404,6 @@ const midiReplayProducerByActionType: {
     elasticRemoveMarker: producesNothing,
     elasticToggleMarkerLock: producesNothing,
     elasticSetTool: producesNothing,
-    toggleNodeView: producesNothing,
     setClapAuxReturn: producesNothing,
     setControlSurface: producesNothing,
     addCvOutput: producesNothing,

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     AffectedUnitPlanFailure,
@@ -25,6 +25,7 @@ import {
     type AffectedUnitReason,
 } from '../prAffectedUnitPlan';
 import { manifestDigest } from '../prManifestDigest';
+import { prUnitTestDurationsMs } from '../prUnitTestDurations';
 
 import type { AffectedUnitGraph } from '../prAffectedUnitGraph';
 import type { ChangedRecord } from '../prValidationScopeCheckout';
@@ -1651,7 +1652,7 @@ describe('affected unit plan classification', () => {
     it('skips a measured over-budget spec and still runs cheaper affected specs', async () => {
         const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
         const expensiveSource = 'src/modules/AiRuntime/models/expensive-mixed.ts';
-        expect(estimateAffectedUnitCostMs([expensive])).toBe(850_000);
+        expect(estimateAffectedUnitCostMs([expensive])).toBe(1_236_000);
         const { content, calls } = await planFor([change(expensiveSource)], {
             unitSpecs: [expensive, SPEC_B, SPEC_A],
             selectedByPath: { [expensiveSource]: [expensive, SPEC_B, SPEC_A] },
@@ -1675,7 +1676,7 @@ describe('affected unit plan classification', () => {
 
     it('fails closed when the only affected spec exceeds the cost cap and no subset fits', async () => {
         const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
-        expect(estimateAffectedUnitCostMs([expensive])).toBe(850_000);
+        expect(estimateAffectedUnitCostMs([expensive])).toBe(1_236_000);
         expect(estimateAffectedUnitCostMs(['src/not-in-duration-map.spec.ts'])).toBe(BASE_UNIT_SPEC_COST_MS);
         const expensiveSource = 'src/modules/AiRuntime/models/expensive.ts';
         const { content, calls } = await planFor([change(expensiveSource)], {
@@ -1751,7 +1752,34 @@ describe('affected unit plan classification', () => {
         expect(calls.affected).toEqual([[notCollected]]);
     });
 
-    it('fails closed when a changed spec is omitted by the bounded subset', async () => {
+    it('fails closed when a changed spec that fits individually is omitted by the bounded subset', async () => {
+        const mixRecipeRenderLaw = 'src/modules/AiRuntime/__tests__/mixRecipeRenderLaw.spec.ts';
+        const vibeRunRealProject = 'src/modules/AiRuntime/useCases/__tests__/vibeRunRealProject.spec.ts';
+        const exportStreamingMemory =
+            'src/modules/AudioRendering/presentations/views/__tests__/exportStreamingMemory.spec.tsx';
+        const { content, calls } = await planFor(
+            [change(mixRecipeRenderLaw), change(vibeRunRealProject), change(exportStreamingMemory)],
+            {
+                unitSpecs: [mixRecipeRenderLaw, vibeRunRealProject, exportStreamingMemory],
+                combined: [mixRecipeRenderLaw, vibeRunRealProject, exportStreamingMemory],
+            }
+        );
+        expect(content.outcome).toBe('error');
+        expect(content.affectedCount).toBe(3);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
+        expect(content.reasons).toContainEqual({
+            code: 'changed-spec-budget-omitted',
+            path: exportStreamingMemory,
+        });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-exceeds-budget' }));
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-selected' }));
+        expect(calls.affected).toEqual([[mixRecipeRenderLaw, vibeRunRealProject, exportStreamingMemory].sort()]);
+    });
+
+    it('defers an individually over-budget changed spec to Nightly in a partial plan when other specs fit', async () => {
         const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
         const source = 'src/modules/AiRuntime/models/changed-spec-budget.ts';
         const { content, calls } = await planFor([change(expensive), change(source)], {
@@ -1759,34 +1787,138 @@ describe('affected unit plan classification', () => {
             selectedByPath: {},
             combined: [SPEC_A],
         });
-        expect(content.outcome).toBe('error');
+        expect(content.outcome).toBe('partial');
         expect(content.affectedCount).toBe(2);
-        expect(content.selectedSpecs).toEqual([]);
-        expect(content.selectedCount).toBe(0);
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.selectedCount).toBe(1);
         expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
-        expect(content.reasons).toContainEqual({ code: 'changed-spec-budget-omitted', path: expensive });
+        expect(content.reasons).toContainEqual({
+            code: 'changed-spec-exceeds-budget',
+            path: expensive,
+            detail: 'estimatedMs 1236000 exceeds 600000',
+        });
         expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: source });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-budget-omitted' }));
         expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
         expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-selected' }));
+        const sealed = sealAffectedUnitPlan(content);
+        expect(renderAffectedUnitStepSummary(sealed)).toContain('PARTIAL');
+        expect(renderAffectedUnitStepSummary(sealed)).toContain('changed-spec-exceeds-budget');
+        expect(renderAffectedUnitAnnotations(sealed)[0]).toContain('PARTIAL');
+        expect(renderAffectedUnitAnnotations(sealed)[0]).toContain('changed-spec-exceeds-budget');
         expect(calls.affected).toEqual([[expensive, source].sort()]);
     });
 
-    it('fails closed with the omitted changed spec when no affected spec fits the budget', async () => {
+    it('fails closed when an individually over-budget changed spec is paired with an omitted changed spec that fits individually', async () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const mixRecipeRenderLaw = 'src/modules/AiRuntime/__tests__/mixRecipeRenderLaw.spec.ts';
+        const vibeRunRealProject = 'src/modules/AiRuntime/useCases/__tests__/vibeRunRealProject.spec.ts';
+        const exportStreamingMemory =
+            'src/modules/AudioRendering/presentations/views/__tests__/exportStreamingMemory.spec.tsx';
+        const allSpecs = [expensive, mixRecipeRenderLaw, vibeRunRealProject, exportStreamingMemory];
+        const { content, calls } = await planFor(
+            allSpecs.map((spec) => change(spec)),
+            {
+                unitSpecs: allSpecs,
+                combined: allSpecs,
+            }
+        );
+        expect(content.outcome).toBe('error');
+        expect(content.affectedCount).toBe(4);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
+        expect(content.reasons).toContainEqual({
+            code: 'changed-spec-exceeds-budget',
+            path: expensive,
+            detail: 'estimatedMs 1236000 exceeds 600000',
+        });
+        expect(content.reasons).toContainEqual({
+            code: 'changed-spec-budget-omitted',
+            path: exportStreamingMemory,
+        });
+        expect(calls.affected).toEqual([[...allSpecs].sort()]);
+    });
+
+    it('defers an individually over-budget changed spec to full when no affected spec fits', async () => {
         const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
         const { content, calls } = await planFor([change(expensive)], {
             unitSpecs: [expensive],
             selectedByPath: { [expensive]: [expensive] },
             combined: [expensive],
         });
-        expect(content.outcome).toBe('error');
+        expect(content.outcome).toBe('full');
         expect(content.selectedSpecs).toEqual([]);
         expect(content.selectedCount).toBe(0);
-        expect(content.affectedCount).toBe(1);
+        expect(content.affectedCount).toBeNull();
         expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
-        expect(content.reasons).toContainEqual({ code: 'changed-spec-budget-omitted', path: expensive });
-        expect(content.reasons).toContainEqual({ code: 'budget-subset-empty' });
+        expect(content.reasons).toContainEqual({
+            code: 'changed-spec-exceeds-budget',
+            path: expensive,
+            detail: 'estimatedMs 1236000 exceeds 600000',
+        });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-budget-omitted' }));
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
         expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+        const sealed = sealAffectedUnitPlan(content);
+        expect(renderAffectedUnitStepSummary(sealed)).toContain('changed-spec-exceeds-budget');
+        expect(renderAffectedUnitAnnotations(sealed)[0]).toContain('changed-spec-exceeds-budget');
         expect(calls.affected).toEqual([[expensive]]);
+    });
+
+    it('defers an individually over-budget changed spec paired only with an uncovered source to full', async () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const uncovered = 'src/modules/AiRuntime/models/uncovered-over-budget.ts';
+        const { content, calls } = await planFor([change(expensive), change(uncovered)], {
+            unitSpecs: [expensive],
+            combined: [],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.affectedCount).toBeNull();
+        expect(content.reasons).toContainEqual(
+            expect.objectContaining({ code: 'changed-spec-exceeds-budget', path: expensive })
+        );
+        expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: uncovered });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-budget-omitted' }));
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
+        expect(calls.affected).toEqual([[expensive, uncovered].sort()]);
+    });
+
+    it('fails closed when an over-budget changed spec is paired with an unchanged over-budget source-affected spec and nothing fits', async () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const originalGet = prUnitTestDurationsMs.get.bind(prUnitTestDurationsMs);
+        const durationSpy = vi.spyOn(prUnitTestDurationsMs, 'get').mockImplementation((path) => {
+            if (path === SPEC_A) {
+                return MAX_SELECTED_UNIT_ESTIMATED_MS + 1;
+            }
+            return originalGet(path);
+        });
+        try {
+            const { content, calls } = await planFor([change(expensive), change(SOURCE)], {
+                unitSpecs: [expensive, SPEC_A],
+                selectedByPath: { [SOURCE]: [SPEC_A] },
+                combined: [expensive, SPEC_A],
+            });
+            expect(content.outcome).toBe('error');
+            expect(content.selectedSpecs).toEqual([]);
+            expect(content.selectedCount).toBe(0);
+            expect(content.affectedCount).toBe(2);
+            expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
+            expect(content.reasons).toContainEqual({
+                code: 'changed-spec-exceeds-budget',
+                path: expensive,
+                detail: 'estimatedMs 1236000 exceeds 600000',
+            });
+            expect(content.reasons).toContainEqual({ code: 'budget-subset-empty' });
+            expect(content.reasons).not.toContainEqual(
+                expect.objectContaining({ code: 'changed-spec-budget-omitted' })
+            );
+            expect(calls.affected).toEqual([[expensive, SOURCE].sort()]);
+        } finally {
+            durationSpy.mockRestore();
+        }
     });
 
     it('selects a changed spec that sorts after the path-sorted budget fill', async () => {

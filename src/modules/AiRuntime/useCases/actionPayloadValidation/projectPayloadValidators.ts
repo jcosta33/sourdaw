@@ -69,5 +69,4 @@ export const projectPayloadValidators = {
     togglePunchRecording: 'unchecked',
 
     // Node view
-    toggleNodeView: 'unchecked',
 } as const satisfies OwnedPayloadValidatorPool;

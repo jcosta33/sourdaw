@@ -545,7 +545,6 @@ const projectTakeLaneActionByActionType: {
     elasticRemoveMarker: keepLanes,
     elasticToggleMarkerLock: keepLanes,
     elasticSetTool: keepLanes,
-    toggleNodeView: keepLanes,
     setClapAuxReturn: keepLanes,
     setControlSurface: keepLanes,
     addCvOutput: keepLanes,

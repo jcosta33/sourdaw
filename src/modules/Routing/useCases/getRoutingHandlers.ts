@@ -1,8 +1,6 @@
 import { handleSetClapAuxReturn } from '../handlers/clapAuxReturn/handleSetClapAuxReturn';
-import { handleToggleNodeView } from '../handlers/nodeView/handleToggleNodeView';
 
 export type RoutingHandlers = {
-    toggleNodeView: typeof handleToggleNodeView;
     setClapAuxReturn: typeof handleSetClapAuxReturn;
 };
 
@@ -11,7 +9,6 @@ export type RoutingHandlers = {
  */
 export function getRoutingHandlers(): RoutingHandlers {
     return {
-        toggleNodeView: handleToggleNodeView,
         setClapAuxReturn: handleSetClapAuxReturn,
     };
 }

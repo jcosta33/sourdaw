@@ -324,7 +324,6 @@ const mutationKeysByActionType: MutationKeyLookup = {
     toggleControlRoomDim: noKeys,
     toggleControlRoomMono: noKeys,
     toggleLoopRecord: noKeys,
-    toggleNodeView: noKeys,
     togglePunchRecording: noKeys,
     toggleScratchPad: noKeys,
     toggleUndoTree: noKeys,

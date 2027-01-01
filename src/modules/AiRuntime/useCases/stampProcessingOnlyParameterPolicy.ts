@@ -422,7 +422,6 @@ const stampByActionType: Stamp = {
     elasticRemoveMarker: leaveUnstamped,
     elasticToggleMarkerLock: leaveUnstamped,
     elasticSetTool: leaveUnstamped,
-    toggleNodeView: leaveUnstamped,
     setClapAuxReturn: leaveUnstamped,
     setControlSurface: leaveUnstamped,
     addCvOutput: leaveUnstamped,

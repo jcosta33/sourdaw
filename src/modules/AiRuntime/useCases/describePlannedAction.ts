@@ -543,7 +543,6 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     elasticRemoveMarker: describeFromRegistry,
     elasticToggleMarkerLock: describeFromRegistry,
     elasticSetTool: describeFromRegistry,
-    toggleNodeView: describeFromRegistry,
     setClapAuxReturn: describeFromRegistry,
     setControlSurface: describeFromRegistry,
     addCvOutput: describeFromRegistry,

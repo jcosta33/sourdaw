@@ -245,16 +245,6 @@ export const viewCommands: CallableCommandEntry[] = [
         action: { type: 'setEditingTool', payload: { tool: 'stretch' } },
     },
 
-    {
-        id: 'toggle-node-view',
-        label: 'Toggle Node-Based Routing',
-        description: 'Switch between linear inserts and a Fusion-style node graph view',
-        category: 'View',
-        action: { type: 'toggleNodeView' },
-        getInapplicabilityReason: () =>
-            'Node-based insert routing view is unavailable; use Mixer inserts or Routing and Signal Flow.',
-    },
-
     // ── Onboarding ─────────────────────────────────────────────
     {
         id: 'show-onboarding-tour',

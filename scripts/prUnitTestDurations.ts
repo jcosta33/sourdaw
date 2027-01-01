@@ -14,7 +14,8 @@ export const prUnitTestDurationsMs: ReadonlyMap<string, number> = new Map([
     ['scripts/__tests__/verifyDesktopReleaseAssets.spec.ts', 24_000],
     ['src/app/__tests__/registerCommandPorts.spec.ts', 15_000],
     ['src/app/__tests__/registerDeviceEnginePorts.spec.ts', 21_000],
-    ['src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts', 850_000],
+    // Median across 7 hosted Nightly runs (52501142361, 52509757694, 52522839134, 52536258782, 52732122849, 52735511481, 52954952249) is 1,235,579 ms (range 805,632-1,297,481 ms).
+    ['src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts', 1_236_000],
     ['src/modules/AiRuntime/__tests__/mixRecipeRenderLaw.spec.ts', 350_000],
     ['src/modules/AiRuntime/useCases/__tests__/backingVocalPlateWorkflow.spec.ts', 18_000],
     ['src/modules/AiRuntime/useCases/__tests__/bulkSetCommands.spec.ts', 16_000],
