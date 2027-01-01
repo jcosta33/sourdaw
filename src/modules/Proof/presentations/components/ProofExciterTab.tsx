@@ -45,6 +45,53 @@ type ExciterBandRowProps = {
     ) => void;
 };
 
+type ExciterBandKnobProps = {
+    caption: string;
+    value: number;
+    defaultValue: number;
+    range: readonly [number, number];
+    arcColor: string;
+    ariaLabel: string;
+    gestureOwner: number;
+    gestureAuthority?: GestureAuthority;
+    onChange: (value: number, isTransient?: boolean) => void;
+};
+
+const ExciterBandKnob = ({
+    caption,
+    value,
+    defaultValue,
+    range,
+    arcColor,
+    ariaLabel,
+    gestureOwner,
+    gestureAuthority,
+    onChange,
+}: ExciterBandKnobProps): ReactElement => {
+    const valueText = value.toFixed(2);
+
+    return (
+        <div className="proof-kn">
+            <RotaryKnob
+                value={value}
+                onChange={onChange}
+                min={range[0]}
+                max={range[1]}
+                step={0.01}
+                defaultValue={defaultValue}
+                size="panel"
+                arcColor={arcColor}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                aria-label={ariaLabel}
+                aria-valuetext={valueText}
+            />
+            <span className="proof-kn-cap">{caption}</span>
+            <span className="proof-kn-val">{valueText}</span>
+        </div>
+    );
+};
+
 const ExciterBandRow = ({
     bandIndex,
     band,
@@ -59,9 +106,6 @@ const ExciterBandRow = ({
     if (band.enabled && !bypassed) {
         arcColor = PROOF_EXCITER_BAND_TOKENS[bandIndex] ?? 'var(--proof-dev)';
     }
-
-    const driveText = band.drive.toFixed(2);
-    const blendText = band.blend.toFixed(2);
 
     return (
         <div
@@ -89,42 +133,28 @@ const ExciterBandRow = ({
                     onChange={(val) => onBandChange(bandIndex, 'type', Number(val))}
                 />
             </div>
-            <div className="proof-kn">
-                <RotaryKnob
-                    value={band.drive}
-                    onChange={(value, isTransient) => onBandChange(bandIndex, 'drive', value, isTransient)}
-                    min={PROOF_EXCITER_SAT_RANGE.drive[0]}
-                    max={PROOF_EXCITER_SAT_RANGE.drive[1]}
-                    step={0.01}
-                    defaultValue={defaultBand?.drive ?? 0.2}
-                    size="panel"
-                    arcColor={arcColor}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    aria-label={`Exciter ${name} drive`}
-                    aria-valuetext={driveText}
-                />
-                <span className="proof-kn-cap">Drive</span>
-                <span className="proof-kn-val">{driveText}</span>
-            </div>
-            <div className="proof-kn">
-                <RotaryKnob
-                    value={band.blend}
-                    onChange={(value, isTransient) => onBandChange(bandIndex, 'blend', value, isTransient)}
-                    min={PROOF_EXCITER_SAT_RANGE.blend[0]}
-                    max={PROOF_EXCITER_SAT_RANGE.blend[1]}
-                    step={0.01}
-                    defaultValue={defaultBand?.blend ?? 0.3}
-                    size="panel"
-                    arcColor={arcColor}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    aria-label={`Exciter ${name} blend`}
-                    aria-valuetext={blendText}
-                />
-                <span className="proof-kn-cap">Blend</span>
-                <span className="proof-kn-val">{blendText}</span>
-            </div>
+            <ExciterBandKnob
+                caption="Drive"
+                value={band.drive}
+                defaultValue={defaultBand?.drive ?? 0.2}
+                range={PROOF_EXCITER_SAT_RANGE.drive}
+                arcColor={arcColor}
+                ariaLabel={`Exciter ${name} drive`}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onChange={(value, isTransient) => onBandChange(bandIndex, 'drive', value, isTransient)}
+            />
+            <ExciterBandKnob
+                caption="Blend"
+                value={band.blend}
+                defaultValue={defaultBand?.blend ?? 0.3}
+                range={PROOF_EXCITER_SAT_RANGE.blend}
+                arcColor={arcColor}
+                ariaLabel={`Exciter ${name} blend`}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onChange={(value, isTransient) => onBandChange(bandIndex, 'blend', value, isTransient)}
+            />
         </div>
     );
 };

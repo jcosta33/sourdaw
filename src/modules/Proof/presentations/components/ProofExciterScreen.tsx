@@ -180,11 +180,12 @@ function buildLaneGeometry({
     const dbGridLines = DB_TICKS.map(
         (db) => `M${BARS_LEFT - 4} ${Math.round(yFromDb(db)) + 0.5}H${EXCITER_SCREEN_WIDTH - 40}`
     ).join('');
-    const gridPath =
-        `M${CURVE_LEFT} ${mid}h${CURVE_WIDTH}` +
-        `M${CURVE_LEFT + CURVE_WIDTH / 2} ${mid - half}v${2 * half}` +
-        `M${SINE_LEFT} ${mid}h${SINE_WIDTH}` +
-        dbGridLines;
+    const gridPath = [
+        `M${CURVE_LEFT} ${mid}h${CURVE_WIDTH}`,
+        `M${CURVE_LEFT + CURVE_WIDTH / 2} ${mid - half}v${2 * half}`,
+        `M${SINE_LEFT} ${mid}h${SINE_WIDTH}`,
+        dbGridLines,
+    ].join('');
 
     const shapes = buildLaneCurveAndSine({ band, mid, half });
     const harmonicsDb = computeProofExciterBandHarmonicsDb({

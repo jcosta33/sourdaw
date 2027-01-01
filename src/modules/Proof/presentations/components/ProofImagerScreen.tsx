@@ -87,13 +87,17 @@ function buildGradientStops(
     return stops;
 }
 
-function buildTrajectories({
-    widthsAtSample,
-    layout,
-}: {
+type BuildTrajectoriesInput = {
     widthsAtSample: readonly number[];
     layout: ScreenLayout;
-}): { trajectories: TrajectoryPath[]; bodyPath: string } {
+};
+
+type TrajectoryResult = {
+    trajectories: TrajectoryPath[];
+    bodyPath: string;
+};
+
+function buildTrajectories({ widthsAtSample, layout }: BuildTrajectoriesInput): TrajectoryResult {
     const edge = (sign: number): Array<readonly [number, number]> =>
         FREQ_SAMPLES.map((freq, index) => [
             xFromFreq(freq),
@@ -134,12 +138,7 @@ type ImagerLabelsProps = {
     autoMonoBass: boolean;
 };
 
-const ImagerScreenLabels = ({
-    layout,
-    crossovers,
-    effectiveWidths,
-    autoMonoBass,
-}: ImagerLabelsProps): ReactElement => {
+const ImagerScreenLabels = ({ layout, crossovers, effectiveWidths, autoMonoBass }: ImagerLabelsProps): ReactElement => {
     const centres = computeBandCentres(crossovers);
     const visibleTicks = TICK_FREQS.filter((freq) => Math.abs(Math.log10(freq / crossovers[0])) > 0.06);
 
@@ -217,9 +216,10 @@ const ImagerScreenDefs = ({
     gradientStops,
     layout,
 }: ScreenDefsProps): ReactElement => {
-    const outerClipPath =
-        `M${PLOT_LEFT} 0H${PLOT_RIGHT}V${layout.centerY - layout.speakerHalf}H${PLOT_LEFT}z` +
-        `M${PLOT_LEFT} ${layout.centerY + layout.speakerHalf}H${PLOT_RIGHT}V${layout.plotHeight}H${PLOT_LEFT}z`;
+    const outerClipPath = [
+        `M${PLOT_LEFT} 0H${PLOT_RIGHT}V${layout.centerY - layout.speakerHalf}H${PLOT_LEFT}z`,
+        `M${PLOT_LEFT} ${layout.centerY + layout.speakerHalf}H${PLOT_RIGHT}V${layout.plotHeight}H${PLOT_LEFT}z`,
+    ].join('');
 
     return (
         <defs>
@@ -243,6 +243,66 @@ const ImagerScreenDefs = ({
     );
 };
 
+type ImagerTrajectoryLayersProps = {
+    gradId: string;
+    innerClipId: string;
+    outerClipId: string;
+    trajectories: readonly TrajectoryPath[];
+    bodyPath: string;
+    speakerLinesPath: string;
+    xoverLinesPath: string;
+    monoTrianglePath: string;
+    autoMonoBass: boolean;
+};
+
+const ImagerTrajectoryLayers = ({
+    gradId,
+    innerClipId,
+    outerClipId,
+    trajectories,
+    bodyPath,
+    speakerLinesPath,
+    xoverLinesPath,
+    monoTrianglePath,
+    autoMonoBass,
+}: ImagerTrajectoryLayersProps): ReactElement => (
+    <g className="proof-img-ink">
+        <path d={bodyPath} fill={`url(#${gradId})`} opacity="0.18" />
+        <g clipPath={`url(#${innerClipId})`}>
+            {trajectories.map((line) => (
+                <path
+                    key={line.lineIndex}
+                    data-imager-line={line.lineIndex}
+                    d={line.d}
+                    fill="none"
+                    stroke={`url(#${gradId})`}
+                    strokeWidth={line.strokeWidth}
+                    opacity={line.innerOpacity}
+                />
+            ))}
+        </g>
+        <g clipPath={`url(#${outerClipId})`}>
+            {trajectories.map((line) => (
+                <path
+                    key={`over-${line.lineIndex}`}
+                    d={line.d}
+                    fill="none"
+                    stroke="var(--proof-over)"
+                    strokeWidth={line.strokeWidth}
+                    opacity={line.outerOpacity}
+                />
+            ))}
+        </g>
+        <path d={speakerLinesPath} stroke="var(--proof-axis)" strokeDasharray="2 4" />
+        <path d={xoverLinesPath} stroke="var(--proof-axis)" />
+        {autoMonoBass ? <path d={monoTrianglePath} fill="var(--proof-mark)" /> : null}
+    </g>
+);
+
+function isClearOfCrossovers(freq: number, crossovers: readonly [number, number, number]): boolean {
+    return crossovers.every((xover) => Math.abs(Math.log10(freq / xover)) > 0.06);
+}
+
 /** 29-line LR-4 stereo pan-trajectory screen over 20 Hz .. 20 kHz. */
 export const ProofImagerScreen = ({
     patch,
@@ -260,14 +320,13 @@ export const ProofImagerScreen = ({
     const { trajectories, bodyPath } = buildTrajectories({ widthsAtSample, layout });
     const gradientStops = buildGradientStops(crossovers);
 
-    const gridPath = GRID_FREQS.filter((freq) =>
-        crossovers.every((xover) => Math.abs(Math.log10(freq / xover)) > 0.06)
-    )
+    const gridPath = GRID_FREQS.filter((freq) => isClearOfCrossovers(freq, crossovers))
         .map((freq) => `M${xFromFreq(freq).toFixed(1)} 0V${layout.plotHeight}`)
         .join('');
-    const speakerLinesPath =
-        `M${PLOT_LEFT} ${layout.centerY - layout.speakerHalf}H${PLOT_RIGHT}` +
-        `M${PLOT_LEFT} ${layout.centerY + layout.speakerHalf}H${PLOT_RIGHT}`;
+    const speakerLinesPath = [
+        `M${PLOT_LEFT} ${layout.centerY - layout.speakerHalf}H${PLOT_RIGHT}`,
+        `M${PLOT_LEFT} ${layout.centerY + layout.speakerHalf}H${PLOT_RIGHT}`,
+    ].join('');
     const xoverLinesPath = crossovers
         .map((freq) => `M${Math.round(xFromFreq(freq)) + 0.5} 0V${layout.plotHeight}`)
         .join('');
@@ -289,37 +348,17 @@ export const ProofImagerScreen = ({
                     layout={layout}
                 />
                 <path d={gridPath} stroke="var(--proof-grid)" />
-                <g className="proof-img-ink">
-                    <path d={bodyPath} fill={`url(#${gradId})`} opacity="0.18" />
-                    <g clipPath={`url(#${innerClipId})`}>
-                        {trajectories.map((line) => (
-                            <path
-                                key={line.lineIndex}
-                                data-imager-line={line.lineIndex}
-                                d={line.d}
-                                fill="none"
-                                stroke={`url(#${gradId})`}
-                                strokeWidth={line.strokeWidth}
-                                opacity={line.innerOpacity}
-                            />
-                        ))}
-                    </g>
-                    <g clipPath={`url(#${outerClipId})`}>
-                        {trajectories.map((line) => (
-                            <path
-                                key={`over-${line.lineIndex}`}
-                                d={line.d}
-                                fill="none"
-                                stroke="var(--proof-over)"
-                                strokeWidth={line.strokeWidth}
-                                opacity={line.outerOpacity}
-                            />
-                        ))}
-                    </g>
-                    <path d={speakerLinesPath} stroke="var(--proof-axis)" strokeDasharray="2 4" />
-                    <path d={xoverLinesPath} stroke="var(--proof-axis)" />
-                    {patch.imgAutoMonoBass ? <path d={monoTrianglePath} fill="var(--proof-mark)" /> : null}
-                </g>
+                <ImagerTrajectoryLayers
+                    gradId={gradId}
+                    innerClipId={innerClipId}
+                    outerClipId={outerClipId}
+                    trajectories={trajectories}
+                    bodyPath={bodyPath}
+                    speakerLinesPath={speakerLinesPath}
+                    xoverLinesPath={xoverLinesPath}
+                    monoTrianglePath={monoTrianglePath}
+                    autoMonoBass={patch.imgAutoMonoBass}
+                />
                 <ImagerScreenLabels
                     layout={layout}
                     crossovers={crossovers}

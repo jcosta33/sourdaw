@@ -38,74 +38,25 @@ function renderSectionBody(props: ProofSectionContentProps): ReactElement {
         onChainReorder,
         onLookaheadCancel,
     } = props;
+    const sharedProps = { patch, deviceId, gestureOwner, gestureAuthority, onPatchChange };
 
     if (section === 'Chain') {
-        return (
-            <ProofChainRow
-                deviceId={deviceId}
-                patch={patch}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-                onChainReorder={onChainReorder}
-            />
-        );
+        return <ProofChainRow {...sharedProps} onChainReorder={onChainReorder} />;
     }
     if (section === 'EQ') {
-        return (
-            <ProofEqTabWithAlert
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofEqTabWithAlert {...sharedProps} />;
     }
     if (section === 'Dynamics') {
-        return (
-            <ProofDynSectionWithMeters
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofDynSectionWithMeters {...sharedProps} />;
     }
     if (section === 'Imager') {
-        return (
-            <ProofImagerTabWithMeters
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofImagerTabWithMeters {...sharedProps} />;
     }
     if (section === 'Exciter') {
-        return (
-            <ProofExciterTabWithAlert
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofExciterTabWithAlert {...sharedProps} />;
     }
     if (section === 'Limiter') {
-        return (
-            <ProofLimiterSectionWithMeters
-                onLookaheadCancel={onLookaheadCancel}
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-        );
+        return <ProofLimiterSectionWithMeters {...sharedProps} onLookaheadCancel={onLookaheadCancel} />;
     }
     return <ProofMetering patch={patch} deviceId={deviceId} />;
 }
