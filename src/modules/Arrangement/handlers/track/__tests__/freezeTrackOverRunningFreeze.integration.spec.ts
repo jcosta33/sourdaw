@@ -930,7 +930,10 @@ describe('freezeTrack started over a running freeze', () => {
     });
 
     it('undoes an earlier rename of another track while a freeze render is still suspended', async () => {
-        seedTracks([TrackDummy.create({ id: 'freeze-track' }), TrackDummy.create({ id: 'other-track', name: 'Other' })]);
+        seedTracks([
+            TrackDummy.create({ id: 'freeze-track' }),
+            TrackDummy.create({ id: 'other-track', name: 'Other' }),
+        ]);
         await executeAppAction({ type: 'renameTrack', payload: { trackId: 'other-track', name: 'Renamed' } });
         const first = holdFirstRender();
         const running = freeze();
