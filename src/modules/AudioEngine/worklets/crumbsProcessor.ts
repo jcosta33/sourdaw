@@ -43,14 +43,16 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { CrumbsInstance, initSync } from '../wasm/daw_dsp.js';
 
+import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 type CrumbsMsg =
+    | { type: 'init-sab'; sab: SharedArrayBuffer; byteOffset: number }
     | { type: 'init' }
     | { type: 'loadSample'; loadToken: number; data: Float32Array; channels: number; sampleRate: number }
-    | { type: 'noteOn'; note: number; velocity: number; sampleFrame?: number }
-    | { type: 'noteOff'; note: number; sampleFrame?: number }
+    | { type: 'noteOn'; note: number; velocity: number; sampleFrame?: number; channel?: number; voiceId?: number }
+    | { type: 'noteOff'; note: number; sampleFrame?: number; channel?: number; voiceId?: number }
     | { type: 'padAuditionOn'; note: number; velocity: number; auditionId: number }
     | { type: 'padAuditionOff'; auditionId: number }
     | { type: 'allNotesOff' }
@@ -61,8 +63,8 @@ type CrumbsMsg =
     | { type: 'dispose' };
 
 type CrumbsQueued =
-    | { type: 'noteOn'; note: number; velocity: number; sampleFrame: number }
-    | { type: 'noteOff'; note: number; sampleFrame: number };
+    | { type: 'noteOn'; note: number; velocity: number; sampleFrame: number; channel?: number; voiceId?: number }
+    | { type: 'noteOff'; note: number; sampleFrame: number; channel?: number; voiceId?: number };
 
 class CrumbsProcessor extends AudioWorkletProcessor {
     _instance: CrumbsInstance | null = null;
@@ -76,6 +78,9 @@ class CrumbsProcessor extends AudioWorkletProcessor {
     _pendingMessages: CrumbsMsg[] = [];
     _queue: CrumbsQueued[] = [];
     _queueHead = 0;
+    _telemetryView: Float32Array | null = null;
+    _telemetrySeq: Int32Array | null = null;
+    _lastTelemetryFrame = -2048;
     // Cached WASM linear-memory views, revalidated on a memory.grow() buffer
     // identity change, so process() allocates nothing per render quantum.
     _outLeftView = new WasmView();
@@ -92,6 +97,9 @@ class CrumbsProcessor extends AudioWorkletProcessor {
                     this._dispose();
                 } else if (this._disposed) {
                     return;
+                } else if (msg.type === 'init-sab') {
+                    this._telemetryView = new Float32Array(msg.sab, msg.byteOffset, 32);
+                    this._telemetrySeq = new Int32Array(msg.sab, msg.byteOffset, 32);
                 } else if (msg.type === 'init') {
                     if (this._ready) {
                         return;
@@ -134,6 +142,8 @@ class CrumbsProcessor extends AudioWorkletProcessor {
         this._instance?.free();
         this._instance = null;
         this._memory = null;
+        this._telemetryView = null;
+        this._telemetrySeq = null;
         this.port.onmessage = null;
         this.port.postMessage({ type: 'disposed' });
     }
@@ -184,6 +194,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
         }
         switch (msg.type) {
             case 'init':
+            case 'init-sab':
                 break;
             case 'loadSample': {
                 try {
@@ -214,10 +225,8 @@ class CrumbsProcessor extends AudioWorkletProcessor {
                 break;
             }
             case 'noteOn':
-                inst.note_on(msg.note, msg.velocity);
-                break;
             case 'noteOff':
-                inst.note_off(msg.note);
+                this._dispatchNote(inst, msg);
                 break;
             case 'padAuditionOn':
                 inst.pad_audition_on(msg.note, msg.velocity, msg.auditionId);
@@ -251,6 +260,26 @@ class CrumbsProcessor extends AudioWorkletProcessor {
         }
     }
 
+    _dispatchNote(inst: CrumbsInstance, msg: Extract<CrumbsMsg | CrumbsQueued, { type: 'noteOn' | 'noteOff' }>): void {
+        if (msg.type === 'noteOn') {
+            if (msg.voiceId !== undefined) {
+                inst.note_on_with_voice(msg.note, msg.velocity, msg.channel ?? 0, msg.voiceId);
+            } else if (msg.channel !== undefined) {
+                inst.note_on_with_channel(msg.note, msg.velocity, msg.channel);
+            } else {
+                inst.note_on(msg.note, msg.velocity);
+            }
+            return;
+        }
+        if (msg.voiceId !== undefined) {
+            inst.note_off_with_voice(msg.note, msg.voiceId);
+        } else if (msg.channel !== undefined) {
+            inst.note_off_with_channel(msg.note, msg.channel);
+        } else {
+            inst.note_off(msg.note);
+        }
+    }
+
     _drainQueue(blockEndFrame: number): void {
         while (this._queueHead < this._queue.length) {
             const queued = this._queue[this._queueHead];
@@ -266,12 +295,25 @@ class CrumbsProcessor extends AudioWorkletProcessor {
         }
     }
 
+    _publishTelemetry(frame: number, sounding: boolean): void {
+        const view = this._telemetryView;
+        if (!view || frame - this._lastTelemetryFrame < 2048) {
+            return;
+        }
+        const voices = sounding ? (this._instance?.active_voices() ?? 0) : 0;
+        beginTelemetryPublish(this._telemetrySeq);
+        view[0] = voices + 1;
+        endTelemetryPublish(this._telemetrySeq);
+        this._lastTelemetryFrame = frame;
+    }
+
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._disposed) {
             return false;
         }
         if (!this._ready || !this._instance || this._faulted || this._bypassed) {
+            this._publishTelemetry(blockStart, false);
             return true;
         }
 
@@ -306,6 +348,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
             const out1 = output[1];
             if (out1) {
                 out1.set(this._outRightView.get(outMem, rightPtr, processFrames));
+                this._publishTelemetry(blockStart, true);
             }
         } catch {
             this._faulted = true;

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { sanitizeTrackSnapshot } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
 
 // PH-3 regression guard. The CRDT projection normalizes devices field-by-field
 // (a whitelist), so a device field it does not copy is silently dropped on every

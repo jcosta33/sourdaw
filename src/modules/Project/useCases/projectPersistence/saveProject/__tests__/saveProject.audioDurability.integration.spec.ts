@@ -18,7 +18,9 @@ import type { ProjectData } from '../../../../models/ProjectData';
 
 const CREATED_AT = 1_700_000_000_000;
 const IMPORTED_CREATED_AT = CREATED_AT + 100;
-const PCM = new Float32Array([0, 1, -1, 0]);
+const PCM_SOURCE = new Float32Array([0, 1, -1, 0]);
+// PCM16 codes normalize by 32768, so a source at ±1 decodes as ±32767 / 32768.
+const PCM = new Float32Array([0, 0x7fff / 0x8000, -0x7fff / 0x8000, 0]);
 const IMPORTED_SOURCE_PCM = new Float32Array([0.8]);
 const PREVIOUS_PCM = new Float32Array([0.2]);
 const IMPORTED_BUFFER_ID = 'imported-replacement';
@@ -62,7 +64,7 @@ function decodeMonoWave(bytes: ArrayBuffer): AudioBuffer {
     const sampleCount = view.getUint32(40, true) / Int16Array.BYTES_PER_ELEMENT;
     const channel = new Float32Array(sampleCount);
     for (let index = 0; index < sampleCount; index++) {
-        channel[index] = view.getInt16(44 + index * Int16Array.BYTES_PER_ELEMENT, true) / 0x7fff;
+        channel[index] = view.getInt16(44 + index * Int16Array.BYTES_PER_ELEMENT, true) / 0x8000;
     }
     return {
         copyFromChannel: (destination: Float32Array, _channelNumber: number, startInChannel = 0) => {
@@ -171,16 +173,19 @@ function loadProjectModules() {
 describe('saveProject audio durability integration', () => {
     const { runIsolatedCase, settleActiveCase } = createIsolatedCaseRunner();
     let indexedDb: ReturnType<typeof installMultiDatabaseIndexedDb>;
+    let indexedDbFactory: IDBFactory;
 
     // The cold load took 31 s on a loaded Mac, longer than the case may (#9045).
     beforeAll(async () => {
         // Some modules read these as they load and keep the result: project storage keeps its database handle.
         indexedDb = installMultiDatabaseIndexedDb();
+        indexedDbFactory = indexedDB;
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         await loadProjectModules();
     }, MODULE_LOAD_TIMEOUT_MS);
 
     beforeEach(() => {
+        vi.stubGlobal('indexedDB', indexedDbFactory);
         installNativePreparationWorker();
         clearHandlerRegistry();
         localStorage.clear();
@@ -287,7 +292,7 @@ describe('saveProject audio durability integration', () => {
                 });
 
                 indexedDb.pauseAudioWriteSettlements();
-                await importAudioFile(makeMonoWave(PCM), { shouldContinue: () => true });
+                await importAudioFile(makeMonoWave(PCM_SOURCE), { shouldContinue: () => true });
                 scope.throwIfAborted();
 
                 const importedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
@@ -323,6 +328,7 @@ describe('saveProject audio durability integration', () => {
                 expect(saved).toBe(false);
                 expect(dirtyAfterSave).toBe(true);
                 expect(workingSamples).toEqual(PCM);
+                expect(workingSamples?.[1]).toBe(0x7fff / 0x8000);
 
                 indexedDb.allowAudioWrites();
                 const importedTrack = trackStore.value?.tracks.find((track) =>
@@ -561,6 +567,306 @@ describe('saveProject audio durability integration', () => {
                 expect(reopenedImportedClip?.audioBufferId).toBe(IMPORTED_BUFFER_ID);
                 expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(
                     IMPORTED_SOURCE_PCM
+                );
+            }),
+        20_000
+    );
+    it(
+        'opens a named project and reports only its missing committed Loop Station PCM',
+        () =>
+            runIsolatedCase(async (scope) => {
+                const [
+                    { buildProjectData },
+                    { getWorkspaceHandlers },
+                    { getCachedAudioBuffer, readAudioEngine, restoreCachedAudioBuffersFromIdb },
+                    ,
+                    { getArrangementHandlers, importAudioFile, setArrangementEventBus },
+                    project,
+                    { projectStore },
+                    { trackStore },
+                    { registerCrdtStorageRuntime, resetCrdtProjectAuthority },
+                    { resetModuleStoresToDefault },
+                    { createFreshProjectMetadata },
+                    { configureCollaborationAssetOwner },
+                    ,
+                    { registerProjectLifecycle },
+                    { registerDeviceEnginePorts },
+                    { registerSupportingServicePorts },
+                    { configureProjectOriginalMediaPort },
+                    { fillCommandRegisteredPorts },
+                    { fillCrdtDocumentRegisteredPorts },
+                    { fillTransportRegisteredPorts },
+                ] = await loadProjectModules();
+                const { committedLoopStationStore, loopStationStore } =
+                    await import('#/modules/SessionLauncher/stores');
+                const { getSessionLauncherHandlers } = await import('#/modules/SessionLauncher/useCases');
+                const { executeAppAction } = await import('#/modules/Command/useCases');
+                const { initMissingMediaTracking } = await import('../../helpers/initMissingMediaTracking');
+                const { missingMediaStore } = await import('../../../../stores/missingMediaStore');
+                const emitNotification = vi.fn((event: string, payload: unknown) => {
+                    if (event === 'ui.confirm') {
+                        if (
+                            typeof payload !== 'object' ||
+                            payload === null ||
+                            !('resolve' in payload) ||
+                            typeof payload.resolve !== 'function'
+                        ) {
+                            throw new Error('expected the real confirmation to supply its UI resolver');
+                        }
+                        payload.resolve(true);
+                    }
+                    return Promise.resolve();
+                });
+                injectDependencies(notifyUser, { eventBus: { emit: emitNotification } });
+                scope.throwIfAborted();
+
+                registerDeviceEnginePorts();
+                const context = readAudioEngine().context;
+                context.createBuffer = createAudioBuffer;
+                context.decodeAudioData = (bytes) => Promise.resolve(decodeMonoWave(bytes));
+                await restoreCachedAudioBuffersFromIdb({ audioContext: context });
+                scope.throwIfAborted();
+                setArrangementEventBus({ emit: vi.fn(() => Promise.resolve()) });
+                registerHandlerMap(getArrangementHandlers());
+                registerHandlerMap({ saveProject: getWorkspaceHandlers().saveProject });
+                registerCrdtStorageRuntime();
+                configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
+                project.setProjectIdentityTransitionDependencies({
+                    leaveCollaborationSession: () => Promise.resolve(),
+                });
+                resetCrdtProjectAuthority('Loop Station source');
+                registerProjectLifecycle();
+                registerSupportingServicePorts();
+                configureProjectOriginalMediaPort();
+                fillCommandRegisteredPorts();
+                fillCrdtDocumentRegisteredPorts();
+                fillTransportRegisteredPorts();
+                resetModuleStoresToDefault();
+                projectStore.set({
+                    ...createFreshProjectMetadata({
+                        name: 'Loop Station source',
+                        loading: false,
+                        initialized: true,
+                    }),
+                    createdAt: CREATED_AT + 200,
+                    updatedAt: CREATED_AT + 200,
+                    dirty: false,
+                });
+
+                await importAudioFile(makeMonoWave(PCM_SOURCE), { shouldContinue: () => true });
+                scope.throwIfAborted();
+                const sourceTrack = trackStore.value?.tracks[0];
+                const healthyBufferId = sourceTrack?.clips[0]?.audioBufferId;
+                const built = await buildProjectData({ includeAudioBuffers: true });
+                if (!sourceTrack || !healthyBufferId || !built) {
+                    throw new Error('expected a real imported track and project snapshot');
+                }
+                const incoming = structuredClone(built.data);
+                incoming.meta = {
+                    ...incoming.meta,
+                    name: 'Reopened Loop Station',
+                    createdAt: CREATED_AT + 201,
+                    updatedAt: CREATED_AT + 201,
+                };
+                incoming.loopStation = {
+                    slots: [
+                        {
+                            id: 'missing-loop-slot',
+                            trackId: sourceTrack.id,
+                            row: 2,
+                            column: 0,
+                            lengthBeats: 8,
+                            audioBufferId: 'absent-committed-loop',
+                            layers: [
+                                {
+                                    id: 'absent-committed-loop',
+                                    layerIndex: 0,
+                                    recordedAt: new Date(CREATED_AT).toISOString(),
+                                    muted: false,
+                                    volume: 0.7,
+                                },
+                            ],
+                            volume: 0.6,
+                            quantize: true,
+                            fadeBeats: 0.25,
+                        },
+                        {
+                            id: 'healthy-loop-slot',
+                            trackId: sourceTrack.id,
+                            row: 0,
+                            column: 0,
+                            lengthBeats: 4,
+                            audioBufferId: healthyBufferId,
+                            layers: [
+                                {
+                                    id: healthyBufferId,
+                                    layerIndex: 0,
+                                    recordedAt: new Date(CREATED_AT + 1).toISOString(),
+                                    muted: true,
+                                    volume: 0.9,
+                                },
+                            ],
+                            volume: 0.8,
+                            quantize: false,
+                            fadeBeats: 0,
+                        },
+                    ],
+                };
+                const key = project.getProjectSnapshotKey(incoming.meta.createdAt);
+                indexedDb.seed('sourdaw-projects', 'projects', key, JSON.stringify(incoming));
+                emitNotification.mockClear();
+
+                await expect(project.loadRecentProject(key)).resolves.toBe('committed');
+                scope.throwIfAborted();
+                expect(projectStore.value).toMatchObject({
+                    name: incoming.meta.name,
+                    createdAt: incoming.meta.createdAt,
+                    dirty: false,
+                });
+                expect(loopStationStore.value?.slots).toMatchObject(incoming.loopStation.slots);
+                expect(getCachedAudioBuffer({ bufferId: healthyBufferId })?.getChannelData(0)).toEqual(PCM);
+                expect(getCachedAudioBuffer({ bufferId: 'absent-committed-loop' })).toBeNull();
+                expect(missingMediaStore.value?.items).toEqual([
+                    {
+                        kind: 'loopStationSlot',
+                        slotId: 'missing-loop-slot',
+                        trackId: sourceTrack.id,
+                        trackName: sourceTrack.name,
+                        label: 'Loop Station slot 3',
+                        bufferId: 'absent-committed-loop',
+                    },
+                ]);
+                expect(emitNotification).toHaveBeenCalledWith('ui.notify', {
+                    message: expect.stringContaining(`Loop Station slot 3 (${sourceTrack.name})`),
+                    level: 'warning',
+                    action: undefined,
+                });
+
+                const imported = structuredClone(incoming);
+                imported.meta = {
+                    ...imported.meta,
+                    name: 'Imported Loop Station',
+                    createdAt: CREATED_AT + 202,
+                    updatedAt: CREATED_AT + 202,
+                };
+                const json = JSON.stringify(imported);
+                const bytes = new TextEncoder().encode(json);
+                const file = new File([json], 'loop-station.sourdaw');
+                Object.defineProperty(file, 'text', { value: () => Promise.resolve(json) });
+                Object.defineProperty(file, 'slice', {
+                    value: (start = 0, end = bytes.length) => {
+                        const section = bytes.slice(start, end);
+                        const blob = new Blob([section]);
+                        Object.defineProperty(blob, 'arrayBuffer', {
+                            value: () => Promise.resolve(section.buffer),
+                        });
+                        return blob;
+                    },
+                });
+                const fileDialog = await import('../../../fileDialog');
+                vi.spyOn(fileDialog, 'pickFiles').mockResolvedValue([file]);
+                const { pickAndImportProjectFile } = await import('../../fileIO/pickAndImportProjectFile');
+                emitNotification.mockClear();
+                await expect(pickAndImportProjectFile()).resolves.toBe(true);
+                scope.throwIfAborted();
+                const confirmations = emitNotification.mock.calls.filter(([event]) => event === 'ui.confirm');
+                expect(confirmations).toEqual([
+                    [
+                        'ui.confirm',
+                        expect.objectContaining({
+                            title: 'Leave “Reopened Loop Station” without saving?',
+                            confirmLabel: 'Don’t save',
+                            cancelLabel: 'Cancel',
+                            variant: 'danger',
+                        }),
+                    ],
+                ]);
+                expect(projectStore.value?.name).toBe(imported.meta.name);
+                expect(loopStationStore.value?.slots).toMatchObject(incoming.loopStation.slots);
+                expect(missingMediaStore.value?.items).toEqual([
+                    {
+                        kind: 'loopStationSlot',
+                        slotId: 'missing-loop-slot',
+                        trackId: sourceTrack.id,
+                        trackName: sourceTrack.name,
+                        label: 'Loop Station slot 3',
+                        bufferId: 'absent-committed-loop',
+                    },
+                ]);
+                expect(emitNotification).toHaveBeenCalledWith('ui.notify', {
+                    message: expect.stringContaining(`Loop Station slot 3 (${sourceTrack.name})`),
+                    level: 'warning',
+                    action: undefined,
+                });
+                expect(getCachedAudioBuffer({ bufferId: healthyBufferId })?.getChannelData(0)).toEqual(PCM);
+
+                const mixed = structuredClone(incoming);
+                mixed.meta = {
+                    ...mixed.meta,
+                    name: 'Loop Station with unrelated missing clip',
+                    createdAt: CREATED_AT + 204,
+                    updatedAt: CREATED_AT + 204,
+                };
+                mixed.arrangements = undefined;
+                mixed.activeArrangementId = undefined;
+                const unrelatedClip = mixed.arrangement.tracks[0]?.clips[0];
+                if (!unrelatedClip) {
+                    throw new Error('expected the imported snapshot to retain its audio clip');
+                }
+                unrelatedClip.bufferId = 'unrelated-missing-clip';
+                const mixedKey = project.getProjectSnapshotKey(mixed.meta.createdAt);
+                indexedDb.seed('sourdaw-projects', 'projects', mixedKey, JSON.stringify(mixed));
+                await expect(project.loadRecentProject(mixedKey)).resolves.toBe('committed');
+                scope.throwIfAborted();
+                const unrelatedRow = {
+                    kind: 'clip',
+                    clipId: unrelatedClip.id,
+                    bufferId: 'unrelated-missing-clip',
+                    label: unrelatedClip.name,
+                    trackId: sourceTrack.id,
+                    trackName: sourceTrack.name,
+                };
+                expect(missingMediaStore.value?.items).toHaveLength(2);
+                expect(missingMediaStore.value?.items).toContainEqual(unrelatedRow);
+                expect(missingMediaStore.value?.items).toContainEqual(
+                    expect.objectContaining({ kind: 'loopStationSlot', slotId: 'missing-loop-slot' })
+                );
+
+                registerHandlerMap(getSessionLauncherHandlers());
+                const stopTracking = initMissingMediaTracking();
+                scope.onCancel(stopTracking);
+                await executeAppAction({
+                    type: 'editLoopStationSlot',
+                    payload: {
+                        kind: 'clear',
+                        slotId: 'missing-loop-slot',
+                        expectedBufferId: 'absent-committed-loop',
+                    },
+                });
+                scope.throwIfAborted();
+                expect(committedLoopStationStore.value?.slots.map((slot) => slot.id)).toEqual(['healthy-loop-slot']);
+                expect(missingMediaStore.value?.items).toEqual([unrelatedRow]);
+                stopTracking();
+
+                const healthy = structuredClone(incoming);
+                healthy.meta = {
+                    ...healthy.meta,
+                    name: 'Healthy Loop Station',
+                    createdAt: CREATED_AT + 203,
+                    updatedAt: CREATED_AT + 203,
+                };
+                healthy.loopStation = { slots: [incoming.loopStation.slots[1]!] };
+                const healthyKey = project.getProjectSnapshotKey(healthy.meta.createdAt);
+                indexedDb.seed('sourdaw-projects', 'projects', healthyKey, JSON.stringify(healthy));
+                emitNotification.mockClear();
+                await expect(project.loadRecentProject(healthyKey)).resolves.toBe('committed');
+                scope.throwIfAborted();
+                expect(projectStore.value?.name).toBe(healthy.meta.name);
+                expect(loopStationStore.value?.slots).toMatchObject(healthy.loopStation.slots);
+                expect(missingMediaStore.value?.items).toEqual([]);
+                expect(emitNotification).not.toHaveBeenCalledWith(
+                    'ui.notify',
+                    expect.objectContaining({ level: 'warning' })
                 );
             }),
         20_000

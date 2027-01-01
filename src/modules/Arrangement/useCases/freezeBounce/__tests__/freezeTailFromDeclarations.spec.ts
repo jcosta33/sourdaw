@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheAudioBuffer, engineSampleRateOf } from '#/modules/AudioEngine/useCases';
+import { modulationStore } from '#/modules/Automation/stores';
+import { setModulationDependencies } from '#/modules/Automation/useCases';
 import { defaultExternalPluginTailState, externalPluginTailStore } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginTails } from '#/modules/PluginHost/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -109,6 +111,43 @@ describe('freeze sizes its tail from device tail declarations', () => {
         transportMock.value = { tempo: 120 };
         activeFreezeTasks.clear();
         vi.mocked(renderTrackOffline).mockResolvedValue(renderedBuffer);
+    });
+
+    it('sizes a freeze from its captured release mapping even if the rack changes during refresh', async () => {
+        seedTrackWithDevice('builtin-synth', { release: 0.3 });
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: (deviceType, paramId) => {
+                if (deviceType === 'builtin-synth' && paramId === 'release') {
+                    return { min: 0.001, max: 5, defaultValue: 0.3, automatable: true };
+                }
+                return null;
+            },
+            quantiseValue: ({ value }) => value,
+        });
+        const rack = [
+            {
+                id: 'lfo',
+                name: 'Release',
+                trackId: 't1',
+                kind: 'lfo' as const,
+                config: { kind: 'lfo' as const, waveform: 'square' as const, rate: 2, sync: true, phase: 0, depth: 1 },
+                mappings: [{ targetTrackId: 't1', targetDeviceId: 'd1', targetParamId: 'release', amount: 1 }],
+                enabled: true,
+            },
+        ];
+        modulationStore.set({ modulators: rack });
+        vi.mocked(refreshExternalPluginTails).mockImplementationOnce(async () => {
+            modulationStore.set({ modulators: [] });
+        });
+        try {
+            await freezeTrack('t1');
+            expect(readRequestedTailSeconds()).toBe(5);
+            const options = vi.mocked(renderTrackOffline).mock.calls.at(-1)?.[3];
+            expect(options?.captured?.source.session?.modulators).toEqual(rack);
+        } finally {
+            modulationStore.set({ modulators: [] });
+        }
     });
 
     it('reserves a long Dutch Oven decay the substring test could not see', async () => {

@@ -120,11 +120,9 @@ describe('WASM package build arguments', () => {
             expect(command).toContain(`node ../../scripts/buildWasmPackage.ts ${spec.id}`);
             expect(command).toContain(`node ../../scripts/markWasmPackageInternal.ts ${spec.id}`);
             expect(command).toContain('rm -f ');
-            const generator =
-                spec.id === 'daw-wasm-decoder'
-                    ? `gen-wasm-manifest.ts --package ${spec.id}`
-                    : `gen-${spec.id}-worklet.ts`;
+            const generator = spec.id === 'daw-wasm-decoder' ? 'gen-wasm-manifest.ts' : `gen-${spec.id}-worklet.ts`;
             expect(command).toContain(generator);
+            expect(command).not.toContain('--package');
         }
     });
 });

@@ -1,5 +1,5 @@
 // Loop Station pad shortcut definitions are `loopStation.pad.r<row>c<col>.play`
-// and `.record` (built in `stores/shortcutStore.ts`).
+// and `.record`.
 
 /** Whether a shortcut definition is a Loop Station pad, play or record. */
 export function isLoopStationPadDefinitionId(definitionId: string): boolean {

@@ -592,4 +592,306 @@ mod tests {
             "formant preserve must change the baked render"
         );
     }
+
+    fn noise(len: usize, seed: u32) -> Vec<f32> {
+        let mut state = seed;
+        (0..len)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((state >> 8) as f32 / 16_777_216.0 - 0.5) * 0.22
+            })
+            .collect()
+    }
+
+    fn voiced_contour_for_spans(
+        sample_rate: f32,
+        total_samples: usize,
+        voiced_spans: &[(usize, usize)],
+    ) -> PitchContour {
+        let hop_size = 256usize;
+        let points = (0..total_samples.div_ceil(hop_size))
+            .map(|i| {
+                let sample = i * hop_size;
+                let voiced = voiced_spans
+                    .iter()
+                    .any(|&(start, end)| sample >= start && sample < end);
+                PitchPoint {
+                    time_ms: sample as f32 / sample_rate * 1000.0,
+                    frequency_hz: if voiced { 220.0 } else { 0.0 },
+                    confidence: if voiced { 1.0 } else { 0.0 },
+                    voiced,
+                }
+            })
+            .collect();
+        PitchContour {
+            points,
+            sample_rate: sample_rate as u32,
+            hop_size: hop_size as u32,
+            algorithm: PITCH_DETECTION_ALGORITHM.to_string(),
+        }
+    }
+
+    fn rms(samples: &[f32]) -> f32 {
+        (samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32).sqrt()
+    }
+
+    fn max_adjacent_step(samples: &[f32], range: std::ops::Range<usize>) -> f32 {
+        let start = range.start.max(1);
+        samples[start..range.end]
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0_f32, f32::max)
+    }
+
+    #[test]
+    fn commit_preserves_unvoiced_audio_and_silence_around_shifted_notes() {
+        let sr = 44_100.0_f32;
+        let lead_end = 8_820usize;
+
+        let mut samples = vec![0.0_f32; lead_end];
+
+        let note1_start = samples.len();
+        samples.extend(pitched(220.0, sr, 17_640));
+        let note1_end = samples.len();
+
+        let noise1_start = samples.len();
+        samples.extend(noise(8_820, 0x9154_0001));
+        let noise1_end = samples.len();
+
+        let note2_start = samples.len();
+        samples.extend(pitched(220.0, sr, 17_640));
+        let note2_end = samples.len();
+
+        let noise2_start = samples.len();
+        samples.extend(noise(6_615, 0x9154_0002));
+        let noise2_end = samples.len();
+
+        let note3_start = samples.len();
+        samples.extend(pitched(220.0, sr, 17_640));
+        let note3_end = samples.len();
+
+        let breath_start = samples.len();
+        samples.extend(noise(8_820, 0x9154_0003));
+        let breath_end = samples.len();
+
+        let trailing_silence_start = samples.len();
+        samples.extend(vec![0.0_f32; 13_230]);
+
+        let contour = voiced_contour_for_spans(
+            sr,
+            samples.len(),
+            &[
+                (note1_start, note1_end),
+                (note2_start, note2_end),
+                (note3_start, note3_end),
+            ],
+        );
+        let segments = vec![NoteSegment {
+            start_time_ms: note2_start as f32 / sr * 1000.0,
+            end_time_ms: note2_end as f32 / sr * 1000.0,
+            shift_semitones: 6.0,
+        }];
+        let settings = PitchCommitSettings {
+            retune_speed_ms: 0.0,
+            formant_preserve: true,
+        };
+        let out = render_pitch_commit(&samples, sr, &segments, &contour, settings);
+
+        assert_eq!(out.len(), samples.len());
+        // The render plan holds the last voiced period and the de-click fade
+        // inside the voiced run, so compare the settled part of each unvoiced
+        // span rather than its first few milliseconds.
+        let settle = 512usize;
+        for (label, range) in [
+            (
+                "noise between the first and second note",
+                noise1_start + settle..noise1_end,
+            ),
+            (
+                "noise between the second and third note",
+                noise2_start + settle..noise2_end,
+            ),
+            (
+                "the breath after the last note",
+                breath_start + settle..breath_end,
+            ),
+        ] {
+            if let Some((offset, (actual, expected))) = out[range.clone()]
+                .iter()
+                .copied()
+                .zip(samples[range.clone()].iter().copied())
+                .enumerate()
+                .find(|(_, (actual, expected))| actual != expected)
+            {
+                panic!(
+                    "{label} changed at sample {}: {expected} -> {actual}",
+                    range.start + offset
+                );
+            }
+        }
+        assert!(
+            out[..lead_end].iter().all(|&sample| sample == 0.0),
+            "leading silence must remain silent"
+        );
+        assert!(
+            out[trailing_silence_start..]
+                .iter()
+                .all(|&sample| sample == 0.0),
+            "trailing silence must remain silent"
+        );
+
+        let center = |start: usize, end: usize| {
+            let length = 8_192;
+            let from = start + (end - start - length) / 2;
+            from..from + length
+        };
+        let expected_shift = 220.0 * 2.0_f32.powf(6.0 / 12.0);
+        let shifted_f0 = estimate_f0(&out[center(note2_start, note2_end)], sr);
+        let cents_off = 1_200.0 * (shifted_f0 / expected_shift).log2().abs();
+        assert!(
+            cents_off < 60.0,
+            "edited note f0 {shifted_f0:.1} Hz, expected {expected_shift:.1} Hz ({cents_off:.0} cents off)"
+        );
+        for (label, start, end) in [
+            ("first", note1_start, note1_end),
+            ("third", note3_start, note3_end),
+        ] {
+            let f0 = estimate_f0(&out[center(start, end)], sr);
+            let cents_off = 1_200.0 * (f0 / 220.0).log2().abs();
+            assert!(
+                cents_off < 60.0,
+                "unedited {label} note f0 {f0:.1} Hz should stay near 220 Hz ({cents_off:.0} cents off)"
+            );
+        }
+        for (label, start, end) in [
+            ("edited", note2_start, note2_end),
+            ("first", note1_start, note1_end),
+            ("third", note3_start, note3_end),
+        ] {
+            let span = center(start, end);
+            let input_level = rms(&samples[span.clone()]);
+            let output_level = rms(&out[span]);
+            let deviation_db = 20.0 * (output_level / input_level).log10();
+            assert!(
+                deviation_db.abs() < 1.5,
+                "{label} note level moved {deviation_db:+.2} dB, expected within 1.5 dB"
+            );
+        }
+
+        let map = CompiledDeltaMap::compile(&segments, sr, samples.len(), 256);
+        let plan = build_commit_render_plan(sr, samples.len(), &map, &contour, settings);
+        let mut boundaries = 0usize;
+        let mut index = 0usize;
+        while index < plan.target_f0_curve.len() {
+            if plan.target_f0_curve[index] <= 0.0 {
+                index += 1;
+                continue;
+            }
+
+            let start = index;
+            while index < plan.target_f0_curve.len() && plan.target_f0_curve[index] > 0.0 {
+                index += 1;
+            }
+            let end = index;
+            for boundary in [start, end] {
+                if boundary == 0 || boundary == plan.target_f0_curve.len() {
+                    continue;
+                }
+                boundaries += 1;
+                let from = boundary.saturating_sub(64).max(1);
+                let to = (boundary + 64).min(samples.len());
+                let source_step = max_adjacent_step(&samples, from..to);
+                let output_step = max_adjacent_step(&out, from..to);
+                assert!(
+                    output_step <= source_step * 1.5 + 0.02,
+                    "boundary at sample {boundary} added a step: output {output_step:.4}, source {source_step:.4}"
+                );
+            }
+        }
+        assert!(
+            boundaries >= 6,
+            "fixture must exercise six voiced/unvoiced boundaries, found {boundaries}"
+        );
+    }
+
+    #[test]
+    fn analyzed_noise_breath_and_silence_survive_the_wasm_commit() {
+        let sr = 44_100.0_f32;
+        let mut samples = vec![0.0_f32; 4_410];
+
+        let note1_start = samples.len();
+        samples.extend(pitched(220.0, sr, 13_230));
+        let noise1_start = samples.len();
+        samples.extend(noise(13_230, 0x9154_0011));
+        let noise1_end = samples.len();
+        let note2_start = samples.len();
+        samples.extend(pitched(220.0, sr, 13_230));
+        let breath_start = samples.len();
+        samples.extend(noise(13_230, 0x9154_0012));
+        let breath_end = samples.len();
+        let trailing_silence_start = samples.len();
+        samples.extend(vec![0.0_f32; 8_820]);
+
+        let contour_json = analyze_pitch_wasm(&samples, sr);
+        let contour: PitchContour = serde_json::from_str(&contour_json).unwrap();
+        let point_voiced = |sample: usize| {
+            contour
+                .points
+                .get(sample / contour.hop_size as usize)
+                .is_some_and(|point| point.voiced)
+        };
+        assert!(point_voiced(note1_start + 6_615));
+        assert!(!point_voiced(noise1_start + 3_307));
+        assert!(!point_voiced(breath_start + 3_307));
+        assert!(!point_voiced(trailing_silence_start + 4_410));
+
+        let segments = vec![NoteSegment {
+            start_time_ms: note2_start as f32 / sr * 1000.0,
+            end_time_ms: (note2_start + 13_230) as f32 / sr * 1000.0,
+            shift_semitones: 6.0,
+        }];
+        let out = commit_pitch_edit_wasm(
+            &samples,
+            sr,
+            &serde_json::to_string(&segments).unwrap(),
+            &contour_json,
+            0.0,
+            true,
+        );
+
+        let settle = 3_072usize;
+        for (label, range) in [
+            (
+                "analyzed noise between notes",
+                noise1_start + settle..noise1_end - settle,
+            ),
+            (
+                "analyzed breath after the last note",
+                breath_start + settle..breath_end - settle,
+            ),
+        ] {
+            if let Some((offset, (actual, expected))) = out[range.clone()]
+                .iter()
+                .copied()
+                .zip(samples[range.clone()].iter().copied())
+                .enumerate()
+                .find(|(_, (actual, expected))| actual != expected)
+            {
+                panic!(
+                    "{label} changed at sample {}: {expected} -> {actual}",
+                    range.start + offset
+                );
+            }
+        }
+        assert!(
+            out[..4_410].iter().all(|&sample| sample == 0.0),
+            "analyzed leading silence must remain silent"
+        );
+        assert!(
+            out[trailing_silence_start + settle..]
+                .iter()
+                .all(|&sample| sample == 0.0),
+            "analyzed trailing silence must remain silent"
+        );
+    }
 }

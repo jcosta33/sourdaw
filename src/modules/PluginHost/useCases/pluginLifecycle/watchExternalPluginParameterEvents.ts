@@ -4,6 +4,7 @@ import { onPluginParameterEvents } from '../../repositories/pluginBridge/onPlugi
 import { type PluginParameterEvents } from '../../repositories/pluginBridge/types';
 
 import { type ExternalPluginParameterEdit } from './externalPluginParameterEditObservers';
+import { publishExternalPluginEditorTouches } from './publishExternalPluginEditorTouches';
 import { publishExternalPluginParameterEdit } from './publishExternalPluginParameterEdit';
 
 /**
@@ -39,6 +40,7 @@ export function watchExternalPluginParameterEvents(): void {
     }
 
     subscription = onPluginParameterEvents((batch) => {
+        publishExternalPluginEditorTouches(batch);
         for (const event of batch.events) {
             publishExternalPluginParameterEdit(toEdit(batch.instance_id, event));
         }

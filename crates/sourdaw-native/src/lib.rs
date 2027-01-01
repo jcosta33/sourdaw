@@ -2,8 +2,8 @@
 //!
 //! Nothing in this crate knows what a shell command, a window or an IPC
 //! request is: a shell supplies the managed singletons ([`NativeSingletons`]),
-//! an event sink ([`events::EventSink`]) and plain owned arguments, and gets
-//! plain owned results back. The Node addon in [`addon`] is the one consumer
+//! an event sink ([`EventSink`](events::EventSink)) and plain owned arguments, and gets
+//! plain owned results back. The Node addon is the one consumer
 //! today; the seam stays shell-agnostic so a second shell would link these
 //! same bodies rather than re-implement them.
 
@@ -21,6 +21,7 @@
 pub mod commands;
 pub mod events;
 pub mod host;
+pub mod saved_pcm;
 pub mod shutdown;
 pub mod state;
 
@@ -78,7 +79,7 @@ impl NativeSingletons {
 
     /// Run the process-exit cascade over these singletons.
     ///
-    /// See [`shutdown::shutdown`] for why its steps are ordered as they are,
+    /// See [`shutdown`](shutdown::shutdown) for why its steps are ordered as they are,
     /// ending in the terminal one that gives every still-loaded plugin the
     /// termination its format requires. A shell that owns its singletons
     /// individually calls that function directly; this is the same cascade for
@@ -93,10 +94,9 @@ impl NativeSingletons {
 
 /// Run the bounded CLAP descriptor-extraction worker.
 ///
-/// `src/bin/sourdaw-plugin-scan-helper.rs` is the sole caller: a standalone
-/// executable, built from this same package (`[[bin]]` in `Cargo.toml`), that
-/// the application ships and the Rust scan policy launches directly rather
-/// than re-entering the application runtime. Handing it the same
+/// A standalone executable built from this same package is the sole caller:
+/// the application ships it and the Rust scan policy launches it directly
+/// rather than re-entering the application runtime. Handing it the same
 /// process-argument contract every shell has used keeps the scan policy —
 /// bounded child process, absolute paths, no entry point loaded in the
 /// application process — independent of which shell started the process.

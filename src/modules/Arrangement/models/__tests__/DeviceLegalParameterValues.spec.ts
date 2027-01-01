@@ -1,21 +1,19 @@
 /**
  * The TypeScript half of the legal-value weld.
  *
- * `DeviceLegalParameterValues.json` states, for every value a declared legal
- * set can be asked about, which setting the engine resolves it to. Rust asserts
- * the second column against its own dispatch (`crates/daw-dsp/tests/
- * legal_parameter_values.rs`, `crates/proof-chamber/tests/
- * legal_parameter_values.rs`); this file asserts that the delivery law and the
- * declared set agree with the same column.
+ * The shared table states, for every value a declared legal set can be asked
+ * about, which setting the engine resolves it to. Rust asserts the second
+ * column against its own dispatch; this file asserts that the delivery law and
+ * the declared set agree with the same column.
  *
- * That is what makes the fixture a weld rather than a third opinion. Editing
- * one side reds the other: change a Rust arm and its crate's test fails,
- * change the TS set or the resolution direction and this fails, edit the
- * fixture to match one of them and the other fails.
+ * That is what makes the table a weld rather than a third opinion. Editing one
+ * side reds the other: change a Rust arm and its own test fails, change the TS
+ * set or the resolution direction and this fails, edit the table to match one
+ * of them and the other fails.
  *
- * The parameter list is read out of the fixture and cross-checked against the
- * registry, so a fourth parameter declaring a legal set has to appear here to
- * be covered — and `everyDeclaringParameterIsCovered` fails until it does.
+ * The parameter list is read out of the table and cross-checked against the
+ * registry, so a parameter declaring a legal set has to appear here to be
+ * covered — and the coverage test fails until it does.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -56,9 +54,8 @@ function descriptorFor({ deviceType, paramId }: { deviceType: string; paramId: s
 
 describe('declared legal values against the engines that resolve them', () => {
     it('covers every parameter in the registry that declares a legal set', () => {
-        // Derived from the registry, never hand-listed. A new declaration that
-        // nobody welded to an engine arm is exactly the defect this change is
-        // fixing, so it must not be able to ship uncovered.
+        // Derived from the registry, never hand-listed, so a new declaration
+        // cannot ship uncovered by the engine weld.
         const covered = new Set(fixtureParameters.map((entry) => `${entry.deviceType}/${entry.paramId}`));
         expect([...declaringParameters().map((entry) => entry.identity)].sort()).toEqual([...covered].sort());
     });
@@ -68,8 +65,8 @@ describe('declared legal values against the engines that resolve them', () => {
             const descriptor = descriptorFor({ deviceType, paramId });
             const identity = `${deviceType}/${paramId}`;
 
-            // The fixture has to span the declared range exactly — a short
-            // fixture would silently stop covering the values that were added.
+            // The table has to span the declared range exactly — a short table
+            // would silently stop covering the values that were added.
             const declaredRange: number[] = [];
             for (let value = descriptor.minValue; value <= descriptor.maxValue; value++) {
                 declaredRange.push(value);
@@ -99,11 +96,11 @@ describe('declared legal values against the engines that resolve them', () => {
     });
 
     it('delivers a legal setting for a fractional value, which is what a slew produces', () => {
-        // The fixture is integer-only because the engines are: every delivery
-        // is rounded before it leaves. This pins the composition order that
-        // makes that true — 15.6 rounds to 16 and stays 16, rather than
-        // resolving the raw 15.6 down to 8 and changing what an existing
-        // automation lane sounds like.
+        // The table is integer-only because the engines are: every delivery is
+        // rounded before it leaves. This pins the composition order that makes
+        // that true — 15.6 rounds to 16 and stays 16, rather than resolving the
+        // raw 15.6 down to 8 and changing what an existing automation lane
+        // sounds like.
         expect(quantiseDeviceParameterValue({ deviceType: 'crust', paramId: 'oversampling', value: 15.6 })).toBe(16);
         expect(quantiseDeviceParameterValue({ deviceType: 'crust', paramId: 'oversampling', value: 8.6 })).toBe(8);
         expect(quantiseDeviceParameterValue({ deviceType: 'gluten', paramId: 'oversampling', value: 2.6 })).toBe(2);

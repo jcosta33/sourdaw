@@ -216,9 +216,9 @@ vi.mock('../../../stores/transportStore', () => ({
         get value() {
             return transportStoreState.value;
         },
-        // The real updateTransportState (../../repositories/transport/) merges a
-        // patch through transportStore.set; wire it to the holder so the live
-        // integration path runs instead of a mock that vi.mock fails to bind here.
+        // The real updateTransportState merges a patch through
+        // transportStore.set; wire it to the holder so the live integration
+        // path runs instead of a mock that vi.mock fails to bind here.
         set(next: typeof defaultTransportState | null) {
             transportStoreState.value = next;
         },
@@ -1186,10 +1186,10 @@ describe('startPlayheadScheduler', () => {
         expect(vi.mocked(resetMetronomeBeat)).toHaveBeenCalledWith(expect.closeTo(0.1, 5));
     });
 
-    // #4784 — the late wrap's fence ran at now + 5 ms, cutting the loop-end
-    // tail a compensated source is still owed (it was scheduled its compensation
-    // late, so that tail is due past the seam instant). The wrap must fence at
-    // the seam it just crossed, per source.
+    // The late wrap's fence ran at now + 5 ms, cutting the loop-end tail a
+    // compensated source is still owed (it was scheduled its compensation late,
+    // so that tail is due past the seam instant). The wrap must fence at the
+    // seam it just crossed, per source.
     it('fences each dying-pass source at the late wrap’s seam plus its own compensation (#4784)', async () => {
         const audio = nativeRuntime.audio;
         if (!audio) {
@@ -2031,9 +2031,9 @@ describe('startPlayheadScheduler', () => {
         expect(schedulerSession.punchRecordingActive).toBe(false);
     });
 
-    // #7239 — a frozen track plays only its buffer and never starts a take, so
-    // a punch-in with only a frozen track armed must not engage a recording
-    // that captures nothing.
+    // A frozen track plays only its buffer and never starts a take, so a
+    // punch-in with only a frozen track armed must not engage a recording that
+    // captures nothing.
     it('does not punch in when the only armed track is frozen', async () => {
         trackStoreState.value = {
             tracks: [recordingTrack({ id: 'rec-1', armed: true, kind: 'midi', frozen: true, clips: [] })],
@@ -2442,9 +2442,9 @@ describe('startPlayheadScheduler', () => {
         publishPunchInput();
         arrangementMocks.startRecording.mockReturnValueOnce([{ trackId: 'rec-1', id: 'punch-take', startBeat: 7.9 }]);
         // A punch take is open and owns the root, so the finalizer registers
-        // its commit on the lifecycle (#5517).
-        // The finalizer's own promise is pending: the tick must still complete,
-        // and the promise must be owned so a user-facing stop can await it.
+        // its commit on the lifecycle. The finalizer's own promise is pending:
+        // the tick must still complete, and the promise must be owned so a
+        // user-facing stop can await it.
         let release!: () => void;
         arrangementMocks.stopRecording.mockImplementationOnce(
             () =>

@@ -18,16 +18,9 @@ export async function changeScale(page: Page, percent: number, row?: WorkspaceOb
         }
     };
     await run('preferences-open', async () => {
-        const wide = page.getByRole('button', { name: 'Open Preferences', exact: true });
-        const compact = page.getByRole('button', { name: 'View and panel controls', exact: true });
-        await wide.or(compact).waitFor({ state: 'visible' });
-        if (await wide.isVisible()) {
-            await wide.click();
-        } else {
-            await compact.click();
-            const popover = page.getByRole('dialog', { name: 'View and panel controls', exact: true });
-            await exactButton(popover, 'Preferences').click();
-        }
+        await page.getByRole('button', { name: 'View', exact: true }).click();
+        const menu = page.getByRole('menu', { name: 'View', exact: true });
+        await menu.getByTestId('toggle-preferences').click();
     });
     const preferences = page.getByRole('dialog', { name: 'Preferences', exact: true });
     await run('preferences-appearance', () => exactButton(preferences, 'Appearance').click());
@@ -43,7 +36,7 @@ export async function changeScale(page: Page, percent: number, row?: WorkspaceOb
         assert.equal(Number(await slider.getAttribute('aria-valuenow')), percent);
     });
     await run('preferences-dismiss', async () => {
-        await exactButton(preferences, 'Done').click();
+        await exactButton(preferences, 'Close').click();
         await preferences.waitFor({ state: 'detached' });
     });
 }

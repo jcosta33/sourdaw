@@ -6,7 +6,7 @@ import {
     requireBrowserWebGpuHardware,
 } from './browserAiHardware';
 import { expect, test } from './e2eTest';
-import { launch_new_project_via_ui, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project_via_ui, setupWorkspace } from './e2eUtils';
 
 const CAPABILITY_STORAGE_KEY = 'sourdaw-browser-ai-capability';
 
@@ -54,7 +54,7 @@ declare global {
 }
 
 function isWebGpuUnavailableReason(value: unknown): value is WebGpuUnavailableReason {
-    return WEB_GPU_UNAVAILABLE_REASONS.some((reason) => reason === value);
+    return typeof value === 'string' && (WEB_GPU_UNAVAILABLE_REASONS as readonly string[]).includes(value);
 }
 
 /**
@@ -147,7 +147,7 @@ async function renderDdspAfterViteWorkerOptimization(
 }
 
 async function openBrowserAiPreferences(page: Page): Promise<Locator> {
-    await page.getByTestId('toggle-preferences').click();
+    await choose_view_entry(page, 'toggle-preferences');
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'AI', exact: true }).click();
     return dialog;
@@ -215,37 +215,38 @@ test('proves the live Chromium Browser AI admission boundary without skipping', 
     await assertBrowserAiCapabilityBoundary({ page, testInfo });
 });
 
-test('renders an exact-duration DDSP preview from verified OPFS artifacts with hardware WebGPU', async ({
-    page,
-}, testInfo) => {
+test('refuses DDSP download and render while checkpoint weights are unlicensed', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await setupWorkspace(page);
     await launch_new_project_via_ui(page);
-    const admission = await assertBrowserAiCapabilityBoundary({ page, testInfo });
-    if (!admission.supportsHardwareWebGpu) {
-        return;
-    }
+    await assertBrowserAiCapabilityBoundary({ page, testInfo });
+
+    let magentaRequests = 0;
+    await page.route('https://storage.googleapis.com/**', (route) => {
+        magentaRequests += 1;
+        return route.abort('blockedbyclient');
+    });
 
     await page.goto('/tests/e2e/ddspRenderProbe.html');
     await waitForDdspRenderProbe(page);
 
-    const prepared = await page.evaluate(() => window.__SOURDAW_DDSP_RENDER_PROBE__!.prepare());
-    expect(prepared).toEqual({ ready: true, artifactCount: 3 });
+    const prepareError: string | null = await page.evaluate(() =>
+        window.__SOURDAW_DDSP_RENDER_PROBE__!.prepare().then(
+            () => null,
+            (error: unknown) => (error instanceof Error ? error.message : String(error))
+        )
+    );
+    expect(prepareError).toBe('DDSP model artifacts are not admitted in this release');
 
-    let blockedMagentaRequests = 0;
-    await page.route('https://storage.googleapis.com/magentadata/**', (route) => {
-        blockedMagentaRequests += 1;
-        return route.abort('blockedbyclient');
-    });
-    const rendered = await renderDdspAfterViteWorkerOptimization(page);
-    await testInfo.attach('ddsp-render-proof', {
-        body: JSON.stringify({ ...rendered, blockedMagentaRequests }),
+    const renderError: string | null = await renderDdspAfterViteWorkerOptimization(page).then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error.message : String(error))
+    );
+    expect(renderError ?? '').toContain('DDSP rendering is not release-admitted');
+
+    expect(magentaRequests).toBe(0);
+    await testInfo.attach('ddsp-withhold-proof', {
+        body: JSON.stringify({ prepareError, renderError, magentaRequests }),
         contentType: 'application/json',
     });
-
-    expect(rendered).toMatchObject({ admissionWithheld: false, backend: 'webgpu', finite: true });
-    expect(rendered.peak).toBeGreaterThan(0);
-    expect(rendered.peak).toBeLessThanOrEqual(1);
-    expect(rendered.pcmLength).toBe(Math.round(0.503 * 44_100));
-    expect(blockedMagentaRequests).toBe(0);
 });

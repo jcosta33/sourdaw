@@ -596,7 +596,7 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
             },
             {
                 ...span,
-                id: 'clip-dt-aaaaaaaa',
+                id: 'clip-dt-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
                 startBeat: 2,
                 endBeat: 6,
                 name: 'span (R)',

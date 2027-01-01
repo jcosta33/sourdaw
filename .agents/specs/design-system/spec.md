@@ -78,16 +78,16 @@ Verify with: `manual` — render the component gallery in both themes and confir
 ### AC-004 — Signal colors follow DAW conventions
 
 Solo, mute, record-arm, playback-active, and selection must each render from the defined
-signal tokens (solo yellow from `--color-lamp-solo` and `--color-letter-solo`, mute pink from
-`--color-lamp-mute` and `--color-letter-mute`, record red, playback green, selection blue). Solo and
+signal tokens (solo yellow from `--color-letter-solo`, mute pink from `--color-letter-mute`,
+record red, playback green, selection blue). Solo and
 mute must stay distinct and must not be told apart by colour alone: each key carries its own letter.
 Brass (`--color-primary`) must paint the primary action; the focused skip links and the error screen
 are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in
 progress, drop target, or lit readout, and never fill a large area.
 
-The mix-analysis track list marks Solo in the peach accent and Mute in a neutral badge, the Toaster
-pad grid's Mute tag is white on black, and the clip inspector's Muted checkbox takes the orange
-accent.
+The mix-analysis track list marks Solo in the peach accent and Mute in a neutral badge, a muted
+Toaster pad says Mute in quiet text on the pad, and the clip inspector's Muted checkbox takes the
+orange accent.
 
 Verify with: `manual` — toggle each transport/track state and confirm it matches its signal token
 

@@ -38,8 +38,8 @@ type GestureState = {
     /** The value last committed, so Radix reporting or committing it again adds nothing. */
     settled: string | null;
     /**
-     * A step key went down, so the next commit is a step Radix has not yet reported. A step at a
-     * bound commits nothing and leaves this set; the next pointerdown clears it before any pointer commit.
+     * A step key went down without a change report previewing it yet. A step at a bound commits
+     * nothing and leaves this set; the next pointerdown clears it before any pointer commit.
      */
     keyStep: boolean;
 };
@@ -125,11 +125,12 @@ export function useSliderGesture({
 
     const handleValueChange = (value: number[]): void => {
         const state = stateRef.current;
-        // Radix reports a keyboard step only after committing it.
         if (state.pending === null && state.settled === String(value)) {
             return;
         }
         state.settled = null;
+        // Radix reports a keyboard step's change before its commit; this report is its preview.
+        state.keyStep = false;
         if (onValueCommit) {
             state.pending = { value, commit: onValueCommit };
         }
@@ -147,7 +148,7 @@ export function useSliderGesture({
         if (pending === null && state.settled === committed) {
             return;
         }
-        // A keyboard step commits before Radix reports it: preview first, as a pointer edit does.
+        // Only preview a keyboard step here if no change report previewed it yet.
         // A pointer release commits the value the caller already rendered from its previews,
         // which can differ from the last report by float noise, and is not a new change.
         if (keyStep && (pending === null || String(pending.value) !== committed)) {
@@ -198,6 +199,11 @@ export function useSliderGesture({
             },
             onLostPointerCapture: (event: PointerEvent<HTMLDivElement>): void => {
                 onLostPointerCapture?.(event);
+                // Radix ends the slide on any lost capture unless default is prevented.
+                if (stateRef.current.pointerId !== event.pointerId) {
+                    event.preventDefault();
+                    return;
+                }
                 endPointer(stateRef.current, event.pointerId);
             },
             onBlur: handleBlur,

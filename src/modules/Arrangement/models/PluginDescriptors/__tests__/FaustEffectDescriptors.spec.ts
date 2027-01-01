@@ -50,8 +50,8 @@ describe('FaustEffectDescriptors', () => {
 
     // Pre-existing registration-side default drift this weld pins but does not
     // repair: in both entries the descriptor matches the DSP's own hslider
-    // init and only the builtinDSP.ts row drifted, so the repair is a one-line
-    // registration edit and this line's deletion in the same change. The list
+    // init and only the registration row drifted, so the repair is a one-line
+    // registration edit and this entry's deletion in the same change. The list
     // must only ever shrink; an empty list deletes the constant and leaves the
     // plain equality below.
     const KNOWN_EFFECT_REGISTRATION_DRIFT: readonly string[] = [
@@ -60,26 +60,21 @@ describe('FaustEffectDescriptors', () => {
     ];
 
     it('welds the Faust effect descriptors to the registrations, ids and bounds, in both directions', () => {
-        // The #3156 defect class: `De-esser/reduction` was declared here and
-        // compiled by the DSP but had no `registerFaustDSP` row, so neither
-        // catalog carried the other's default/range source for it — and the
-        // De-esser threshold row stated a default no other catalog shared.
-        // `shippedDspCompile.spec.ts` welds descriptors and registration
-        // addresses against the compiled node, but nothing compared these two
-        // TS catalogs to each other, so an omitted or misstated row passed
-        // every existing check. Both directions, bounds and defaults included:
-        // a declared id with no row is an unwelded control, and a row no
-        // descriptor declares is an invisible one.
+        // The mismatch this weld guards: a control declared by the descriptor
+        // but absent from `registerFaustDSP`, or registered but not declared,
+        // would leave the two catalogs disagreeing on defaults or ranges. Both
+        // directions, bounds and defaults are compared: a declared id with no
+        // row is an unwelded control, and a row no descriptor declares is an
+        // invisible one.
         //
         // Bargraph rows (LUFS Meter's momentary/short_term) are excluded from
         // the reverse direction: they are meters the node emits, not settable
         // controls, and the analyzer descriptor deliberately declares none.
         //
-        // Scaling is not compared here, unlike the instrument weld: Faust
-        // slider declarations carry no scaling, the registration's optional
-        // scaling field has no runtime reader, and the descriptor owns UI
-        // scaling — so descriptor/registration scaling divergence has no DSP
-        // arbiter and is not a bounds defect.
+        // Scaling is not compared here: Faust slider declarations carry no
+        // scaling, the registration's optional scaling field has no runtime
+        // reader, and the descriptor owns UI scaling — so descriptor/registration
+        // scaling divergence has no DSP arbiter and is not a bounds defect.
         const realParamsByDevice = scanRealFaustDeviceParams();
         const mismatches: string[] = [];
         for (const descriptor of FAUST_EFFECT_DESCRIPTORS) {

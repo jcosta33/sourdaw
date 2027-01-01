@@ -4,8 +4,6 @@ import { createAiRuntimeError } from '../../../errors/AiRuntimeError';
 import { ProviderAttemptAdmissionError } from '../../../errors/ProviderAttemptAdmissionError';
 import { type RemoteTransmissionDisclosure } from '../../../models/AgentDataPolicy';
 import { MANDATORY_PLANNING_TOOL_NAMES } from '../../../models/AgentToolCatalogNames';
-import { ANSWER_INTERPRETATION_TOOL_NAME } from '../../../models/AnswerInterpretation';
-import { CREATIVE_INTERPRETATION_TOOL_NAME } from '../../../models/CreativeInterpretation';
 import { type RunnableAiBackend } from '../../../models/LlmOrchestrationTypes';
 import { estimateCompiledProviderRequestTokenCeiling } from '../../../models/ModelProviderBudgetEstimate';
 import {
@@ -44,21 +42,15 @@ import {
 } from './toolPlanningTypes';
 
 // The general-planning mandatory set of a workflow-shaped request (the workflow selector, the
-// mandatory planning tools, command-index search, catalog discovery, the joint interpretation tool
-// every workflow action tool, and the brief compiler when the request offers it) plus exactly one
-// optional or discovered tool, selected below. A
-// request no workflow with capability data can ground is offered no workflow action tool, and a
-// phase that publishes fewer mandatory tools leaves spare capacity, which never admits another
-// command.
-export const WEBLLM_TOOL_BUDGET = 36;
+// mandatory planning tools, command-index search, catalog discovery, every workflow action tool,
+// and the brief compiler when the request offers it) plus exactly one optional or discovered tool.
+export const WEBLLM_TOOL_BUDGET = 35;
 
-// The core planning contract and whichever interpretation control this live phase publishes.
+// The core planning contract offered to WebLLM.
 const WEBLLM_APPLICATION_TOOL_NAMES: ReadonlySet<string> = new Set([
     ...MANDATORY_PLANNING_TOOL_NAMES,
     AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME,
     AGENT_CATALOG_DISCOVERY_TOOL_NAME,
-    CREATIVE_INTERPRETATION_TOOL_NAME,
-    ANSWER_INTERPRETATION_TOOL_NAME,
 ]);
 
 function readWorkflowSelectionTools(

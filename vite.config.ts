@@ -21,6 +21,7 @@ import { sourdawE2eUncachedResponsesPlugin } from './scripts/e2eUncachedResponse
 import { encodedSamplePaths } from './scripts/encodedSamplePaths.ts';
 import { packagedDecoderAssets } from './scripts/packagedDecoderAssets.ts';
 import { createPrUnitCoverageSequencer, PR_UNIT_COVERAGE_SHARD_ENV } from './scripts/prUnitCoverageSequencer.ts';
+import { sourdawImmutableHmrClientPlugin } from './scripts/sourdawImmutableHmrClientPlugin.ts';
 import { unitCoverageExclude, unitCoverageInclude } from './scripts/unitCoveragePaths.ts';
 
 const prUnitCoverageSequencer =
@@ -217,6 +218,7 @@ export default defineConfig({
         encodedSamplePaths(),
         sourdawE2ePersistenceEntryPlugin(),
         sourdawAutomergeStreamingEntryPlugin(),
+        sourdawImmutableHmrClientPlugin(),
     ],
     test: {
         environment: 'jsdom',
@@ -243,9 +245,6 @@ export default defineConfig({
             // the same sources must not be, or the run doubles up on any machine
             // that has started the shell.
             'electron/out/**',
-            // The collaboration server's specs use node:test and are owned by
-            // `pnpm health:server:full`, not the root Vitest harness.
-            'server/**',
             '.agents/worktrees/**',
             '.agents/review-worktrees/**',
             'tests/e2e/**',

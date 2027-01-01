@@ -34,7 +34,7 @@ describe('fermenterParamBridge', () => {
 
     it('loadFermenterPatchWithAudio does not touch the engine when the device is unknown', () => {
         const publish = vi.spyOn(trackStore, 'set');
-        loadFermenterPatchWithAudio('missing-device', { inputGain: 1 } as never);
+        expect(loadFermenterPatchWithAudio('missing-device', { inputGain: 1 } as never)).toBe(false);
 
         expect(updateDeviceParam).not.toHaveBeenCalled();
         expect(publish).not.toHaveBeenCalled();

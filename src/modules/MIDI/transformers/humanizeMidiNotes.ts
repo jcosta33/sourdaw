@@ -3,22 +3,70 @@ import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 
 import { type MidiNote } from '../models/MidiNote';
 
-/**
- * Moves each note's start up to an eighth of `timingAmount` beats either way (never before the clip start)
- * and its velocity up to five times `velocityAmount` steps either way, drawing the same two values per note
- * from the seed in note order. The write, the undo preview and the batch projection all call this one map,
- * so the notes an undo guard expects are exactly the notes the write produces.
- */
-export function humanizeMidiNotes(
-    notes: readonly MidiNote[],
-    timingAmount: number,
-    velocityAmount: number,
-    seed: number
-): MidiNote[] {
+/** Applies seeded timing and either legacy velocity jitter or a selected phrase contour. */
+export function humanizeMidiNotes({
+    notes,
+    timingAmount,
+    velocityAmount,
+    seed,
+    noteIds,
+    clampStart,
+    contourOnsets,
+}: {
+    notes: readonly MidiNote[];
+    timingAmount: number;
+    velocityAmount: number;
+    seed: number;
+    noteIds?: readonly string[];
+    clampStart?: boolean;
+    contourOnsets?: ReadonlyMap<MidiNote, number>;
+}): MidiNote[] {
     const rng = createSeededRandom(seed);
-    return notes.map((note) => ({
-        ...note,
-        startBeat: Math.max(0, note.startBeat + (rng() - 0.5) * timingAmount * 0.25),
-        velocity: clampVelocity(note.velocity + Math.round((rng() - 0.5) * velocityAmount * 10)),
-    }));
+    if (noteIds !== undefined) {
+        const ids = new Set(noteIds);
+        const selected = notes.filter((note) => ids.has(note.id));
+        const first = selected[0];
+        if (!first) {
+            return [...notes];
+        }
+        let minPitch = first.pitch;
+        let maxPitch = minPitch;
+        let minStart = contourOnsets?.get(first) ?? first.startBeat;
+        let maxStart = minStart;
+        for (const note of selected) {
+            minPitch = Math.min(minPitch, note.pitch);
+            maxPitch = Math.max(maxPitch, note.pitch);
+            const onset = contourOnsets?.get(note) ?? note.startBeat;
+            minStart = Math.min(minStart, onset);
+            maxStart = Math.max(maxStart, onset);
+        }
+        const pitchRange = maxPitch - minPitch;
+        const startRange = maxStart - minStart;
+        return notes.map((note) => {
+            if (!ids.has(note.id)) {
+                return note;
+            }
+            const startBeat = note.startBeat + (rng() - 0.5) * timingAmount * 0.25;
+            let contour = 0;
+            if (pitchRange > 0) {
+                contour = ((note.pitch - minPitch) / pitchRange) * 2 - 1;
+            } else if (startRange > 0) {
+                const onset = contourOnsets?.get(note) ?? note.startBeat;
+                contour = Math.cos(((onset - minStart) / startRange) * Math.PI) * 0.5;
+            }
+            return {
+                ...note,
+                startBeat: clampStart === false ? startBeat : Math.max(Math.min(0, note.startBeat), startBeat),
+                velocity: clampVelocity(note.velocity + Math.round(contour * velocityAmount * 12)),
+            };
+        });
+    }
+    return notes.map((note) => {
+        const startBeat = note.startBeat + (rng() - 0.5) * timingAmount * 0.25;
+        return {
+            ...note,
+            startBeat: clampStart === false ? startBeat : Math.max(0, startBeat),
+            velocity: clampVelocity(note.velocity + Math.round((rng() - 0.5) * velocityAmount * 10)),
+        };
+    });
 }

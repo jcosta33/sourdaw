@@ -74,6 +74,38 @@ function useAuditionControls(input: AuditionProps) {
     };
 }
 
+/** What the selected comparison is matched at and, for an excerpt, how much of the part it plays. */
+function ComparisonNotes({ target }: { target: ReturnType<typeof useAuditionControls>['selected'] }) {
+    if (target?.available !== true) {
+        return null;
+    }
+    const range = target.measuredRange;
+    let rangeNote: string | null = null;
+    if (range !== null) {
+        const bounds = `beats ${String(range.startBeat)}–${String(range.endBeat)}`;
+        const label = range.sectionName ?? 'measured range';
+        if (target.excerptSeconds === null) {
+            const extent = range.sectionName === null ? 'full' : 'complete';
+            rangeNote = `Plays the ${extent} ${label} (${bounds})`;
+        } else {
+            const excerptLabel = range.sectionName ?? 'the measured range';
+            const seconds = Math.round(target.excerptSeconds);
+            const duration = `${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`;
+            const excerpt = `Plays an excerpt of ${excerptLabel} (${bounds}).`;
+            rangeNote = `${excerpt} The baseline excerpt lasts about ${duration}.`;
+        }
+    }
+    return (
+        <>
+            <p>{`Loudness matched at ${target.matchedLufs.toFixed(1)} LUFS`}</p>
+            {rangeNote !== null ? <p>{rangeNote}</p> : null}
+            {rangeNote !== null || target.excerptSeconds === null ? null : (
+                <p>{`Plays the loudest ${String(Math.round(target.excerptSeconds))} seconds of the measured part`}</p>
+            )}
+        </>
+    );
+}
+
 /** The shared approval's only audible comparison; Confirm remains with its existing owner. */
 export function MeasuredPreviewAudition(input: AuditionProps) {
     const { view, selected, notice, available, stop, play, selectTarget } = useAuditionControls(input);
@@ -90,7 +122,7 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
             data-confirmation-id={input.confirmationId}
             className="flex flex-col gap-1"
         >
-            <p>Hear the measured proposal before confirming</p>
+            <p className="text-text-name">Hear the measured proposal before confirming</p>
             <label>
                 <span>Audition target</span>
                 <DawCompactSelect
@@ -108,9 +140,7 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
                     ))}
                 </DawCompactSelect>
             </label>
-            {selected?.available === true ? (
-                <p>{`Loudness matched at ${selected.matchedLufs.toFixed(1)} LUFS`}</p>
-            ) : null}
+            <ComparisonNotes target={selected} />
             <div className="flex gap-1">
                 <Button
                     type="button"

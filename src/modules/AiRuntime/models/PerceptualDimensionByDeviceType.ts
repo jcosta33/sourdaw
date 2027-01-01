@@ -16,7 +16,7 @@ const SPACE: DeviceDimension = { dimension: 'ambience', writes: 'every-parameter
 /**
  * The perceptual dimension a whole built-in device shapes, or null for a device that shapes
  * neither. Exhaustive over the vocabulary, so a new built-in id fails to compile here until
- * its row is decided (ADR 0063).
+ * its row is decided.
  *
  * - `low-frequency-band` — spectral shapers, whose removal or bypass changes the low end they shape.
  * - `ambience` — devices that add space around a source.

@@ -1,7 +1,9 @@
-# ADR 0037: Retire native Mistral inference
+# Architecture ADR 0037: Retire native Mistral inference
 
 - Status: Accepted
-- Supersedes: the native-local portions of ADR 0013 and ADR 0036
+- Supersedes: the native-local portions of Architecture ADR 0013 and Architecture ADR 0036
+
+> Shell note (2026-12-28): [ADR 0029](../../../.agents/decisions/0029-electron-desktop-shell.md) (2026-08-19) removed the Tauri v2 shell and made Electron the desktop shell. The desktop shell still does not load, manage, or execute a local language model; the Tauri wording below records the shell at the time of this decision.
 
 ## Context
 

@@ -4,14 +4,12 @@
  * Guard: no spec mocks a contract barrel while omitting an export its own module
  * graph imports from that barrel.
  *
- * The defect this stops (#1393, landed in #1392): a `vi.mock` factory that lists
- * every export by hand resolves anything added to the barrel later to `undefined`.
- * A view resolved to `undefined` throws on render, so *every* test in the mocking
- * file reds — in a module the author's diff never touched. `TransportBar.spec.tsx`
- * lost all 13 of its tests to a change that only added `MissingMediaPanel` to
- * `Project/presentations/views`.
+ * The defect this stops: a `vi.mock` factory that lists every export by hand
+ * resolves anything added to the barrel later to `undefined`. A view resolved to
+ * `undefined` throws on render, so *every* test in the mocking file reds — in a
+ * module the author's diff never touched.
  *
- * Falsifiable per ADR 0015 on four independent axes:
+ * Falsifiable on five independent axes:
  *
  *  1. **Planted broken fixtures.** The analyzer is run against in-memory graphs
  *     that are deliberately wrong — a direct omission, a transitive one, a
@@ -25,21 +23,18 @@
  *     reads nothing both produce zero violations; the counts assert that this is
  *     distinguishable from a clean tree, which is the difference between failing
  *     closed and failing open.
- *  3b. **The exemption mechanism.** A row in `exemptions` mutes only the key names
+ *  4. **The exemption mechanism.** A row in `exemptions` mutes only the key names
  *     it lists for its (spec, barrel) pair — not the whole pair. A planted fixture
  *     proves a name outside the row still violates, and `staleExemptions` proves a
  *     row whose listed keys the graph walk stops needing is reported rather than
  *     left to quietly outlive the debt it was written for.
- *  4. **Real-tree mutation.** The factory in
- *     `src/modules/WorkspaceShell/presentations/views/__tests__/TransportBar.spec.tsx`
- *     already lists all three of `#/modules/Project/presentations/views`'s exports
- *     by name (`RecentProjectsMenu`, `ArrangementSelector`, `MissingMediaPanel`) —
- *     dropping only the `...(await importOriginal())` spread leaves every consumed
- *     name still covered by the hand-written keys, so that alone stays green.
- *     Dropping the spread *and* removing the `MissingMediaPanel` key — keeping the
- *     `async (importOriginal) =>` signature, which is the shape a textual check
- *     cannot tell from a real spread — makes the real-tree case red, naming
- *     `MissingMediaPanel` and `TransportBar.tsx` as the consumer.
+ *  5. **Real-tree mutation.** A real-tree factory spreads its barrel and also
+ *     names every export its consuming view uses, so dropping only the spread
+ *     leaves every consumed name covered and the case stays green. Dropping the
+ *     spread *and* one of those names — keeping the `async (importOriginal) =>`
+ *     signature, which is the shape a textual check cannot tell from a real
+ *     spread — makes the real-tree case red, naming the missing export and its
+ *     consumer.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -318,11 +313,10 @@ describe('checkBarrelMockCoverage — a spread mock does not hide the rest of th
 });
 
 describe('checkBarrelMockCoverage — a non-spread factory that loads the real module opens its real graph', () => {
-    // #3825, the class PR #3821 swept ~100 factories for: awaiting `importOriginal`
-    // (or calling `vi.importActual`) without spreading still makes vitest evaluate
-    // the real module, so the real graph's own imports from a second non-spread
-    // mock are demanded at collection ("No export defined on the mock") — while the
-    // walk, stopping at the mocked boundary, saw none of it.
+    // Awaiting `importOriginal` (or calling `vi.importActual`) without spreading
+    // still makes vitest evaluate the real module, so the real graph's own imports
+    // from a second non-spread mock are demanded at collection ("No export defined
+    // on the mock") — while the walk, stopping at the mocked boundary, saw none of it.
     function importActualFixture(secondBarrelFactorySource: string): Fixture {
         return buildFixture({
             [barrel]: "export { Alpha } from './Alpha';\n",
@@ -355,9 +349,8 @@ describe('checkBarrelMockCoverage — a non-spread factory that loads the real m
     });
 
     it('sees the importOriginal-parameter form awaited without a spread too', () => {
-        // The real-tree instance of #3825 (`mainRenderBeforeBootstrap.spec.tsx`):
-        // the factory signature carries `importOriginal` and awaits it, but the
-        // returned object is hand-written.
+        // A factory that awaits `importOriginal` without spreading it: the signature
+        // carries `importOriginal` and awaits it, but the returned object is hand-written.
         const fixture = buildFixture({
             [barrel]: "export { Alpha } from './Alpha';\n",
             [secondBarrel]: "export { Gamma } from './Gamma';\nexport { Delta } from './Delta';\n",
@@ -498,9 +491,8 @@ describe('checkBarrelMockCoverage — the analysis cannot pass by deriving nothi
 
     it('a spec whose mocks the parser cannot see is reported, not silently skipped', () => {
         // An unclosed JSX element swallows everything after it as JSX text, so the
-        // parser returns a tree with zero mock calls and never throws. This is the
-        // shape that hid 9 of 12 mock calls in `persistCrdtProject.spec.ts` while
-        // the file was being parsed as TSX; the scanner is what disagreed.
+        // parser returns a tree with zero mock calls and never throws. That shape can
+        // hide most of a file's mock calls; the extraction failure is what catches it.
         const brokenFixture = buildFixture({
             [barrel]: "export { Alpha } from './Alpha';\n",
             'src/modules/Host/presentations/views/__tests__/HostPanel.spec.tsx': `const broken = <div>\nvi.mock('${barrelSpecifier}', () => ({ Alpha: () => null }));\n`,
@@ -515,13 +507,10 @@ describe('checkBarrelMockCoverage — the analysis cannot pass by deriving nothi
 });
 
 describe('checkBarrelMockCoverage — the exemption mechanism', () => {
-    // #2412's own escape hatch: hitting the gate was answerable by appending a row
-    // to `exemptions` with no test ever exercising what a row actually does. The
-    // defect that shipped because of it (finding 1 on this pull request): a row
-    // muted the whole (spec, barrel) pair, so a name the row's `reason` never
-    // mentioned — `trackStore` in `ensureTrackStrips.spec.ts`, read directly by
-    // `ensureTrackStrips.ts` — went invisible too. These tests plant exactly that
-    // shape: three names missing, one row naming only one of them.
+    // A row in `exemptions` must mute only the key names it lists, not the whole
+    // (spec, barrel) pair: otherwise a missing name the row's `reason` never
+    // mentioned goes invisible. These tests plant that shape: three names missing,
+    // one row naming only one of them.
     const exemptSpecPath = 'src/modules/Host/presentations/views/__tests__/HostPanel.spec.tsx';
 
     function threeMissingKeysFixture(): Fixture {
@@ -573,8 +562,8 @@ describe('checkBarrelMockCoverage — the exemption mechanism', () => {
 
         const result = analyzeSpecs({ ...fixture, exemptions: rows });
 
-        // Beta is muted; Gamma is not named by the row and still reports, which is
-        // exactly the property the pair-level bug in finding 1 did not have.
+        // Beta is muted; Gamma is not named by the row and still reports, the property
+        // pair-level muting lacked.
         expect(result.violations.map((violation) => violation.missing)).toEqual([['Gamma']]);
         expect(result.staleExemptions).toEqual([]);
     });
@@ -835,8 +824,8 @@ describe('checkBarrelMockCoverage — resolution work is local to one analysis',
 
 type RealTreeScan = ReturnType<typeof scanRepository>;
 
-/** `#/modules/Foo/presentations/views` → `presentations/views`. No kind
- * is a suffix of another, so the suffix test partitions the violations exactly. */
+/** A barrel's kind is the contract-folder suffix it ends with. No kind is a
+ * suffix of another, so the suffix test partitions the violations exactly. */
 function kindOf(barrel: string): string | undefined {
     return allBarrelKinds.find((kind) => barrel.endsWith(`/${kind}`));
 }
@@ -861,10 +850,9 @@ function expectDerivedEnough(result: RealTreeScan): void {
 
 /**
  * Scanning the real tree costs seconds. Three `it` bodies each running their own
- * scan is how this suite went red the moment the gate widened past
- * `presentations/views`: not one assertion failed, all three blew vitest's 5s
- * default while the analysis they were waiting on was clean. One scan per barrel-kind
- * set, hoisted, with a timeout sized to the work instead of to a single-kind scan.
+ * scan blew vitest's 5s default while the analysis they were waiting on was clean.
+ * One scan per barrel-kind set, hoisted, with a timeout sized to the work instead
+ * of to a single-kind scan.
  */
 it('owns and removes a standalone CLI journal after successful help', () => {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-scan-cli-'));
@@ -1001,10 +989,10 @@ describe('checkBarrelMockCoverage — the real tree', () => {
     // One claim per gated kind, named for that kind, reading only that kind's
     // violations. `scanRepository()` scans every gated kind at once, so a single
     // combined assertion would report a `stores` regression under a test named for
-    // `presentations/views` — the name has to keep meaning what it says.
+    // another kind — the name has to keep meaning what it says.
     //
     // "No violations" is only a coverage claim when something was analysed. For
-    // `stores`, `useCases`, `ports`, and `presentations/views` that population must be nonzero — an
+    // every gated kind other than `events` that population must be nonzero — an
     // empty gate proves nothing. `events` is the deliberate exception: no spec
     // mocks an `events` contract barrel today, so its population is zero and its
     // claim is a pre-commitment, not a measurement. Asserting that zero explicitly
@@ -1024,7 +1012,7 @@ describe('checkBarrelMockCoverage — the real tree', () => {
     // for any newly gated kind — no edit needed there. This literal list is the
     // opposite: it names every currently gated kind by hand, so both widening and
     // narrowing the gate require editing this line. That is deliberate — e.g.
-    // narrowing away `presentations/views` would otherwise delete the claim this
+    // narrowing away a kind would otherwise delete the claim this
     // whole file exists to make, silently, with nothing forcing a second look.
     it('claims every barrel kind the gate blocks on', () => {
         expect([...gatedBarrelKinds].toSorted()).toEqual([

@@ -20,8 +20,7 @@ let registeredRouting: MidiLearnRouting | null = null;
 
 /**
  * MIDI may not import ControlSurface, which maps hardware onto it, so the
- * composition root (`#/app/registerSupportingServicePorts`) fills this once at
- * boot, before any MIDI input can arrive.
+ * composition root fills this once at boot, before any MIDI input can arrive.
  */
 export const midiLearnRouting = {
     /**

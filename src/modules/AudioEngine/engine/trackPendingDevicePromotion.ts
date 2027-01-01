@@ -129,7 +129,7 @@ function isPendingPromotionCurrent(context: PendingPromotionContext): boolean {
         !context.isDisposed() &&
         context.getPendingDeviceLoad(context.deviceId) === context.pendingLoad &&
         !context.pendingLoad.resolved &&
-        context.deviceNodes().some((device) => device === context.pendingLoad.placeholder)
+        (context.deviceNodes() as readonly unknown[]).includes(context.pendingLoad.placeholder)
     );
 }
 

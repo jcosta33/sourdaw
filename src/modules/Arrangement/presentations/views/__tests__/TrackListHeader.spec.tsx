@@ -47,6 +47,14 @@ const renderHeader = (onAddChord?: (opener: HTMLElement | null) => void) =>
         </TooltipProvider>
     );
 
+const band = (): Element => {
+    const element = screen.getByRole('button', { name: 'Add track' }).closest('.group\\/band');
+    if (!element) {
+        throw new Error('expected the band');
+    }
+    return element;
+};
+
 // Radix DropdownMenu triggers open on pointerdown.
 const openMenu = (name: string): void => {
     fireEvent.pointerDown(screen.getByRole('button', { name }), { pointerId: 1, button: 0 });
@@ -76,13 +84,13 @@ describe('TrackListHeader', () => {
 
         openMenu('Track options');
 
-        expect(screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (0)' })).toBeInTheDocument();
-        for (const name of [/^Track height:/, 'Auto-organize with AI', 'Add folder', 'Select master track']) {
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (0)' })).toBeInTheDocument();
+        for (const name of [/^Track Height:/, 'Auto-Organize with AI…', 'Add Folder', 'Select Master Track']) {
             expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
         }
     });
 
-    it('insets the plain options to the left edge of the check item', () => {
+    it('starts the plain option labels at the same x as the check item label', () => {
         renderHeader();
 
         openMenu('Track options');
@@ -90,7 +98,7 @@ describe('TrackListHeader', () => {
         const items = [screen.getByRole('menuitemcheckbox'), ...screen.getAllByRole('menuitem')];
         expect(items).toHaveLength(5);
         for (const item of items) {
-            expect(item).toHaveClass('pl-8');
+            expect(item).toHaveClass('pl-[26px]');
         }
     });
 
@@ -99,7 +107,7 @@ describe('TrackListHeader', () => {
 
         fireEvent.contextMenu(screen.getByText('Tracks'));
 
-        expect(screen.getByRole('menuitem', { name: 'Add folder' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Add Folder' })).toBeInTheDocument();
     });
 
     it('cannot select a master track where there is none', () => {
@@ -107,7 +115,7 @@ describe('TrackListHeader', () => {
 
         openMenu('Track options');
 
-        expect(screen.getByRole('menuitem', { name: 'Select master track' })).toHaveAttribute('data-disabled');
+        expect(screen.getByRole('menuitem', { name: 'Select Master Track' })).toHaveAttribute('data-disabled');
     });
 
     it('names the hidden track count and shows the flag as checked', () => {
@@ -117,7 +125,7 @@ describe('TrackListHeader', () => {
 
         openMenu('Track options');
 
-        const toggle = screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (2)' });
+        const toggle = screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (2)' });
         expect(toggle).toHaveAttribute('aria-checked', 'true');
         expect(toggle).not.toHaveAttribute('data-disabled');
     });
@@ -128,7 +136,7 @@ describe('TrackListHeader', () => {
 
         openMenu('Track options, 1 hidden track');
 
-        expect(screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (1)' })).toHaveAttribute(
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (1)' })).toHaveAttribute(
             'aria-checked',
             'false'
         );
@@ -139,7 +147,7 @@ describe('TrackListHeader', () => {
 
         openMenu('Track options');
 
-        expect(screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (0)' })).toHaveAttribute(
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (0)' })).toHaveAttribute(
             'data-disabled'
         );
     });
@@ -155,7 +163,7 @@ describe('TrackListHeader', () => {
         expect(screen.getByRole('button', { name: 'Track options' })).toHaveClass('opacity-0');
         openMenu('Track options');
 
-        expect(screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (0)' })).toHaveAttribute(
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (0)' })).toHaveAttribute(
             'data-disabled'
         );
     });
@@ -166,7 +174,7 @@ describe('TrackListHeader', () => {
 
         openMenu('Track options');
 
-        expect(screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (0)' })).not.toHaveAttribute(
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (0)' })).not.toHaveAttribute(
             'data-disabled'
         );
     });
@@ -189,7 +197,8 @@ describe('TrackListHeader', () => {
         expect(key).toHaveClass('daw-key', 'data-[hidden-tracks=shown]:daw-key-on');
         expect(key.getAttribute('data-hidden-tracks')).toBe(showing ? 'shown' : null);
         expect(key).not.toHaveAttribute('aria-pressed');
-        expect(key.classList.contains('daw-lamp-line')).toBe(showing);
+        expect(key).not.toHaveClass('daw-lamp-line');
+        expect(key.classList.contains('daw-lamp-icon')).toBe(showing);
     });
 
     it.each(['Track options', 'Inline automation', 'Add track'])(
@@ -211,7 +220,7 @@ describe('TrackListHeader', () => {
         renderHeader();
 
         openMenu('Track options, 1 hidden track');
-        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (1)' }));
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (1)' }));
 
         expect(timelineEditingStore.value?.showHiddenTracks).toBe(true);
     });
@@ -220,9 +229,9 @@ describe('TrackListHeader', () => {
         renderHeader();
 
         openMenu('Add track');
-        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Add adjustment layer' }), { key: 'ArrowRight' });
+        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Add Adjustment Layer' }), { key: 'ArrowRight' });
         const reverb = await screen.findByRole('menuitem', { name: 'Reverb' });
-        for (const name of ['Eq', 'Compressor', 'Delay', 'Saturation', 'Filter', 'Stereo-width', 'Volume', 'Pan']) {
+        for (const name of ['EQ', 'Compressor', 'Delay', 'Saturation', 'Filter', 'Stereo Width', 'Volume', 'Pan']) {
             expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
         }
         const typeMenu = reverb.closest('[role="menu"]');
@@ -241,10 +250,10 @@ describe('TrackListHeader', () => {
     /** Opens the adjustment layer types from the keyboard and waits for the focus to move into them. */
     const openTypeMenu = async (): Promise<HTMLElement> => {
         openMenu('Add track');
-        const opener = screen.getByRole('menuitem', { name: 'Add adjustment layer' });
+        const opener = screen.getByRole('menuitem', { name: 'Add Adjustment Layer' });
         act(() => opener.focus());
         fireEvent.keyDown(opener, { key: 'ArrowRight' });
-        const first = await screen.findByRole('menuitem', { name: 'Eq' });
+        const first = await screen.findByRole('menuitem', { name: 'EQ' });
         const typeMenu = first.closest('[role="menu"]');
         if (!(typeMenu instanceof HTMLElement)) {
             throw new TypeError('the effect types stand in no menu');
@@ -269,7 +278,7 @@ describe('TrackListHeader', () => {
     it('wraps the arrow keys between the first and last adjustment layer types', async () => {
         renderHeader();
         const typeMenu = await openTypeMenu();
-        const first = within(typeMenu).getByRole('menuitem', { name: 'Eq' });
+        const first = within(typeMenu).getByRole('menuitem', { name: 'EQ' });
         const last = within(typeMenu).getByRole('menuitem', { name: 'Pan' });
         await vi.waitFor(() => expect(first).toHaveFocus());
 
@@ -285,7 +294,7 @@ describe('TrackListHeader', () => {
         const addKey = screen.getByRole('button', { name: 'Add track' });
         const typeMenu = await openTypeMenu();
 
-        fireEvent.keyDown(within(typeMenu).getByRole('menuitem', { name: 'Eq' }), { key: 'Escape' });
+        fireEvent.keyDown(within(typeMenu).getByRole('menuitem', { name: 'EQ' }), { key: 'Escape' });
 
         await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
         await vi.waitFor(() => expect(addKey).toHaveFocus());
@@ -322,7 +331,7 @@ describe('TrackListHeader', () => {
         renderHeader();
 
         openMenu('Add track');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add section' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Section' }));
 
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'addSection',
@@ -336,7 +345,7 @@ describe('TrackListHeader', () => {
         const addKey = screen.getByRole('button', { name: 'Add track' });
 
         openMenu('Add track');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add chord' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Chord…' }));
 
         await vi.waitFor(() => expect(onAddChord).toHaveBeenCalledWith(addKey));
         expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -349,7 +358,7 @@ describe('TrackListHeader', () => {
         });
 
         openMenu('Add track');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add chord' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Chord…' }));
 
         await vi.waitFor(() => expect(menuWhenAsked).toBeNull());
     });
@@ -366,7 +375,7 @@ describe('TrackListHeader', () => {
         );
 
         openMenu('Track options');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-organize with AI' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI…' }));
 
         await vi.waitFor(() => expect(injectPromptDraft).toHaveBeenCalledOnce());
         await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
@@ -385,7 +394,7 @@ describe('TrackListHeader', () => {
         const options = screen.getByRole('button', { name: 'Track options' });
 
         openMenu('Track options');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-organize with AI' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI…' }));
 
         await vi.waitFor(() => expect(injectPromptDraft).toHaveBeenCalledOnce());
         await vi.waitFor(() => expect(options).toHaveFocus());
@@ -395,10 +404,10 @@ describe('TrackListHeader', () => {
         renderHeader();
         openMenu('Add track');
 
-        fireEvent.contextMenu(screen.getByRole('menuitem', { name: 'Add section' }));
+        fireEvent.contextMenu(screen.getByRole('menuitem', { name: 'Add Section' }));
 
-        expect(screen.queryByRole('menuitem', { name: 'Add folder' })).not.toBeInTheDocument();
-        expect(screen.getByRole('menuitem', { name: 'Add section' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Add Folder' })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Add Section' })).toBeInTheDocument();
     });
 
     it('opens nothing on a right-click inside a key tooltip', async () => {
@@ -461,21 +470,59 @@ describe('TrackListHeader', () => {
         }
     });
 
+    it("pads the band's keys 9px in from the column, as the rows are", () => {
+        renderHeader();
+
+        const keys = screen.getByRole('button', { name: 'Add track' }).closest('.pl-3');
+
+        expect(keys).toHaveClass('pr-[9px]', '@max-[188px]/track-band:pr-[5px]');
+    });
+
     describe('the title under the options key in a narrow column', () => {
-        const NARROW = '@max-[188px]/track-band:';
-        const HIDDEN_TITLE = `${NARROW}opacity-0`;
-        const REVEAL_TRIGGERS = ['group-hover/band:', 'group-focus-within/band:', '[@media(hover:none)]:'];
+        const HIDDEN_TITLE = '@max-[188px]/track-band:opacity-0';
         const title = () => screen.getByText('Tracks');
         const options = () => screen.getByRole('button', { name: /^Track options/ });
+        const originalMatchMedia = window.matchMedia;
 
-        it('gives way on every trigger that shows the key at rest', () => {
+        /** A screen with nothing to hover with. */
+        const withoutHover = (query: string): MediaQueryList => ({
+            matches: query === '(hover: none)',
+            media: query,
+            onchange: null,
+            addListener: () => {},
+            removeListener: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+        });
+
+        afterEach(() => {
+            window.matchMedia = originalMatchMedia;
+        });
+
+        it.each([
+            { trigger: 'the pointer over the band', reveal: () => fireEvent.pointerEnter(band()) },
+            {
+                trigger: 'the keyboard’s focus on a key',
+                reveal: () => act(() => screen.getByRole('button', { name: 'Add track' }).focus()),
+            },
+        ])('gives way with $trigger, which shows the key at rest', ({ reveal }) => {
+            renderHeader();
+            expect(options()).toHaveClass('opacity-0');
+            expect(title()).not.toHaveClass(HIDDEN_TITLE);
+
+            reveal();
+
+            expect(options()).toHaveClass('opacity-100');
+            expect(title()).toHaveClass(HIDDEN_TITLE);
+        });
+
+        it('gives way where there is no hover, where the key always shows', () => {
+            window.matchMedia = withoutHover;
             renderHeader();
 
-            for (const trigger of REVEAL_TRIGGERS) {
-                expect(options()).toHaveClass(`${trigger}opacity-100`);
-                expect(title()).toHaveClass(`${NARROW}${trigger}opacity-0`);
-            }
-            expect(title()).not.toHaveClass(HIDDEN_TITLE);
+            expect(options()).toHaveClass('opacity-100');
+            expect(title()).toHaveClass(HIDDEN_TITLE);
         });
 
         it.each([
@@ -501,7 +548,83 @@ describe('TrackListHeader', () => {
             expect(title()).toHaveClass(HIDDEN_TITLE);
 
             fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-            await vi.waitFor(() => expect(title()).not.toHaveClass(HIDDEN_TITLE));
+            // Escape hands the keyboard's focus back to the key, which holds it in sight until it leaves.
+            await vi.waitFor(() => expect(key).toHaveFocus());
+            act(() => key.blur());
+            expect(title()).not.toHaveClass(HIDDEN_TITLE);
+        });
+    });
+
+    describe('the options key after the focus reaches the master', () => {
+        const options = () => screen.getByRole('button', { name: 'Track options' });
+        const renderWithMaster = (): HTMLElement => {
+            const master = normalizeTrack({ id: 'master-1', name: 'Master', kind: 'master' });
+            vi.mocked(useTracks).mockReturnValue({ tracks: [master], selectedTrackId: null });
+            renderHeader();
+            return screen.getByRole('button', { name: 'Master' });
+        };
+
+        it('goes when the pointer leaves after a mouse press', () => {
+            const master = renderWithMaster();
+            // jsdom calls every focus visible; a browser does not call the one a press leaves so.
+            const matches = master.matches.bind(master);
+            vi.spyOn(master, 'matches').mockImplementation(
+                (selector) => selector !== ':focus-visible' && matches(selector)
+            );
+
+            fireEvent.pointerEnter(band());
+            act(() => master.focus());
+            fireEvent.click(master);
+            expect(options()).toHaveClass('opacity-100');
+            fireEvent.pointerLeave(band());
+
+            expect(master).toHaveFocus();
+            expect(options()).toHaveClass('opacity-0');
+        });
+
+        it('stays out of sight when Space is pressed on the focus a press left on the master', () => {
+            const master = renderWithMaster();
+            const matches = master.matches.bind(master);
+            vi.spyOn(master, 'matches').mockImplementation(
+                (selector) => selector !== ':focus-visible' && matches(selector)
+            );
+            fireEvent.pointerEnter(band());
+            act(() => master.focus());
+            fireEvent.pointerLeave(band());
+
+            fireEvent.keyDown(master, { key: ' ' });
+
+            expect(master).toHaveFocus();
+            expect(options()).toHaveClass('opacity-0');
+        });
+
+        it('stays while it has the focus itself, visible or not, until that focus leaves', () => {
+            renderWithMaster();
+            const key = options();
+            const matches = key.matches.bind(key);
+            vi.spyOn(key, 'matches').mockImplementation(
+                (selector) => selector !== ':focus-visible' && matches(selector)
+            );
+
+            act(() => key.focus());
+            fireEvent.pointerEnter(band());
+            fireEvent.pointerLeave(band());
+            expect(key).toHaveClass('opacity-100');
+
+            act(() => key.blur());
+            expect(key).toHaveClass('opacity-0');
+        });
+
+        it('stays while the focus came by the keyboard, and goes when that focus leaves', () => {
+            const master = renderWithMaster();
+
+            act(() => master.focus());
+            fireEvent.pointerEnter(band());
+            fireEvent.pointerLeave(band());
+            expect(options()).toHaveClass('opacity-100');
+
+            act(() => master.blur());
+            expect(options()).toHaveClass('opacity-0');
         });
     });
 
@@ -510,7 +633,7 @@ describe('TrackListHeader', () => {
         renderHeader();
 
         openMenu('Add track');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add section' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Section' }));
 
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'addSection',

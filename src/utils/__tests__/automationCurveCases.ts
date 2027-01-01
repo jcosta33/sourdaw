@@ -2,10 +2,9 @@ import { FADER_MAX_GAIN } from '../audioLevelLaw';
 import { type AutomationCurveType } from '../automationCurve';
 
 /**
- * Shared case tables for the automation conformance specs: the AU-1 curve
- * table and the #2539 lane-bound table. One numeric source of truth per law,
- * so the live-side and offline-side conformance specs cannot drift in what
- * they exercise. Each spec maps a case into its own input shape (a live
+ * Shared case tables for the automation curve and lane-bound laws. One numeric
+ * source of truth per law, so the live and offline sides cannot drift in what
+ * they exercise. Each side maps a case into its own input shape (a live
  * segment / an offline lane).
  *
  * Geometry convention: a case describes the single segment on beats [0, 4].
@@ -41,9 +40,8 @@ export const AUTOMATION_CURVE_CASES: AutomationCurveCase[] = [
     { name: 'step', curve: 'step', startValue: 0.3, endValue: 0.9 },
     { name: 'stairs-default', curve: 'stairs', startValue: 0, endValue: 1 },
     { name: 'stairs-8', curve: 'stairs', startValue: 0, endValue: 1, stairSteps: 8 },
-    // AU-1 divergence demonstrators: the pre-collapse live copy did not clamp or
-    // truncate stairSteps (0 → NaN, 1 / fractional / >32 mis-stepped) while the
-    // offline bounce clamped to an integer in [2,32].
+    // Stair-count edge cases: stairSteps clamps and truncates to an integer in
+    // [2, 32].
     { name: 'stairs-zero', curve: 'stairs', startValue: 0, endValue: 1, stairSteps: 0 },
     { name: 'stairs-one', curve: 'stairs', startValue: 0, endValue: 1, stairSteps: 1 },
     { name: 'stairs-fractional', curve: 'stairs', startValue: 0, endValue: 1, stairSteps: 2.7 },
@@ -65,19 +63,19 @@ export const AUTOMATION_CURVE_CASES: AutomationCurveCase[] = [
 
 /**
  * A lane-bound case: the inputs of the shared `boundAutomationLaneValue` law
- * (`#/utils/automationLaneBound`) plus the lane geometry the both-side
- * conformance specs build around it. `value` is a raw (pre-bound) interpolated
- * value the row is about; `expected` is the one value the law may produce for
- * it. The geometry fields follow the curve-table convention above — the
- * segment's stored points at beats 0 and 4, `smooth` neighbours at -4 and 8
- * whose values push the raw curve toward `value`'s side of the range — so the
- * side specs sample real beats and compare against the law applied to the
- * shared curve kernel's raw output, rather than asserting a bare tuple.
+ * plus the lane geometry both sides build around it. `value` is a raw
+ * (pre-bound) interpolated value the row is about; `expected` is the one value
+ * the law may produce for it. The geometry fields follow the curve-table
+ * convention above — the segment's stored points at beats 0 and 4, `smooth`
+ * neighbours at -4 and 8 whose values push the raw curve toward `value`'s side
+ * of the range — so both sides sample real beats and compare against the law
+ * applied to the shared curve kernel's raw output, rather than asserting a bare
+ * tuple.
  *
  * Rows whose `derivedCeiling` exceeds `declaredMax` are realizable live only
  * as the legacy track gain lane shape (`parameterId: 'gain'`, declared
  * [0, 1], no clip) — the one lane `getAutomationLaneCeiling` widens. The
- * live-side spec builds exactly that lane for them; the offline side injects
+ * live side builds exactly that lane for them; the offline side injects
  * `derivedCeiling` through `resolveLaneCeiling`, which is the same law
  * arriving by injection.
  */

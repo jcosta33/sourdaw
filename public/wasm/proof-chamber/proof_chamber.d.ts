@@ -1,4 +1,3 @@
-// @wasm-bindgen-dts crate-source: sha256:44c9c6a2db0f765a664e6e63195515a95e8144e7924c52f37cfb67a049754942
 /* tslint:disable */
 /* eslint-disable */
 
@@ -15,7 +14,7 @@ export class ProofChamberInstance {
     get_left_ptr(): number;
     /**
      * Number of non-finite output samples scrubbed to silence since
-     * construction (DSP-8). Non-zero means a poisoned block was caught at the
+     * construction. Non-zero means a poisoned block was caught at the
      * wasm output boundary and surfaced for health telemetry.
      */
     get_nan_flush_count(): number;
@@ -27,6 +26,9 @@ export class ProofChamberInstance {
     load_ir(ir_data: Float32Array | number[], channels: number): void;
     constructor(sample_rate: number);
     process(frames: number): number;
+    /**
+     * Set a parameter by its numeric wire id; unknown ids are ignored.
+     */
     set_param_by_id(param_id: number, value: number): void;
     set_param(name: string, value: number): void;
 }
@@ -34,7 +36,7 @@ export class ProofChamberInstance {
 /**
  * Install `console_error_panic_hook` once at wasm module init so a Rust panic
  * surfaces a readable message on the JS console instead of an opaque
- * `unreachable` trap that silently poisons the AudioWorklet instance (WB-6).
+ * `unreachable` trap that silently poisons the AudioWorklet instance.
  * Wasm-only by construction; the native build is unaffected.
  */
 export function init_panic_hook(): void;

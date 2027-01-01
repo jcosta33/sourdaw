@@ -1,5 +1,5 @@
 import * as Automerge from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -37,6 +37,8 @@ import {
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
 
+import { AutomationBottomPanel } from '../../AutomationBottomPanel';
+import { TrackAutomationSection as AutomationTrackSection } from '../../AutomationView/TrackAutomationSection';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
 beforeEach(() => {
@@ -274,7 +276,9 @@ describe('Inspector device automation target admission', () => {
         automationStore.set({ lanes: [retainedLane] });
         render(<Inspector />);
         fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
-        expect(screen.getByRole('menuitem', { name: new RegExp(`Lookahead.*Unavailable: ${reason}`) })).toBeDisabled();
+        const refused = screen.getByRole('menuitem', { name: new RegExp(`Lookahead.*Unavailable: ${reason}`) });
+        expect(refused).toBeDisabled();
+        expect(within(refused).getByText(`Unavailable: ${reason}`)).toHaveClass('text-text-secondary!');
         expect(document.getElementById('automation-unavailable-legacy-proof-lim_lookahead')).toHaveTextContent(reason);
         await commandUseCases.executeAppAction({
             type: 'addAutomationLane',
@@ -528,9 +532,69 @@ describe('Inspector device automation target admission', () => {
         );
     });
 
+    it.each(['panel', 'track section'] as const)(
+        'explains unavailable Grinder controls in the automation %s',
+        (surface) => {
+            const devices = [
+                { id: 'grinder-1', name: 'First Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
+                { id: 'grinder-2', name: 'Second Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
+            ];
+            setTrackStoreState({
+                ...defaultTrackState,
+                selectedTrackId: TRACK_ID,
+                tracks: [{ ...createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio' }), devices }],
+            });
+            automationStore.set({ lanes: [] });
+
+            if (surface === 'panel') {
+                render(<AutomationBottomPanel />);
+            } else {
+                render(
+                    <AutomationTrackSection
+                        trackId={TRACK_ID}
+                        trackName="Guitar"
+                        trackColor="#ff0000"
+                        automationMode="read"
+                        devices={devices}
+                        pixelsPerBeat={12}
+                        scrollX={0}
+                        containerWidth={800}
+                    />
+                );
+            }
+            if (surface === 'panel') {
+                const emptyState = screen
+                    .getByText('No automation lanes yet')
+                    .closest<HTMLElement>('.daw-empty-state-surface');
+                if (!emptyState) {
+                    throw new Error('Missing automation empty state');
+                }
+                fireEvent.click(within(emptyState).getByRole('button', { name: 'Add Lane' }));
+            } else {
+                fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+            }
+
+            const channelReason =
+                'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.';
+            const engineReason =
+                'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.';
+            for (const name of ['First Grinder', 'Second Grinder']) {
+                expect(
+                    screen.getByRole('button', { name: `${name} → Channel Unavailable: ${channelReason}` })
+                ).toBeDisabled();
+                expect(
+                    screen.getByRole('button', { name: `${name} → Engine Mode Unavailable: ${engineReason}` })
+                ).toBeDisabled();
+                expect(screen.getByRole('button', { name: `${name} → Gain` })).toBeEnabled();
+            }
+        }
+    );
+
     it('discloses unsupported Grinder lanes, retains clip points, and leaves manual writes and safe lanes available', async () => {
         const reason =
-            'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
+            'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.';
+        const engineReason =
+            'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.';
         const targetId = 'grinder-1:channel';
         const retainedLane: AutomationLane = {
             id: 'legacy-grinder-channel',
@@ -583,7 +647,7 @@ describe('Inspector device automation target admission', () => {
 
         expect(screen.getByRole('menuitem', { name: new RegExp(`Channel.*Unavailable: ${reason}`) })).toBeDisabled();
         expect(
-            screen.getByRole('menuitem', { name: new RegExp(`Engine Mode.*Unavailable: ${reason}`) })
+            screen.getByRole('menuitem', { name: new RegExp(`Engine Mode.*Unavailable: ${engineReason}`) })
         ).toBeDisabled();
         expect(screen.getByText(new RegExp(`Clip automation · Channel is unavailable: ${reason}`))).toBeVisible();
         expect(
@@ -591,7 +655,9 @@ describe('Inspector device automation target admission', () => {
                 selector: 'span[aria-describedby="automation-unavailable-legacy-grinder-engine-mode"]',
             })
         ).toBeVisible();
-        expect(document.getElementById('automation-unavailable-legacy-grinder-engine-mode')).toHaveTextContent(reason);
+        expect(document.getElementById('automation-unavailable-legacy-grinder-engine-mode')).toHaveTextContent(
+            engineReason
+        );
 
         await expect(
             commandUseCases.executeAppAction({

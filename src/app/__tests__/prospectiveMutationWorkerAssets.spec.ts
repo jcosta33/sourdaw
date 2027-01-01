@@ -14,7 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const CLIENT = path.join(ROOT, 'src/modules/CrdtDocument/repositories/prospectiveMutationWorkerClient.ts');
 const ENTRY = 'sourdaw:prospective-worker-assets';
 const RESOLVED_ENTRY = `\0${ENTRY}`;
-const WASM_SHA256 = '2a613b3ba557689889eadd66a54732223859be0f9a45b933d1512d8f2686367a';
+const WASM_SHA256 = '5a278fe8680163d9e8eaa0fa4fdb6fc4dcb046e580d7b0765ccab7c778254dd1';
 
 describe('shipping prospective Worker public WASM assets', () => {
     it('prebundles public Slim before the first Worker request without reloading', async () => {
@@ -218,7 +218,7 @@ describe('shipping prospective Worker public WASM assets', () => {
         } else {
             bytes = Uint8Array.from(binary.source);
         }
-        expect(bytes.byteLength).toBe(3_644_225);
+        expect(bytes.byteLength).toBe(4_716_468);
         expect(createHash('sha256').update(bytes).digest('hex')).toBe(WASM_SHA256);
         expect(Buffer.from(bytes)).toEqual(readFileSync(binaryEntry));
         const code = typeof worker.source === 'string' ? worker.source : new TextDecoder().decode(worker.source);

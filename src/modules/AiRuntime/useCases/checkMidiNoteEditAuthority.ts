@@ -1,31 +1,27 @@
 import { musicalContentBindingIsCurrent } from '#/modules/Project/useCases';
 
 import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
+import { type ProjectContext } from '../models/ProjectContext';
 import { type ToolCallResult } from '../transformers/toolCallParser';
 
-import { type createMusicalReadPrerequisite } from './createMusicalReadPrerequisite';
+import { type MusicalReadProof } from './createMusicalReadPrerequisite';
+import { getProjectContext } from './getProjectContext';
 
-type MidiReadProof = NonNullable<
-    ReturnType<NonNullable<ReturnType<typeof createMusicalReadPrerequisite>>['completed']>
->;
-
-function hasSelectedWindows(proof: MidiReadProof, clipId: string): boolean {
-    return (
-        proof.windows.length > 0 &&
-        proof.windows.every((window) => window.clipId === clipId && window.owners.length > 0)
-    );
+function hasSelectedWindows(proof: MusicalReadProof, clipId: string): boolean {
+    const clipWindows = proof.windows.filter((window) => window.clipId === clipId);
+    return clipWindows.length > 0 && clipWindows.every((window) => window.owners.length > 0);
 }
 
 function matchesAuthorityRevision(
     authority: CreativeRequestAuthority,
-    proof: MidiReadProof,
+    proof: MusicalReadProof,
     revision: string
 ): boolean {
     return (
         authority.mode === 'edit' &&
         authority.revision === revision &&
         proof.binding.expectedRevision === revision &&
-        proof.authorityId === authority.authorityId
+        (proof.authorityId === undefined || proof.authorityId === authority.authorityId)
     );
 }
 
@@ -50,31 +46,47 @@ function readPermittedClipTarget(authority: CreativeRequestAuthority, clipId: st
     return { trackId: target.parentTrackId };
 }
 
+function resolveClipTrackId(clipId: string, context?: ProjectContext): string | null {
+    const tracks = context?.tracks ?? getProjectContext().tracks;
+    const track = tracks.find((entry) => entry.clips.some((clip) => clip.id === clipId));
+    return track?.id ?? null;
+}
+
 export function checkMidiNoteEditAuthority(input: {
     call: ToolCallResult;
-    proof?: MidiReadProof;
+    proof?: MusicalReadProof;
     authority?: CreativeRequestAuthority;
+    context?: ProjectContext;
     revision: string | undefined;
 }) {
-    const { call, authority, proof, revision } = input;
+    const { call, authority, proof, context, revision } = input;
     const clipId = call.arguments.clipId;
     if (
         !proof ||
-        !authority ||
         !revision ||
-        !matchesAuthorityRevision(authority, proof, revision) ||
-        !authority.editDimensions.includes('midi-content') ||
+        proof.binding.expectedRevision !== revision ||
         !musicalContentBindingIsCurrent(proof.binding) ||
-        typeof clipId !== 'string'
+        typeof clipId !== 'string' ||
+        !hasSelectedWindows(proof, clipId)
     ) {
         return null;
     }
-    if (!hasSelectedWindows(proof, clipId)) {
+    if (authority !== undefined) {
+        if (
+            !matchesAuthorityRevision(authority, proof, revision) ||
+            !authority.editDimensions.includes('midi-content')
+        ) {
+            return null;
+        }
+        const target = readPermittedClipTarget(authority, clipId);
+        if (!target) {
+            return null;
+        }
+        return { clipId, trackId: target.trackId, authority, proof };
+    }
+    const trackId = resolveClipTrackId(clipId, context);
+    if (trackId === null) {
         return null;
     }
-    const target = readPermittedClipTarget(authority, clipId);
-    if (!target) {
-        return null;
-    }
-    return { clipId, trackId: target.trackId, authority, proof };
+    return { clipId, trackId, authority: undefined, proof };
 }

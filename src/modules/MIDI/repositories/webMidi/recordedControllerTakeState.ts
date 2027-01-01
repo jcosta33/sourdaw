@@ -1,11 +1,12 @@
 /**
- * The controller and pitch-bend rows of the take being recorded, and the notes
- * an overdub pass lands with them, held in memory until the take commits.
+ * The notes (for overdub passes) and controller / pitch-bend rows of the take
+ * being recorded, held in memory until the take commits or the overdub pass lands.
  *
- * Singleton module alongside `channelControllerState.ts`. The CRDT-backed
- * `midiStore` reconciles a clip's whole row list on every write, so writing each
- * message as it arrives makes every flush slower the longer the take runs; the
- * rows are written once per clip, by `commitRecordedControllers`, instead.
+ * A singleton, as the rest of the channel state is. The CRDT-backed `midiStore`
+ * reconciles a clip's whole row list on every write, so writing each message as
+ * it arrives makes every flush slower the longer the take runs; the rows are
+ * written once per clip, by `commitRecordedControllers` or `landOverdubPass`,
+ * instead.
  *
  * Rows are in arrival order and carry the ids they will hold in the store, so
  * the redo snapshot the commit captures before it writes names the very rows the
@@ -18,7 +19,7 @@ export type RecordedCcRow = Omit<MidiCC, 'id'>;
 export type RecordedPitchBendRow = Omit<MidiPitchBend, 'id'>;
 
 export type RecordedControllerBuffer = {
-    /** Held notes sealed at Stop for an overdub pass landing; empty for an opened clip's commit. */
+    /** Notes buffered for an overdub pass landing; empty for an opened clip's commit. */
     notes: MidiNote[];
     cc: MidiCC[];
     pitchBend: MidiPitchBend[];
@@ -34,7 +35,6 @@ export type RecordedControllerBuffer = {
     registeredStateAtFirstRow: readonly MidiCC[] | undefined;
 };
 
-/** How many controller and pitch-bend rows a buffer holds. */
 export type RecordedRowCounts = {
     cc: number;
     pitchBend: number;
@@ -54,7 +54,6 @@ export type RecordedRowCounts = {
 };
 
 type RecordedControllerTakeState = {
-    /** Buffered rows, keyed by the clip the take records into. */
     buffers: Map<string, RecordedControllerBuffer>;
     /**
      * Clips a take opened whose commit has not taken their buffer yet. Their
@@ -67,6 +66,11 @@ type RecordedControllerTakeState = {
      * it belongs to no take: the take that opened the clip is the one that ended.
      */
     committedClipIds: Set<string>;
+    /**
+     * Clips whose `commitRecording` `describe` has already captured its redo snapshot
+     * (`prepareRecordedControllersCommit`), until `finish()`, retirement, or discard clears it.
+     */
+    preparedCommitClipIds: Map<string, symbol>;
     /**
      * Clips an earlier take opened and a later take is recording into while that
      * earlier commit still waits, with the number of rows their buffer held when
@@ -106,6 +110,7 @@ export const recordedControllerTakeState: RecordedControllerTakeState = {
     buffers: new Map(),
     openedClipIds: new Set(),
     committedClipIds: new Set(),
+    preparedCommitClipIds: new Map(),
     carriedOverClips: new Map(),
     heldPedalSeeds: new Map(),
     bendRangeSeeds: new Map(),

@@ -13,11 +13,25 @@ import { setPlayback } from '../../../useCases/transportControls/setPlayback';
 import { handleNavigateSection } from '../handleNavigateSection';
 import { handleRehearseSection } from '../handleRehearseSection';
 
+type MockTempoChange = { id: string; beat: number; tempo: number; curve: 'instant' | 'linear' };
+type MockTransportValue = { isPlaying: boolean; tempo: number; playheadPosition: number } | null;
+
+const mockStores: {
+    transport: { value: MockTransportValue };
+    tempoMap: { value: { changes: MockTempoChange[] } };
+} = vi.hoisted(() => ({
+    transport: { value: { isPlaying: true, tempo: 120, playheadPosition: 0 } },
+    tempoMap: { value: { changes: [] } },
+}));
+
 vi.mock('#/modules/Arrangement/stores', () => ({ readMusicalRange: vi.fn() }));
 vi.mock('#/modules/Arrangement/useCases', () => ({ getMarkerState: vi.fn() }));
 vi.mock('../../../stores/captureGestureBeat', () => ({ captureGestureBeat: vi.fn() }));
+vi.mock('../../../stores/tempoMapStore', () => ({
+    tempoMapStore: mockStores.tempoMap,
+}));
 vi.mock('../../../stores/transportStore', () => ({
-    transportStore: { value: { isPlaying: true, playheadPosition: 0 } },
+    transportStore: mockStores.transport,
 }));
 vi.mock('../../../useCases/transportControls/seekPlayhead', () => ({ seekPlayhead: vi.fn() }));
 vi.mock('../../../useCases/transportControls/executePlayheadSeek', () => ({ executePlayheadSeek: vi.fn() }));
@@ -50,10 +64,20 @@ function withSections(sections: ArrangementSection[]): void {
     vi.mocked(getMarkerState).mockReturnValue({ markers: [], sections });
 }
 
+function withTransport(state: MockTransportValue): void {
+    mockStores.transport.value = state;
+}
+
+function withTempoChanges(changes: MockTempoChange[]): void {
+    mockStores.tempoMap.value = { changes };
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     atPlayhead(0);
     withSections(unsortedSections);
+    withTransport({ isPlaying: true, tempo: 120, playheadPosition: 0 });
+    withTempoChanges([]);
     vi.mocked(readMusicalRange).mockImplementation(({ range }: { range: MusicalRangeReference }) => {
         if (range.startBeat === undefined || range.endBeat === undefined || range.endBeat <= range.startBeat) {
             return { kind: 'invalid-range', reason: 'A section must span beats.' };
@@ -109,6 +133,104 @@ describe('handleNavigateSection', () => {
 
         expect(readMusicalRange).not.toHaveBeenCalled();
         expect(seekPlayhead).not.toHaveBeenCalled();
+    });
+
+    it('steps back through preceding sections on repeated presses while playing', async () => {
+        for (const [playhead, expected] of [
+            [35, 32],
+            [32.1, 16],
+            [16.1, 4],
+            [4.1, 4],
+        ] as const) {
+            vi.mocked(seekPlayhead).mockClear();
+            atPlayhead(playhead);
+
+            await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
+
+            expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(expected);
+        }
+    });
+
+    it.each([
+        { tempo: 120, playhead: 17.99, target: 4 },
+        { tempo: 120, playhead: 18, target: 16 },
+        { tempo: 240, playhead: 35, target: 16 },
+        { tempo: 240, playhead: 36, target: 32 },
+        { tempo: 60, playhead: 32.9, target: 16 },
+        { tempo: 60, playhead: 33.5, target: 32 },
+    ])(
+        'measures the previous-section grace window in seconds at $tempo BPM from beat $playhead',
+        async ({ tempo, playhead, target }) => {
+            withTransport({ isPlaying: true, tempo, playheadPosition: 0 });
+            atPlayhead(playhead);
+
+            await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
+
+            expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(target);
+        }
+    );
+
+    it.each([
+        { playhead: 17.5, target: 4 },
+        { playhead: 17.85, target: 16 },
+        { playhead: 18, target: 16 },
+    ])(
+        'integrates a linear tempo ramp for the previous-section grace window from beat $playhead',
+        async ({ playhead, target }) => {
+            withTempoChanges([
+                { id: 'ramp-start', beat: 16, tempo: 60, curve: 'linear' },
+                { id: 'ramp-end', beat: 18, tempo: 180, curve: 'instant' },
+            ]);
+            atPlayhead(playhead);
+
+            await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
+
+            expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(target);
+        }
+    );
+
+    it('restarts the current section immediately after its start when transport is stopped', async () => {
+        withTransport({ isPlaying: false, tempo: 120, playheadPosition: 32.1 });
+        atPlayhead(32.1);
+
+        await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
+
+        expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(32);
+    });
+
+    it('steps back only one section even when sections are shorter than the grace window', async () => {
+        withSections([
+            section('first', 'First', 0, 1),
+            section('second', 'Second', 1, 2),
+            section('third', 'Third', 2, 10),
+        ]);
+        atPlayhead(2.1);
+
+        await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
+
+        expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(1);
+    });
+
+    it('skips duplicate section starts when stepping back within the grace window', async () => {
+        withSections([
+            section('intro', 'Intro', 4, 12),
+            section('verse-a', 'Verse A', 16, 20),
+            section('verse-b', 'Verse B', 16, 28),
+        ]);
+        atPlayhead(16.1);
+
+        await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
+
+        expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(4);
+    });
+
+    it('restarts the current section when no transport snapshot is available', async () => {
+        withTransport(null);
+        atPlayhead(32.1);
+
+        await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
+
+        expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(32);
     });
 
     it('is runtime-only and never enters project undo history', () => {

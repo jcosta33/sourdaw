@@ -1,18 +1,18 @@
 /**
- * The scan worker's contract with the Rust policy (REQ-007).
+ * The scan worker's contract with native scanning.
  *
  * Everything here is a name or a shape that exists twice — once in TypeScript,
- * once in `crates/sourdaw-native/src/host/plugin_scan_worker.rs` — and that
- * fails silently when the two drift: the policy would fall back to re-executing
- * the Electron binary, every plugin on the machine would fail to scan, and the
- * user would be shown an empty plugin list rather than an error. So the Rust
- * source is read at test time and the two sides are pinned against each other.
+ * once in native scanning — and that fails silently when the two drift: native
+ * scanning would fall back to re-executing the Electron binary, every plugin on
+ * the machine would fail to scan, and the user would be shown an empty plugin
+ * list rather than an error. So the Rust source is read at test time and the two
+ * sides are pinned against each other.
  *
- * The module's `main()` is guarded by an entry check, so importing it here does
+ * The worker's `main()` is guarded by an entry check, so importing it here does
  * not load a native addon or claim `parentPort`.
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 
@@ -32,14 +32,38 @@ import {
 
 import type { NativeHost } from '../native.js';
 
-const policySource = readFileSync(resolve('crates/sourdaw-native/src/host/plugin_scan_worker.rs'), 'utf8');
+/**
+ * Every production Rust source for the scan worker, in path order. A constant
+ * or field lives in whichever responsibility module owns it, so reading one
+ * file alone would let any of them drift.
+ */
+function readPolicySources(directory: string = 'crates/sourdaw-native/src/host/plugin_scan_worker'): string {
+    return readdirSync(resolve(directory), { withFileTypes: true })
+        .toSorted((left, right) => left.name.localeCompare(right.name))
+        .flatMap((entry) => {
+            const path = join(directory, entry.name);
+            if (entry.isDirectory()) {
+                return entry.name === 'tests' ? [] : [readPolicySources(path)];
+            }
+            if (entry.name.endsWith('.rs') && entry.name !== 'tests.rs') {
+                return [readFileSync(resolve(path), 'utf8')];
+            }
+            return [];
+        })
+        .join('\n');
+}
+
+const policySource = [
+    readFileSync(resolve('crates/sourdaw-native/src/host/plugin_scan_worker.rs'), 'utf8'),
+    readPolicySources(),
+].join('\n');
 
 const rustConstant = (name: string): string | undefined =>
     new RegExp(String.raw`pub const ${name}: &str = "([^"]+)"`, 'u').exec(policySource)?.[1];
 
 describe('the launch contract with the Rust policy', () => {
     it('uses the env var name the policy reads', () => {
-        // Renaming one side alone leaves the policy unable to find its launch
+        // Renaming one side alone leaves native scanning unable to find its launch
         // command at all, so it falls back to re-executing the application
         // binary — the exact re-entry the helper exists to avoid.
         expect(rustConstant('SCAN_WORKER_COMMAND_ENV')).toBe(SCAN_WORKER_COMMAND_ENV);
@@ -48,7 +72,7 @@ describe('the launch contract with the Rust policy', () => {
     it('declares the fields the policy deserializes', () => {
         // `program`, `args` and `env` are the `ScanWorkerCommand` struct's serde
         // field names; a mismatch is a parse error at scan time, per plugin.
-        // The parse reads the exact string the policy receives.
+        // The parse reads the exact string native scanning receives.
         const declared: unknown = JSON.parse(
             scanWorkerLaunchEnvironment('/resources/sourdaw-plugin-scan-helper')[SCAN_WORKER_COMMAND_ENV]
         );
@@ -76,7 +100,7 @@ describe('the launch contract with the Rust policy', () => {
     });
 
     it('leaves the worker arguments to the policy', () => {
-        // The policy appends the marker, the format, and the two paths at
+        // Native scanning appends the marker, the format, and the two paths at
         // launch time; naming the marker here would be a second definition of
         // it, and the argument-parsing tests already live beside it in Rust.
         expect(scanWorkerCommand('/resources/sourdaw-plugin-scan-helper').args).not.toContain(
@@ -100,10 +124,10 @@ describe('the launch contract with the Rust policy', () => {
 describe('publishing the launch command into a process environment', () => {
     // The main process's own `process.env` is where its singular `nativeHost`
     // reads the launch command from, for the targeted rescan path that never
-    // goes through the forked supervisor's fork-time `env`. A `main.ts` that
-    // dropped this call, or called it with the wrong path, would leave that
-    // path falling back to re-executing the application binary — with every
-    // electron test still green, because nothing else observes this handoff.
+    // goes through the forked supervisor's fork-time `env`. A main process that
+    // dropped this call, or called it with the wrong path, would leave that path
+    // falling back to re-executing the application binary — with every electron
+    // test still green, because nothing else observes this handoff.
     it('writes the one key the policy reads, parsed as the launch command', () => {
         const env: NodeJS.ProcessEnv = {};
 
@@ -166,7 +190,7 @@ describe('the supervisor request', () => {
 
     it('refuses anything else rather than scanning a guess', () => {
         // The worker answers a malformed request; it never obeys one. A message
-        // that is not a scan request reaching the policy would hand it paths
+        // that is not a scan request reaching native scanning would hand it paths
         // that are not paths.
         for (const message of [undefined, null, 'scan', { paths: '/CLAP' }, { paths: ['/a', 7] }, { roots: [] }]) {
             expect(asScanWorkerRequest(message)).toBeUndefined();

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
-import { type Rgba } from '#/utils/UI/signalInk';
+import { parseCssColor, type Rgba } from '#/utils/UI/signalInk';
 
 import {
     applyShippedTheme,
@@ -11,6 +11,7 @@ import {
     removeShippedTheme,
     removeTimelineTestTokens,
 } from '../../../__tests__/timelineThemeTokens';
+import { TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import {
     forEachMidiNoteRect,
     resolveMidiClipFrame,
@@ -23,13 +24,19 @@ import {
     type TimelineRenderModel,
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
-import { FADE_WEDGE_ALPHA, HINT_BAR_ALPHA } from '../clipAppearance';
+import {
+    clipFade,
+    clipInkVariant,
+    CONTENT_SHARE_BEHIND_TAKE_NAME,
+    FADE_WEDGE_ALPHA,
+    HINT_BAR_ALPHA,
+} from '../clipAppearance';
 import { drawClip } from '../clipDrawing';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
-import { COMP_REGION_ALPHA } from '../timelineRows';
+import { COMP_REGION_ALPHA, TAKE_NAME_INK, takeBox, takeLinePixels, takeRowHeight } from '../timelineRows';
 import { BYTES_PER_QUAD } from '../webGpuQuadBatch';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;
@@ -163,10 +170,19 @@ const create_test_model = (): TimelineRenderModel => ({
 /** A call the render pass took: the pipeline set, the vertex buffer bound, or a draw of vertices from a first one. */
 type PassStep = ['pipeline', string] | ['buffer', number] | ['draw', number, number];
 
+type FakeDeviceLostInfo = Pick<GPUDeviceLostInfo, 'reason' | 'message'>;
+
 type WebGpuMockHandles = {
     passLog: PassStep[];
     draw: ReturnType<typeof vi.fn>;
     writeBuffer: ReturnType<typeof vi.fn>;
+    submit: ReturnType<typeof vi.fn>;
+    configure: ReturnType<typeof vi.fn>;
+    getCurrentTexture: ReturnType<typeof vi.fn>;
+    deviceDestroy: ReturnType<typeof vi.fn>;
+    createRenderPipeline: ReturnType<typeof vi.fn>;
+    loseDevice: (info?: FakeDeviceLostInfo) => void;
+    rejectDeviceLost: (error: unknown) => void;
     /** Every `fillText` call made on a rasterised label's 2D context. */
     labelFillText: ReturnType<typeof vi.fn>;
     /** Every `createTexture` descriptor the renderer asked the device for. */
@@ -329,11 +345,13 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         draw,
         end: vi.fn(),
     };
+    const configure = vi.fn();
+    const getCurrentTexture = vi.fn(() => ({
+        createView: vi.fn(() => ({})),
+    }));
     const gpu_context = {
-        configure: vi.fn(),
-        getCurrentTexture: vi.fn(() => ({
-            createView: vi.fn(() => ({})),
-        })),
+        configure,
+        getCurrentTexture,
     };
     const createBuffer = vi.fn(({ size }: { size: number }) => {
         const bufferIndex = bufferSeq++;
@@ -343,14 +361,37 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         }
         return { size, bufferIndex, destroy: vi.fn() };
     });
+    let resolveLost!: (info: FakeDeviceLostInfo) => void;
+    let rejectLost!: (reason?: unknown) => void;
+    const lost = new Promise<FakeDeviceLostInfo>((resolve, reject) => {
+        resolveLost = resolve;
+        rejectLost = reject;
+    });
+    let lostSettled = false;
+    const loseDevice = (info: FakeDeviceLostInfo = { reason: 'unknown', message: 'gpu crash' }): void => {
+        if (!lostSettled) {
+            lostSettled = true;
+            resolveLost(info);
+        }
+    };
+    const rejectDeviceLost = (error: unknown): void => {
+        if (!lostSettled) {
+            lostSettled = true;
+            rejectLost(error);
+        }
+    };
+    const deviceDestroy = vi.fn(() => {
+        loseDevice({ reason: 'destroyed', message: '' });
+    });
     // The renderer makes its rect pipeline first and its text pipeline second.
     let pipelineSeq = 0;
+    const createRenderPipeline = vi.fn(() => ({
+        name: pipelineSeq++ === 0 ? 'rects' : 'text',
+        getBindGroupLayout: vi.fn(() => ({})),
+    }));
     const device = {
         createShaderModule: vi.fn(() => ({})),
-        createRenderPipeline: vi.fn(() => ({
-            name: pipelineSeq++ === 0 ? 'rects' : 'text',
-            getBindGroupLayout: vi.fn(() => ({})),
-        })),
+        createRenderPipeline,
         createBuffer,
         createSampler: vi.fn(() => ({})),
         // Every real `GPUDevice` exposes `limits`, and the label cache reads
@@ -359,6 +400,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         limits: { maxTextureDimension2D: 8192, maxBufferSize },
         createTexture,
         createBindGroup,
+        lost,
         queue: {
             writeBuffer,
             submit,
@@ -368,7 +410,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
             beginRenderPass: vi.fn(() => render_pass),
             finish: vi.fn(() => ({})),
         })),
-        destroy: vi.fn(),
+        destroy: deviceDestroy,
     };
     const adapter = {
         requestDevice: vi.fn().mockResolvedValue(device),
@@ -405,6 +447,13 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
     return {
         draw,
         writeBuffer,
+        submit,
+        configure,
+        getCurrentTexture,
+        deviceDestroy,
+        createRenderPipeline,
+        loseDevice,
+        rejectDeviceLost,
         labelFillText,
         createTexture,
         setBindGroup,
@@ -567,6 +616,87 @@ describe('createWebGpuRenderer clip name labels', () => {
         expect(fonts).toEqual([expect.stringMatching(/^500 11px /)]);
     });
 
+    it('measures and rasterises names again when a font loads, and not after dispose', async () => {
+        const fonts = new EventTarget();
+        Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const model = create_test_model();
+        model.tracks[0]!.clips[0]!.name = 'Late Face';
+        renderer.render(model);
+        handles.labelFillText.mockClear();
+
+        // The loaded face is wider, so the name no longer fits its clip.
+        label_metrics.per_char_css_px = 20;
+        fonts.dispatchEvent(new Event('loadingdone'));
+        const redrawn = handles.labelFillText.mock.calls.map(([text]) => String(text));
+        const destroyed = [...handles.destroyedTextureIds];
+        renderer.dispose();
+        handles.labelFillText.mockClear();
+        fonts.dispatchEvent(new Event('loadingdone'));
+        label_metrics.per_char_css_px = 0;
+        Reflect.deleteProperty(document, 'fonts');
+
+        expect(redrawn).toEqual([expect.stringMatching(/…$/)]);
+        expect(destroyed).toEqual(['label-tex-1']);
+        expect(handles.labelFillText).not.toHaveBeenCalled();
+    });
+
+    it('measures names again in a renderer created after a face loaded unheard', async () => {
+        const model = create_test_model();
+        model.tracks[0]!.clips[0]!.name = 'Absent Face';
+        // Each renderer gets its own device, as after a device loss.
+        const draw = async (): Promise<string[]> => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 400;
+            canvas.height = 80;
+            const handles = install_webgpu_mocks(canvas);
+            const renderer = await createWebGpuRenderer(canvas);
+            if (!renderer) {
+                throw new Error('expected WebGPU renderer');
+            }
+            renderer.render(model);
+            renderer.dispose();
+            return handles.labelFillText.mock.calls.map(([text]) => String(text));
+        };
+        const before = await draw();
+
+        // The wider face arrives with no renderer subscribed, so no event reaches one.
+        label_metrics.per_char_css_px = 20;
+        const after = await draw();
+        label_metrics.per_char_css_px = 0;
+
+        expect(before).toEqual(['Absent Face']);
+        expect(after).toEqual([expect.stringMatching(/…$/)]);
+    });
+
+    it('rasterises the label of a generating clip in italic', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const fonts: string[] = [];
+        handles.labelFillText.mockImplementation(function (this: { font: string }) {
+            fonts.push(this.font);
+        });
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const model = create_test_model();
+        model.tracks[0]!.clips[0]!.generating = true;
+
+        renderer.render(model);
+
+        expect(fonts).toEqual([expect.stringMatching(/^italic 500 11px /)]);
+    });
+
     it('draws variation clips, light-backed inline automation, and following clips in separate rows', async () => {
         const canvas = document.createElement('canvas');
         canvas.width = 400;
@@ -610,7 +740,7 @@ describe('createWebGpuRenderer clip name labels', () => {
                 },
             ],
         };
-        document.documentElement.style.setProperty('--color-bg-well', '#dfd9d0');
+        document.documentElement.style.setProperty('--color-timeline-lane', '#dfd9d0');
         resetResolvedTokenCache();
         renderer.render(model);
 
@@ -2093,8 +2223,181 @@ describe('createWebGpuRenderer factory failure paths', () => {
             configurable: true,
             value: vi.fn(() => null),
         });
-        const renderer = await createWebGpuRenderer(canvas);
+        const onContextLocked = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onContextLocked });
         expect(renderer).toBeNull();
+        expect(device.destroy).toHaveBeenCalledOnce();
+        expect(onContextLocked).not.toHaveBeenCalled();
+    });
+
+    it('destroys the acquired device and skips onDeviceLost when pipeline setup throws', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        handles.createRenderPipeline.mockImplementationOnce(() => {
+            throw new Error('pipeline compilation failed');
+        });
+        const onDeviceLost = vi.fn();
+        const onContextLocked = vi.fn();
+
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost, onContextLocked });
+
+        await Promise.resolve();
+        expect(renderer).toBeNull();
+        expect(handles.deviceDestroy).toHaveBeenCalledOnce();
+        expect(onDeviceLost).not.toHaveBeenCalled();
+        expect(onContextLocked).toHaveBeenCalledOnce();
+    });
+
+    it('calls onDeviceLost once on unexpected device loss and stops touching the device', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        handles.writeBuffer.mockClear();
+        handles.submit.mockClear();
+        handles.configure.mockClear();
+        handles.getCurrentTexture.mockClear();
+
+        handles.loseDevice({ reason: 'unknown', message: 'gpu crash' });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(onDeviceLost).toHaveBeenCalledOnce();
+
+        renderer.render(create_test_model());
+        renderer.resize(500, 100);
+
+        expect(handles.writeBuffer).not.toHaveBeenCalled();
+        expect(handles.submit).not.toHaveBeenCalled();
+        expect(handles.configure).not.toHaveBeenCalled();
+        expect(handles.getCurrentTexture).not.toHaveBeenCalled();
+    });
+
+    it('ignores destroyed device losses and makes dispose idempotent', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        handles.writeBuffer.mockClear();
+        handles.submit.mockClear();
+        handles.configure.mockClear();
+        handles.getCurrentTexture.mockClear();
+
+        handles.loseDevice({ reason: 'destroyed', message: '' });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(onDeviceLost).not.toHaveBeenCalled();
+        renderer.render(create_test_model());
+        renderer.resize(500, 100);
+        expect(handles.writeBuffer).not.toHaveBeenCalled();
+        expect(handles.submit).not.toHaveBeenCalled();
+        expect(handles.configure).not.toHaveBeenCalled();
+        expect(handles.getCurrentTexture).not.toHaveBeenCalled();
+
+        renderer.dispose();
+        renderer.dispose();
+        await Promise.resolve();
+
+        expect(onDeviceLost).not.toHaveBeenCalled();
+        expect(handles.deviceDestroy).toHaveBeenCalledOnce();
+        expect(handles.createBuffer).toHaveBeenCalledTimes(2);
+        for (const result of handles.createBuffer.mock.results) {
+            expect((result.value as { destroy: ReturnType<typeof vi.fn> }).destroy).toHaveBeenCalledOnce();
+        }
+    });
+
+    it('ignores the destroyed loss fired by dispose itself', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        handles.writeBuffer.mockClear();
+        handles.submit.mockClear();
+        handles.configure.mockClear();
+        handles.getCurrentTexture.mockClear();
+
+        renderer.dispose();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        renderer.render(create_test_model());
+        renderer.resize(500, 100);
+
+        expect(onDeviceLost).not.toHaveBeenCalled();
+        expect(handles.deviceDestroy).toHaveBeenCalledOnce();
+        expect(handles.writeBuffer).not.toHaveBeenCalled();
+        expect(handles.submit).not.toHaveBeenCalled();
+        expect(handles.configure).not.toHaveBeenCalled();
+        expect(handles.getCurrentTexture).not.toHaveBeenCalled();
+    });
+
+    it('calls onDeviceLost once when device.lost rejects unexpectedly and stops touching the device', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        handles.writeBuffer.mockClear();
+        handles.submit.mockClear();
+        handles.configure.mockClear();
+        handles.getCurrentTexture.mockClear();
+
+        handles.rejectDeviceLost(new Error('unexpected lost rejection'));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(onDeviceLost).toHaveBeenCalledOnce();
+
+        renderer.render(create_test_model());
+        renderer.resize(500, 100);
+
+        expect(handles.writeBuffer).not.toHaveBeenCalled();
+        expect(handles.submit).not.toHaveBeenCalled();
+        expect(handles.configure).not.toHaveBeenCalled();
+        expect(handles.getCurrentTexture).not.toHaveBeenCalled();
+    });
+
+    it('suppresses onDeviceLost when device.lost rejects after dispose', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        // Keep destroy from settling the lost promise so we can test a post-dispose rejection.
+        handles.deviceDestroy.mockImplementationOnce(() => {});
+
+        renderer.dispose();
+        handles.rejectDeviceLost(new Error('late rejection'));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(onDeviceLost).not.toHaveBeenCalled();
     });
 });
 
@@ -3237,11 +3540,16 @@ describe('createWebGpuRenderer frame composition', () => {
             mocks.takeLanes = { lanes: [] };
         });
 
-        const take_ink = (selected: boolean) => readTimelinePalette().takeInk('#336699', selected);
+        const take_ink = (selected: boolean, stacks: readonly (readonly string[])[] = [['#336699']]) =>
+            readTimelinePalette().takeInk('#336699', stacks, selected);
 
         /** The fills and lines drawn for the chosen takes of the track, or for the others. */
-        const take_quads = (rects: DecodedRect[], selected = false) => {
-            const { fill, fillAlpha, line } = take_ink(selected);
+        const take_quads = (
+            rects: DecodedRect[],
+            selected = false,
+            stacks: readonly (readonly string[])[] = [['#336699']]
+        ) => {
+            const { fill, fillAlpha, line } = take_ink(selected, stacks);
             return [...rects_in(rects, fill.rgba, fillAlpha), ...rects_in(rects, line.rgba, 1)];
         };
 
@@ -3291,8 +3599,8 @@ describe('createWebGpuRenderer frame composition', () => {
             const { rects } = await render(tracks(), 160);
 
             const palette = readTimelinePalette();
-            const chosen = palette.takeInk('#336699', true);
-            const other = palette.takeInk('#336699', false);
+            const chosen = palette.takeInk('#336699', [['#336699']], true);
+            const other = palette.takeInk('#336699', [['#336699']], false);
             expect(rects_in(rects, chosen.fill.rgba, 0.65).map(box_of)).toEqual([[50, 94, 149, 109, 0.65]]);
             // The other take's veil, and the same veil on the strip under it.
             expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([
@@ -3301,6 +3609,161 @@ describe('createWebGpuRenderer frame composition', () => {
             ]);
             expect(rects_in(rects, chosen.line.rgba, 1).map(box_of)).toEqual(slot(50, 149, 94, 15, true, 1).slice(1));
             expect(rects_in(rects, other.line.rgba, 1).map(box_of)).toEqual(slot(150, 249, 78, 15, false, 1).slice(1));
+        });
+
+        it('inks a take with no clip id from the clip drawn under it', async () => {
+            applyShippedTheme('dark');
+            const clip = { ...clip_at('white', 0, 16), color: '#ffffff' };
+            const tracks = [{ ...track_of('t', 0, [clip]), color: '#336699', height: 64 }];
+            mocks.takeLanes = {
+                lanes: [
+                    {
+                        id: 'lane-t',
+                        trackId: 't',
+                        takes: [
+                            { id: 'take', clipId: 'missing', name: 'Take', startBeat: 0, endBeat: 4, selected: true },
+                        ],
+                        activeCompRegions: [],
+                    },
+                ],
+            };
+
+            const { rects } = await render(tracks, 160);
+
+            const palette = readTimelinePalette();
+            const overClip = palette.takeInk('#336699', [['#ffffff']], true);
+            const withoutClip = palette.takeInk('#336699', [], true);
+            expect(overClip.fill.rgba).not.toEqual(withoutClip.fill.rgba);
+            expect(rects_in(rects, overClip.fill.rgba, overClip.fillAlpha)).toHaveLength(1);
+            expect(rects_in(rects, withoutClip.fill.rgba, withoutClip.fillAlpha)).toEqual([]);
+        });
+
+        it('inks a take across an offered clip and an arbitrary clip as their drawn stack', async () => {
+            applyShippedTheme('dark');
+            const offered = 'oklch(0.40 0.08 250)';
+            const clips = [
+                { ...clip_at('offered', 0, 16), color: offered },
+                { ...clip_at('bright', 0, 16), color: '#ffffff' },
+            ];
+            const tracks = [{ ...track_of('t', 0, clips), color: '#ef4444', height: 64 }];
+            mocks.takeLanes = {
+                lanes: [
+                    {
+                        id: 'lane-t',
+                        trackId: 't',
+                        takes: [
+                            { id: 'take', clipId: 'missing', name: 'Take', startBeat: 0, endBeat: 4, selected: true },
+                        ],
+                        activeCompRegions: [],
+                    },
+                ],
+            };
+
+            const { rects } = await render(tracks, 160);
+
+            const palette = readTimelinePalette();
+            const stack = palette.takeInk('#ef4444', [[offered, '#ffffff']], true);
+            const offeredOnly = palette.takeInk('#ef4444', [[offered]], true);
+            expect(stack.fill.rgba).not.toEqual(offeredOnly.fill.rgba);
+            expect(rects_in(rects, stack.fill.rgba, stack.fillAlpha)).toHaveLength(1);
+            expect(rects_in(rects, offeredOnly.fill.rgba, offeredOnly.fillAlpha)).toEqual([]);
+        });
+
+        it.each(['dark', 'light'] as const)(
+            'draws a take over a 4-deep overlapping clip stack in the %s theme',
+            async (theme) => {
+                applyShippedTheme(theme);
+                const trackColor = 'oklch(0.40 0.08 250)';
+                const colors = TRACK_COLOR_PALETTE.slice(0, 4);
+                const clips = colors.map((color, index) => ({
+                    ...clip_at(`clip-${index}`, 0, 16),
+                    color,
+                }));
+                const tracks = [{ ...track_of('t', 0, clips), color: trackColor, height: 64 }];
+                mocks.takeLanes = {
+                    lanes: [
+                        {
+                            id: 'lane-t',
+                            trackId: 't',
+                            takes: [
+                                {
+                                    id: 'take',
+                                    clipId: 'missing',
+                                    name: 'Take',
+                                    startBeat: 0,
+                                    endBeat: 4,
+                                    selected: true,
+                                },
+                            ],
+                            activeCompRegions: [],
+                        },
+                    ],
+                };
+
+                const { rects } = await render(tracks, 160);
+
+                const palette = readTimelinePalette();
+                const expected = palette.takeInk(trackColor, [colors], true);
+                expect(rects_in(rects, expected.fill.rgba, expected.fillAlpha)).toHaveLength(1);
+                expect(rects_in(rects, expected.line.rgba, 1)).toHaveLength(4);
+            }
+        );
+
+        it('draws a selected take at the name cap accumulated across all its clip stacks', async () => {
+            applyShippedTheme('light');
+            const stacks = [
+                [
+                    'oklch(0.60 0.25 300)',
+                    'oklch(0.65 0.20 10)',
+                    'oklch(0.88 0.10 230)',
+                    'oklch(0.85 0.12 50)',
+                    'oklch(0.90 0.15 320)',
+                    'oklch(0.90 0.15 165)',
+                    'oklch(0.85 0.12 50)',
+                    'oklch(0.95 0.05 180)',
+                ],
+                [
+                    'oklch(0.88 0.10 230)',
+                    'oklch(0.90 0.15 90)',
+                    'oklch(0.50 0.20 100)',
+                    'oklch(0.75 0.18 260)',
+                    'oklch(0.85 0.12 50)',
+                    'oklch(0.55 0.22 200)',
+                    'oklch(0.75 0.18 260)',
+                    'oklch(0.90 0.15 165)',
+                ],
+                [
+                    'oklch(0.92 0.08 70)',
+                    'oklch(0.60 0.25 300)',
+                    'oklch(0.92 0.08 70)',
+                    'oklch(0.80 0.20 20)',
+                    'oklch(0.92 0.08 70)',
+                    'oklch(0.80 0.20 20)',
+                    'oklch(0.85 0.12 50)',
+                    'oklch(0.90 0.15 320)',
+                ],
+            ];
+            const clips = stacks.flatMap((colors, group) =>
+                colors.map((color, index) => ({
+                    ...clip_at(`clip-${group}-${index}`, group * 8, group * 8 + 8),
+                    color,
+                }))
+            );
+            mocks.takeLanes = {
+                lanes: [
+                    {
+                        id: 'lane-t',
+                        trackId: 't',
+                        takes: [take('Take', 0, 24, true)],
+                        activeCompRegions: [],
+                    },
+                ],
+            };
+
+            const { rects } = await render([{ ...track_of('t', 0, clips), height: 64 }], 160);
+
+            // The per-stack frontiers total 1676, above the accumulated cap; the capped boxes emit this fill.
+            expect(rects_in(rects, parseCssColor('rgb(97, 151, 206)')!, 0.65)).toHaveLength(1);
         });
 
         // Takes 1 and 2 of three each veil the strip down to the take below, as wide as their own box,
@@ -3348,11 +3811,11 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height }], 400);
 
-            const veil = take_ink(false);
-            expect(veil.fill.rgba).not.toEqual(take_ink(true).fill.rgba);
+            const veil = take_ink(false, []);
+            expect(veil.fill.rgba).not.toEqual(take_ink(true, []).fill.rgba);
             const veiled = rects_in(rects, veil.fill.rgba, veil.fillAlpha);
             expect(veiled.map(({ x1, y1, x2, y2 }) => [x1, y1, x2, y2])).toEqual(strips);
-            const chosen = rects_in(rects, take_ink(true).fill.rgba, take_ink(true).fillAlpha);
+            const chosen = rects_in(rects, take_ink(true, []).fill.rgba, take_ink(true, []).fillAlpha);
             expect(chosen).toHaveLength(3);
             for (const box of chosen) {
                 for (const strip of veiled) {
@@ -3369,7 +3832,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height: 64 }], 160);
 
-            expect(rects_in(rects, take_ink(false).fill.rgba, take_ink(false).fillAlpha)).toEqual([]);
+            expect(rects_in(rects, take_ink(false, []).fill.rgba, take_ink(false, []).fillAlpha)).toEqual([]);
         });
 
         describe.each([1, 1.5, 2])('a shortened take name at ratio %d', (dpr) => {
@@ -3434,8 +3897,8 @@ describe('createWebGpuRenderer frame composition', () => {
                 const quad = handles.textQuadWrites.at(-1)!;
                 expect(quad).toHaveLength(24);
                 const xs = Array.from({ length: 6 }, (_unused, vertex) => ((quad[vertex * 4]! + 1) / 2) * 1600);
-                const boxLeft = Math.min(...take_quads(rects).map((rect) => rect.x1));
-                const boxRight = Math.max(...take_quads(rects).map((rect) => rect.x2));
+                const boxLeft = Math.min(...take_quads(rects, false, []).map((rect) => rect.x1));
+                const boxRight = Math.max(...take_quads(rects, false, []).map((rect) => rect.x2));
                 expect(Math.min(...xs)).toBeGreaterThan(boxLeft);
                 expect(Math.max(...xs)).toBeLessThanOrEqual(boxRight);
             } finally {
@@ -3469,7 +3932,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render([track], 180, { scrollY: 1 });
 
-            const [fill] = take_quads(rects);
+            const [fill] = take_quads(rects, false, []);
             // createCanvasRenderer.spec pins the same box for this row, ratio and scroll.
             expect([fill!.y1, fill!.y2]).toEqual([32, 55]);
         });
@@ -3531,7 +3994,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
                     // A fill and four border lines a take, and the strips, on a lane that starts below a
                     // 48 px track.
-                    const drawn = take_quads(rects);
+                    const drawn = take_quads(rects, false, []);
                     expect(drawn).toHaveLength(count * 5 + strips[count]);
                     expect(Math.min(...drawn.map((rect) => rect.y1))).toBeGreaterThanOrEqual(48);
                     expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual(48 + height);
@@ -3552,7 +4015,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
                 const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height }], 400);
 
-                const drawn = take_quads(rects);
+                const drawn = take_quads(rects, false, []);
                 expect(drawn).toHaveLength(500);
                 // The decoded positions are rounded to a thousandth of a pixel.
                 const slack = 2e-3;
@@ -3585,6 +4048,151 @@ describe('createWebGpuRenderer frame composition', () => {
             const names = handles.labelFillText.mock.calls.map(([text]) => text);
             expect(names).not.toContain('Take A');
             expect(names).not.toContain('Take B');
+        });
+
+        const over = (ink: Rgba, alpha: number, ground: Rgba): Rgba => {
+            const share = ink[3] * alpha;
+            const mix = (channel: 0 | 1 | 2) => ink[channel] * share + ground[channel] * (1 - share);
+            return [mix(0), mix(1), mix(2), 1];
+        };
+
+        const luminance = ([red, green, blue]: Rgba) => {
+            const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+        };
+
+        const contrast = (first: Rgba, second: Rgba) => {
+            const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+            return (high! + 0.05) / (low! + 0.05);
+        };
+
+        const rgba_of = (rect: DecodedRect): Rgba => [rect.rgb[0]! / 255, rect.rgb[1]! / 255, rect.rgb[2]! / 255, 1];
+
+        /** A clip's bodies, its content at drawn strength, and its thinned content behind a take's name. */
+        const clip_grounds = (color: string): { bodies: Rgba[]; underName: Rgba[]; outline: Rgba[] } => {
+            const palette = readTimelinePalette();
+            const lane = palette.lane.rgba;
+            const looks = [
+                { muted: false, selected: false, ghost: false },
+                { muted: false, selected: false, ghost: true },
+                { muted: false, selected: true, ghost: false },
+                { muted: false, selected: true, ghost: true },
+                { muted: true, selected: false, ghost: false },
+                { muted: true, selected: true, ghost: false },
+            ];
+            const bodies: Rgba[] = [];
+            const underName: Rgba[] = [];
+            const outline: Rgba[] = [];
+            for (const look of looks) {
+                const ink = palette.clipInk(color, clipInkVariant(look));
+                const fade = clipFade(look);
+                for (const paint of [ink.bodyTop, ink.bodyBottom]) {
+                    const body = over(paint.rgba, fade.body, lane);
+                    bodies.push(body);
+                    outline.push(body, over(ink.content.rgba, fade.content, body), over(ink.content.rgba, 1, body));
+                    underName.push(
+                        body,
+                        over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body),
+                        over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, body)
+                    );
+                }
+            }
+            return { bodies, underName, outline };
+        };
+
+        describe.each(['dark', 'light'] as const)('take ink over a custom clip in the %s theme', (theme) => {
+            beforeEach(() => applyShippedTheme(theme));
+
+            it('keeps the outline and name of chosen and other takes over a custom white clip', async () => {
+                const trackColor = TRACK_COLOR_PALETTE[0];
+                const trackHeight = 64;
+                const white_clip = () => ({ ...clip_at('c', 0, 12), color: '#ffffff' });
+                const tracks = [
+                    { ...track_of('chosen', 0, [white_clip()]), color: trackColor, height: trackHeight },
+                    { ...track_of('other', 1, [white_clip()]), color: trackColor, height: trackHeight },
+                ];
+                mocks.takeLanes = {
+                    lanes: [
+                        {
+                            id: 'lane-chosen',
+                            trackId: 'chosen',
+                            takes: [take('Take A', 2, 6, true)],
+                            activeCompRegions: [],
+                        },
+                        {
+                            id: 'lane-other',
+                            trackId: 'other',
+                            takes: [take('Take B', 2, 6, false)],
+                            activeCompRegions: [],
+                        },
+                    ],
+                };
+
+                const { handles, rects } = await render(tracks, 160);
+
+                const palette = readTimelinePalette();
+                const grounds = clip_grounds('#ffffff');
+                const nameInk = palette[TAKE_NAME_INK].rgba;
+                const names = handles.labelFillText.mock.calls.map(([text]) => text);
+                expect(names).toEqual(expect.arrayContaining(['Take A', 'Take B']));
+
+                const tints = [
+                    (colour: Rgba) => colour,
+                    (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour),
+                ];
+                for (const [index, selected] of [
+                    [0, true],
+                    [1, false],
+                ] as const) {
+                    const box = takeBox(
+                        { startBeat: 2, endBeat: 6 },
+                        { viewportStartBeat: 0, pixelsPerBeat: 25, dpr: 1 },
+                        { laneBottom: (index + 1) * trackHeight, rowHeight: takeRowHeight(trackHeight, 1) },
+                        0
+                    );
+                    const line = takeLinePixels(selected, 1);
+                    const fill = rects.find(
+                        (rect) =>
+                            rect.x1 === box.left &&
+                            rect.y1 === box.top &&
+                            rect.x2 === box.right &&
+                            rect.y2 === box.bottom
+                    );
+                    const outline = rects.find(
+                        (rect) =>
+                            rect.x1 === box.left &&
+                            rect.y1 === box.top &&
+                            rect.x2 === box.right &&
+                            rect.y2 === box.top + line
+                    );
+                    expect(fill).toBeDefined();
+                    expect(outline).toBeDefined();
+                    const fillInk = rgba_of(fill!);
+                    const lineInk = rgba_of(outline!);
+                    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+                    const filled = grounds.outline.map((ground) => over(fillInk, fill!.alpha, ground));
+                    const laneFilled = lanes.map((lane) => over(fillInk, fill!.alpha, lane));
+                    let lineGrounds: Rgba[];
+                    if (selected) {
+                        lineGrounds = [...grounds.bodies, ...filled, ...lanes, ...laneFilled];
+                    } else {
+                        lineGrounds = [palette.lane.rgba, ...filled];
+                    }
+                    const nameGrounds = [...grounds.underName, ...lanes].map((behind) =>
+                        over(fillInk, fill!.alpha, behind)
+                    );
+
+                    for (const tint of tints) {
+                        for (const body of lineGrounds) {
+                            const drawnLine = over(lineInk, outline!.alpha, body);
+                            expect(contrast(tint(drawnLine), tint(body))).toBeGreaterThanOrEqual(3);
+                        }
+                        for (const behind of nameGrounds) {
+                            expect(contrast(nameInk, tint(behind))).toBeGreaterThanOrEqual(4.5);
+                        }
+                    }
+                }
+            });
         });
     });
 });
@@ -3864,7 +4472,7 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         const rects = draw(mixed_rows());
 
-        const { fill, fillAlpha } = readTimelinePalette().takeInk('#336699', false);
+        const { fill, fillAlpha } = readTimelinePalette().takeInk('#336699', [['#336699']], false);
         // Three fills and the one strip this row has room for.
         expect(rects_in(rects, fill.rgba, fillAlpha)).toHaveLength(4);
         // The playhead line.
@@ -4938,7 +5546,7 @@ describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
         const marks = {
             'row line': rects_in(rects, palette.rowLine.rgba),
             'top line': rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba),
-            'take border': rects_in(rects, palette.takeInk('#336699', false).line.rgba, 1),
+            'take border': rects_in(rects, palette.takeInk('#336699', [['#336699']], false).line.rgba, 1),
         };
         for (const [name, drawn] of Object.entries(marks)) {
             expect(drawn.length, name).toBeGreaterThan(0);

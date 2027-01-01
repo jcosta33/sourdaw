@@ -180,6 +180,77 @@ describe('BeatRulerBar', () => {
     });
 
     it.each([
+        { name: 'left and middle buttons held', buttons: 5 },
+        { name: 'left and right buttons held', buttons: 3 },
+        { name: 'no button held', buttons: 0 },
+    ])('clears and repaints a shift+drag loop preview on mouse move with $name', ({ buttons }) => {
+        const context = document.createElement('canvas').getContext('2d')!;
+        const fills: number[][] = [];
+        const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((...rectangle) => {
+            fills.push(rectangle);
+        });
+        try {
+            const { container } = render(<BeatRulerBar />);
+            const surface = container.firstChild as HTMLElement;
+            surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
+
+            fireEvent.mouseDown(surface, { button: 0, clientX: 100, shiftKey: true });
+            fireEvent.mouseMove(surface, { clientX: 300, buttons: 1 });
+            expect(fills.some((rectangle) => rectangle[3] === 2)).toBe(true);
+
+            fills.length = 0;
+            fireEvent.mouseMove(surface, { clientX: 320, buttons });
+            expect(fills.length).toBeGreaterThan(0);
+            expect(fills.some((rectangle) => rectangle[3] === 2)).toBe(false);
+
+            fireEvent.mouseUp(surface, { button: 0, clientX: 320 });
+            expect(setLoopRegion).not.toHaveBeenCalled();
+        } finally {
+            fillSpy.mockRestore();
+        }
+    });
+
+    it('restores the prior inactive loop line when a shift+drag preview is abandoned', () => {
+        snapshots.transport = { ...snapshots.transport, isLooping: false, loopStart: 4, loopEnd: 8 };
+        const root = document.documentElement;
+        for (const token of RULER_TOKENS) {
+            root.style.setProperty(token, '#000001');
+        }
+        root.style.setProperty('--color-timeline-loop', '#abcdef');
+        root.style.setProperty('--color-timeline-loop-off', '#fedcba');
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d')!;
+        const loopFills: { rectangle: number[]; style: unknown }[] = [];
+        const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((...rectangle) => {
+            if (rectangle[3] === 2) {
+                loopFills.push({ rectangle, style: context.fillStyle });
+            }
+        });
+        try {
+            const { container } = render(<BeatRulerBar />);
+            const surface = container.firstChild as HTMLElement;
+            surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
+
+            fireEvent.mouseDown(surface, { button: 0, clientX: 100, shiftKey: true });
+            fireEvent.mouseMove(surface, { clientX: 300, buttons: 1 });
+            expect(loopFills.at(-1)).toEqual({ rectangle: [96, 3, 204, 2], style: '#abcdef' });
+
+            loopFills.length = 0;
+            fireEvent.mouseMove(surface, { clientX: 320, buttons: 5 });
+            expect(loopFills).toEqual([{ rectangle: [48, 3, 48, 2], style: '#fedcba' }]);
+
+            fireEvent.mouseUp(surface, { button: 0, clientX: 320 });
+            expect(setLoopRegion).not.toHaveBeenCalled();
+        } finally {
+            fillSpy.mockRestore();
+            for (const token of RULER_TOKENS) {
+                root.style.removeProperty(token);
+            }
+            resetResolvedTokenCache();
+        }
+    });
+
+    it.each([
         { name: 'middle', button: 1 },
         { name: 'right', button: 2 },
     ])('keeps a loop drag open over a release of the $name button', ({ button }) => {

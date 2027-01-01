@@ -59,7 +59,7 @@ import {
     trackStore,
     type Track,
 } from '#/modules/Arrangement/stores';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
 
 import {
     type AudioGraphAddSendCommand,
@@ -397,6 +397,7 @@ function observeInputs(pass: LiveAutomationWriterPass): void {
     };
     pass.inputs.observers = [
         automationStore.subscribe(changed),
+        modulationStore.subscribe(changed),
         trackStore.subscribe(changed),
         soloModeStore.subscribe(changed),
     ];

@@ -29,6 +29,9 @@ const mocks = vi.hoisted(() => {
         mixerHeight: 208,
         editorHeight: 360,
         channelStripWidth: 'normal' as const,
+        mixerInsertsShown: false,
+        mixerSendsShown: false,
+        mixerRoutingShown: false,
         timeDisplayMode: 'musical' as const,
         chatPanelWidth: 320,
         dualViewOpen: false,
@@ -68,7 +71,6 @@ import { closeCommandPalette } from '../closeCommandPalette';
 import { closeUndoHistory } from '../closeUndoHistory';
 import { openInspector } from '../openInspector';
 import { openMixer } from '../openMixer';
-import { openVirtualKeyboard } from '../openVirtualKeyboard';
 import { setTrackListWidth } from '../setTrackListWidth';
 import { setVirtualKeyboardOctave } from '../setVirtualKeyboardOctave';
 import { setVirtualKeyboardVelocity } from '../setVirtualKeyboardVelocity';
@@ -166,11 +168,6 @@ describe('panel toggle functions', () => {
         it('openMixer sets true', () => {
             openMixer();
             expect(mocks.updateState).toHaveBeenCalledWith({ mixerOpen: true });
-        });
-
-        it('openVirtualKeyboard sets true', () => {
-            openVirtualKeyboard();
-            expect(mocks.updateState).toHaveBeenCalledWith({ virtualKeyboardOpen: true });
         });
     });
 

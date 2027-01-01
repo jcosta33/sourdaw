@@ -13,7 +13,8 @@ export function scheduleComposedTrackGainAutomation({
     value,
     minValue,
     time,
-}: ScheduleComposedTrackGainAutomationInput): void {
+}: ScheduleComposedTrackGainAutomationInput): number {
     const linearGain = minValue < 0 ? dbToGain(value) : value;
     scheduleTrackGain(trackId, linearGain, time);
+    return linearGain;
 }

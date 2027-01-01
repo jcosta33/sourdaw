@@ -47,8 +47,4 @@ export const prUnitTestDurationsMs: ReadonlyMap<string, number> = new Map([
         'src/modules/TimelineEditor/presentations/views/Inspector/layouts/__tests__/compressorCurveGestureUndo.integration.spec.tsx',
         17_000,
     ],
-    [
-        'src/modules/Transport/useCases/playheadScheduler/__tests__/punchLoopCapturePlacement.integration.spec.ts',
-        16_000,
-    ],
 ]);

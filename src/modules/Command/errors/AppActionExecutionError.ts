@@ -15,8 +15,10 @@ export class AppActionCommittedError extends Error {
 export class AppActionConflictError extends Error {
     /** The handler's own refusal reason, so a caller can tell one conflict from another without reading the message. */
     readonly reason: string | undefined;
+    /** True when the handler already showed this refusal to the user. */
+    readonly reported: boolean;
 
-    constructor(action_type: string, reason?: string) {
+    constructor(action_type: string, reason?: string, options?: { readonly reported?: boolean }) {
         super(
             reason === undefined
                 ? `Action conflicts with current project state: ${action_type}`
@@ -24,6 +26,7 @@ export class AppActionConflictError extends Error {
         );
         this.name = 'AppActionConflictError';
         this.reason = reason;
+        this.reported = options?.reported === true;
     }
 }
 
@@ -34,6 +37,17 @@ export class AppActionConflictError extends Error {
  * the history entry stays where it was and nothing beneath it is stepped over.
  */
 export class AppActionBlockedError extends AppActionConflictError {}
+
+export function createHandlerConflictError(
+    action_type: string,
+    result: { readonly reason?: string; readonly blocked?: boolean; readonly reported?: boolean }
+): AppActionConflictError {
+    const options = result.reported === true ? { reported: true } : undefined;
+    if (result.blocked === true) {
+        return new AppActionBlockedError(action_type, result.reason, options);
+    }
+    return new AppActionConflictError(action_type, result.reason, options);
+}
 
 /**
  * The admission gate refused the action (repair required or production brief locked),

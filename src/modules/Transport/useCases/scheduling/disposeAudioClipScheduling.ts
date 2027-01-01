@@ -1,4 +1,5 @@
 import { gainNodePool } from './audioClipSchedulingState';
+import { scheduledAudioPartKeys } from './scheduledAudioPartKeys';
 
 /**
  * Reset this module's process-lifetime holders so a stale `gainNodePool`
@@ -15,4 +16,5 @@ export function disposeAudioClipScheduling(): void {
         }
     }
     gainNodePool.length = 0;
+    scheduledAudioPartKeys.resetScheduledPartMetadata();
 }

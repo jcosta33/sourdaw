@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { BounceOptionsDialog } from '../BounceOptionsDialog';
@@ -29,11 +29,11 @@ describe('BounceOptionsDialog — computed title', () => {
     });
 });
 
-describe('BounceOptionsDialog — destination chooser cards', () => {
+describe('BounceOptionsDialog — destination keys', () => {
     it('renders New Track and Replace options', () => {
         renderDialog();
-        expect(screen.getByText('New Track')).toBeInTheDocument();
-        expect(screen.getByText('Replace')).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: 'New Track' })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: 'Replace' })).toBeInTheDocument();
     });
 });
 
@@ -46,19 +46,14 @@ describe('BounceOptionsDialog — signal chain checkboxes', () => {
     });
 });
 
-describe('BounceOptionsDialog — normalization and tail handling selects', () => {
-    it('renders normalization select with off/protection/full options', () => {
+describe('BounceOptionsDialog — normalization and tail handling keys', () => {
+    it.each([
+        { group: 'Normalization', choices: ['Off', 'Peak Protection', 'Full Normalize'] },
+        { group: 'Tail Handling', choices: ['Auto (Detect)', 'Fixed (5s)', 'None (Strict)'] },
+    ])('renders the $group choices in one radio group', ({ group, choices }) => {
         renderDialog();
-        expect(screen.getByText('Off')).toBeInTheDocument();
-        expect(screen.getByText('Peak Protection')).toBeInTheDocument();
-        expect(screen.getByText('Full Normalize')).toBeInTheDocument();
-    });
-
-    it('renders tail handling select with auto/manual/off options', () => {
-        renderDialog();
-        expect(screen.getByText('Auto (Detect)')).toBeInTheDocument();
-        expect(screen.getByText('Fixed (5s)')).toBeInTheDocument();
-        expect(screen.getByText('None (Strict)')).toBeInTheDocument();
+        const radios = within(screen.getByRole('radiogroup', { name: group })).getAllByRole('radio');
+        expect(radios.map((radio) => radio.textContent)).toEqual(choices);
     });
 });
 

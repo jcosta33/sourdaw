@@ -1,15 +1,31 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from './electronRuntimeContract.ts';
+import {
+    type ArchiveEntry,
+    gitObjectHasher,
+    readGitTreeObjectsPack,
+    TREE_OBJECTS_PACK_MAX_BYTES,
+    verifySourceArchiveAgainstTrees,
+} from './releaseProofGitTree.ts';
+import {
+    LGPL_SOURCE_RECIPES,
+    type LgplSourceCheckouts,
+    type LgplSourcePins,
+    lgplArchiveSpecs,
+    parseLgplSourcePins,
+    SOURCES_JSON_PATH,
+} from './releaseProofLgplSource.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 import type { ReadEntry } from 'tar';
+
+export type { LgplSourceCheckouts } from './releaseProofLgplSource.ts';
 
 const SOURCE_PROOF_FILE = 'corresponding-source-proof.json';
 const SOURCE_PROOF_BUILD_INPUTS_DIR = 'build-inputs/electron';
@@ -77,7 +93,6 @@ const FFMPEG_X64_RECIPES = {
     },
 };
 
-type ArchiveEntry = { path: string; type: 'file' | 'directory' | 'symlink'; expandedBytes: number; mode: number };
 type Identity = { dev: bigint; ino: bigint };
 type Cleanup = { state: 'absent' | 'removed' } | { state: 'preserved'; path: string };
 type ArchiveLimits = { entries: number; pathDepth: number; entryBytes: number; expandedBytes: number };
@@ -138,10 +153,6 @@ type SourceArchiveCapture = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function gitObjectHasher(type: 'blob' | 'tree', size: number) {
-    return createHash('sha1').update(`${type} ${size}\0`);
 }
 
 const GIT_ARCHIVE_TYPES: ReadonlyMap<ReadEntry['type'], ArchiveEntry['type']> = new Map([
@@ -235,62 +246,6 @@ async function readSourceArchive(archive: string, capture: SourceArchiveCapture,
     });
 }
 
-function gitArchiveBlobMode(entry: ArchiveEntry): string {
-    if (entry.type === 'symlink') {
-        return '120000';
-    }
-    if ((entry.mode & 0o100) !== 0) {
-        return '100755';
-    }
-    return '100644';
-}
-
-function hashSourceArchiveTree(
-    entries: readonly ArchiveEntry[],
-    blobs: ReadonlyMap<string, Buffer>,
-    prefix: string
-): string {
-    const directories = new Map<string, ArchiveEntry[]>();
-    for (const entry of entries) {
-        if (entry.type === 'directory') {
-            directories.set(entry.path, []);
-        }
-    }
-    for (const entry of entries) {
-        if (entry.path === prefix) {
-            continue;
-        }
-        const directory = directories.get(posix.dirname(entry.path));
-        if (directory === undefined) {
-            throw new Error('archive member has no directory parent');
-        }
-        directory.push(entry);
-    }
-    const hashDirectory = (path: string): Buffer => {
-        const children = directories.get(path);
-        if (children === undefined || children.length === 0) {
-            throw new Error('archive contains a missing or empty Git tree');
-        }
-        const items = children.map((entry) => {
-            const name = posix.basename(entry.path);
-            const directory = entry.type === 'directory';
-            const digest = directory ? hashDirectory(entry.path) : blobs.get(entry.path);
-            if (digest === undefined) {
-                throw new Error('archive entry has no Git blob');
-            }
-            const mode = directory ? '40000' : gitArchiveBlobMode(entry);
-            // Git compares tree names as if a slash follows the basename.
-            const sortKey = Buffer.from(directory ? `${name}/` : name);
-            return { sortKey, header: Buffer.from(`${mode} ${name}\0`), digest };
-        });
-        items.sort((left, right) => Buffer.compare(left.sortKey, right.sortKey));
-        const parts = items.flatMap(({ header, digest }) => [header, digest]);
-        const value = Buffer.concat(parts);
-        return gitObjectHasher('tree', value.length).update(value).digest();
-    };
-    return hashDirectory(prefix).toString('hex');
-}
-
 type SourceProofArchive = ReturnType<typeof sourceArchive>;
 
 type SourceProofArchiveClaim = ReturnType<typeof sourceProofArchivePaths> & {
@@ -304,11 +259,20 @@ function sourceArchive(prefix: string, label: string, revision: string, required
     return { prefix, label, revision, requiredFiles };
 }
 
-function sourceProofArchives(revision: string, runtime: ElectronRuntimeContract) {
+function sourdawSourceArchive(revision: string) {
+    return sourceArchive('sourdaw', 'Sourdaw source', revision, [
+        'package.json',
+        RUNTIME_SOURCE_PIN,
+        SOURCES_JSON_PATH,
+    ]);
+}
+
+function sourceProofArchives(revision: string, runtime: ElectronRuntimeContract, pins: LgplSourcePins) {
     return {
-        sourdaw: sourceArchive('sourdaw', 'Sourdaw source', revision, ['package.json', RUNTIME_SOURCE_PIN]),
+        sourdaw: sourdawSourceArchive(revision),
         electron: sourceArchive('electron', 'Electron source', runtime.revision, ELECTRON_X64_FFMPEG_BUILD_INPUTS),
         ffmpeg: sourceArchive('ffmpeg', 'FFmpeg source', runtime.ffmpeg.revision, ['BUILD.gn', 'COPYING.LGPLv2.1']),
+        ...lgplArchiveSpecs(pins),
     };
 }
 
@@ -316,6 +280,7 @@ function sourceProofArchivePaths({ prefix, revision }: SourceProofArchive) {
     return {
         archivePath: `source/${prefix}-${revision}.tar.gz`,
         commitPath: `source/${prefix}-${revision}.commit`,
+        treeObjectsPath: `source/${prefix}-${revision}.trees`,
     };
 }
 
@@ -369,6 +334,7 @@ function sourceProofManifest(
             'gclient sync --with_branch_heads --with_tags',
         ],
         recipes: FFMPEG_X64_RECIPES,
+        lgplRecipes: LGPL_SOURCE_RECIPES,
     };
 }
 
@@ -414,7 +380,14 @@ async function inspectSourceProofArchive(
     if (treeSha1 === undefined || errors.length > 0) {
         throw new Error(errors.join('\n'));
     }
-    if (hashSourceArchiveTree(entries, capture.blobs, prefix) !== treeSha1) {
+    const treesMatch = verifySourceArchiveAgainstTrees({
+        rootTreeSha1: treeSha1,
+        pack: read.readFile(paths.treeObjectsPath, TREE_OBJECTS_PACK_MAX_BYTES, `${source.label} tree objects pack`),
+        entries,
+        blobs: capture.blobs,
+        prefix,
+    });
+    if (!treesMatch) {
         throw new Error(`${source.label} archive contents do not match the pinned commit tree`);
     }
     return {
@@ -456,23 +429,33 @@ async function verifySourceCandidate(
     proof: Record<string, unknown>,
     errors: string[]
 ): Promise<void> {
-    const specs = sourceProofArchives(revision, runtime);
-    const sourdaw = await inspectSourceProofArchive(
-        io,
-        specs.sourdaw,
-        read,
-        (path) => path === RUNTIME_SOURCE_PIN || path === 'package.json'
+    const sourdawPaths = [RUNTIME_SOURCE_PIN, 'package.json', SOURCES_JSON_PATH];
+    const sourdaw = await inspectSourceProofArchive(io, sourdawSourceArchive(revision), read, (path) =>
+        sourdawPaths.includes(path)
     );
     verifySourceRuntimePin(sourdaw.read, runtime);
+    const lgplPins = parseLgplSourcePins(sourdaw.read(SOURCES_JSON_PATH));
+    const specs = sourceProofArchives(revision, runtime, lgplPins);
     const electron = await inspectSourceProofArchive(
         io,
         specs.electron,
         read,
         (path) =>
-            ELECTRON_X64_FFMPEG_BUILD_INPUTS.some((input) => input === path) || path.startsWith(`${FFMPEG_PATCH_DIR}/`)
+            (ELECTRON_X64_FFMPEG_BUILD_INPUTS as readonly string[]).includes(path) ||
+            path.startsWith(`${FFMPEG_PATCH_DIR}/`)
     );
     const ffmpeg = await inspectSourceProofArchive(io, specs.ffmpeg, read);
-    const sources = { sourdaw: sourdaw.claim, electron: electron.claim, ffmpeg: ffmpeg.claim };
+    const faust = await inspectSourceProofArchive(io, specs.faust, read);
+    const faustlibraries = await inspectSourceProofArchive(io, specs.faustlibraries, read);
+    const lamejs = await inspectSourceProofArchive(io, specs.lamejs, read);
+    const sources = {
+        sourdaw: sourdaw.claim,
+        electron: electron.claim,
+        ffmpeg: ffmpeg.claim,
+        faust: faust.claim,
+        faustlibraries: faustlibraries.claim,
+        lamejs: lamejs.claim,
+    };
     const inputs = sourceProofBuildInputs(electron.read);
     const expected = sourceProofManifest(runtime, sources, inputs, io.sha256Bytes);
     if (!isDeepStrictEqual(proof.ffmpegPatches, expected.ffmpegPatches)) {
@@ -481,10 +464,17 @@ async function verifySourceCandidate(
     if (!isDeepStrictEqual(proof.recipes, expected.recipes)) {
         errors.push('corresponding source platform recipes do not match the Windows and Linux release builds');
     }
+    if (!isDeepStrictEqual(proof.lgplRecipes, expected.lgplRecipes)) {
+        errors.push('corresponding source LGPL recipes do not match the verified recipes');
+    }
     if (!isDeepStrictEqual(proof, expected)) {
         errors.push('corresponding source manifest does not match the verified source and build inputs');
     }
-    const archiveFiles = Object.values(sources).flatMap(({ archivePath, commitPath }) => [archivePath, commitPath]);
+    const archiveFiles = Object.values(sources).flatMap((source) => [
+        source.archivePath,
+        source.commitPath,
+        source.treeObjectsPath,
+    ]);
     const expectedFiles = [SOURCE_PROOF_FILE, ...archiveFiles];
     for (const [path, bytes] of inputs.files) {
         const relativePath = `${SOURCE_PROOF_BUILD_INPUTS_DIR}/${path}`;
@@ -565,6 +555,7 @@ function writeSourceArchive(
     const archive = join(candidate, paths.archivePath);
     io.createGitArchive(checkout, source.revision, source.prefix, archive);
     writeFileSync(join(candidate, paths.commitPath), commitObject);
+    writeFileSync(join(candidate, paths.treeObjectsPath), readGitTreeObjectsPack(checkout, source.revision));
     return {
         ...paths,
         revision: source.revision,
@@ -580,14 +571,16 @@ export function createCorrespondingSourceProof<Reader>(io: SourceProofIO<Reader>
         output: string,
         electronSource: string,
         ffmpegSource: string,
-        runtime: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+        runtime: ElectronRuntimeContract,
+        lgplCheckouts: LgplSourceCheckouts
     ): Promise<void> {
         io.assertClean(root, 'corresponding source proof');
         const revision = io.gitRevision(root);
         if (!/^[0-9a-f]{40}$/u.test(revision)) {
             throw new Error('corresponding source proof requires a SHA-1 Sourdaw revision');
         }
-        const specs = sourceProofArchives(revision, runtime);
+        const lgplPins = parseLgplSourcePins(io.gitFile(root, revision, SOURCES_JSON_PATH));
+        const specs = sourceProofArchives(revision, runtime, lgplPins);
         await io.publishCandidate(output, (candidate) => {
             const origin = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' }).trim();
             mkdirSync(join(candidate, 'source'));
@@ -595,6 +588,21 @@ export function createCorrespondingSourceProof<Reader>(io: SourceProofIO<Reader>
                 sourdaw: writeSourceArchive(io, specs.sourdaw, candidate, root, origin),
                 electron: writeSourceArchive(io, specs.electron, candidate, electronSource, runtime.repository),
                 ffmpeg: writeSourceArchive(io, specs.ffmpeg, candidate, ffmpegSource, runtime.ffmpeg.repository),
+                faust: writeSourceArchive(io, specs.faust, candidate, lgplCheckouts.faust, lgplPins.faust.repository),
+                faustlibraries: writeSourceArchive(
+                    io,
+                    specs.faustlibraries,
+                    candidate,
+                    lgplCheckouts.faustlibraries,
+                    lgplPins.faustlibraries.repository
+                ),
+                lamejs: writeSourceArchive(
+                    io,
+                    specs.lamejs,
+                    candidate,
+                    lgplCheckouts.lamejs,
+                    lgplPins.lamejs.repository
+                ),
             };
             const inputs = sourceProofBuildInputs((path) => io.gitFile(electronSource, runtime.revision, path));
             for (const [path, bytes] of inputs.files) {

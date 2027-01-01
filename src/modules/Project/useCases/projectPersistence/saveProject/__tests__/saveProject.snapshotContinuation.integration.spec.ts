@@ -11,8 +11,6 @@ import { isRecord } from '#/utils/structuralEquality';
 import { installMultiDatabaseIndexedDb, releaseHeldIndexedDbWrites } from './multiDatabaseIndexedDb';
 import { awaitBeforeSettlement, createIsolatedCaseRunner, type CaseScope } from './saveIntegrationCaseScope';
 
-import type { ProjectData } from '../../../../models/ProjectData';
-
 const CREATED_AT = 1_700_000_000_000;
 const CASE_TIMEOUT_MS = 30_000;
 const MODULE_LOAD_TIMEOUT_MS = 180_000;
@@ -192,10 +190,19 @@ async function openProjectWithCachedStereoClip(scope: CaseScope) {
         throw new Error('expected an audio clip');
     }
     const warn = vi.spyOn(logger, 'warn');
+    const error = vi.spyOn(logger, 'error');
     const persistenceFailures = (): string[] =>
         warn.mock.calls
             .filter(([message]) => message === '[saveProject] Project persistence failed:')
             .map(([, error]) => (error instanceof Error ? error.message : String(error)));
+    const saveProjectActionErrors = (): string[] =>
+        error.mock.calls
+            .map(([logged]) => (logged instanceof Error ? logged.message : String(logged)))
+            .filter(
+                (message) =>
+                    message.includes('Action handler rejected for action: saveProject') ||
+                    message.includes('Action storage commit failed for action: saveProject')
+            );
     const supersededWarnings = (): number =>
         warn.mock.calls.filter(([message]) => message === SUPERSEDED_DIAGNOSTIC).length;
     return {
@@ -208,6 +215,7 @@ async function openProjectWithCachedStereoClip(scope: CaseScope) {
         project,
         projectStore,
         renameTrack,
+        saveProjectActionErrors,
         supersededWarnings,
         track,
         withProjectAudioStorageLock,
@@ -340,7 +348,7 @@ function afterEditFrame(callback: () => void, caseSignal: AbortSignal): void {
 async function awaitAbortAfterEdit(
     signal: AbortSignal,
     afterTask: (callback: () => void) => void,
-    applyEdit: () => void,
+    applyEdit: () => void | Promise<void>,
     caseSignal: AbortSignal
 ): Promise<void> {
     if (caseSignal.aborted) {
@@ -352,8 +360,8 @@ async function awaitAbortAfterEdit(
     };
     caseSignal.addEventListener('abort', onCaseAbort, { once: true });
     const aborted = rejectWhenAborted(signal);
-    afterTask(() => {
-        applyEdit();
+    const checkAfterEdit = async (): Promise<void> => {
+        await applyEdit();
         afterEditFrame(
             () =>
                 afterTask(() => {
@@ -363,6 +371,9 @@ async function awaitAbortAfterEdit(
                 }),
             caseSignal
         );
+    };
+    afterTask(() => {
+        void checkAfterEdit().catch(missed.reject);
     });
     try {
         await Promise.race([aborted, missed.promise]);
@@ -576,7 +587,16 @@ function trackNames(json: unknown): string[] {
     if (typeof json !== 'string') {
         throw new TypeError('expected a saved project snapshot');
     }
-    return (JSON.parse(json) as ProjectData).arrangement.tracks.map((track) => track.name);
+    const snapshot: unknown = JSON.parse(json);
+    if (!isRecord(snapshot) || !isRecord(snapshot.arrangement) || !Array.isArray(snapshot.arrangement.tracks)) {
+        throw new TypeError('expected saved arrangement tracks');
+    }
+    return snapshot.arrangement.tracks.map((track: unknown) => {
+        if (!isRecord(track) || typeof track.name !== 'string') {
+            throw new TypeError('expected a saved track name');
+        }
+        return track.name;
+    });
 }
 
 /** The track names of each named-project snapshot written, oldest first. */
@@ -638,6 +658,44 @@ describe('saveProject snapshot continuation', () => {
             vi.unstubAllGlobals();
         }
     }, CASE_TIMEOUT_MS);
+
+    it(
+        'keeps the saved revision when the clean flag is published',
+        () =>
+            runIsolatedCase(async (scope) => {
+                const indexedDb = installMultiDatabaseIndexedDb();
+                const opened = await openProjectWithCachedStereoClip(scope);
+                const { captureProjectRevision, getCrdtDoc } = await import('#/modules/CrdtDocument/useCases');
+                const { flushAutomergeStorageWrites } = await import('#/infra/store/storage/createAutomergeStorage');
+
+                expect(await opened.project.saveProject()).toBe(true);
+                expect(opened.projectStore.value?.dirty).toBe(false);
+                const saved = indexedDb.get(
+                    'sourdaw-projects',
+                    'projects',
+                    opened.project.getProjectSnapshotKey(CREATED_AT)
+                );
+                expect(typeof saved).toBe('string');
+                if (typeof saved !== 'string') {
+                    throw new TypeError('expected a saved project snapshot');
+                }
+                const snapshot: unknown = JSON.parse(saved);
+                if (!isRecord(snapshot) || !isRecord(snapshot.meta) || typeof snapshot.meta.name !== 'string') {
+                    throw new TypeError('expected saved project metadata');
+                }
+                expect(snapshot.meta.name).toBe('Continuation');
+                const revision = captureProjectRevision();
+                const meta = structuredClone(getCrdtDoc('root')?.projectMeta);
+                flushAutomergeStorageWrites();
+                expect(getCrdtDoc('root')?.projectMeta).toEqual(meta);
+                expect(captureProjectRevision()).toBe(revision);
+                opened.project.renameProject('Later edit');
+                flushAutomergeStorageWrites();
+                expect(opened.projectStore.value?.dirty).toBe(true);
+                expect(captureProjectRevision()).not.toBe(revision);
+            }),
+        CASE_TIMEOUT_MS
+    );
 
     it(
         'saves when an autosave starts while the requested save waits in its preflight (#5984)',
@@ -814,7 +872,12 @@ describe('saveProject snapshot continuation', () => {
                     preparationReached = true;
                     return preparationReached;
                 });
-                vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+                // Save's IndexedDB preflight runs on timers; automatic advance lets it settle while
+                // explicit fake time still models the held Worker window.
+                vi.useFakeTimers({
+                    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+                    shouldAdvanceTime: true,
+                });
                 const save = startSaveBeforeItsLockRequest(opened, scope);
                 try {
                     const firstToHappen = await scope.wait(
@@ -834,7 +897,7 @@ describe('saveProject snapshot continuation', () => {
                     await vi.advanceTimersByTimeAsync(RETIRED_POLL_WINDOW_MS * 2);
                     expect(retiredWindowElapsed).toHaveBeenCalledOnce();
                     expect(lockManager.requestedNames).toHaveLength(requestsWhileHeld);
-                    // The save's later yields wait on real timers; fake time only spans the held window.
+                    // The save's later work waits on real timers; only the held window is faked.
                     vi.useRealTimers();
 
                     preparation.release();
@@ -913,13 +976,110 @@ describe('saveProject snapshot continuation', () => {
                 expect(worker.attempts()).toBe(2);
                 expect(worker.materializedAttempts()).toEqual([2]);
                 expect(opened.persistenceFailures()).toEqual([]);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
+                expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+                expect(opened.projectStore.value?.dirty).toBe(false);
                 expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited while the Worker materialized']);
             }),
         CASE_TIMEOUT_MS
     );
 
     it(
-        'fails with a notice once an edit lands during every allowed preparation (#7566)',
+        'keeps the latest edit dirty without a failed-save notice after every background preparation is superseded',
+        () =>
+            runIsolatedCase(async (scope) => {
+                const indexedDb = installMultiDatabaseIndexedDb();
+                const opened = await openProjectWithCachedStereoClip(scope);
+                const [{ executeAppAction }, { captureProjectRevision }, { trackStore }] = await Promise.all([
+                    import('#/modules/Command/useCases'),
+                    import('#/modules/CrdtDocument/useCases'),
+                    import('#/modules/Arrangement/stores'),
+                ]);
+                scope.throwIfAborted();
+                expect(await scope.track(opened.project.saveProject())).toBe(true);
+                expect(opened.projectStore.value?.dirty).toBe(false);
+                expect(savedTrackNames(indexedDb, opened)).toEqual(['Close Drums']);
+
+                const savedRevision = captureProjectRevision();
+                await scope.track(
+                    executeAppAction({
+                        type: 'renameTrack',
+                        payload: { trackId: opened.track.id, name: 'Edited before background preparation' },
+                    })
+                );
+                opened.project.markDirty();
+                const initialEditRevision = captureProjectRevision();
+                expect(initialEditRevision).not.toBe(savedRevision);
+                expect(trackStore.value?.tracks.find((track) => track.id === opened.track.id)?.name).toBe(
+                    'Edited before background preparation'
+                );
+                expect(opened.projectStore.value?.dirty).toBe(true);
+                expect(savedTrackNames(indexedDb, opened)).toEqual(['Close Drums']);
+
+                const committedRevisions: string[] = [];
+                const edits: Promise<void>[] = [];
+                const worker = await stubSlowMaterializationWorker(
+                    ({ signal, attempt, afterTask }) =>
+                        awaitAbortAfterEdit(
+                            signal,
+                            afterTask,
+                            () => {
+                                const name = `Edit during attempt ${attempt}`;
+                                const edit = scope.track(
+                                    executeAppAction(
+                                        {
+                                            type: 'renameTrack',
+                                            payload: { trackId: opened.track.id, name },
+                                        },
+                                        {
+                                            onCommitted: () => {
+                                                committedRevisions.push(captureProjectRevision());
+                                            },
+                                        }
+                                    )
+                                );
+                                edits.push(edit);
+                                return edit;
+                            },
+                            scope.signal
+                        ),
+                    3,
+                    scope.signal
+                );
+
+                expect(await scope.track(opened.project.saveProject())).toBe(false);
+                await scope.wait(Promise.all(edits));
+
+                expect(worker.attempts()).toBe(3);
+                expect(worker.signals.map((signal) => signal.aborted)).toEqual([true, true, true]);
+                expect(worker.materializedAttempts()).toEqual([]);
+                expect(committedRevisions).toHaveLength(3);
+                expect(new Set([initialEditRevision, ...committedRevisions]).size).toBe(4);
+                expect(trackStore.value?.tracks.find((track) => track.id === opened.track.id)?.name).toBe(
+                    'Edit during attempt 3'
+                );
+                expect(opened.projectStore.value?.dirty).toBe(true);
+                expect(writtenTrackNames(indexedDb, opened)).toEqual([['Close Drums']]);
+                expect(savedTrackNames(indexedDb, opened)).toEqual(['Close Drums']);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
+                expect(
+                    opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE),
+                    'superseded background preparations must not report Save failed'
+                ).toEqual([]);
+
+                scope.throwIfAborted();
+                expect(await scope.track(opened.project.saveProject())).toBe(true);
+                expect(worker.attempts()).toBe(4);
+                expect(worker.materializedAttempts()).toEqual([4]);
+                expect(opened.projectStore.value?.dirty).toBe(false);
+                expect(savedTrackNames(indexedDb, opened)).toEqual(['Edit during attempt 3']);
+                expect(writtenTrackNames(indexedDb, opened)).toEqual([['Close Drums'], ['Edit during attempt 3']]);
+            }),
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'fails with a notice once an edit lands during every allowed explicit Save preparation (#7566)',
         () =>
             runIsolatedCase(async (scope) => {
                 installMultiDatabaseIndexedDb();
@@ -934,14 +1094,18 @@ describe('saveProject snapshot continuation', () => {
                             },
                             scope.signal
                         ),
-                    100,
+                    3,
                     scope.signal
                 );
 
-                expect(await scope.track(opened.project.saveProject())).toBe(false);
+                expect(await scope.track(opened.project.saveProject({ requestFolderSelection: true }))).toBe(false);
 
+                expect(worker.attempts()).toBe(3);
+                expect(worker.signals.map((signal) => signal.aborted)).toEqual([true, true, true]);
                 expect(worker.materializedAttempts()).toEqual([]);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
                 expect(opened.persistenceFailures()).toEqual(['Project kept changing during Save preparation']);
+                expect(opened.notifications).toContainEqual({ message: SAVE_FAILED_NOTICE, level: 'error' });
             }),
         CASE_TIMEOUT_MS
     );
@@ -1007,6 +1171,9 @@ describe('saveProject snapshot continuation', () => {
                 expect(worker.attempts()).toBe(2);
                 expect(worker.materializedAttempts()).toEqual([2]);
                 expect(opened.persistenceFailures()).toEqual([]);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
+                expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+                expect(opened.projectStore.value?.dirty).toBe(false);
                 expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited after admission']);
             }),
         CASE_TIMEOUT_MS

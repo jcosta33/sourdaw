@@ -30,6 +30,7 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
     addClip: ['trackId', 'startBeat', 'endBeat', 'name', 'type', 'audioBufferId'],
     addNotes: ['clipId', 'notes'],
     addDevice: ['trackId', 'deviceType', 'afterDeviceId'],
+    bypassDevice: ['deviceId', 'bypassed'],
     removeDevice: ['deviceId', 'expectedTrackId', 'expectedDeviceIds'],
     setDeviceParameter: [
         'deviceId',
@@ -98,6 +99,8 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
     joinCollabSession: ['inviteString', 'peerName'],
     addChordEvent: ['beat', 'root', 'quality', 'duration'],
     addAdjustmentRegion: ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats'],
+    deleteTime: ['startBeat', 'endBeat'],
+    duplicateTimeRange: ['startBeat', 'endBeat'],
 } as const satisfies Partial<Record<RuntimeActionType, readonly string[]>>;
 
 export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
@@ -122,6 +125,7 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     addClip: ['trackId', 'startBeat', 'endBeat', 'name'],
     addNotes: ['clipId', 'notes'],
     addDevice: ['trackId', 'deviceType'],
+    bypassDevice: ['deviceId', 'bypassed'],
     removeDevice: ['deviceId'],
     setDeviceParameter: ['deviceId', 'paramId', 'value'],
     createBus: ['name'],
@@ -159,6 +163,8 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     joinCollabSession: ['inviteString', 'peerName'],
     addChordEvent: ['beat', 'root', 'quality'],
     addAdjustmentRegion: ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats'],
+    deleteTime: ['startBeat', 'endBeat'],
+    duplicateTimeRange: ['startBeat', 'endBeat'],
 } as const satisfies {
     [
         ActionType in keyof typeof RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS

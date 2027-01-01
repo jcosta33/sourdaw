@@ -11,20 +11,26 @@ const renderWithTooltip = (ui: React.ReactElement) => {
 };
 
 const getMasterStereoAnalysers = vi.fn();
-const meterUpdate = vi.fn((_left: Float32Array, _right: Float32Array) => 0);
+const meterUpdate = vi.fn((_left: Float32Array, _right: Float32Array, measured: number) => measured);
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    getMasterStereoAnalysers: (...args: unknown[]) => getMasterStereoAnalysers(...args),
-    PhaseCorrelationMeter: class {
-        update(left: Float32Array, right: Float32Array): number {
-            return meterUpdate(left, right);
-        }
-        get value(): number {
-            return 0;
-        }
-        reset(): void {}
-    },
-}));
+type AudioEngineUseCases = typeof import('#/modules/AudioEngine/useCases');
+
+vi.mock('#/modules/AudioEngine/useCases', async () => {
+    const actual = await vi.importActual<AudioEngineUseCases>('#/modules/AudioEngine/useCases');
+    return {
+        getMasterStereoAnalysers: (...args: unknown[]) => getMasterStereoAnalysers(...args),
+        PhaseCorrelationMeter: class {
+            private meter = new actual.PhaseCorrelationMeter();
+            update(left: Float32Array, right: Float32Array): number {
+                return meterUpdate(left, right, this.meter.update(left, right));
+            }
+            get value(): number {
+                return 0;
+            }
+            reset(): void {}
+        },
+    };
+});
 
 type MockAnalyser = { fftSize: number; getFloatTimeDomainData: ReturnType<typeof vi.fn> };
 
@@ -43,6 +49,7 @@ describe('PhaseCorrelationDisplay', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        meterUpdate.mockReset().mockImplementation((_left, _right, measured) => measured);
         getMasterStereoAnalysers.mockReturnValue({
             left: makeAnalyser(leftSamples),
             right: makeAnalyser(rightSamples),
@@ -100,6 +107,100 @@ describe('PhaseCorrelationDisplay', () => {
             expect(shadowBlurWrites).toEqual([]);
         } finally {
             HTMLCanvasElement.prototype.getContext = originalGetContext;
+        }
+    });
+
+    it('keeps the scale visible during silence and resumes the phase indicator when signal returns', () => {
+        const left = [0, 0, 0];
+        const right = [0, 0, 0];
+        getMasterStereoAnalysers.mockReturnValue({ left: makeAnalyser(left), right: makeAnalyser(right) });
+
+        let nextFrame: FrameRequestCallback | undefined;
+        vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+            nextFrame = callback;
+            return 1;
+        });
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const fills: Array<{ x: number; w: number; fill: string; marker: boolean }> = [];
+        const texts: string[] = [];
+        let path: Array<{ x: number; w: number }> = [];
+        const ctx = {
+            fillStyle: '',
+            font: '',
+            textAlign: 'left',
+            textBaseline: 'alphabetic',
+            globalAlpha: 1,
+            setTransform: () => {},
+            fillRect: (x: number, _y: number, w: number): void => {
+                fills.push({ x, w, fill: ctx.fillStyle, marker: w === 2 });
+            },
+            fillText: (text: string) => texts.push(text),
+            beginPath: () => {
+                path = [];
+            },
+            rect: (x: number, _y: number, w: number) => path.push({ x, w }),
+            fill: () => {
+                for (const segment of path) {
+                    fills.push({ ...segment, fill: ctx.fillStyle, marker: false });
+                }
+            },
+        };
+        const originalGetContext = HTMLCanvasElement.prototype.getContext;
+        const canvasPrototype = HTMLCanvasElement.prototype;
+        canvasPrototype.getContext = (() => ctx) as unknown as typeof canvasPrototype.getContext;
+        const takeFrame = () => {
+            fills.length = 0;
+            texts.length = 0;
+            if (!nextFrame) {
+                throw new Error('No animation frame scheduled');
+            }
+            nextFrame(0);
+        };
+        const markers = () => fills.filter((fill) => fill.marker);
+
+        try {
+            const { unmount } = renderWithTooltip(<PhaseCorrelationDisplay />);
+            expect(markers()).toEqual([]);
+            expect(fills).toContainEqual({ x: 80, w: 1, fill: screenColor.gridStrong(), marker: false });
+            expect(texts).toEqual(['-1', '0', '+1']);
+
+            left[0] = 1;
+            right[0] = 1;
+            takeFrame();
+            expect(markers()[0]?.x).toBeCloseTo(155, 5);
+
+            right[0] = -1;
+            for (let frame = 0; frame < 20; frame += 1) {
+                takeFrame();
+            }
+            expect(markers()[0]?.x).toBeLessThan(79);
+
+            right[0] = 0;
+            for (let frame = 0; frame < 20; frame += 1) {
+                takeFrame();
+            }
+            expect(markers()[0]?.x).toBeGreaterThan(79);
+
+            left[0] = 0;
+            takeFrame();
+            expect(markers()).toEqual([]);
+            expect(
+                fills.every(
+                    (fill) =>
+                        fill.fill !== screenColor.meterSafe() &&
+                        fill.fill !== screenColor.meterHot() &&
+                        fill.fill !== screenColor.meterClip()
+                )
+            ).toBe(true);
+
+            right[0] = 1;
+            takeFrame();
+            expect(markers()).toHaveLength(1);
+            unmount();
+        } finally {
+            canvasPrototype.getContext = originalGetContext;
+            vi.unstubAllGlobals();
         }
     });
 

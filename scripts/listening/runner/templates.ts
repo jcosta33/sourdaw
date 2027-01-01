@@ -1,9 +1,8 @@
 import { HarnessError } from './harnessError';
 
 /**
- * Display names of the demo templates (`templateDefinitions/helpers.ts`), which is
- * the accessible name of each card in the template gallery. All four are constant
- * 4/4, which the bar-to-beat mapping relies on.
+ * Display names of the demo templates, each the accessible name of its card in the
+ * template gallery.
  */
 const DEMO_TEMPLATE_NAMES: Readonly<Record<string, string>> = {
     'demo-amber-crumb': 'Amber Crumb',

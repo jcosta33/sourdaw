@@ -1,8 +1,11 @@
-# ADR 0036: Provider stream envelope
+# Architecture ADR 0036: Provider stream envelope
 
-- Status: Partially superseded by ADR 0037
+- Status: Partially superseded by Architecture ADR 0037
 
-> Historical scope: references to the retired native language-model stream are superseded by ADR 0037. The provider-neutral stream contract remains accepted.
+> Historical scope: references to the retired native language-model stream are superseded by Architecture ADR 0037. The provider-neutral stream contract remains accepted.
+>
+> Shell note (2026-12-28): [ADR 0029](../../../.agents/decisions/0029-electron-desktop-shell.md) (2026-08-19) removed the Tauri v2 shell. The desktop shell is Electron, and native provider output and privileged-gateway stream events cross the shell-agnostic native gateway through Electron IPC. The Tauri wording in the Context and Decision below records the shell at the time of this decision; the envelope and validation requirements remain in force.
+
 - Date: 2026-08-15
 
 ## Context

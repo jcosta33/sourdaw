@@ -1,11 +1,11 @@
-import { type KeyboardEvent, type ReactElement, type RefObject } from 'react';
+import { type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 
-import { Brain, Send, Square, Zap } from 'lucide-react';
+import { ArrowUp, Square } from 'lucide-react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type AgentExecutionMode } from '../../models/AgentExecutionMode';
 
@@ -22,7 +22,118 @@ type ChatComposerProps = {
     onToggleReasoning: () => void;
     onSend: () => void;
     onStop: () => void;
+    llmAvailable: boolean;
+    isCheckingLlmAvailability: boolean;
+    modelSlot?: ReactNode;
 };
+
+const EXECUTION_MODE_LABELS: Record<AgentExecutionMode, string> = {
+    explain: 'Explain',
+    plan: 'Plan',
+    preview: 'Preview',
+    apply: 'Apply directly',
+    macro: 'Macro',
+};
+
+function getPlaceholder({
+    llmAvailable,
+    isCheckingLlmAvailability,
+    isGenerating,
+}: Pick<ChatComposerProps, 'llmAvailable' | 'isCheckingLlmAvailability' | 'isGenerating'>): string {
+    if (isGenerating) {
+        return 'AI is thinking...';
+    }
+    if (!llmAvailable && !isCheckingLlmAvailability) {
+        return 'No AI model is ready';
+    }
+    return 'Ask, or say what to change';
+}
+
+type ComposerFieldProps = Pick<
+    ChatComposerProps,
+    'isGenerating' | 'inputValue' | 'textareaRef' | 'onChange' | 'onKeyDown' | 'onSend' | 'onStop'
+> & {
+    placeholder: string;
+};
+
+function ComposerField({
+    isGenerating,
+    inputValue,
+    textareaRef,
+    onChange,
+    onKeyDown,
+    onSend,
+    onStop,
+    placeholder,
+}: ComposerFieldProps): ReactElement {
+    return (
+        <div
+            className={`daw-recess relative h-[60px] rounded-sm has-[textarea:focus-visible]:outline-1 has-[textarea:focus-visible]:outline-solid has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-border-focus ${FORCED_EDGE_CLASS_NAME} forced-colors:has-[textarea:focus-visible]:outline-2 forced-colors:has-[textarea:focus-visible]:outline-offset-2 forced-colors:has-[textarea:focus-visible]:outline-[CanvasText]`}
+        >
+            <textarea
+                ref={textareaRef}
+                value={inputValue}
+                onChange={(event) => onChange(event.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder={placeholder}
+                aria-label="Chat message input"
+                title="Shift+Enter for a new line"
+                data-testid="chat-composer-input"
+                className="block h-full w-full resize-none bg-transparent py-[9px] pr-9 pl-2.5 text-xs leading-normal text-text-primary placeholder:text-text-tertiary scrollbar-thin scrollbar-thumb-white/10 outline-none focus-visible:outline-none"
+                disabled={isGenerating}
+                rows={1}
+            />
+            <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={!isGenerating && !inputValue.trim()}
+                onClick={isGenerating ? onStop : onSend}
+                aria-label={isGenerating ? 'Stop generation' : 'Send message'}
+                title={isGenerating ? 'Stop Generation' : undefined}
+                className="absolute right-[5px] bottom-[5px] text-text-tertiary"
+            >
+                {isGenerating ? <Square className="size-3 fill-current" /> : <ArrowUp className="size-3.5" />}
+            </Button>
+        </div>
+    );
+}
+
+function ModeSlot({
+    executionMode,
+    executionModes,
+    isGenerating,
+    onExecutionModeChange,
+}: Pick<
+    ChatComposerProps,
+    'executionMode' | 'executionModes' | 'isGenerating' | 'onExecutionModeChange'
+>): ReactElement {
+    return (
+        <DawCompactSelect
+            size="slot"
+            inlineLabel="Mode"
+            aria-label="Agent execution mode"
+            value={executionMode}
+            onChange={(event) => {
+                const mode = executionModes.find((candidate) => candidate === event.target.value);
+                if (mode !== undefined) {
+                    onExecutionModeChange(mode);
+                }
+            }}
+            disabled={isGenerating}
+            className={cn(
+                'relative col-span-2 @min-[274px]:col-span-1',
+                // The longest mode label only fits the three-cell row without the visible word.
+                executionMode === 'apply' && '@min-[274px]:pl-[9px] @min-[274px]:[&>span]:sr-only'
+            )}
+        >
+            {executionModes.map((mode) => (
+                <option key={mode} value={mode}>
+                    {EXECUTION_MODE_LABELS[mode]}
+                </option>
+            ))}
+        </DawCompactSelect>
+    );
+}
 
 export const ChatComposer = ({
     executionMode,
@@ -37,100 +148,43 @@ export const ChatComposer = ({
     onToggleReasoning,
     onSend,
     onStop,
-}: ChatComposerProps): ReactElement => {
-    let placeholderText = 'Send a message... (Shift+Enter for newline)';
-    if (isGenerating) {
-        placeholderText = 'AI is thinking...';
-    } else if (executionMode !== 'explain') {
-        placeholderText = 'Type a command to execute or generate...';
-    }
-
-    let buttonVariant: 'default' | 'destructive' = 'default';
-    let buttonClassName = 'text-muted-foreground';
-    if (isGenerating) {
-        buttonVariant = 'destructive';
-        buttonClassName = '';
-    } else if (inputValue.trim()) {
-        buttonClassName = '';
-    }
-
-    return (
-        <div
-            className="shrink-0 p-3"
-            style={{
-                background: 'linear-gradient(180deg, #0e0e0e 0%, #080808 100%)',
-                borderTop: '1px solid rgba(40,40,40,0.3)',
-                boxShadow: '0 -1px 0 rgba(255,255,255,0.03)',
-            }}
-        >
-            <Row justify="between" className="mb-2 px-1">
-                <Row as="label" gap={1.5} className="text-[10px] font-medium text-muted-foreground">
-                    <Zap className="size-3" />
-                    <span>Mode</span>
-                    <DawCompactSelect
-                        aria-label="Agent execution mode"
-                        size="micro"
-                        tone="inset"
-                        value={executionMode}
-                        onChange={(event) => onExecutionModeChange(event.target.value as AgentExecutionMode)}
-                        disabled={isGenerating}
-                    >
-                        {executionModes.map((mode) => (
-                            <option key={mode} value={mode}>
-                                {mode.charAt(0).toUpperCase() + mode.slice(1)}
-                            </option>
-                        ))}
-                    </DawCompactSelect>
-                </Row>
-
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    onClick={onToggleReasoning}
-                    disabled={isGenerating}
-                    className={cn(
-                        'flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-medium transition-colors',
-                        enableReasoning
-                            ? 'border-[var(--color-accent-lavender)]/30 bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]'
-                            : 'border-border/50 bg-surface-inset text-muted-foreground opacity-60 hover:bg-white/5 hover:opacity-100'
-                    )}
-                    title="Toggle model's thinking process"
-                >
-                    <Brain className="size-3" />
-                    Think
-                </Button>
-            </Row>
-
-            <Row
-                align="stretch"
-                className="relative rounded-lg border border-border bg-surface-base shadow-sm transition-colors focus-within:ring-1 focus-within:ring-border-focus focus-within:border-border-focus"
+    llmAvailable,
+    isCheckingLlmAvailability,
+    modelSlot,
+}: ChatComposerProps): ReactElement => (
+    <div className="@container shrink-0 px-3 pb-3">
+        <ComposerField
+            isGenerating={isGenerating}
+            inputValue={inputValue}
+            textareaRef={textareaRef}
+            onChange={onChange}
+            onKeyDown={onKeyDown}
+            onSend={onSend}
+            onStop={onStop}
+            placeholder={getPlaceholder({ llmAvailable, isCheckingLlmAvailability, isGenerating })}
+        />
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_66px] gap-1.5 @min-[274px]:grid-cols-[118px_minmax(0,1fr)_66px]">
+            <ModeSlot
+                executionMode={executionMode}
+                executionModes={executionModes}
+                isGenerating={isGenerating}
+                onExecutionModeChange={onExecutionModeChange}
+            />
+            {/* Keeps the Model cell in the row when no field is supplied. */}
+            <div className="flex min-w-0">{modelSlot}</div>
+            <Button
+                variant="default"
+                size="sm"
+                type="button"
+                fullWidth
+                className="text-xs"
+                aria-pressed={enableReasoning}
+                onClick={onToggleReasoning}
+                disabled={isGenerating}
+                title="Toggle model's thinking process"
             >
-                <textarea
-                    ref={textareaRef}
-                    value={inputValue}
-                    onChange={(event) => onChange(event.target.value)}
-                    onKeyDown={onKeyDown}
-                    placeholder={placeholderText}
-                    aria-label="Chat message input"
-                    data-testid="chat-composer-input"
-                    className="max-h-32 min-h-[44px] w-full flex-1 resize-none bg-transparent p-3 text-xs text-foreground placeholder:text-muted-foreground scrollbar-thin scrollbar-thumb-white/10 outline-none focus-visible:outline-none"
-                    disabled={isGenerating}
-                    rows={1}
-                />
-                <Row align="start" justify="end" shrink={false} className="p-2 pb-0">
-                    <Button
-                        variant={buttonVariant}
-                        size="icon-sm"
-                        disabled={!isGenerating && !inputValue.trim()}
-                        onClick={isGenerating ? onStop : onSend}
-                        className={cn('h-7 w-7 rounded-[6px] transition-all', buttonClassName)}
-                        title={isGenerating ? 'Stop Generation' : undefined}
-                    >
-                        {isGenerating ? <Square className="size-3 fill-current" /> : <Send className="size-3.5" />}
-                    </Button>
-                </Row>
-            </Row>
+                Think
+            </Button>
         </div>
-    );
-};
+    </div>
+);

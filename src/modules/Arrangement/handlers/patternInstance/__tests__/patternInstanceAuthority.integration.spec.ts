@@ -389,7 +389,13 @@ describe('pattern instance project and replay authority', () => {
         return { past: capture(history.past), future: capture(history.future) };
     }
 
-    it('preserves a peer note on the FIRST Undo of the initial creation without any Redo refreshing its guard', async () => {
+    it('retains the conflicted pattern-instance head on FIRST Undo and steps over to undo the older track-color edit, preserving the peer note', async () => {
+        const before = material();
+        const originalColor = before.tracks.tracks.find((track) => track.id === 'destination-track')?.color;
+        if (originalColor === undefined) {
+            throw new Error('Expected destination-track color');
+        }
+        expect(originalColor).not.toBe('#7139ac');
         await priorEdit();
         const instance = await createLinkedInstance();
         expect(replayHistory().past.at(-1)).toMatchObject({
@@ -419,14 +425,56 @@ describe('pattern instance project and replay authority', () => {
         const history = replayHistory();
         expect(history.past).toHaveLength(2);
         expect(history.future).toEqual([]);
-        await command.undo();
-        expect(Automerge.toJS(root())).toEqual(raw);
-        expect(material()).toEqual(changed);
-        expect(replayHistory()).toEqual(history);
+        // The peer note makes the creation inverse conflict. The older
+        // setTrackColor inverse is conflict-capable, so Undo keeps the
+        // conflicted head retryable and steps over it to undo only the color.
+        const result = await command.undo();
+        expect(result).toEqual({ headConsumed: false });
+        const expectedRaw = structuredClone(raw);
+        const rawTrack = expectedRaw.tracks.tracks.find((track) => track.id === 'destination-track');
+        if (!rawTrack) {
+            throw new Error('Expected destination track in the document');
+        }
+        rawTrack.color = originalColor;
+        expect(Automerge.toJS(root())).toEqual(expectedRaw);
+        const expectedChanged = structuredClone(changed);
+        const changedTrack = expectedChanged.tracks.tracks.find((track) => track.id === 'destination-track');
+        if (!changedTrack) {
+            throw new Error('Expected destination track in the material');
+        }
+        changedTrack.color = originalColor;
+        expect(material()).toEqual(expectedChanged);
+        expect(notes(instance.id).some((note) => note.id === 'first-undo-peer-note')).toBe(true);
+        expect(replayHistory()).toEqual({ past: [history.past[1]], future: [history.past[0]] });
         await notifications.waitForIdle();
         expect(warnings).toEqual([
             { message: 'Cannot undo "Create Pattern Instance": project state has changed', level: 'warning' },
+            {
+                message: 'Skipped "Create Pattern Instance": project state has changed; undid "Set track color"',
+                level: 'warning',
+            },
         ]);
+
+        // Remove the collaborator note that caused the conflict, restoring the
+        // state the retained head was described against, and retry the undo.
+        mergePeer((draft) => {
+            const notes = draft.midi.notesByClipId[instance.id]!;
+            const peerNoteIndex = notes.findIndex((note) => note.id === 'first-undo-peer-note');
+            if (peerNoteIndex === -1) {
+                throw new Error('Expected the peer note to remove');
+            }
+            notes.splice(peerNoteIndex, 1);
+        });
+        expect(replayHistory().past.map((entry) => entry.action.type)).toEqual(['createPatternInstance']);
+        await expect(command.undo()).resolves.toEqual({ headConsumed: true });
+        expect(material()).toEqual(before);
+        expect(replayHistory().past).toEqual([]);
+        expect(replayHistory().future.map((entry) => entry.action.type)).toEqual([
+            'createPatternInstance',
+            'setTrackColor',
+        ]);
+        await notifications.waitForIdle();
+        expect(warnings).toHaveLength(2);
     });
 
     it('reuses the canonical versioned identity through repeated real replay and refuses to discard peer notes after Redo', async () => {

@@ -24,25 +24,21 @@ const wasm = initSync({ module: new WebAssembly.Module(wasmBytes) });
  * repoints automation at a different parameter — an automated level ride
  * bouncing as a filter sweep — with no compile error and no test failure.
  *
- * The guard before this one pinned ordinal 15 only. Every other transposition
- * was silent: swapping ordinals 0 and 1 left `cargo test -p daw-dsp` at
- * `505 passed; 0 failed`, exit 0.
+ * A single-ordinal guard leaves every other transposition silent.
  *
- * **A name pin turned out to be writable after all.** The claim it was not
- * rested on the two sides spelling parameters differently on purpose. They do —
- * and `mapFermenterParamToDspParam` is the production translation between those
- * spellings, the same one the live path uses to reach `set_param`. It
- * reproduces every Rust name from its TS key, including every spelling cited as
- * the reason this was impossible: `oscLevel` → `osc_level`, `lfoPitchAmount` →
- * `mod_lfo_to_pitch`, `filterCutoff` → `cutoff`. So the population is derived,
- * not listed, and it scaled from 16 rows to 102.
+ * The two sides spell parameters differently on purpose.
+ * `mapFermenterParamToDspParam` is the production translation between those
+ * spellings, the same one the live path uses to reach `set_param`, and it
+ * reproduces every Rust name from its TS key (`oscLevel` → `osc_level`,
+ * `lfoPitchAmount` → `mod_lfo_to_pitch`, `filterCutoff` → `cutoff`), so the
+ * population is derived rather than listed.
  *
- * The expected Rust names are **read out of `crates/daw-dsp/src/fermenter/mod.rs`
- * at test time**, not restated here. Restating 102 names would create a third
- * registry that can drift from both of the two it claims to bind, and per
- * ADR 0015 rule 3 a comparison between two hand-written constants is not a pin.
- * The source-text read catches name and order drift; the per-ordinal
- * behavioural pin below catches the source drifting from the shipped binary.
+ * The expected Rust names are **read out of the crate's source at test time**,
+ * not restated here. Restating them would create a third registry that can
+ * drift from both of the two it claims to bind, and a comparison between two
+ * hand-written constants is not a pin. The source-text read catches name and
+ * order drift; the per-ordinal behavioural pin below catches the source
+ * drifting from the shipped binary.
  *
  * Per ordinal, three renders of one note through a real `FermenterInstance`:
  *
@@ -110,13 +106,12 @@ type OrdinalProbe = {
 };
 
 /**
- * Engine indices are `voice.rs`: 0 wavetable, 1 polyblep, 2 FM, 3 Karplus-Strong,
+ * Engine indices are 0 wavetable, 1 polyblep, 2 FM, 3 Karplus-Strong,
  * 4 granular, 5 additive, 6 sampler. A parameter belonging to an engine the
  * default patch does not select is dead until its engine is selected, so those
  * rows carry a prelude rather than a wider value range.
  */
 const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
-    // ── Oscillator ──────────────────────────────────────────────────────
     oscLevel: { from: 0.8, to: 0.15, why: 'oscillator amplitude, away from the 0.8 default' },
     oscEngine: { from: 0, to: 2, why: 'the wavetable engine versus the FM engine' },
     oscCoarse: { from: 0, to: 12, why: 'an octave of transpose' },
@@ -133,7 +128,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
     },
     oscDrift: { from: 0, to: 1, why: 'per-voice analogue pitch drift off versus full' },
 
-    // ── Unison ──────────────────────────────────────────────────────────
     unisonVoices: {
         prelude: [['unison_detune', 40]],
         from: 1,
@@ -153,7 +147,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'stereo spread across a unison bank; at the default of 1 voice there is no bank to spread',
     },
 
-    // ── Noise ───────────────────────────────────────────────────────────
     noiseLevel: { from: 0, to: 1, why: 'noise layer silent versus full against a tonal note' },
     noiseColor: {
         prelude: [['noise_level', 1]],
@@ -162,7 +155,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'white versus the third noise colour; colour is inaudible while the noise layer is silent',
     },
 
-    // ── Time-domain warp ────────────────────────────────────────────────
     warpMode: {
         prelude: [['warp_amount', 1]],
         from: 0,
@@ -176,7 +168,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'warp bypassed versus fully applied, with a warp mode selected',
     },
 
-    // ── Audio-rate modulation ───────────────────────────────────────────
     // `Voice::render` gates the whole audio-rate modulator on
     // `audio_mod_depth > 0.001 && audio_mod_target > 0`, and the target defaults
     // to 0 (off) — so a rate or depth row without a target prelude drives a
@@ -209,7 +200,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'two different modulation destinations, with the modulator running',
     },
 
-    // ── Additive engine ─────────────────────────────────────────────────
     additivePartials: {
         prelude: [['engine', 5]],
         from: 4,
@@ -235,7 +225,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'harmonic versus maximally stretched partials, on the additive engine',
     },
 
-    // ── Karplus-Strong ──────────────────────────────────────────────────
     ksDamping: {
         prelude: [['engine', 3]],
         from: 0,
@@ -249,7 +238,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'a dull excitation versus a bright one, on the Karplus-Strong engine',
     },
 
-    // ── Granular ────────────────────────────────────────────────────────
     grainDensity: { prelude: [['engine', 4]], from: 20, to: 100, why: 'grains per second, on the granular engine' },
     grainSize: { prelude: [['engine', 4]], from: 50, to: 400, why: 'grain length, on the granular engine' },
     grainPosition: {
@@ -277,7 +265,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'a nearly centred grain cloud versus a wide one, on the granular engine; the pan is per-grain, so it is dead on every other engine',
     },
 
-    // ── Sampler ─────────────────────────────────────────────────────────
     // `SamplerEngine::new` seeds a decaying sine burst, so the sampler engine
     // sounds without a loaded sample and these rows need no sample fixture.
     samplerMode: {
@@ -305,10 +292,8 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'a very short loop versus the whole buffer, in loop mode where the end point is read',
     },
 
-    // ── Per-voice drive ─────────────────────────────────────────────────
     voiceDrive: { from: 0, to: 10, why: 'the per-voice waveshaper bypassed versus fully driven' },
 
-    // ── Filter ──────────────────────────────────────────────────────────
     filterCutoff: { from: 5000, to: 250, why: 'cutoff below the note partials rather than above them' },
     filterResonance: { from: 1, to: 18, why: 'near-self-oscillating Q against the flat default' },
     filterModel: {
@@ -339,7 +324,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
     },
     filterEnvAmount: { from: 0.5, to: -1, why: 'inverts the filter envelope from the 0.5 default' },
 
-    // ── FM engine ───────────────────────────────────────────────────────
     fmAlgorithm: {
         prelude: [['engine', 2]],
         from: 0,
@@ -394,7 +378,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'modulation index off versus full, on the FM engine',
     },
 
-    // ── Amp envelope ────────────────────────────────────────────────────
     ampAttack: { from: 0.001, to: 2, why: 'an instant attack versus a two-second one, inside the rendered window' },
     ampDecay: {
         blocks: LONG_BLOCKS,
@@ -416,7 +399,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'an instant cutoff versus an eight-second tail; release is unreachable while the note is held',
     },
 
-    // ── Filter envelope ─────────────────────────────────────────────────
     filterAttack: { from: 0.001, to: 2, why: 'the filter envelope arriving immediately versus still rising' },
     filterDecay: {
         blocks: LONG_BLOCKS,
@@ -438,7 +420,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'the filter envelope snapping shut versus holding open through the tail',
     },
 
-    // ── LFO ─────────────────────────────────────────────────────────────
     lfoRate: {
         prelude: [['lfo_filter_amount', 1]],
         from: 0,
@@ -467,10 +448,8 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'depth is dead while the LFO is stopped; the prelude runs it',
     },
 
-    // ── MSEG ────────────────────────────────────────────────────────────
     msegToFilter: { from: 0, to: 1, why: 'MSEG→filter depth off versus full' },
 
-    // ── Step sequencer ──────────────────────────────────────────────────
     seqRate: {
         blocks: LONG_BLOCKS,
         prelude: [['seq_to_pitch', 1]],
@@ -485,7 +464,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'the sequencer disconnected from pitch versus driving it, with the sequencer running',
     },
 
-    // ── Portamento ──────────────────────────────────────────────────────
     portamentoTime: {
         priorNote: 48,
         from: 0,
@@ -499,8 +477,7 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         // neither of them in always mode. The prelude is what makes the switch
         // reachable at all: at the default glide time of 0 every note snaps
         // whichever mode is selected, and the row would be green over an engine
-        // that ignored the field — which is exactly what it did until
-        // `Layer::portamento_time_for_note_on` existed.
+        // that ignored the field.
         prelude: [['portamento', 5]],
         priorNote: 48,
         from: 0,
@@ -508,7 +485,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'always-glide versus legato-only, with no key held at either note-on, so mode 1 snaps where mode 0 glides',
     },
 
-    // ── Reverb ──────────────────────────────────────────────────────────
     reverbType: { from: 0, to: 1, why: 'the plate algorithm versus the FDN one, at the 0.2 default mix' },
     reverbMix: { from: 0, to: 1, why: 'dry versus fully wet' },
     reverbDecay: {
@@ -519,7 +495,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'a dead room versus a long one, fully wet so the tail is not buried',
     },
 
-    // ── EQ ──────────────────────────────────────────────────────────────
     // Every band is flat at its default gain of 0 dB, so frequency and Q are
     // inert until a gain is dialled in. Those rows carry the gain prelude; the
     // gain rows themselves ride from full cut to full boost.
@@ -548,7 +523,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
     eqHighGain: { from: -24, to: 24, why: 'the high band fully cut versus fully boosted' },
     eqHighQ: { prelude: [['eq_high_gain', 18]], from: 0.1, to: 10, why: 'the boosted high band broad versus narrow' },
 
-    // ── Delay ───────────────────────────────────────────────────────────
     delayTime: {
         prelude: [['delay_mix', 0.7]],
         from: 10,
@@ -566,7 +540,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
     },
     delayMix: { from: 0, to: 1, why: 'the delay bypassed versus fully wet' },
 
-    // ── Chorus ──────────────────────────────────────────────────────────
     chorusRate: {
         prelude: [['chorus_mix', 1]],
         from: 0.1,
@@ -581,7 +554,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
     },
     chorusMix: { from: 0, to: 1, why: 'the chorus bypassed versus fully wet' },
 
-    // ── Phaser ──────────────────────────────────────────────────────────
     phaserRate: {
         prelude: [['phaser_mix', 1]],
         from: 0.1,
@@ -596,7 +568,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
     },
     phaserMix: { from: 0, to: 1, why: 'the phaser bypassed versus fully wet' },
 
-    // ── Distortion ──────────────────────────────────────────────────────
     distDrive: {
         prelude: [['dist_mix', 1]],
         from: 0,
@@ -619,7 +590,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'dry versus fully distorted, with drive up so the wet path differs from the dry one',
     },
 
-    // ── Compressor ──────────────────────────────────────────────────────
     compThreshold: {
         prelude: [['comp_mix', 1]],
         from: -60,
@@ -665,7 +635,6 @@ const ORDINAL_PROBES: Readonly<Record<string, OrdinalProbe>> = {
         why: 'the compressor bypassed versus fully in circuit, with it set to actually reduce gain',
     },
 
-    // ── Stereo, layers, chaos, master ───────────────────────────────────
     stereoWidth: {
         prelude: [['layer_pan', 0.7]],
         from: 0,
@@ -761,10 +730,10 @@ function rustAutomationParamNames(): string[] {
 
 describe('checked-in Fermenter WASM automation ordinals', () => {
     it('derives every Rust parameter name from its TS key through the production translation', () => {
-        // The claim that made a name pin look unwritable, tested rather than
-        // assumed. If this ever stops holding, the pin below silently starts
-        // comparing a parameter against itself under a name Rust ignores — so
-        // this runs first and names the failure.
+        // The name translation, tested rather than assumed. If this ever stops
+        // holding, the pin below silently starts comparing a parameter against
+        // itself under a name Rust ignores — so this runs first and names the
+        // failure.
         const translated = Object.keys(FERMENTER_AUTOMATION_PARAM_IDS).map((paramId) =>
             mapFermenterParamToDspParam({ paramId })
         );

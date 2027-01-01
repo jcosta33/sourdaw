@@ -6,6 +6,7 @@ import { applyAgentAuditionCandidate } from '../applyAgentAuditionCandidate';
 import { auditionAgentCatalogCandidate } from '../auditionAgentCatalogCandidate';
 
 const mocks = vi.hoisted(() => ({
+    project: { current: true },
     tempoBpm: 120,
     trackStore: { value: { tracks: [] as Array<{ id: string; kind: string }> } },
     resolveAgentCatalogCandidate: vi.fn(),
@@ -37,7 +38,13 @@ vi.mock('#/modules/AudioAnalysis/useCases', () => ({
 }));
 vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: mocks.trackStore }));
 vi.mock('#/modules/Arrangement/useCases', () => ({ stageClipAudioAsset: mocks.stageClipAudioAsset }));
-vi.mock('#/modules/Collaboration/useCases', () => ({ getAssetTransfer: mocks.getAssetTransfer }));
+vi.mock('#/modules/Collaboration/useCases', () => ({
+    getAssetTransfer: mocks.getAssetTransfer,
+    SharedAssetSizeError: class SharedAssetSizeError extends Error {},
+}));
+vi.mock('#/modules/Project/useCases', () => ({
+    captureProjectTransitionAuthority: () => ({ isCurrent: () => mocks.project.current }),
+}));
 vi.mock('#/modules/Command/useCases', () => ({ executeAppActionBatch: mocks.executeAppActionBatch }));
 vi.mock('#/modules/Transport/stores', () => ({
     transportStore: { value: { tempo: mocks.tempoBpm } },
@@ -118,6 +125,7 @@ function resolvesFactoryCandidate(buffer: AudioBuffer = FACTORY_BUFFER): void {
 
 function armWorkflowMocks(): void {
     vi.clearAllMocks();
+    mocks.project.current = true;
     mocks.trackStore.value = {
         tracks: [
             { id: AUDIO_TRACK_ID, kind: 'audio' },
@@ -430,6 +438,17 @@ describe('factory candidates', () => {
 
         expect(result).toEqual({ status: 'rejected', reason: 'content-address-mismatch' });
         expect(mocks.stageClipAudioAsset).not.toHaveBeenCalled();
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+    });
+
+    it('prioritizes stale project refusal over a staging failure', async () => {
+        const receipt = await auditionedFactory();
+        mocks.stageClipAudioAsset.mockImplementation(async () => {
+            mocks.project.current = false;
+            throw new Error('encode failed');
+        });
+        const result = await applyAgentAuditionCandidate({ receipt, trackId: AUDIO_TRACK_ID, startBeat: START_BEAT });
+        expect(result).toEqual({ status: 'rejected', reason: 'project-write-refused' });
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
     });
 

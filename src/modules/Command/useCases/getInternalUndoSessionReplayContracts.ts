@@ -39,7 +39,9 @@ function createInternalReplayContract(actionType: InternalReplayActionType): Ses
  * A recorded automation pass begins its entry with this inverse; the owner keeps only the
  * pass whose undo restores exactly what it replaced.
  */
-function createEntryBeginningReplayContract(actionType: 'restoreAutomationLanePoints'): SessionActionContract {
+function createEntryBeginningReplayContract(
+    actionType: 'restoreAutomationLanePoints' | 'restoreSectionBeats'
+): SessionActionContract {
     return {
         ...createInternalReplayContract(actionType),
         validateEntry: (entry) => getHandlerByType(actionType)?.validateSessionEntry?.(entry) === true,
@@ -73,23 +75,34 @@ function createCapturedDeviceReplayContract(
 /** A forward command whose own handler validates the whole undo entry it recorded. */
 function createOwnerEntryReplayContract(
     actionType:
+        | 'addGainEnvelopePoint'
+        | 'addMidiFx'
         | 'appendOverdubControllers'
+        | 'bypassMidiFx'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
-        | 'deleteTime'
         | 'detachPatternInstance'
-        | 'duplicateTimeRange'
         | 'editTempoMap'
         | 'humanizeNotes'
         | 'insertTime'
         | 'moveChordEvent'
+        | 'moveMarker'
+        | 'moveSection'
         | 'removeChordEvent'
+        | 'removeGainEnvelopePoint'
+        | 'removeMidiFx'
+        | 'reorderSection'
+        | 'resetClipGainEnvelope'
+        | 'resizeSection'
         | 'reverseClip'
         | 'scaleVelocities'
+        | 'setClipGainEnvelope'
         | 'toggleChordTrack'
+        | 'toggleClipGainEnvelope'
         | 'unfreezeTrack'
         | 'updateChordEvent'
+        | 'updateMidiFxParam'
         | 'zoomTracksVertical'
         | 'toggleLoop'
         | 'toggleSoloSafe'
@@ -104,7 +117,7 @@ function createOwnerEntryReplayContract(
 }
 
 function createReversibleReplayContract(
-    actionType: 'relinkClipAudioSources' | 'setClapAuxReturn' | 'setProjectTuning'
+    actionType: 'relinkClipAudioSources' | 'setClapAuxReturn' | 'setClipDenoiseAudio' | 'setProjectTuning'
 ): SessionActionContract {
     return {
         actionType,
@@ -154,12 +167,46 @@ function createVerticalZoomReplayContracts(): readonly SessionActionContract[] {
     return [createOwnerEntryReplayContract('zoomTracksVertical'), createInternalReplayContract('restoreTrackHeights')];
 }
 
+function createMidiFxReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('addMidiFx'),
+        createOwnerEntryReplayContract('removeMidiFx'),
+        createOwnerEntryReplayContract('bypassMidiFx'),
+        createOwnerEntryReplayContract('updateMidiFxParam'),
+    ];
+}
+
 function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[] {
     return [
         createOwnerEntryReplayContract('toggleLoop'),
         createOwnerEntryReplayContract('toggleSoloSafe'),
         createInternalReplayContract('restoreLoopRegion'),
         createInternalReplayContract('restoreSoloSafe'),
+    ];
+}
+
+/**
+ * Not executable commands: the clip gain-envelope editor writes local actions whose guarded
+ * entries must hydrate through their owner validators. The five types also cover every inverse
+ * and redo action those entries can carry.
+ */
+function createGainEnvelopeReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('setClipGainEnvelope'),
+        createOwnerEntryReplayContract('addGainEnvelopePoint'),
+        createOwnerEntryReplayContract('removeGainEnvelopePoint'),
+        createOwnerEntryReplayContract('resetClipGainEnvelope'),
+        createOwnerEntryReplayContract('toggleClipGainEnvelope'),
+    ];
+}
+
+function createMarkerAndSectionReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('moveMarker'),
+        createOwnerEntryReplayContract('moveSection'),
+        createOwnerEntryReplayContract('resizeSection'),
+        createOwnerEntryReplayContract('reorderSection'),
+        createEntryBeginningReplayContract('restoreSectionBeats'),
     ];
 }
 
@@ -230,6 +277,19 @@ function createCapturedDeviceReplayContracts(): readonly SessionActionContract[]
 }
 
 /**
+ * Not an agent command, but recorded loop takes and pad edits undo across a reload. The handler checks
+ * the saved loop again when it replays.
+ */
+function createLoopSlotReplayContract(): SessionActionContract {
+    return {
+        actionType: 'editLoopStationSlot',
+        operationVersion: 1,
+        role: 'forward',
+        validateArguments: (payload: unknown) => validateVersionedCommandArguments('editLoopStationSlot', payload),
+    };
+}
+
+/**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
  * while injecting them into the store-owned mirror at production registration.
@@ -254,17 +314,16 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('editTempoMap'),
         createReversibleReplayContract('relinkClipAudioSources'),
         createReversibleReplayContract('setClapAuxReturn'),
+        createReversibleReplayContract('setClipDenoiseAudio'),
         createReversibleReplayContract('setProjectTuning'),
         ...createVerticalZoomReplayContracts(),
         // Not agent commands, but a person's velocity transforms undo across a reload;
         // each handler's entry validator binds the result it wrote to the source it read.
         createOwnerEntryReplayContract('humanizeNotes'),
         createOwnerEntryReplayContract('scaleVelocities'),
-        // Not agent commands either: a person's time edits, chord-track edits, pattern instance edits, clip
+        // Not agent commands either: a person's time insertion, chord-track edits, pattern instance edits, clip
         // reversal and unfreeze undo across a reload through their own entry validators.
-        createOwnerEntryReplayContract('deleteTime'),
         createOwnerEntryReplayContract('insertTime'),
-        createOwnerEntryReplayContract('duplicateTimeRange'),
         createOwnerEntryReplayContract('clearChordTrack'),
         createOwnerEntryReplayContract('toggleChordTrack'),
         createOwnerEntryReplayContract('moveChordEvent'),
@@ -274,7 +333,11 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
+        ...createMidiFxReplayContracts(),
+        ...createGainEnvelopeReplayContracts(),
         ...createLoopAndSoloSafeReplayContracts(),
+        createLoopSlotReplayContract(),
+        ...createMarkerAndSectionReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         ...createTransportRenderBranchAndPointReplayContracts(),

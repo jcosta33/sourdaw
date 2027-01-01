@@ -52,7 +52,11 @@ describe('checkpoint root media worker inspection', () => {
                 tracks: [
                     {
                         clips: [
-                            { audioBufferId: 'live-buffer' },
+                            {
+                                audioBufferId: 'live-buffer',
+                                originalAudioBufferId: 'live-original-buffer',
+                                denoisedAudioBufferId: 'live-denoised-buffer',
+                            },
                             { audioBufferId: 'live-buffer' },
                             { bufferId: 'ignored-legacy-buffer' },
                         ],
@@ -109,9 +113,52 @@ describe('checkpoint root media worker inspection', () => {
                 'freeze-state-buffer',
                 'inactive-buffer',
                 'live-buffer',
+                'live-denoised-buffer',
+                'live-original-buffer',
                 'track-frozen-buffer',
             ],
         });
+    });
+
+    it('retains the playable committed mix without treating prior mixed layers as separate PCM owners', () => {
+        const base = {
+            id: 'prior-loop-layer',
+            layerIndex: 0,
+            recordedAt: '2026-12-10T12:00:00.000Z',
+            muted: false,
+            volume: 1,
+        };
+        const playable = { ...base, id: 'mixed-loop-layer', layerIndex: 1, mixedOverdub: true };
+        const rootBytes = saveRoot({
+            loopStation: {
+                slots: [
+                    {
+                        id: 'slot',
+                        trackId: 'track',
+                        row: 1,
+                        column: 1,
+                        lengthBeats: 4,
+                        audioBufferId: playable.id,
+                        layers: [base, playable],
+                        volume: 1,
+                        quantize: true,
+                        fadeBeats: 0.125,
+                    },
+                ],
+            },
+        });
+
+        expect(dispatch({ id: 24, type: 'inspectCheckpointRootMedia', rootBytes })).toEqual({
+            id: 24,
+            type: 'checkpointRootMediaInspected',
+            audioBufferIds: ['mixed-loop-layer'],
+        });
+    });
+
+    it('refuses malformed committed loop ownership instead of trusting a loose audioBufferId field', () => {
+        const rootBytes = saveRoot({ loopStation: { slots: [{ id: 'slot', audioBufferId: 'unbound' }] } });
+        const response = dispatch({ id: 25, type: 'inspectCheckpointRootMedia', rootBytes });
+        expect(response).toMatchObject({ id: 25, type: 'error' });
     });
 
     it('accepts an empty project and absent optional census structures', () => {
@@ -140,6 +187,8 @@ describe('checkpoint root media worker inspection', () => {
         ['freeze state audio reference', { tracks: { tracks: [{ freezeState: { frozenBufferId: 42 } }] } }],
         ['track frozen audio reference', { tracks: { tracks: [{ frozenBufferId: 42 }] } }],
         ['audio reference', { tracks: { tracks: [{ clips: [{ audioBufferId: 42 }] }] } }],
+        ['original audio reference', { tracks: { tracks: [{ clips: [{ originalAudioBufferId: 42 }] }] } }],
+        ['denoised audio reference', { tracks: { tracks: [{ clips: [{ denoisedAudioBufferId: 42 }] }] } }],
     ])('rejects a malformed present %s', (_label, malformedRoot) => {
         const response = dispatch({
             id: 11,

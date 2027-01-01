@@ -90,6 +90,15 @@ function snapshotStoreAndRaw() {
     };
 }
 
+function selectedTakeIdsInFirstLane(lanes: TakeLane[]): string[] {
+    const lane = lanes[0];
+    if (!lane) {
+        return [];
+    }
+    const selected = lane.takes.filter((take) => take.selected);
+    return selected.map((take) => take.id).sort();
+}
+
 function expectStoreAndRawEqual(expected: { tracks: Track[]; lanes: TakeLane[] }): void {
     flushAutomergeStorageWrites();
     expect(trackStore.value?.tracks).toEqual(expected.tracks);
@@ -378,6 +387,51 @@ describe('grouped take-selection and clipless-take restore undo (#7733)', () => 
 
         await redo();
         expect(notifications.filter((entry) => entry.level === 'warning')).toEqual([]);
+        expectStoreAndRawEqual({ tracks: afterForward.tracks, lanes: afterForward.lanes });
+    });
+
+    it('restores both split fragments when an ungrouped batch selection step is undone', async () => {
+        const clipA = ClipDummy.create({ id: 'clip-a', trackId: 'track-1', type: 'audio', startBeat: 0, endBeat: 8 });
+        const clipB = ClipDummy.create({ id: 'clip-b', trackId: 'track-1', type: 'audio', startBeat: 0, endBeat: 8 });
+        const track1 = TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [clipA, clipB] });
+        const lane: TakeLane = {
+            id: 'lane-1',
+            trackId: 'track-1',
+            takes: [
+                { id: 'take-a', clipId: 'clip-a', name: 'A', startBeat: 0, endBeat: 8, selected: true },
+                { id: 'take-b', clipId: 'clip-b', name: 'B', startBeat: 0, endBeat: 8, selected: false },
+            ],
+            activeCompRegions: [],
+        };
+        trackStore.set({ tracks: [track1], selectedTrackId: 'track-1', ghostClips: [] });
+        takeLaneStore.set({ lanes: [lane] });
+        const before = snapshotStoreAndRaw();
+        const rightTakeId = 'take-a:time-delete-right:4:4';
+
+        await expect(
+            executeAppActionBatch([
+                { type: 'splitClip', payload: { clipId: 'clip-a', beat: 4 } },
+                { type: 'selectTake', payload: { trackId: 'track-1', takeId: 'take-b' } },
+            ])
+        ).resolves.toMatchObject({ status: 'committed' });
+
+        const afterForward = snapshotStoreAndRaw();
+        expect(afterForward.tracks[0]?.clips).toHaveLength(3);
+        expect(selectedTakeIdsInFirstLane(afterForward.lanes)).toEqual(['take-b']);
+        expect(undoHistoryStore.value?.past.map((entry) => entry.groupId)).toEqual([undefined, undefined]);
+
+        await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+        const afterSelectionUndo = snapshotStoreAndRaw();
+        expect(afterSelectionUndo.tracks[0]?.clips).toHaveLength(3);
+        expect(selectedTakeIdsInFirstLane(afterSelectionUndo.lanes)).toEqual(['take-a', rightTakeId].sort());
+        expect(afterSelectionUndo.rawLanes).toEqual(afterSelectionUndo.lanes);
+
+        await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+        expectStoreAndRawEqual({ tracks: before.tracks, lanes: before.lanes });
+
+        await redo();
+        expect(selectedTakeIdsInFirstLane(snapshotStoreAndRaw().lanes)).toEqual(['take-a', rightTakeId].sort());
+        await redo();
         expectStoreAndRawEqual({ tracks: afterForward.tracks, lanes: afterForward.lanes });
     });
 

@@ -414,21 +414,11 @@ function refuseBriefCompile(
     };
 }
 
-function readBriefRequestRefusal(input: {
-    isBriefOffered: boolean;
-    isBriefRequested: () => boolean;
-}): Parameters<typeof refuseBriefCompile>[1] | null {
+function readBriefRequestRefusal(input: { isBriefOffered: boolean }): Parameters<typeof refuseBriefCompile>[1] | null {
     if (!input.isBriefOffered) {
         return {
             code: 'brief-not-requested',
             reason: 'brief.compile is offered only to a chat request; this request cannot write the production brief.',
-            retryable: false,
-        };
-    }
-    if (!input.isBriefRequested()) {
-        return {
-            code: 'brief-not-requested',
-            reason: 'brief.compile writes the production brief only for a request whose interpretation selected mode brief.',
             retryable: false,
         };
     }
@@ -438,9 +428,8 @@ function readBriefRequestRefusal(input: {
 /**
  * One `brief.compile` call as the loop sees it. It composes the whole next brief from the live
  * project's brief, the provider's requested additions and the request's own protective clauses, and
- * retains it as one `setProductionBrief` the user confirms alone. It refuses unless the run's
- * interpretation admitted a brief request, and every other refusal names the field a provider can
- * correct.
+ * retains it as one `setProductionBrief` the user confirms alone. It refuses unless the request
+ * offered brief compilation, and every other refusal names the field a provider can correct.
  */
 export function executeBriefCompile(input: {
     call: ToolCallResult;
@@ -455,7 +444,6 @@ export function executeBriefCompile(input: {
      * hand-off, on an all-hosted or all-local chain is.
      */
     isBriefOffered: boolean;
-    isBriefRequested: () => boolean;
 }): BriefCompileResult {
     const { callId, turn, revision } = input;
     const failure = (code: string, reason: string, retryable: boolean) =>

@@ -805,6 +805,76 @@ describe('recording gesture commit (issue #4439)', () => {
         expect(takeRefs().map((take) => take.id)).toEqual(recordedTakeIds);
     });
 
+    it('gives consecutive MIDI recording passes on one track distinct default names across commit, undo and redo', async () => {
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'midi', armed: true, clips: [] })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [] });
+        transportStore.set({ ...transportStore.value!, overdubEnabled: false, isLooping: false });
+
+        for (const startBeat of [4, 16, 32]) {
+            const [provisional] = startRecording(startBeat);
+            if (!provisional) {
+                throw new Error('expected a provisional MIDI recording clip');
+            }
+            flushAutomergeStorageWrites();
+            await stopRecording(startBeat + 4);
+            flushAutomergeStorageWrites();
+        }
+
+        const recordedClips = () =>
+            (trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.clips ?? [])
+                .slice()
+                .sort((a, b) => a.startBeat - b.startBeat);
+        expect(recordedClips().map((clip) => [clip.name, clip.startBeat])).toEqual([
+            ['Recording 1', 4],
+            ['Recording 2', 16],
+            ['Recording 3', 32],
+        ]);
+
+        // A musician's rename survives later recordings and the surviving highest
+        // default number advances the next one without colliding.
+        const second = recordedClips().find((clip) => clip.name === 'Recording 2');
+        if (!second) {
+            throw new Error('expected Recording 2 on the track');
+        }
+        updateTrack(TRACK_ID, (track) => ({
+            ...track,
+            clips: track.clips.map((clip) => (clip.id === second.id ? { ...clip, name: 'Chorus Hook' } : clip)),
+        }));
+        flushAutomergeStorageWrites();
+
+        const [fourth] = startRecording(48);
+        if (!fourth) {
+            throw new Error('expected a fourth provisional MIDI recording clip');
+        }
+        flushAutomergeStorageWrites();
+        await stopRecording(52);
+        flushAutomergeStorageWrites();
+
+        const expectedNamedPlacements = [
+            ['Recording 1', 4],
+            ['Chorus Hook', 16],
+            ['Recording 3', 32],
+            ['Recording 4', 48],
+        ];
+        expect(recordedClips().map((clip) => [clip.name, clip.startBeat])).toEqual(expectedNamedPlacements);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(recordedClips().map((clip) => [clip.name, clip.startBeat])).toEqual([
+            ['Recording 1', 4],
+            ['Chorus Hook', 16],
+            ['Recording 3', 32],
+        ]);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(recordedClips().map((clip) => [clip.name, clip.startBeat])).toEqual(expectedNamedPlacements);
+    });
+
     it('commits one entry per armed track result when an audio and a MIDI track are armed together', async () => {
         trackStore.set({
             tracks: [

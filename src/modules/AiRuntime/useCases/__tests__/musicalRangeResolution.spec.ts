@@ -19,7 +19,6 @@ import {
     scriptProviderTurns,
     searchCalls,
 } from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 registerDeviceEnginePorts();
 
@@ -105,7 +104,6 @@ function scriptDip(section: string): void {
 
 function scriptDipRange(range: Record<string, unknown>): void {
     scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-        literalMetricIntakeTurn,
         () => searchCalls(['dip a track level across a section']),
         discoverSearchedCalls(['automateParameterRange']),
         proposeDiscoveredCalls(

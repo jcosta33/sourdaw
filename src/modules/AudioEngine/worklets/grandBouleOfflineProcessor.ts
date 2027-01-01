@@ -1,12 +1,12 @@
 /**
  * AudioWorkletProcessor that hosts the Grand Boule engine for offline rendering.
  *
- * This is a sibling of `grandBouleProcessor`, not a mode of it. That one is a
- * SharedArrayBuffer ring consumer whose `process()` copies published frames out
- * of a ring the engine Worker fills; this one owns a `GrandBouleInstance` and
- * renders the block itself. The two share no field and no line of `process()`,
- * and threading a flag through a single class would produce exactly the
- * which-branch-am-I-in bugs this change exists to close.
+ * This is a separate processor, not a mode of the live ring consumer. The live
+ * one is a SharedArrayBuffer ring consumer whose `process()` copies published
+ * frames out of a ring the engine Worker fills; this one owns a
+ * `GrandBouleInstance` and renders the block itself. The two share no field and
+ * no line of `process()`, and threading a flag through a single class would
+ * produce exactly the which-branch-am-I-in bugs separate classes avoid.
  *
  * ## Why offline gets its own transport
  *
@@ -16,19 +16,19 @@
  * produces bit-identical audio and a slower render. The ring therefore protects
  * against a deadline that does not exist offline, while its `TARGET_AHEAD`
  * back-pressure and macrotask pacing are what starve an export into 97–99 %
- * silence (INVENTORY-device-clock-parity G-1). The consumer cannot even wait for
- * the producer: `Atomics.wait` is banned in `AudioWorkletGlobalScope`, and the
- * working group explicitly refused to relax that for the offline case.
+ * silence. The consumer cannot even wait for the producer: `Atomics.wait` is
+ * banned in `AudioWorkletGlobalScope`, and the working group explicitly refused
+ * to relax that for the offline case.
  *
  * Live keeps the Worker and ring so an overload starves only Grand Boule.
  *
  * ## Clock
  *
- * One clock, no sync plane: the worklet frame clock. `drainNoteQueue(blockStart + frames)` with the
- * exclusive `>=` bound the sibling processors share. Offline this is *more*
- * accurate than live: every note is posted before `startRendering()`, so the
- * queue is fully populated at frame 0 and no anchor has to stand in for a
- * measurement that has not happened.
+ * One clock, no sync plane: the worklet frame clock. The frame queue drains
+ * each block with the exclusive `>=` bound. Offline this is *more* accurate
+ * than live: every note is posted before `startRendering()`, so the queue is
+ * fully populated at frame 0 and no anchor has to stand in for a measurement
+ * that has not happened.
  *
  * Messages from the main thread:
  *   `processorOptions.wasmModule: WebAssembly.Module`
@@ -57,8 +57,8 @@ import {
 } from './grandBouleEngineCore';
 
 /**
- * The Web Audio render quantum. Restated here rather than imported: worklet code
- * stays isolated from app modules, and `offlineRender/constants.ts` is one.
+ * The Web Audio render quantum. Restated here rather than imported because
+ * worklet code stays isolated from app modules.
  */
 const RENDER_QUANTUM_FRAMES = 128;
 
@@ -189,8 +189,8 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
     _queue = createGrandBouleFrameQueue();
     _clock = createWorkletFrameClock();
     // Cached WASM linear-memory views, revalidated on a memory.grow() buffer
-    // identity change (audit RT-7). In steady state `update` performs four
-    // primitive comparisons and allocates nothing.
+    // identity change. In steady state `update` performs four primitive
+    // comparisons and allocates nothing.
     _blockViews = createGrandBouleBlockViews();
 
     constructor(...args: unknown[]) {
@@ -234,12 +234,12 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
                     this._handleMessage(msg);
                 }
             } catch (error) {
-                // Same policy as Crumbs' and Levain's: a throw here is an OOM, a
-                // malformed message or a trap left by an earlier panic, and
-                // those are not distinguishable from this side. Treat the
-                // instance as unrecoverable and say so, so `createGrandBouleNode`
-                // rejects and `buildDeviceChain` reports a degraded device
-                // rather than shipping an unannounced silent track.
+                // A throw here is an OOM, a malformed message or a trap left by
+                // an earlier panic, and those are not distinguishable from this
+                // side. Treat the instance as unrecoverable and say so, so
+                // `createGrandBouleNode` rejects and `buildDeviceChain` reports a
+                // degraded device rather than shipping an unannounced silent
+                // track.
                 this._reportFault(error);
             }
         };

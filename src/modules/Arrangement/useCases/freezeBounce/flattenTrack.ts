@@ -7,12 +7,13 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Clip, type Track } from '../../models/Track';
 import { updateTrack } from '../../repositories/track/updateTrack';
+import { updateTracks } from '../../repositories/track/updateTracks';
 import { isSilentAudioBuffer } from '../../services/isSilentAudioBuffer';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
-import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore } from '../../stores/trackStore';
 import { resolveClipsWithComping } from '../resolveComping';
 
+import { captureFlattenMidiRouteClearing } from './captureFlattenMidiRouteClearing';
 import { hasRightEdgeMicroFadeOrSilence } from './hasRightEdgeMicroFadeOrSilence';
 
 function shouldSkipFlattenMicroFadeOut(
@@ -24,10 +25,7 @@ function shouldSkipFlattenMicroFadeOut(
     if (frozenBuffer === undefined) {
         return false;
     }
-    const hasActiveCompRegions =
-        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
-        true;
-    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
+    const edgeCheckClips = resolveClipsWithComping(track.id, track.clips);
     const hasAudioClipEndingAtEnd =
         frozenTailSeconds === 0 &&
         edgeCheckClips.some(
@@ -194,6 +192,7 @@ export function flattenTrack(trackId: string): boolean {
     });
 
     const altId = `alt-flatten-${crypto.randomUUID().slice(0, 8)}`;
+    const clearedRoutes = captureFlattenMidiRouteClearing(state.tracks, target.trackId);
     updateTrack(target.trackId, (time) => ({
         ...time,
         kind: 'audio',
@@ -204,6 +203,16 @@ export function flattenTrack(trackId: string): boolean {
         freezeState: { status: 'unfrozen' },
         activeAlternativeId: altId,
         alternatives: [{ id: altId, name: 'Flattened', clips: [newClip] }],
+        midiOutputTrackId: null,
     }));
+    const otherClearedTrackIds = new Set(
+        clearedRoutes.map((patch) => patch.trackId).filter((trackId) => trackId !== target.trackId)
+    );
+    if (otherClearedTrackIds.size > 0) {
+        updateTracks(
+            (candidate) => otherClearedTrackIds.has(candidate.id),
+            (candidate) => ({ ...candidate, midiOutputTrackId: null })
+        );
+    }
     return true;
 }

@@ -37,15 +37,13 @@ function logWarmupPhase(phase: string): void {
  * app's own `[capabilities]` boot marker, not merely the overlay being
  * visible: the overlay is the first paint, while the cold launch path keeps
  * building and booting WASM past that point — work a first test's timed
- * allowance must not have to measure (#4781: an offline smoke run whose
- * warmup had finished still spent its first test's whole 90s allowance on the
- * cold build tail and never reached `[capabilities]`).
+ * allowance must not have to measure.
  *
  * The web server plugin starts (and health-checks) the server before global
  * setup runs, so the navigation always has a live origin to hit. Before any
  * of that, the serving-checkout identity is asserted: when the URL answers
  * with another checkout's marker, this run would silently verify that
- * checkout's code, so it aborts instead (see ../../scripts/e2eServerIdentity.ts).
+ * checkout's code, so it aborts instead.
  */
 // oxlint-disable-next-line import/no-default-export -- Playwright resolves globalSetup by default export.
 export default async function warmFirstPaint(config: FullConfig): Promise<void> {
@@ -80,7 +78,7 @@ async function warmOrigin(baseURL: string): Promise<void> {
         logWarmupPhase('page creation: start');
         const page = await browser.newPage({ baseURL });
         logWarmupPhase('page creation: complete');
-        // Direct composition, as in e2eUtils: the launch overlay then renders
+        // Direct composition: the launch overlay then renders
         // in the main frame instead of inside the display-scale host iframe.
         // The name rides the argument channel; an init script's free
         // variables do not exist in the page realm.

@@ -54,7 +54,6 @@ test.describe('Chord track with template', () => {
         test.setTimeout(60000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'Pop Song' }).click();
         await wait_for_workspace_ready(page);
     });
@@ -301,7 +300,7 @@ test.describe('Adjustment layer interactions', () => {
         // The strip appears with the first layer, which the track list's add menu creates.
         const strip = page.getByRole('region', { name: 'Adjustment layers' });
         await page.getByRole('button', { name: 'Add track' }).click();
-        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Add Adjustment Layer' }).click();
         await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
 
         await expect(strip.getByText(/Volume Layer/i)).toBeVisible();
@@ -342,13 +341,13 @@ test.describe('Panel layout persistence', () => {
         await expect(inspector).toBeVisible();
     });
 
-    test('Bottom dock opens and closes via its toggle and close button', async ({ page }) => {
+    test('Bottom dock opens and closes via its toggle', async ({ page }) => {
         const dock_toggle = page.getByRole('button', { name: 'Toggle bottom dock' });
         const panel = page.locator('#bottom-dock-tabpanel');
 
         await dock_toggle.click();
         await expect(panel).toBeVisible();
-        await page.getByRole('button', { name: 'Close bottom dock' }).click();
+        await dock_toggle.click();
         await expect(panel).toHaveCount(0);
     });
 });

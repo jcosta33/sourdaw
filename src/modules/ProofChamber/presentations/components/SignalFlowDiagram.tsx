@@ -1,9 +1,3 @@
-/**
- * SignalFlowDiagram — SVG-based routing visualization.
- *
- * Shows the current algorithm topology: input → processing stages → output.
- * Updates dynamically when the algorithm or routing changes.
- */
 import { type ReactElement, useId } from 'react';
 
 import { DawDiagramFrame } from '#/components/daw/DawDiagramFrame';
@@ -105,7 +99,7 @@ function buildSpringFlow(): FlowGraph {
 
 // Reverse is the one engine with no feedback path: input fills one of
 // two buffers while the other is read backwards, so the diagram is a
-// straight line through the swap rather than a loop. `reverse.rs`.
+// straight line through the swap rather than a loop.
 function buildReverseFlow(freeze: boolean): FlowGraph {
     return {
         nodes: [

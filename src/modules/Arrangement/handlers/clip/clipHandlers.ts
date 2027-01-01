@@ -39,6 +39,7 @@ import { handleRestoreReversedClip } from './handleRestoreReversedClip';
 import { handleRestoreStripSilenceState } from './handleRestoreStripSilenceState';
 import { handleReverseClip } from './handleReverseClip';
 import { handleSetClipColor } from './handleSetClipColor';
+import { handleSetClipDenoiseAudio } from './handleSetClipDenoiseAudio';
 import { handleSetClipFade } from './handleSetClipFade';
 import { handleSetClipGain } from './handleSetClipGain';
 import { handleSetClipLoop } from './handleSetClipLoop';
@@ -84,6 +85,7 @@ export const clipHandlers = {
     restoreCrossfadeClips: handleRestoreCrossfadeClips,
     setClipGain: handleSetClipGain,
     setClipColor: handleSetClipColor,
+    setClipDenoiseAudio: handleSetClipDenoiseAudio,
     lockClip: handleLockClip,
     setClipLoop: handleSetClipLoop,
     restoreClipLoop: handleRestoreClipLoop,

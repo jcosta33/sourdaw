@@ -1,14 +1,13 @@
 /**
- * The composition-root dispatch a device's modulation-assignment table
- * projects through, the mirror of `projectNativeDeviceState.spec.ts` for the
- * one table a `parameterValues` record cannot carry (#4685 slice 2).
+ * The composition-root dispatch a device's modulation-assignment table projects
+ * through, for the one table a `parameterValues` record cannot carry.
  *
  * Bacteria's own chunk decoding and mapping are `BacteriaModAssignmentsState`
- * and `BacteriaModulationIds`'s concern; this only proves the composition
- * root reaches them for `bacteria` and refuses nothing beyond what those
- * modules already refuse for every other native type. The chunk is written
- * out as the wire shape those modules read (`{ version, data: { modAssignments } }`)
- * rather than through a model import, because `src/app/` may cross a module
+ * and `BacteriaModulationIds`'s concern; this only proves the composition root
+ * reaches them for `bacteria` and refuses nothing beyond what those modules
+ * already refuse for every other native type. The chunk is written out as the
+ * wire shape those modules read (`{ version, data: { modAssignments } }`) rather
+ * than through a model import, because the composition root may cross a module
  * boundary only through its contract barrels.
  */
 

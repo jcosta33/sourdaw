@@ -1,8 +1,8 @@
 //! One spelling of a VST3 class id, and the one in-memory layout it maps to.
 //!
 //! A class id reaches this host by two routes that do not carry the same bytes.
-//! A bundle's `moduleinfo.json` writes 32 hexadecimal characters that name the
-//! same class on every platform; the `TUID` a factory is handed is COM `GUID`
+//! A bundle's class-description metadata writes 32 hexadecimal characters that
+//! name the same class on every platform; the `TUID` a factory is handed is COM `GUID`
 //! memory, and on Windows that stores the first three `GUID` fields
 //! little-endian. Publishing one route's bytes and handing them to the other
 //! asks a Windows factory for a class nobody implements — so both routes are
@@ -87,9 +87,9 @@ pub fn format_class_id(class_id: &TUID) -> String {
 }
 
 /// The one spelling this host publishes for a class id read out of a bundle's
-/// `moduleinfo.json`, or why that text is not a class id at all.
+/// class-description metadata, or why that text is not a class id at all.
 ///
-/// The side-car file is written by hand as often as by the SDK's generator, and
+/// The side-car metadata is written by hand as often as by the SDK's generator, and
 /// a scan that publishes whatever it finds there produces a descriptor that can
 /// never be loaded — the failure then surfaces when a user tries to open the
 /// plugin rather than when it was scanned.

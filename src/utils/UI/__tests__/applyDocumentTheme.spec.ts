@@ -44,7 +44,7 @@ describe('applyDocumentTheme', () => {
 
         applyDocumentTheme('light', childWindow);
 
-        expectTheme(childWindow.document, 'light', '#d8d1c7');
-        expectTheme(document, 'light', '#d8d1c7');
+        expectTheme(childWindow.document, 'light', '#bdb8b1');
+        expectTheme(document, 'light', '#bdb8b1');
     });
 });

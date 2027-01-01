@@ -1,0 +1,228 @@
+import { type ReactElement } from 'react';
+
+import { Row, Stack } from '#/components/layout';
+
+import { ModulationDock } from '../components/ModulationDock';
+import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
+
+import { BChip, K, SectionHeader } from './BacteriaPanelParts';
+
+type StageSectionProps = { panel: BacteriaPanelModel };
+
+type ModulationDockSectionProps = StageSectionProps & { requestedTarget?: string };
+
+export const ModulationDockSection = ({ panel, requestedTarget }: ModulationDockSectionProps): ReactElement => (
+    <Stack grow gap={2} className="bacteria-window min-w-0 p-3">
+        <SectionHeader
+            eyebrow="Modulation"
+            title="Source dock"
+            description="Still compact, still visible, and less stranded than before."
+        />
+        <ModulationDock
+            patch={panel.state.patch}
+            modValues={[]}
+            requestedTarget={requestedTarget}
+            onAssignmentAdd={panel.addModAssignment}
+            onAssignmentRemove={panel.removeModAssignment}
+        />
+    </Stack>
+);
+
+const ModLfoKnobs = ({ panel }: StageSectionProps): ReactElement => (
+    <Row wrap gap={4}>
+        <K
+            k="lfo1Rate"
+            v={panel.state.patch.lfo1Rate}
+            label="LFO 1"
+            min={0.01}
+            max={40}
+            step={0.01}
+            def={2}
+            unit="Hz"
+            onGlobalChange={panel.setGlobalParam}
+        />
+        <K
+            k="lfo1Amount"
+            v={panel.state.patch.lfo1Amount}
+            label="Amt 1"
+            min={0}
+            max={1}
+            step={0.01}
+            def={0.5}
+            onGlobalChange={panel.setGlobalParam}
+        />
+        <K
+            k="lfo2Rate"
+            v={panel.state.patch.lfo2Rate}
+            label="LFO 2"
+            min={0.01}
+            max={40}
+            step={0.01}
+            def={0.5}
+            unit="Hz"
+            onGlobalChange={panel.setGlobalParam}
+        />
+        <K
+            k="lfo2Amount"
+            v={panel.state.patch.lfo2Amount}
+            label="Amt 2"
+            min={0}
+            max={1}
+            step={0.01}
+            def={0.5}
+            onGlobalChange={panel.setGlobalParam}
+        />
+    </Row>
+);
+
+const ModLfoSection = ({ panel }: StageSectionProps): ReactElement => {
+    const { state } = panel;
+    return (
+        <Stack gap={3} className="bacteria-window p-3">
+            <SectionHeader
+                eyebrow="LFOs"
+                title="Motion core"
+                description="Rates and shapes for the built-in wigglers."
+            />
+            <ModLfoKnobs panel={panel} />
+            <Row wrap gap={2}>
+                {['Sin', 'Tri', 'Saw', 'Sq', 'S&H'].map((shape, index) => (
+                    <BChip
+                        key={`lfo1-${shape}`}
+                        choice
+                        active={state.patch.lfo1Shape === index}
+                        onClick={() => panel.setGlobalParam('lfo1Shape', index)}
+                    >
+                        LFO1 {shape}
+                    </BChip>
+                ))}
+            </Row>
+            <Row wrap gap={2}>
+                {['Sin', 'Tri', 'Saw', 'Sq', 'S&H'].map((shape, index) => (
+                    <BChip
+                        key={`lfo2-${shape}`}
+                        choice
+                        active={state.patch.lfo2Shape === index}
+                        onClick={() => panel.setGlobalParam('lfo2Shape', index)}
+                    >
+                        LFO2 {shape}
+                    </BChip>
+                ))}
+            </Row>
+        </Stack>
+    );
+};
+
+const ModFollowerKnobs = ({ panel }: StageSectionProps): ReactElement => (
+    <>
+        <K
+            k="envFollowerAttack"
+            v={panel.state.patch.envFollowerAttack}
+            label="Env Atk"
+            min={0.1}
+            max={100}
+            step={0.1}
+            def={5}
+            unit="ms"
+            onGlobalChange={panel.setGlobalParam}
+        />
+        <K
+            k="envFollowerRelease"
+            v={panel.state.patch.envFollowerRelease}
+            label="Env Rel"
+            min={1}
+            max={2000}
+            step={1}
+            def={200}
+            unit="ms"
+            onGlobalChange={panel.setGlobalParam}
+        />
+        <K
+            k="stepSeqSteps"
+            v={panel.state.patch.stepSeqSteps}
+            label="Steps"
+            min={1}
+            max={32}
+            step={1}
+            def={16}
+            onGlobalChange={panel.setGlobalParam}
+        />
+        <K
+            k="stepSeqRate"
+            v={panel.state.patch.stepSeqRate}
+            label="Step Hz"
+            min={0.5}
+            max={32}
+            step={0.5}
+            def={4}
+            unit="Hz"
+            onGlobalChange={panel.setGlobalParam}
+        />
+    </>
+);
+
+const ModLorenzKnobs = ({ panel }: StageSectionProps): ReactElement => (
+    <>
+        <K
+            k="lorenzSigma"
+            v={panel.state.patch.lorenzSigma}
+            label="Sigma"
+            min={1}
+            max={30}
+            step={0.1}
+            def={10}
+            onGlobalChange={panel.setGlobalParam}
+        />
+        <K
+            k="lorenzRho"
+            v={panel.state.patch.lorenzRho}
+            label="Rho"
+            min={1}
+            max={50}
+            step={0.1}
+            def={28}
+            onGlobalChange={panel.setGlobalParam}
+        />
+        <K
+            k="lorenzBeta"
+            v={panel.state.patch.lorenzBeta}
+            label="Beta"
+            min={0.1}
+            max={10}
+            step={0.01}
+            def={2.667}
+            onGlobalChange={panel.setGlobalParam}
+        />
+        <K
+            k="lorenzSpeed"
+            v={panel.state.patch.lorenzSpeed}
+            label="Speed"
+            min={0.01}
+            max={10}
+            step={0.01}
+            def={1}
+            onGlobalChange={panel.setGlobalParam}
+        />
+    </>
+);
+
+const ModBenchSection = ({ panel }: StageSectionProps): ReactElement => (
+    <Stack gap={3} className="bacteria-window p-3">
+        <SectionHeader
+            eyebrow="Followers"
+            title="Bench controls"
+            description="Envelope, Lorenz, and steps in one place."
+        />
+        <Row wrap gap={4}>
+            <ModFollowerKnobs panel={panel} />
+            <ModLorenzKnobs panel={panel} />
+        </Row>
+    </Stack>
+);
+
+export const ModDeck = ({ panel }: StageSectionProps): ReactElement => (
+    <Stack gap={2.5} className="p-2.5">
+        <ModLfoSection panel={panel} />
+        <ModBenchSection panel={panel} />
+    </Stack>
+);

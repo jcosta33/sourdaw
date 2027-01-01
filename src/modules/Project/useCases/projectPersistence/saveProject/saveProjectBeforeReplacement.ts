@@ -8,6 +8,7 @@ import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { type OutgoingProjectDisposition } from '../helpers/resetCrdtProjectWithTransportStopped';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 
+import { confirmBranchLoss } from './confirmBranchLoss';
 import { saveProject } from './saveProject';
 
 /** What a project-replacing route does next: replace with this disposition, or stay. */
@@ -17,6 +18,11 @@ type SaveProjectBeforeReplacementOptions = {
     shouldContinue?: () => boolean;
     targetRecentKey?: string;
     targetRecentProjectId?: string;
+    /**
+     * True when the route already asked about leaving the open project's branches before calling
+     * this pre-save. A branch added since is still asked about before the reset switches.
+     */
+    branchLossAlreadyApproved?: boolean;
 };
 
 /**
@@ -51,9 +57,9 @@ async function confirmLeavingUnsavedProject(
     const projectIdentity = captureProjectIdentity();
     const projectName = project?.name ?? 'this project';
     const leave = await confirmUser({
-        title: `Leave "${projectName}" without saving?`,
-        message: `Some changes to "${projectName}" could not be saved. If you continue, they are lost.`,
-        confirmLabel: "Don't Save",
+        title: `Leave “${projectName}” without saving?`,
+        fate: { removes: { what: 'Your unsaved changes' }, undo: 'Not possible' },
+        confirmLabel: 'Don’t save',
         cancelLabel: 'Cancel',
         variant: 'danger',
     });
@@ -68,8 +74,12 @@ async function confirmLeavingUnsavedProject(
 }
 
 /**
- * Run the pre-switch save a project-replacing route owes the open project, and
- * decide what the replacement owes it.
+ * Ask about the branches leaving the open project would delete, run the
+ * pre-switch save a project-replacing route owes it, and decide what the
+ * replacement owes it.
+ *
+ * The branch question comes first, so its Cancel answers `stay` before a save
+ * overwrites the last one or clears the unsaved mark.
  *
  * A save that keeps the project clean answers `save-closed-takes`, the
  * replacement's default. A failed save, or one that resolved while the project
@@ -107,15 +117,25 @@ async function settleCollidingRecentProject(
     return confirmLeavingUnsavedProject(shouldContinue);
 }
 
+async function branchLossStopsReplacement(
+    branchLossAlreadyApproved: boolean,
+    shouldContinue: (() => boolean) | undefined
+): Promise<boolean> {
+    return !branchLossAlreadyApproved && (await confirmBranchLoss({ shouldContinue })) === 'stay';
+}
+
 export async function saveProjectBeforeReplacement({
     shouldContinue,
     targetRecentKey,
     targetRecentProjectId,
+    branchLossAlreadyApproved = false,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
+    if (await branchLossStopsReplacement(branchLossAlreadyApproved, shouldContinue)) {
+        return 'stay';
+    }
     if (isCollidingDistinctRecent(targetRecentKey, targetRecentProjectId)) {
         return settleCollidingRecentProject(shouldContinue);
     }
-
     const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
     if (shouldContinue && !shouldContinue()) {
         return 'stay';

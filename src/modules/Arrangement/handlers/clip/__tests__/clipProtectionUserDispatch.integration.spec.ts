@@ -12,12 +12,13 @@ import {
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
 } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
     executeUserAppAction,
+    getMacroHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
@@ -240,6 +241,7 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         registerCrdtStorageRuntime();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getMacroHandlers());
         registerHandlerMap(getTransportHandlers());
         setTimeOperationDependencies({
             savedRestorePlanValidators: {
@@ -267,6 +269,7 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         removeCrdtDoc('root');
@@ -290,6 +293,213 @@ describe('clip protection on the route the clip menu and palette dispatch throug
             expect(notifyUser).toHaveBeenCalledExactlyOnceWith(message, 'warning');
         }
     );
+
+    it.each([
+        [
+            'Reverse locked',
+            { type: 'reverseClip', payload: { clipId: 'locked' } },
+            false,
+            'Clip "Locked" on track "Audio 1" is locked',
+        ],
+        [
+            'Reverse frozen',
+            { type: 'reverseClip', payload: { clipId: 'frozen-clip' } },
+            true,
+            'Track "Frozen Audio" is frozen',
+        ],
+        [
+            'Delete Time locked',
+            { type: 'deleteTime', payload: { startBeat: 2, endBeat: 3 } },
+            false,
+            'Clip "Locked" on track "Audio 1" is locked',
+        ],
+        [
+            'Delete Time frozen',
+            { type: 'deleteTime', payload: { startBeat: 2, endBeat: 3 } },
+            true,
+            'Track "Frozen Audio" is frozen',
+        ],
+        [
+            'Insert Time locked',
+            { type: 'insertTime', payload: { atBeat: 2, durationBeats: 1 } },
+            false,
+            'Clip "Locked" on track "Audio 1" is locked',
+        ],
+        [
+            'Insert Time frozen',
+            { type: 'insertTime', payload: { atBeat: 2, durationBeats: 1 } },
+            true,
+            'Track "Frozen Audio" is frozen',
+        ],
+        [
+            'Duplicate Time locked',
+            { type: 'duplicateTimeRange', payload: { startBeat: 2, endBeat: 3 } },
+            false,
+            'Clip "Locked" on track "Audio 1" is locked',
+        ],
+        [
+            'Duplicate Time frozen',
+            { type: 'duplicateTimeRange', payload: { startBeat: 2, endBeat: 3 } },
+            true,
+            'Track "Frozen Audio" is frozen',
+        ],
+    ] as const)('refuses macro step %s without changing project or history', async (_name, action, frozen, reason) => {
+        if (frozen) {
+            const state = trackStore.value;
+            if (!state) {
+                throw new Error('Expected track fixture');
+            }
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.map((track) => ({
+                    ...track,
+                    clips: track.clips.map((clip) => ({ ...clip, locked: false })),
+                })),
+            });
+            flushAutomergeStorageWrites();
+        }
+        macroStore.set({
+            macros: [{ id: 'protected-macro', name: 'Protected', actions: [action], createdAt: 0 }],
+            recording: false,
+            currentRecording: [],
+        });
+        const before = structuredClone(trackStore.value);
+        const history = structuredClone(undoHistoryStore.value);
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'protected-macro' } });
+        flushAutomergeStorageWrites();
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason), 'warning');
+        expect(trackStore.value).toEqual(before);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('rolls back an earlier macro edit and preserves past and future on a protected step', async () => {
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'audio-1', name: 'Before' } });
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'audio-1', name: 'Future' } });
+        await undo();
+        flushAutomergeStorageWrites();
+        macroStore.set({
+            macros: [
+                {
+                    id: 'rollback-macro',
+                    name: 'Rollback',
+                    actions: [
+                        { type: 'renameTrack', payload: { trackId: 'midi-1', name: 'Changed' } },
+                        { type: 'reverseClip', payload: { clipId: 'locked' } },
+                    ],
+                    createdAt: 0,
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+        const before = structuredClone(trackStore.value);
+        const history = structuredClone(undoHistoryStore.value);
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'rollback-macro' } });
+        flushAutomergeStorageWrites();
+
+        expect(trackStore.value).toEqual(before);
+        expect(undoHistoryStore.value).toEqual(history);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('Clip "Locked" on track "Before" is locked'),
+            'warning'
+        );
+    });
+
+    it('reverses the freshly duplicated clip referenced by a later macro step', async () => {
+        macroStore.set({
+            macros: [
+                {
+                    id: 'remap-macro',
+                    name: 'Duplicate and reverse',
+                    createdAt: 0,
+                    actions: [
+                        {
+                            type: 'duplicateClipAt',
+                            payload: {
+                                clipId: 'verse',
+                                destinationTrackId: 'audio-1',
+                                startBeat: 12,
+                                targetClipId: 'recorded-copy',
+                            },
+                        },
+                        {
+                            type: 'reverseClip',
+                            payload: { clipId: 'recorded-copy', reversedBufferId: 'recorded-buffer' },
+                        },
+                    ],
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'remap-macro' } });
+
+        const copy = trackStore.value?.tracks
+            .find((track) => track.id === 'audio-1')
+            ?.clips.find((clip) => clip.startBeat === 12);
+        expect(copy?.id).not.toBe('recorded-copy');
+        expect(copy?.name).toContain('(reversed)');
+        expect(copy?.audioBufferId).toMatch(/^reversed-command-/);
+        expect(copy?.audioBufferId).not.toBe('recorded-buffer');
+        expect(copy?.audioBufferId).not.toBe('loaded');
+        expect(readClip('verse')?.audioBufferId).toBe('loaded');
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('re-materializes a recorded Duplicate Time Range against the current project', async () => {
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('Expected track fixture');
+        }
+        trackStore.set({
+            ...state,
+            tracks: state.tracks
+                .filter((track) => track.id === 'audio-1')
+                .map((track) => ({
+                    ...track,
+                    clips: track.clips.filter((clip) => clip.id === 'verse'),
+                })),
+        });
+        flushAutomergeStorageWrites();
+        await executeAppAction({ type: 'duplicateTimeRange', payload: { startBeat: 0, endBeat: 4 } });
+        const entry = undoHistoryStore.value?.past.at(-1);
+        const recorded = entry?.kind === 'action' ? entry.action : undefined;
+        const firstCopy = trackStore.value?.tracks[0]?.clips.find((clip) => clip.id !== 'verse');
+        if (recorded?.type !== 'duplicateTimeRange' || !firstCopy) {
+            throw new Error('Expected a recorded time operation and copy');
+        }
+        expect(recorded.payload.replayPlan?.clips).toContainEqual(
+            expect.objectContaining({ sourceClipId: 'verse', targetClipId: firstCopy.id })
+        );
+
+        await undo();
+        macroStore.set({
+            macros: [{ id: 'time-macro', name: 'Duplicate time', actions: [recorded], createdAt: 0 }],
+            recording: false,
+            currentRecording: [],
+        });
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId: 'time-macro' } });
+
+        const replayCopy = trackStore.value?.tracks[0]?.clips.find((clip) => clip.id !== 'verse');
+        const replayEntry = undoHistoryStore.value?.past.at(-1);
+        const replayed = replayEntry?.kind === 'action' ? replayEntry.action : undefined;
+        expect(replayCopy).toBeDefined();
+        expect(replayCopy?.id).not.toBe(firstCopy.id);
+        expect(replayCopy?.startBeat).toBe(4);
+        expect(replayed?.type).toBe('duplicateTimeRange');
+        if (replayed?.type !== 'duplicateTimeRange' || !replayCopy) {
+            throw new Error('Expected a replayed time operation and copy');
+        }
+        expect(replayed.payload.replayPlan?.clips).toContainEqual(
+            expect.objectContaining({ sourceClipId: 'verse', targetClipId: replayCopy.id })
+        );
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
 
     it('refuses Delete Time over a range with a locked clip after it, moving nothing', async () => {
         const before = JSON.stringify(trackStore.value?.tracks);

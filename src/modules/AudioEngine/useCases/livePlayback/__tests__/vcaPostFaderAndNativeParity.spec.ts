@@ -313,7 +313,13 @@ describe('VCA post-fader stage and native graph parity', () => {
         expect(liveCommands[createStripIdx]).toMatchObject({
             kind: 'create-track-strip',
             trackId: 't1',
-            state: { gain: 0.8, vcaMultiplier: 1, vcaId: 'vca-1', soloSafe: true },
+            state: {
+                gain: 0.8,
+                vcaMultiplier: 1,
+                vcaId: 'vca-1',
+                soloSafe: true,
+                soloGateAuthoritative: true,
+            },
         });
 
         const offline = buildNativeOfflineGraphCommands({
@@ -342,7 +348,13 @@ describe('VCA post-fader stage and native graph parity', () => {
         expect(offline.stripCommands[2]).toMatchObject({
             kind: 'create-track-strip',
             trackId: 't1',
-            state: { gain: 0.8, vcaMultiplier: 1, vcaId: 'vca-1', soloSafe: true },
+            state: {
+                gain: 0.8,
+                vcaMultiplier: 1,
+                vcaId: 'vca-1',
+                soloSafe: true,
+                soloGateAuthoritative: true,
+            },
         });
     });
 
@@ -387,6 +399,38 @@ describe('VCA post-fader stage and native graph parity', () => {
         expect(kinds.indexOf('set-strip-vca-assignment')).toBeLessThan(kinds.indexOf('remove-vca-track'));
         expect(diff.controls).toContainEqual({ kind: 'set-strip-solo', trackId: 't1', soloed: true });
         expect(diff.controls).toContainEqual({ kind: 'set-strip-solo-safe', trackId: 't1', soloSafe: true });
+    });
+
+    it('emits the raw solo toggle without re-writing an unchanged open downstream bus gate', () => {
+        const strip = (soloed: boolean) => ({
+            multiplier: 1,
+            gain: 1,
+            muted: false,
+            soloGated: false,
+            soloed,
+            soloSafe: false,
+            vcaId: null,
+        });
+        const diff = changedStripControls({
+            before: new Map([
+                ['source', strip(false)],
+                ['bus', strip(false)],
+            ]),
+            after: new Map([
+                ['source', strip(true)],
+                ['bus', strip(false)],
+            ]),
+            inherited: [],
+            positionSeconds: 0,
+        });
+
+        expect(diff.controls).toContainEqual({ kind: 'set-strip-solo', trackId: 'source', soloed: true });
+        expect(diff.submitted).toContainEqual({ trackId: 'source', control: 'soloed' });
+        expect(
+            diff.controls.filter(
+                (command) => command.kind === 'write-parameter' && command.target.kind === 'track-solo-gate'
+            )
+        ).toEqual([]);
     });
 
     it('projects canonical VCA gain automation onto vca-fader targets with stable target keys', () => {

@@ -13,11 +13,12 @@ for vulnerabilities and do not open a public issue first.
 
 ## Current bounds
 
-- CLAP discovery is split from hosting. The application may enumerate authorized
-  candidates, but plugin code and descriptors are read by a bounded child scan
-  process. Loaded CLAP plugins then run in the native application process. Scan
-  isolation is not hosting isolation.
-- VST® 3 is unsupported and is not a loadable plugin surface.
+- Discovery for CLAP and VST® 3 is split from hosting. The application may
+  enumerate authorized candidates, but plugin code and descriptors are read by a
+  bounded child scan process. Loaded CLAP and VST® 3 plugins then run in the
+  native application process. Scan isolation is not hosting isolation.
+- VST2 and Audio Units are recognised but refused, not hosted. The refusal names
+  the format and the reason.
 - Sourdaw-owned audio callbacks avoid heap allocation, locks, and blocking IPC.
   This discipline does not make claims about code inside a third-party plugin.
 - Guarded ZIP input is capped at 2 GiB, 10,000 entries, 255-byte paths, 512 MiB
@@ -34,3 +35,5 @@ for vulnerabilities and do not open a public issue first.
 These are implementation bounds, not a guarantee that the surrounding platform,
 provider, operating system, or plugin is harmless. Report a bypass through the
 private channel above.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.

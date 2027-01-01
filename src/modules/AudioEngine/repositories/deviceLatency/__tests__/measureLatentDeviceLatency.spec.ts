@@ -10,7 +10,7 @@ import { measureLatentDeviceLatency } from '../measureLatentDeviceLatency';
 
 const engines = vi.hoisted(() => {
     type Failure = 'none' | 'apply' | 'read';
-    const state = { failure: 'none' as Failure, built: [] as FakeGrinder[] };
+    const state = { failure: 'none' as Failure, built: [] as FakeGrinder[], revisions: [] as string[] };
 
     class FakeGrinder {
         readonly sampleRate: number;
@@ -41,7 +41,16 @@ const engines = vi.hoisted(() => {
         }
     }
 
-    return { state, FakeGrinder };
+    class FakeBacteria extends FakeGrinder {
+        constructor(sampleRate: number, corrected = false) {
+            super(sampleRate);
+            state.revisions.push(corrected ? 'corrected' : 'legacy');
+        }
+        static with_corrected_linear_crossover(sampleRate: number): FakeBacteria {
+            return new FakeBacteria(sampleRate, true);
+        }
+    }
+    return { state, FakeGrinder, FakeBacteria };
 });
 
 vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
@@ -51,6 +60,7 @@ vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
 vi.mock('../../../wasm/daw_dsp.js', () => ({
     initSync: () => undefined,
     GrinderInstance: engines.FakeGrinder,
+    BacteriaInstance: engines.FakeBacteria,
 }));
 
 const LEAD_CHANNEL = [['channel', 2]] as const;
@@ -59,7 +69,22 @@ describe('measureLatentDeviceLatency', () => {
     beforeEach(() => {
         engines.state.failure = 'none';
         engines.state.built.length = 0;
+        engines.state.revisions.length = 0;
     });
+
+    it.each([2, 3, 2.00000001, undefined])(
+        'selects the Bacteria latency probe from exact revision %s',
+        async (revision) => {
+            const parameters: Array<readonly [string, number]> = [['mix', 0.5]];
+            if (revision !== undefined) {
+                parameters.push(['linearCrossoverRevision', revision]);
+            }
+            await expect(measureLatentDeviceLatency('bacteria', parameters, 48000)).resolves.toBe(26);
+            expect(engines.state.revisions).toEqual([revision === 2 ? 'corrected' : 'legacy']);
+            expect(engines.state.built[0]?.writes).toEqual([['mix', 0.5]]);
+            expect(engines.state.built[0]?.frees).toBe(1);
+        }
+    );
 
     it('answers the engine figure after the replayed parameters, and frees the engine once', async () => {
         await expect(measureLatentDeviceLatency('grinder', LEAD_CHANNEL, 44_100)).resolves.toBe(26);

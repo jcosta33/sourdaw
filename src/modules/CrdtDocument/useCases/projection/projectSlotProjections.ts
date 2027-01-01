@@ -53,9 +53,8 @@ function findFirstChangedSlot(
 
 /**
  * The ordered slot projection registry. The kernel cannot import the stores its
- * root slots project into, so the composition root
- * (`#/app/registerProjectSlotProjections`) configures it once at boot, before
- * anything can project; the list order is the projection order.
+ * root slots project into, so the composition root configures it once at boot,
+ * before anything can project; the list order is the projection order.
  */
 export const projectSlotProjectionRegistry = {
     /**

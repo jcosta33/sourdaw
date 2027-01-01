@@ -1,17 +1,16 @@
 //! Does `reset` leave an engine exactly where its constructor does?
 //!
-//! #3307 took the five algorithms a wire value can select out of
-//! `set_param("algorithm", …)`. They are built once now, and the switch resets
-//! whichever one it selects, because constructing an engine on the render
-//! thread allocates — `FdnReverb::new(sr, 16)` is sixteen delay lines and a
-//! pre-delay buffer inside a 2.67 ms quantum.
+//! The five algorithms a wire value can select are built once, and
+//! `set_param("algorithm", …)` selects one and resets it rather than
+//! constructing it, because constructing an engine on the render thread
+//! allocates — `FdnReverb::new(sr, 16)` is sixteen delay lines and a pre-delay
+//! buffer inside a 2.67 ms quantum.
 //!
 //! That trade is only sound while a reset engine is indistinguishable from a
-//! fresh one. Two things depend on it: the parameter replay that follows every
-//! switch is written against a factory-fresh engine (#1544), and
-//! `algorithm_switch_parameter_retention.rs` measures round trips on the same
-//! assumption — including the one sequence that deliberately does *not* round
-//! trip, which only reads as a latch if the engine underneath it started clean.
+//! fresh one. The parameter replay that follows every switch is written against
+//! a factory-fresh engine, and the parameter-retention round trips assume the
+//! same — including the one sequence that deliberately does *not* round trip,
+//! which only reads as a latch if the engine underneath it started clean.
 //!
 //! So each row drives an engine hard — every id it answers to written off its
 //! default, then a burst rendered through it so every delay line, filter state
@@ -127,7 +126,6 @@ fn stimulus(index: usize) -> f32 {
     BURST_AMP * phase.sin()
 }
 
-/// Render `blocks` of the burst and return the interleaved result.
 fn render(engine: &mut dyn Engine, blocks: usize) -> Vec<f32> {
     let mut output = Vec::with_capacity(blocks * BLOCK * 2);
     for block in 0..blocks {

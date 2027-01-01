@@ -93,6 +93,16 @@ describe('freezeTrack', () => {
         expect(didWrite).toBe(false);
     });
 
+    it('refuses a bus before starting a render or changing its freeze state', async () => {
+        const bus = createTrack({ id: 'bus-1', kind: 'bus', name: 'Bus' });
+        trackStore.set({ tracks: [bus], selectedTrackId: bus.id });
+
+        await expect(freezeTrack(bus.id)).resolves.toBe(false);
+        expect(trackStore.value?.tracks).toEqual([bus]);
+        expect(updateTrack).not.toHaveBeenCalled();
+        expect(renderTrackOffline).not.toHaveBeenCalled();
+    });
+
     it('does nothing if track is already frozen', async () => {
         trackStore.set({
             tracks: [{ id: 't1', sends: [], midiFx: [], freezeState: { status: 'frozen' } } as any],

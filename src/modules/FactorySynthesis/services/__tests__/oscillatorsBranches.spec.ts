@@ -11,10 +11,8 @@ import {
 } from '../oscillators';
 
 /**
- * Branch-focused specs for oscillators.ts covering the freq-callback path
- * (isFn branch in each renderer), phase wrapping correctness, FM modIndex
- * callback, and renderNoise LCG boundary at seed=0. The existing
- * oscillators.spec.ts only checks range bounds and length.
+ * Covers each renderer's frequency-callback path, phase wrapping, the FM
+ * modIndex callback, and renderNoise's LCG at seed 0.
  */
 
 const SR = 48000;
@@ -23,7 +21,6 @@ describe('renderSine — freq callback path', () => {
     it('produces a higher-frequency output when the callback returns a larger value', () => {
         const low = renderSine(0.01, () => 100, SR);
         const high = renderSine(0.01, () => 800, SR);
-        // Count zero-crossings (sign changes) — higher freq = more crossings.
         function zeroCrossings(buf: Float32Array): number {
             let count = 0;
             for (let i = 1; i < buf.length; i++) {
@@ -46,7 +43,6 @@ describe('renderSine — freq callback path', () => {
 
     it('a rising frequency callback produces increasing zero-crossing density', () => {
         const rising = renderSine(0.05, (t) => 100 + 2000 * t, SR);
-        // First quarter should have fewer zero-crossings than the last quarter.
         const q = Math.floor(rising.length / 4);
         let firstQuarterCrossings = 0;
         let lastQuarterCrossings = 0;
@@ -67,10 +63,8 @@ describe('renderSine — freq callback path', () => {
 describe('renderSquare — phase wrapping and value switching', () => {
     it('outputs +1 for phase < 0.5 and -1 for phase >= 0.5', () => {
         const buf = renderSquare(0.01, 100, SR);
-        // At 100 Hz, period = 480 samples. First half (0..239) is +1, second is -1.
         expect(buf[0]).toBe(1);
         expect(buf[100]).toBe(1);
-        // The transition happens at phase = 0.5, which is at sample 240.
         expect(buf[250]).toBe(-1);
     });
 
@@ -85,10 +79,8 @@ describe('renderSquare — phase wrapping and value switching', () => {
 describe('renderSaw — phase wrapping produces a ramp', () => {
     it('starts near -1 (phase starts at f*dt, not exactly 0) and ramps up', () => {
         const buf = renderSaw(0.01, 100, SR);
-        // First sample: phase = 0 + f*dt = 100/48000. value = 2*phase - 1 ≈ -0.9958.
         const expectedFirst = 2 * (100 / SR) - 1;
         expect(buf[0]).toBeCloseTo(expectedFirst, 5);
-        // At sample 120 (phase ≈ 0.25), value should be ≈ -0.5.
         expect(buf[120]).toBeCloseTo(2 * (121 * (100 / SR)) - 1, 1);
     });
 });
@@ -96,17 +88,14 @@ describe('renderSaw — phase wrapping produces a ramp', () => {
 describe('renderTriangle — phase wrapping produces a peak at phase 0.5', () => {
     it('starts near +1 (phase starts at f*dt) and dips to -1 at phase 0.5', () => {
         const buf = renderTriangle(0.01, 100, SR);
-        // First sample: phase = f*dt = 100/48000. value = 4*|phase-0.5|-1 ≈ 0.9917.
         const expectedFirst = 4 * Math.abs(100 / SR - 0.5) - 1;
         expect(buf[0]).toBeCloseTo(expectedFirst, 5);
-        // At sample 240 (phase ≈ 0.5): value ≈ -1.
         expect(buf[240]).toBeCloseTo(-1, 1);
     });
 });
 
 describe('renderNoise — LCG determinism and seed=0 boundary', () => {
     it('seed=0 produces a deterministic first sample', () => {
-        // state = 0 >>> 0 = 0. First iteration: state = (0 * 1664525 + 1013904223) >>> 0.
         const expectedState = (0 * 1664525 + 1013904223) >>> 0;
         const expectedSample = (expectedState / 0xffffffff) * 2 - 1;
         const buf = renderNoise(0.001, SR, 0);
@@ -135,7 +124,6 @@ describe('renderFmOscillator — modIndex callback path', () => {
     it('modIndex callback produces different output than scalar modIndex', () => {
         const scalar = renderFmOscillator(0.01, 440, 220, 100, SR);
         const callback = renderFmOscillator(0.01, 440, 220, () => 100, SR);
-        // callback returning the same constant should match scalar exactly.
         for (let i = 0; i < scalar.length; i++) {
             expect(callback[i]).toBeCloseTo(scalar[i]!, 6);
         }
@@ -144,7 +132,6 @@ describe('renderFmOscillator — modIndex callback path', () => {
     it('a time-varying modIndex produces a measurably different spectrum than constant', () => {
         const constant = renderFmOscillator(0.05, 440, 220, 50, SR);
         const varying = renderFmOscillator(0.05, 440, 220, (t) => 50 + 500 * t, SR);
-        // The varying-index output should differ from the constant one.
         let anyDiff = false;
         for (let i = 0; i < constant.length; i++) {
             if (Math.abs(constant[i]! - varying[i]!) > 0.001) {
@@ -182,7 +169,6 @@ describe('midiToFreq — formula correctness', () => {
     });
 
     it('negative MIDI notes produce sub-audio frequencies', () => {
-        // MIDI -12 = 440 * 2^((-12-69)/12) = 440 * 2^(-6.75) ≈ 4.088 Hz
         expect(midiToFreq(-12)).toBeCloseTo(4.0879, 2);
     });
 });

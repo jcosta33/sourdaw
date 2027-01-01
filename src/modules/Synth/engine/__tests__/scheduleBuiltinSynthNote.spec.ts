@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { scheduleDrumVoice } from '../drumSynthVoices';
 import { scheduleBuiltinSynthNote } from '../scheduleBuiltinSynthNote';
+import { scheduleBuiltinSynthNoteOffline } from '../scheduleBuiltinSynthNoteOffline';
 
 type ParamEvent = { method: string; value: number; time: number; param?: string };
 
@@ -565,6 +566,110 @@ describe('scheduleBuiltinSynthNote envelope note-off interruption', () => {
     });
 });
 
+describe('scheduleBuiltinSynthNote every layer', () => {
+    class FakeAudioBuffer {
+        readonly sampleRate = 48000;
+        getChannelData(): Float32Array {
+            return new Float32Array(4800);
+        }
+    }
+
+    /** The options each stereo panner was built with, in build order. */
+    function stubWebAudioConstructors(): { pan: number }[] {
+        const pannerOptions: { pan: number }[] = [];
+        class FakeStereoPanner {
+            constructor(_context: unknown, options: { pan: number }) {
+                pannerOptions.push(options);
+            }
+            connect() {}
+            disconnect() {}
+        }
+        vi.stubGlobal('StereoPannerNode', FakeStereoPanner);
+        vi.stubGlobal('AudioBuffer', FakeAudioBuffer);
+        return pannerOptions;
+    }
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    const richParams = {
+        ...baseBuiltinSynthParams,
+        attack: 0.2,
+        decay: 0.3,
+        sustain: 0.5,
+        release: 0.4,
+        filterCutoff: 2000,
+        filterEnvAmount: 3000,
+        filterResonance: 7,
+        gain: 0.4,
+        osc2Mix: 0.5,
+        subOscLevel: 0.25,
+        noiseLevel: 0.4,
+        vibratoRate: 5,
+        vibratoDepth: 25,
+        vibratoDelay: 0.3,
+        stereoSpread: 0.4,
+        filterVelocitySensitivity: 1,
+    };
+
+    function scheduleRichNote(ctx: BaseAudioContext) {
+        scheduleBuiltinSynthNote({
+            ctx,
+            destination,
+            pitch: 69,
+            startTime: 2,
+            duration: 1,
+            velocity: 127,
+            params: richParams,
+            clipGain: 0.5,
+        });
+    }
+
+    it('builds the first oscillator left of centre and the second right of it by the stereo spread', () => {
+        const pannerOptions = stubWebAudioConstructors();
+
+        scheduleRichNote(makeFakeContext().ctx);
+
+        expect(pannerOptions).toEqual([{ pan: -0.4 }, { pan: 0.4 }]);
+    });
+
+    it('schedules exactly these AudioParam calls for one note', () => {
+        stubWebAudioConstructors();
+        const { ctx, events } = makeFakeContext();
+
+        scheduleRichNote(ctx);
+
+        // Velocity 127 halves the attack to 0.1 s and leaves the cutoff at its setting. Peak gain is
+        // 0.4 * 0.5 = 0.2, sustain half of that. The filter holds its peak, 2000 + 3000, for the unscaled
+        // 0.2 s attack. Vibrato fades in over 0.1 s from 0.3 s after the amplitude attack.
+        const at = (method: string, value: number, time: number, param?: string) => {
+            const call = { method, value: expect.closeTo(value, 9), time: expect.closeTo(time, 9) };
+            return param ? { ...call, param } : call;
+        };
+        expect(events).toEqual([
+            at('setValueAtTime', 440, 2),
+            at('setValueAtTime', 440, 2),
+            at('setValueAtTime', 220, 2),
+            at('setValueAtTime', 0.2, 2, 'gain'),
+            at('exponentialRampToValueAtTime', 0.001, 2.05, 'gain'),
+            at('setValueAtTime', 5000, 2, 'filterFrequency'),
+            at('setValueAtTime', 5000, 2.2, 'filterFrequency'),
+            at('exponentialRampToValueAtTime', 2000, 2.5, 'filterFrequency'),
+            at('setValueAtTime', 7, 2),
+            at('setValueAtTime', 0, 2, 'gain'),
+            at('linearRampToValueAtTime', 0.2, 2.1, 'gain'),
+            at('linearRampToValueAtTime', 0.1, 2.4, 'gain'),
+            at('setValueAtTime', 0.1, 3, 'gain'),
+            at('linearRampToValueAtTime', 0, 3.4, 'gain'),
+            at('setValueAtTime', 5, 2),
+            at('setValueAtTime', 0, 2, 'gain'),
+            at('linearRampToValueAtTime', 0, 2.4, 'gain'),
+            at('linearRampToValueAtTime', 25, 2.5, 'gain'),
+        ]);
+    });
+});
+
 // Exports build a fresh context per render, and a new session a fresh module
 // graph. The noise layer must draw the same samples each time, or two exports
 // of one project differ.
@@ -635,5 +740,162 @@ describe('scheduleBuiltinSynthNote noise layer', () => {
 
         expect(maracas).toHaveLength(synthNoise.length);
         expect(synthNoise).not.toEqual(Array.from(maracas));
+    });
+});
+
+describe('scheduleBuiltinSynthNote — node teardown on source end', () => {
+    type TrackedNode = {
+        connected: boolean;
+        disconnect: () => void;
+        connect: (destination: unknown) => unknown;
+    };
+
+    type TrackedSource = TrackedNode & {
+        start: () => void;
+        stop: () => void;
+        onended: null | (() => void);
+    };
+
+    function makeTrackedContext() {
+        const events: ParamEvent[] = [];
+        const nodes: TrackedNode[] = [];
+        const sources: TrackedSource[] = [];
+
+        function makeNode(): TrackedNode {
+            const node: TrackedNode = {
+                connected: true,
+                disconnect: () => {
+                    node.connected = false;
+                },
+                connect: (dest: unknown) => dest,
+            };
+            nodes.push(node);
+            return node;
+        }
+
+        function makeSource(): TrackedSource {
+            const source = makeNode() as TrackedSource;
+            source.start = () => {};
+            source.stop = () => {};
+            source.onended = null;
+            sources.push(source);
+            return source;
+        }
+
+        class FakeStereoPannerNode {
+            connected = true;
+            disconnect = () => {
+                this.connected = false;
+            };
+            connect = (dest: unknown) => dest;
+            constructor() {
+                nodes.push(this);
+            }
+        }
+        vi.stubGlobal('StereoPannerNode', FakeStereoPannerNode);
+
+        const ctx = {
+            sampleRate: 48000,
+            currentTime: 0,
+            createGain: () => Object.assign(makeNode(), { gain: makeParam(events, 'gain') }),
+            createOscillator: () =>
+                Object.assign(makeSource(), {
+                    type: 'sawtooth',
+                    frequency: makeParam(events),
+                    detune: makeParam(events),
+                }),
+            createBiquadFilter: () =>
+                Object.assign(makeNode(), {
+                    type: 'lowpass',
+                    frequency: makeParam(events, 'filterFrequency'),
+                    Q: makeParam(events),
+                }),
+            createBufferSource: () => Object.assign(makeSource(), { buffer: null }),
+            createBuffer: (_channels: number, length: number) => {
+                const data = new Float32Array(length);
+                return { getChannelData: () => data };
+            },
+        } as unknown as BaseAudioContext;
+
+        return { ctx, nodes, sources };
+    }
+
+    const layeredParams = {
+        ...baseBuiltinSynthParams,
+        osc2Mix: 0.5,
+        stereoSpread: 0.5,
+        subOscLevel: 0.2,
+        vibratoRate: 5,
+        vibratoDepth: 15,
+    };
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('disconnects every created node when osc1 ends on a live context', () => {
+        const { ctx, nodes, sources } = makeTrackedContext();
+
+        const osc1 = scheduleBuiltinSynthNote({
+            ctx,
+            destination,
+            pitch: 69,
+            startTime: 0,
+            duration: 1,
+            velocity: 100,
+            params: layeredParams,
+            clipGain: 1,
+        });
+
+        expect(nodes.length).toBeGreaterThan(0);
+        expect(sources.length).toBeGreaterThan(0);
+        expect(osc1.onended).not.toBeNull();
+
+        osc1.onended?.(new Event('ended'));
+
+        const stillConnected = nodes.filter((node) => node.connected);
+        expect(stillConnected).toEqual([]);
+    });
+
+    it('attaches no onended handler on OfflineAudioContext for direct and offline scheduling', () => {
+        class FakeOfflineAudioContext {}
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
+
+        const direct = makeTrackedContext();
+        Object.setPrototypeOf(direct.ctx, OfflineAudioContext.prototype);
+
+        const osc1 = scheduleBuiltinSynthNote({
+            ctx: direct.ctx,
+            destination,
+            pitch: 69,
+            startTime: 0,
+            duration: 1,
+            velocity: 100,
+            params: layeredParams,
+            clipGain: 1,
+        });
+
+        expect(direct.nodes.length).toBeGreaterThan(0);
+        expect(direct.sources.length).toBeGreaterThan(0);
+        expect(osc1.onended).toBeNull();
+        expect(direct.sources.every((source) => source.onended === null)).toBe(true);
+
+        const offline = makeTrackedContext();
+        Object.setPrototypeOf(offline.ctx, OfflineAudioContext.prototype);
+
+        scheduleBuiltinSynthNoteOffline({
+            ctx: offline.ctx,
+            destination,
+            pitch: 69,
+            startTime: 0,
+            duration: 1,
+            velocity: 100,
+            params: layeredParams,
+            clipGain: 1,
+        });
+
+        expect(offline.nodes.length).toBeGreaterThan(0);
+        expect(offline.sources.length).toBeGreaterThan(0);
+        expect(offline.sources.every((source) => source.onended === null)).toBe(true);
     });
 });

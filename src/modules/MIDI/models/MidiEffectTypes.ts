@@ -1,8 +1,8 @@
 /**
  * Note shape consumed by the MIDI effect chain.
  *
- * Deliberately distinct from the arrangement note model in `MidiNote.ts`: an
- * effect operates on transient, id-less notes and measures length in beats.
+ * Deliberately distinct from the arrangement note model: an effect operates on
+ * transient, id-less notes and measures length in beats.
  */
 export type MidiEffectNote = {
     pitch: number;

@@ -7,7 +7,24 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
+import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
+
+import {
+    type ActiveDragState,
+    type BandId,
+    type BandState,
+    BAND_FREQ_PARAMS,
+    BAND_GAIN_PARAMS,
+    combinedBandGainDb,
+    computeEqDrag,
+    DB_RANGE,
+    findNearestBand,
+    freqToX,
+    MAX_FREQ,
+    MIN_FREQ,
+} from './eqCurveGeometry';
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type EQCurveProps = {
     lowGain: number;
@@ -23,15 +40,10 @@ type EQCurveProps = {
     height?: number;
     onParamChange?: (paramId: string, value: number) => void;
     onActiveBandChange?: (band: 'low' | 'mid' | 'high' | null) => void;
-};
-
-type BandId = 'low' | 'mid' | 'high';
-
-type BandState = {
-    id: BandId;
-    freq: number;
-    gain: number;
-    q: number;
+    onGestureStart?: () => number;
+    isGestureCurrent?: (token: number) => boolean;
+    onGestureCommit?: () => void;
+    onGestureCancel?: () => void;
 };
 
 type EQCurvePalette = {
@@ -47,10 +59,12 @@ type EQCurvePalette = {
     bandHigh: string;
 };
 
-type ActiveDragState = {
-    band: BandId;
-    freq: number;
-    gain: number;
+type CurveGesture = {
+    pointerId: number;
+    token: number;
+    isCurrent: EQCurveProps['isGestureCurrent'];
+    commit: EQCurveProps['onGestureCommit'];
+    cancel: EQCurveProps['onGestureCancel'];
 };
 
 type DrawEQCurveParams = {
@@ -61,22 +75,6 @@ type DrawEQCurveParams = {
     activeDrag: ActiveDragState | null;
 };
 
-const peakingMag = (freq: number, fc: number, gainDb: number, Q: number): number => {
-    if (Math.abs(gainDb) < 0.01) {
-        return 0;
-    }
-    const width = freq / fc;
-    const w2 = width * width;
-    const bw = width / Q;
-    const A = 10 ** (gainDb / 40);
-    const num = (1 - w2) ** 2 + (bw * A) ** 2;
-    const den = (1 - w2) ** 2 + (bw / A) ** 2;
-    return 10 * Math.log10(num / den);
-};
-
-const MIN_FREQ = 20;
-const MAX_FREQ = 20000;
-const DB_RANGE = 24;
 const FREQ_GRID_LINES = [100, 1000, 10000] as const;
 const WIDE_THRESHOLD = 260;
 const WIDE_FREQ_LABELS: ReadonlyArray<[string, number]> = [
@@ -90,32 +88,11 @@ const COMPACT_FREQ_LABELS: ReadonlyArray<[string, number]> = [
     ['10k', 10000],
 ];
 
-const freqToX = (freq: number, width: number): number =>
-    (Math.log10(freq / MIN_FREQ) / Math.log10(MAX_FREQ / MIN_FREQ)) * width;
-
-const xToFreq = (xPos: number, width: number): number => MIN_FREQ * (MAX_FREQ / MIN_FREQ) ** (xPos / width);
-
-const BAND_FREQ_PARAMS: Record<BandId, string> = {
-    low: 'eq-low-freq',
-    mid: 'eq-mid-freq',
-    high: 'eq-high-freq',
-};
-const BAND_GAIN_PARAMS: Record<BandId, string> = {
-    low: 'eq-low-gain',
-    mid: 'eq-mid-gain',
-    high: 'eq-high-gain',
-};
-const BAND_FREQ_RANGES: Record<BandId, [number, number]> = {
-    low: [20, 500],
-    mid: [200, 8000],
-    high: [2000, 20000],
-};
-
 const readEQCurvePalette = (): EQCurvePalette => ({
     bgTop: resolveToken('--color-bg-well', '#0e0c0b'),
     bgBottom: resolveToken('--color-bg-panelInset', '#070503'),
     accentCyan: resolveToken('--color-accent-cyan', '#7fb8c4'),
-    labelColor: resolveToken('--color-text-secondary', '#a3a3a3'),
+    labelColor: visualizerLabelColor(),
     valueColor: resolveToken('--color-text-primary', '#eaeaea'),
     gridColor: resolveToken('--color-meter-grid', 'rgba(255, 255, 255, 0.08)'),
     zeroLineColor: resolveToken('--color-meter-peakHold', 'rgba(255, 255, 255, 0.4)'),
@@ -182,14 +159,6 @@ const scalePointerCoords = (
     };
 };
 
-const combinedBandGainDb = (freq: number, bands: ReadonlyArray<BandState>): number => {
-    let total = 0;
-    for (const band of bands) {
-        total += peakingMag(freq, band.freq, band.gain, band.q);
-    }
-    return total;
-};
-
 const traceCurvePath = (ctx: CanvasRenderingContext2D, points: ReadonlyArray<[number, number]>): void => {
     ctx.beginPath();
     for (let index = 0; index < points.length; index++) {
@@ -236,6 +205,14 @@ const drawEQGrid = (
         ctx.stroke();
     }
     ctx.setLineDash([]);
+
+    // Drawn with the grid so the curve passes over it.
+    if (height >= 100) {
+        ctx.fillStyle = palette.labelColor;
+        ctx.font = visualizerFont('mono');
+        ctx.textAlign = 'left';
+        ctx.fillText('0 dB', 6, zeroY - 4);
+    }
 };
 
 const computeBandLabelPosition = (
@@ -250,7 +227,11 @@ const computeBandLabelPosition = (
     if (aboveY < 12 && labelX < 100) {
         labelY = Math.max(labelY, 24);
     }
-    return { labelX, labelY: Math.min(labelY, size.height - 16) };
+    labelY = Math.min(labelY, size.height - 16);
+
+    const zeroY = size.height / 2;
+    const hitsZeroDbLabel = size.height >= 100 && labelX < 36 && labelY > zeroY - 12 && labelY < zeroY + 4;
+    return { labelX, labelY: hitsZeroDbLabel ? zeroY - 13 : labelY };
 };
 
 const drawEQBandDots = (
@@ -266,9 +247,7 @@ const drawEQBandDots = (
     }
 ): void => {
     const { bands, width, height, zeroY, isInteractive, activeDrag, palette } = params;
-    const isWide = width >= WIDE_THRESHOLD;
     const baseRadius = isInteractive ? 6 : 3;
-    const fontSize = isWide ? 10 : 9;
 
     for (const band of bands) {
         const isActive = activeDrag?.band === band.id;
@@ -310,7 +289,7 @@ const drawEQBandDots = (
         if (isInteractive) {
             const { labelX, labelY } = computeBandLabelPosition(bx, by, dotR, { width, height });
             ctx.fillStyle = color;
-            ctx.font = `bold ${fontSize}px monospace`;
+            ctx.font = visualizerFont('sans');
             ctx.textAlign = 'center';
             ctx.fillText(band.id.toUpperCase().slice(0, 1), labelX, labelY);
         }
@@ -330,40 +309,29 @@ const drawEQLabels = (
 ): void => {
     const { width, height, zeroY, isInteractive, activeDrag, palette } = params;
     const isWide = width >= WIDE_THRESHOLD;
-    const fontSize = isWide ? 10 : 9;
     const freqLabels = isWide ? WIDE_FREQ_LABELS : COMPACT_FREQ_LABELS;
 
     ctx.fillStyle = palette.labelColor;
-    ctx.font = `${fontSize}px monospace`;
+    ctx.font = visualizerFont('mono');
     ctx.textAlign = 'center';
     for (const [label, freq] of freqLabels) {
         ctx.fillText(label, freqToX(freq, width), height - 4);
     }
 
-    ctx.font = '9px monospace';
     ctx.textAlign = 'left';
     const plus12Y = zeroY - (12 / DB_RANGE) * (height / 2);
     const minus12Y = zeroY - (-12 / DB_RANGE) * (height / 2);
     ctx.fillText('+12', 6, plus12Y + 3);
     ctx.fillText('-12', 6, minus12Y + 3);
-    if (height >= 100) {
-        ctx.fillText('0 dB', 6, zeroY + 3);
-    }
 
     if (activeDrag) {
-        ctx.fillStyle = palette.valueColor;
-        ctx.font = `bold ${fontSize}px monospace`;
         ctx.textAlign = 'left';
-        ctx.fillText(
-            `${activeDrag.band.toUpperCase()} · ${formatFreqHz(activeDrag.freq)} · ${formatDb(activeDrag.gain)}`,
-            6,
-            12
-        );
+        const bandName = activeDrag.band.charAt(0).toUpperCase() + activeDrag.band.slice(1);
+        ctx.fillText(`${bandName} · ${formatFreqHz(activeDrag.freq)} · ${formatDb(activeDrag.gain)}`, 6, 12);
     } else if (isInteractive) {
-        ctx.fillStyle = palette.labelColor;
-        ctx.font = `${fontSize}px system-ui`;
+        ctx.font = visualizerFont('sans');
         ctx.textAlign = 'left';
-        ctx.fillText('drag bands', 6, 12);
+        ctx.fillText('Drag bands', 6, 12);
     }
 };
 
@@ -423,32 +391,27 @@ const drawEQCurve = (canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, p
     drawEQLabels(ctx, { width, height, zeroY, isInteractive, activeDrag, palette });
 };
 
-const findNearestBand = (xPos: number, bands: ReadonlyArray<BandState>, width: number): BandState | null => {
-    let closest: BandState | null = null;
-    let minDist = 20;
-    for (const band of bands) {
-        const bx = freqToX(band.freq, width);
-        const dist = Math.abs(xPos - bx);
-        if (dist < minDist) {
-            minDist = dist;
-            closest = band;
-        }
+function beginGestureToken(
+    onGestureStart: (() => number) | undefined,
+    isGestureCurrent: ((token: number) => boolean) | undefined
+): number | undefined {
+    const token = onGestureStart?.() ?? 0;
+    if (token < 0 || (isGestureCurrent && !isGestureCurrent(token))) {
+        return undefined;
     }
-    return closest;
-};
+    return token;
+}
 
-const computeEqDrag = (
-    band: BandId,
-    point: { xPos: number; yPos: number },
-    size: { width: number; height: number }
-): ActiveDragState => {
-    const [minF, maxF] = BAND_FREQ_RANGES[band];
-    const freq = Math.round(Math.max(minF, Math.min(maxF, xToFreq(point.xPos, size.width))));
-    const zeroY = size.height / 2;
-    const db = -((point.yPos - zeroY) / (size.height / 2)) * DB_RANGE;
-    const gain = Math.max(-DB_RANGE, Math.min(DB_RANGE, Math.round(db * 2) / 2));
-    return { band, freq, gain };
-};
+function finishGesture(gesture: CurveGesture | null, commit: boolean): void {
+    if (!gesture) {
+        return;
+    }
+    if (commit) {
+        gesture.commit?.();
+    } else {
+        gesture.cancel?.();
+    }
+}
 
 export const EQCurve = ({
     lowGain,
@@ -464,12 +427,18 @@ export const EQCurve = ({
     height = 80,
     onParamChange,
     onActiveBandChange,
+    onGestureStart,
+    isGestureCurrent,
+    onGestureCommit,
+    onGestureCancel,
 }: ClosedProps<EQCurveProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const activeDragRef = useRef<ActiveDragState | null>(null);
+    const gestureRef = useRef<CurveGesture | null>(null);
     const onActiveBandChangeRef = useRef(onActiveBandChange);
     const drawRef = useRef<() => void>(() => {});
     const isInteractive = !!onParamChange;
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         onActiveBandChangeRef.current = onActiveBandChange;
@@ -480,6 +449,8 @@ export const EQCurve = ({
             if (activeDragRef.current !== null) {
                 activeDragRef.current = null;
                 onActiveBandChangeRef.current?.(null);
+                gestureRef.current?.cancel?.();
+                gestureRef.current = null;
             }
         },
         []
@@ -501,11 +472,30 @@ export const EQCurve = ({
         };
         drawRef.current = draw;
         return observeThemeRedraw(draw);
-    }, [lowGain, lowFreq, lowQ, midGain, midFreq, midQ, highGain, highFreq, highQ, width, height, isInteractive]);
+    }, [
+        lowGain,
+        lowFreq,
+        lowQ,
+        midGain,
+        midFreq,
+        midQ,
+        highGain,
+        highFreq,
+        highQ,
+        width,
+        height,
+        isInteractive,
+        fontRevision,
+    ]);
 
-    const endDrag = (pointerId?: number): void => {
+    const endDrag = (commit: boolean, pointerId?: number): void => {
+        const gesture = gestureRef.current;
+        if (gesture && pointerId !== undefined && gesture.pointerId !== pointerId) {
+            return;
+        }
         const hadDrag = activeDragRef.current !== null;
         activeDragRef.current = null;
+        gestureRef.current = null;
         const canvas = canvasRef.current;
         if (canvas) {
             if (pointerId !== undefined) {
@@ -518,11 +508,12 @@ export const EQCurve = ({
         }
         onActiveBandChangeRef.current?.(null);
         drawRef.current();
+        finishGesture(gesture, commit);
     };
 
     const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
-        if (!onParamChange || !canvas) {
+        if (!onParamChange || !canvas || activeDragRef.current !== null) {
             return;
         }
         const bands: BandState[] = [
@@ -535,6 +526,17 @@ export const EQCurve = ({
         if (!band) {
             return;
         }
+        const token = beginGestureToken(onGestureStart, isGestureCurrent);
+        if (token === undefined) {
+            return;
+        }
+        gestureRef.current = {
+            pointerId: event.pointerId,
+            token,
+            isCurrent: isGestureCurrent,
+            commit: onGestureCommit,
+            cancel: onGestureCancel,
+        };
         activeDragRef.current = { band: band.id, freq: band.freq, gain: band.gain };
         onActiveBandChange?.(band.id);
         canvas.setPointerCapture(event.pointerId);
@@ -546,6 +548,14 @@ export const EQCurve = ({
         const activeDrag = activeDragRef.current;
         const canvas = canvasRef.current;
         if (!activeDrag || !onParamChange || !canvas) {
+            return;
+        }
+        const gesture = gestureRef.current;
+        if (gesture && gesture.pointerId !== event.pointerId) {
+            return;
+        }
+        if (gesture?.isCurrent && !gesture.isCurrent(gesture.token)) {
+            endDrag(false);
             return;
         }
         const point = scalePointerCoords(event, canvas, width, height);
@@ -565,11 +575,11 @@ export const EQCurve = ({
             role="img"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
-            onPointerUp={(event) => endDrag(event.pointerId)}
-            onPointerCancel={(event) => endDrag(event.pointerId)}
-            onLostPointerCapture={() => {
+            onPointerUp={(event) => endDrag(true, event.pointerId)}
+            onPointerCancel={(event) => endDrag(false, event.pointerId)}
+            onLostPointerCapture={(event) => {
                 if (activeDragRef.current !== null) {
-                    endDrag();
+                    endDrag(false, event.pointerId);
                 }
             }}
         />

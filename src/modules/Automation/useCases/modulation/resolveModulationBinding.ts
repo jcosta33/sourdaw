@@ -3,12 +3,14 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { type ModulatorMapping } from '../../models/Modulator';
 
 import { modulationDependenciesPort } from './modulationDependencies';
+import { readAutomationValues } from './readAutomationValues';
 
 type ResolveModulationBindingOutput = {
     baseValue: number;
     paramMin: number;
     paramMax: number;
     deviceType: string;
+    device: NonNullable<typeof trackStore.value>['tracks'][number]['devices'][number];
 } | null;
 
 export function resolveModulationBinding(mapping: ModulatorMapping): ResolveModulationBindingOutput {
@@ -35,10 +37,15 @@ export function resolveModulationBinding(mapping: ModulatorMapping): ResolveModu
     if (!paramDef.automatable) {
         return null;
     }
+    const values = readAutomationValues(device);
+    if (values === null) {
+        return null;
+    }
     return {
-        baseValue: device.parameterValues[mapping.targetParamId] ?? paramDef.defaultValue,
+        baseValue: values[mapping.targetParamId] ?? paramDef.defaultValue,
         paramMin: paramDef.min,
         paramMax: paramDef.max,
         deviceType: device.type,
+        device,
     };
 }

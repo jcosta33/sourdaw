@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
     configureAutomergeStoragePort,
     findAutomergeStorageRawProjectionLosses,
+    runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { isCanonicalProjectId } from '../../models/ProjectData';
@@ -98,6 +99,45 @@ describe('projectStore', () => {
 
     afterEach(() => {
         configureAutomergeStoragePort(null);
+    });
+
+    it('does not commit an aborted pending metadata owner when dirty is cleared', async () => {
+        const initial = {
+            ...create_valid_meta(),
+            dirty: true,
+            loading: false,
+            initialized: true,
+            identityMigrationPending: false,
+            identityPersistencePending: false,
+        };
+        projectStore.set(initial);
+        await flush_pending_frame();
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            projectStore.set({ ...initial, name: 'Pending name' });
+        });
+        const pending = projectStore.value!;
+        expect(pending.name).toBe('Pending name');
+        projectStore.set({ ...pending, dirty: false });
+        transaction.abort();
+        await flush_pending_frame();
+        expect(fake_doc.projectMeta).toMatchObject({ name: initial.name });
+        expect(projectStore.value?.name).toBe(initial.name);
+    });
+
+    it('persists a durable metadata edit combined with clearing dirty', async () => {
+        const initial = {
+            ...create_valid_meta(),
+            dirty: true,
+            loading: false,
+            initialized: true,
+            identityMigrationPending: false,
+            identityPersistencePending: false,
+        };
+        projectStore.set(initial);
+        await flush_pending_frame();
+        projectStore.set({ ...initial, name: 'Saved name', dirty: false });
+        await flush_pending_frame();
+        expect(fake_doc.projectMeta).toMatchObject({ name: 'Saved name' });
     });
 
     it('should sanitize malformed persisted project metadata to safe defaults without throwing', () => {

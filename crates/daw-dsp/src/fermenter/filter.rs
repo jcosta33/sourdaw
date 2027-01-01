@@ -1,7 +1,7 @@
 /// TPT (Topology-Preserving Transform) State Variable Filter.
 /// Implements LP, HP, BP, Notch with zero-delay feedback.
 /// Based on Vadim Zavalishin's "The Art of VA Filter Design."
-use crate::primitives::flush_denormal;
+use crate::primitives::{flush_denormal, normalized_cutoff_from_hz, normalized_resonance_from_q};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum FilterMode {
@@ -119,7 +119,9 @@ impl MoogLadder {
     pub fn process(&mut self, input: f32, cutoff: f32, resonance: f32, sample_rate: f32) -> f32 {
         let f = (core::f32::consts::PI * cutoff / sample_rate).tan();
         let g = f / (1.0 + f);
-        let k = resonance.clamp(0.0, 4.0);
+        // The knob's Resonance is Q over 0.5–20; the ladder's feedback
+        // coefficient spans 0–4, so use the whole Q travel.
+        let k = normalized_resonance_from_q(resonance) * 4.0;
 
         let driven = fast_tanh(input * (1.0 + self.drive));
         let fb = fast_tanh(self.s[3] * k);
@@ -173,7 +175,9 @@ impl DiodeLadder {
         let f = (core::f32::consts::PI * cutoff / sample_rate)
             .min(0.45 * core::f32::consts::PI)
             .tan();
-        let res = resonance.clamp(0.0, 1.0) * 17.0;
+        // The knob's Resonance is Q over 0.5–20; the diode loop's feedback
+        // factor spans the full 0–17 across that travel.
+        let res = normalized_resonance_from_q(resonance) * 17.0;
         let vt = 0.0256f32;
 
         let driven = fast_tanh(input * (1.0 + self.drive));
@@ -243,6 +247,15 @@ const FORMANT_GAIN: [[f32; 3]; 5] = [
     [1.0, 0.35, 0.2],
     [1.0, 0.3, 0.15],
 ];
+
+/// Map the Cutoff knob's 20 Hz–20 kHz span onto the Formant morph parameter.
+///
+/// The panel's Cutoff control is logarithmic, so the morph follows the same
+/// equal-ratio taper: equal travel steps cross equal shares of the five
+/// vowels. A hertz-linear map pinned everything above 5 kHz on "U".
+pub(crate) fn formant_morph_from_cutoff(cutoff: f32) -> f32 {
+    normalized_cutoff_from_hz(cutoff) * 4.0
+}
 
 impl FormantFilter {
     pub fn new() -> Self {
@@ -495,7 +508,7 @@ impl Default for SemFilter {
 
 #[cfg(test)]
 mod tests {
-    use super::{FormantFilter, Ms20Filter, SemFilter};
+    use super::{formant_morph_from_cutoff, FormantFilter, Ms20Filter, SemFilter};
 
     fn measure_sine_peak(
         mut render_sample: impl FnMut(f32) -> f32,
@@ -746,6 +759,27 @@ mod tests {
             assert!(
                 state[0].abs() < 1e-35 && state[1].abs() < 1e-35,
                 "FormantFilter band {band} failed to decay to the denormal boundary: {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn filter_knob_travel_formant_morph_spreads_the_cutoff_span_logarithmically() {
+        // 20 Hz–20 kHz is three decades; the knob's midpoint is the geometric
+        // centre, halfway through the four-step vowel morph. A hertz-linear
+        // map put that midpoint at 1.0 instead of 2.0.
+        let midpoint_hz = (20.0_f32 * 20_000.0).sqrt();
+        for (cutoff, expected) in [
+            (20.0_f32, 0.0_f32),
+            (200.0, 4.0 / 3.0),
+            (midpoint_hz, 2.0),
+            (2_000.0, 8.0 / 3.0),
+            (20_000.0, 4.0),
+        ] {
+            let morph = formant_morph_from_cutoff(cutoff);
+            assert!(
+                (morph - expected).abs() < 1e-5,
+                "Cutoff {cutoff} Hz mapped to morph {morph}, expected {expected}"
             );
         }
     }

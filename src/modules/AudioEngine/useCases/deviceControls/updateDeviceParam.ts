@@ -1,3 +1,6 @@
+import { listBacteriaBandWriteTargets } from '#/utils/bacteriaParameterReplay';
+
+import { readDeviceOnStrip } from '../../stores/readDeviceOnStrip';
 import { pendingNativeDeviceInserts } from '../livePlayback/pendingNativeDeviceInserts';
 
 import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
@@ -39,10 +42,27 @@ export function updateDeviceParam(
     runtimeOwner?: symbol
 ): void {
     const clamped = writeWebDeviceParam({ trackId, deviceId, paramId, value }, runtimeOwner);
+    const device = readDeviceOnStrip(trackId, deviceId);
+    if (device?.type === 'bacteria') {
+        const targets = listBacteriaBandWriteTargets(paramId, (bandId) =>
+            Object.hasOwn(device.parameterValues, bandId)
+        );
+        if (targets.length === 0) {
+            return;
+        }
+        if (targets[0] !== paramId) {
+            const writes = targets.map((target) => [target, clamped] as const);
+            if (!pendingNativeDeviceInserts.writeParameters(trackId, deviceId, writes)) {
+                writeNativeBuiltinParameters(trackId, deviceId, Object.fromEntries(writes));
+            }
+            return;
+        }
+    }
+
     if (pendingNativeDeviceInserts.writeParameter(trackId, deviceId, paramId, clamped)) {
         return;
     }
-    const body = nativeBuiltinWriteTarget(trackId, deviceId);
+    const body = nativeBuiltinWriteTarget(trackId, deviceId, device?.type ?? null);
     if (body) {
         writeNativeBuiltinParameters(trackId, deviceId, { [body.parameterName(paramId)]: clamped });
         return;

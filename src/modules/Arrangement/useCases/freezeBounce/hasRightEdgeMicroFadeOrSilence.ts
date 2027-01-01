@@ -46,7 +46,7 @@ function channelMatchesRightEdgeMicroFade(data: Float32Array, sampleRate: number
  * fade-out applied to an audio clip ending at `endBeat`.
  */
 export function hasRightEdgeMicroFadeOrSilence(buffer: AudioBuffer, hasAudioClipEndingAtEnd: boolean): boolean {
-    if (buffer.length <= 0 || buffer.numberOfChannels === 0) {
+    if (buffer.length === 0 || buffer.numberOfChannels === 0) {
         return true;
     }
     const lastIndex = buffer.length - 1;

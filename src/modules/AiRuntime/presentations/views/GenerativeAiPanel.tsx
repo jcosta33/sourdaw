@@ -21,6 +21,7 @@ import {
 } from '#/modules/AiGeneration/useCases';
 import { selectClip } from '#/modules/Arrangement/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { AiTaskResultCard } from '../components/AiTaskResultCard';
 import { GenreGrid, MoodGrid, InstrumentGrid } from '../components/GenerativeParamGrids';
@@ -115,7 +116,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                 className="h-[38px] px-3"
                 startSlot={<Sparkles className="size-4 text-[var(--color-accent-lavender)]" />}
                 title="Generate"
-                titleClassName="text-xs font-semibold normal-case tracking-tight text-foreground"
+                titleClassName="text-xs font-semibold normal-case tracking-tight text-text-name"
                 actions={
                     <Button
                         variant="ghost"
@@ -224,7 +225,8 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                             {midiIsProcessing ? (
                                 <Row align="stretch" gap={2}>
                                     <Button variant="default" grow disabled>
-                                        <Loader2 className="size-3.5 mr-2 animate-spin" /> Generating…
+                                        <Loader2 className="size-3.5 mr-2 animate-spin" />
+                                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Generating…</span>
                                     </Button>
                                     <Button
                                         variant="ghost"

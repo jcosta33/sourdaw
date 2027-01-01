@@ -31,7 +31,7 @@ unsafe extern "C" fn count(_plugin: *const clap_plugin) -> u32 {
 
 /// # Safety
 /// `info`, when non-null, must be valid and aligned for a write of one
-/// `clap_param_info`, as `clap/ext/params.h` requires of the host's
+/// `clap_param_info`, as the CLAP params extension requires of the host's
 /// `get_info` argument.
 unsafe extern "C" fn get_info(
     _plugin: *const clap_plugin,
@@ -66,7 +66,7 @@ unsafe extern "C" fn get_info(
 /// # Safety
 /// `plugin` must satisfy `tone_from_plugin`'s `# Safety` contract, and
 /// `out_value`, when non-null, must be valid and aligned for one `f64` write,
-/// as `clap/ext/params.h` requires of the host's `get_value` arguments.
+/// as the CLAP params extension requires of the host's `get_value` arguments.
 unsafe extern "C" fn get_value(
     plugin: *const clap_plugin,
     param_id: clap_id,
@@ -91,7 +91,7 @@ unsafe extern "C" fn get_value(
 
 /// # Safety
 /// `out_buffer`, when non-null, must be valid for writes of
-/// `out_buffer_capacity` consecutive `c_char`s, as `clap/ext/params.h`
+/// `out_buffer_capacity` consecutive `c_char`s, as the CLAP params extension
 /// requires of the host's `value_to_text` arguments.
 unsafe extern "C" fn value_to_text(
     _plugin: *const clap_plugin,
@@ -132,7 +132,7 @@ unsafe extern "C" fn value_to_text(
 /// `param_value_text`, when non-null, must point to a NUL-terminated C string
 /// that stays live and unmodified for the call, and `out_value`, when
 /// non-null, must be valid and aligned for one `f64` write, as
-/// `clap/ext/params.h` requires of the host's `text_to_value` arguments.
+/// the CLAP params extension requires of the host's `text_to_value` arguments.
 unsafe extern "C" fn text_to_value(
     _plugin: *const clap_plugin,
     param_id: clap_id,
@@ -160,23 +160,24 @@ unsafe extern "C" fn text_to_value(
     }
 }
 
-/// `clap/ext/params.h` annotates `flush` `[active ? audio-thread : main-thread]`,
-/// so it runs on the audio thread while this instance is active and on the
-/// main thread while it is not — this plugin must be correct in both
-/// branches. The header also guarantees `flush` is never called concurrently
-/// with `process`, so the two never race for `level` and the `AtomicU64`
-/// alone is enough; nothing here needs a lock on top of it. Because this can
-/// run on the audio thread, `apply_parameter_events` must stay allocation-
-/// and lock-free. No output events: this plugin never raises one of its own.
+/// The CLAP params extension annotates `flush`
+/// `[active ? audio-thread : main-thread]`, so it runs on the audio thread
+/// while this instance is active and on the main thread while it is not —
+/// this plugin must be correct in both branches. The extension also
+/// guarantees `flush` is never called concurrently with `process`, so the two
+/// never race for `level` and the `AtomicU64` alone is enough; nothing here
+/// needs a lock on top of it. Because this can run on the audio thread,
+/// `apply_parameter_events` must stay allocation- and lock-free. The opt-in editor witness
+/// also drains its bounded output queue here.
 ///
 /// # Safety
 /// `plugin` must satisfy `tone_from_plugin`'s `# Safety` contract and `in_`
-/// must satisfy `apply_parameter_events`'s, as `clap/ext/params.h` requires
-/// of the host's `flush` arguments.
+/// must satisfy `apply_parameter_events`'s, as the CLAP params extension
+/// requires of the host's `flush` arguments.
 unsafe extern "C" fn flush(
     plugin: *const clap_plugin,
     in_: *const clap_input_events,
-    _out: *const clap_output_events,
+    out: *const clap_output_events,
 ) {
     // SAFETY: this function's `# Safety` contract passes on
     // `tone_from_plugin`'s requirement on `plugin` unchanged.
@@ -184,5 +185,15 @@ unsafe extern "C" fn flush(
         // SAFETY: this function's `# Safety` contract passes on
         // `apply_parameter_events`'s requirement on `in_` unchanged.
         unsafe { apply_parameter_events(tone, in_) };
+        #[cfg(target_os = "linux")]
+        // SAFETY: the host calls flush on a live plugin instance.
+        if let Some(instance) = unsafe { crate::plugin::instance_from_plugin(plugin) } {
+            if let Some(gesture) = &instance.gesture {
+                // SAFETY: the host provides the output list for this flush call.
+                unsafe { gesture.drain(tone, out) };
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = out;
     }
 }

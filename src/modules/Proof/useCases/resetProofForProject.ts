@@ -1,6 +1,9 @@
 import { proofStore } from '../stores/proofStore';
 
-import { proofLimiterCeilingProjection } from './proofParamBridge/reconcileProofLimiterCeiling';
+import {
+    proofLimiterCeilingProjection,
+    proofLimiterLookaheadProjection,
+} from './proofParamBridge/reconcileProofLimiterCeiling';
 
 /**
  * End every Proof instance at a project switch, so no device state from the
@@ -8,5 +11,6 @@ import { proofLimiterCeilingProjection } from './proofParamBridge/reconcileProof
  */
 export function resetProofForProject(): void {
     proofLimiterCeilingProjection.reset();
+    proofLimiterLookaheadProjection.reset();
     proofStore.set({});
 }

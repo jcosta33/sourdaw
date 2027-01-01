@@ -409,9 +409,13 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
                 removeTrackStripFromGraph(state, trackId, 'track-removed', { markChanged })
             ),
         deactivateTrackStrip: (trackId) =>
-            mutateStripTeardown(state, (markChanged) =>
-                removeTrackStripFromGraph(state, trackId, 'strip-deactivated', { markChanged })
-            ),
+            mutateStripTeardown(state, (markChanged) => {
+                if (busNodes.has(trackId)) {
+                    removeBusStripFromGraph(state, trackId, 'strip-deactivated', markChanged);
+                    return;
+                }
+                removeTrackStripFromGraph(state, trackId, 'strip-deactivated', { markChanged });
+            }),
         getTrackStrip: (trackId) => trackNodes.get(trackId)?.strip,
         ensureBusStripInGraph: (busId) => ensureBusStripInGraph(state, busId),
         ensureBusStrip: (busId) => runtimeGraph.mutate(() => ensureBusStripInGraph(state, busId)).value,

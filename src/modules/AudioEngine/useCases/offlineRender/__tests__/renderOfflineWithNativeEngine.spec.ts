@@ -138,6 +138,8 @@ function capturingTransport(
         commitLevainBank: () => Promise.reject(new Error('routing spec stages no levain bank')),
         releaseLevainBank: () => Promise.reject(new Error('routing spec stages no levain bank')),
         renderGraphOffline: () => Promise.resolve(new Uint8Array(frames * 8)),
+        beginGraphOffline: () => Promise.reject(new Error('this spec renders no compensation head')),
+        nextGraphOfflineSection: () => Promise.reject(new Error('this spec renders no compensation head')),
         applyGraphCommands: () => Promise.reject(new Error('an export must never start the live engine')),
         mapGraphBatch: (input: MapGraphBatchInput) => {
             commands.push(...input.batch.commands);
@@ -263,6 +265,8 @@ describe('renderOfflineWithNativeEngine — routing', () => {
 
         expect(busStrip?.state.soloGated).toBe(true);
         expect(sourceStrip?.state.soloGated).toBe(false);
+        expect(busStrip?.state.soloGateAuthoritative).toBe(true);
+        expect(sourceStrip?.state.soloGateAuthoritative).toBe(true);
     });
 
     it('creates a silent sink strip for a disabled bus target instead of falling back to master', async () => {
@@ -397,7 +401,31 @@ describe('renderOfflineWithNativeEngine — device projection', () => {
             (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
                 command.kind === 'create-track-strip' && command.trackId === 'audio-1'
         );
-        expect(trackStrip?.devices.find((device) => device.id === 'ferm')?.parameterValues).toEqual({ engine: 2 });
+        expect(trackStrip?.devices.find((device) => device.id === 'ferm')?.parameterValues).toMatchObject({
+            engine: 2,
+            eq_low_freq: 100,
+            eq_high_freq: 8000,
+            delay_time: 375,
+            delay_feedback: 0.35,
+            chorus_rate: 1.2,
+            chorus_depth: 0.4,
+            phaser_rate: 0.5,
+            comp_threshold: -20,
+            unison_detune: 15,
+            unison_spread: 0.7,
+            ks_brightness: 0.7,
+            fm_ratio1: 1,
+            fm_ratio2: 2,
+            fm_ratio3: 3,
+            fm_ratio4: 4,
+            fm_level1: 1,
+            fm_level2: 0.8,
+            fm_level3: 0.5,
+            fm_level4: 0.3,
+        });
+        expect(trackStrip?.devices.find((device) => device.id === 'ferm')?.parameterValues).not.toHaveProperty(
+            'oscEngine'
+        );
     });
 
     // This engine hosts every strip in the render, so an engine-compensated

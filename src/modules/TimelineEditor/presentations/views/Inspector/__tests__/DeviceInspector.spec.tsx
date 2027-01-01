@@ -1,12 +1,14 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import {
     defaultExternalPluginActivationState,
     defaultExternalPluginParameterState,
+    defaultPluginGuiState,
     defaultPluginScanState,
     externalPluginActivationStore,
     externalPluginParameterStore,
+    pluginGuiStore,
     pluginScanStore,
 } from '#/modules/PluginHost/stores';
 
@@ -23,6 +25,8 @@ vi.mock('../layouts/effects', () => ({}));
 
 const mockGetBuiltinPlugins = vi.fn<() => readonly unknown[]>(() => []);
 const mockBypassDevice = vi.fn<(deviceId: string, bypassed: boolean) => void>();
+const mockProjectTrackToLiveStrip =
+    vi.fn<(input: { trackId: string; activateDormantExternalPlugins: boolean }) => void>();
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/useCases')>();
     return {
@@ -31,17 +35,39 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
         bypassDevice: (deviceId: string, bypassed: boolean): void => {
             mockBypassDevice(deviceId, bypassed);
         },
+        projectTrackToLiveStrip: (input: { trackId: string; activateDormantExternalPlugins: boolean }): void => {
+            mockProjectTrackToLiveStrip(input);
+        },
     };
 });
 
 const mockEditExternalPluginParameter = vi.fn<(input: unknown) => Promise<void>>(() => Promise.resolve());
+const mockOpenPluginGui = vi.fn<(instanceId: string) => Promise<void>>(() => Promise.resolve());
+const mockClosePluginGui = vi.fn<(instanceId: string) => Promise<void>>(() => Promise.resolve());
+const mockHasRestoreFailure = vi.fn<(instanceId: string) => boolean>(() => false);
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
         ...actual,
         editExternalPluginParameter: (input: unknown) => mockEditExternalPluginParameter(input),
+        openPluginGui: (instanceId: string) => mockOpenPluginGui(instanceId),
+        closePluginGui: (instanceId: string) => mockClosePluginGui(instanceId),
+        hasUnresolvedExternalPluginRestoreFailure: (instanceId: string) => mockHasRestoreFailure(instanceId),
     };
 });
+
+const mockExecuteUserAppAction = vi.fn<(action: unknown) => Promise<void>>(() => Promise.resolve());
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        executeUserAppAction: (action: unknown) => mockExecuteUserAppAction(action),
+    };
+});
+
+vi.mock('../../../helpers/externalPluginStateFile', () => ({
+    readExternalPluginStateChunk: () => Promise.resolve('Y2h1bms='),
+}));
 
 const mockResolveDeviceLayout = vi.fn<() => unknown>(() => null);
 vi.mock('../deviceLayoutRegistry', () => ({
@@ -59,13 +85,21 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
     InspectorDetailHeader: ({
         title,
         onBack,
+        parentName,
+        kind,
+        color,
         actions,
     }: {
         title: React.ReactNode;
         onBack: () => void;
+        parentName?: string;
+        kind?: string;
+        color?: string;
         actions?: React.ReactNode;
     }) => (
-        <div data-testid="inspector-header">
+        <div data-testid="inspector-header" data-color={color}>
+            <div data-testid="header-parent">{parentName}</div>
+            <div data-testid="header-kind">{kind}</div>
             <div data-testid="header-title">{title}</div>
             <button data-testid="back-btn" onClick={onBack}>
                 Back
@@ -73,6 +107,16 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
             {actions ? <div data-testid="header-actions">{actions}</div> : null}
         </div>
     ),
+}));
+
+vi.mock('../../../hooks/useTracks', () => ({
+    useTracks: () => ({
+        tracks: [
+            { id: 'track-1', name: 'Dub Chords', kind: 'midi', color: '#ff0000' },
+            { id: 'master', name: 'Master', kind: 'master', color: '#0000ff' },
+        ],
+        selectedTrackId: 'track-1',
+    }),
 }));
 
 vi.mock('#/components/daw/MechanicalSwitch', () => ({
@@ -110,11 +154,9 @@ const makeDevice = (overrides: Partial<Device> = {}): Device => ({
     ...overrides,
 });
 
-const EXTERNAL_OPENABLE =
-    "Parameters are listed below and can also be edited in the plugin's own window: use Open editor on its device in the track's device list.";
-const EXTERNAL_NO_EDITOR = 'This plugin has no editor window of its own; its parameters are listed below.';
-const EXTERNAL_NOT_LOADED =
-    "Its editor can be opened from its device in the track's device list once the plugin is loaded.";
+const EXTERNAL_NO_EDITOR_ALONE = 'This plugin has no editor window of its own.';
+const EXTERNAL_NO_EDITOR = `${EXTERNAL_NO_EDITOR_ALONE} Its parameters are listed below.`;
+const EXTERNAL_NOT_LOADED = 'This plugin is not loaded, so its parameters are not listed.';
 
 describe('DeviceInspector', () => {
     const mockOnBack = vi.fn();
@@ -135,11 +177,27 @@ describe('DeviceInspector', () => {
         expect(screen.getByText('Test Device')).toBeInTheDocument();
     });
 
+    it('heads the device with the name of the track it sits on', () => {
+        render(<DeviceInspector device={makeDevice()} trackId="track-1" onBack={mockOnBack} />);
+        expect(screen.getByTestId('header-parent')).toHaveTextContent('Dub Chords');
+    });
+
+    it('hands the track colour to the header of a device on an ordinary track', () => {
+        render(<DeviceInspector device={makeDevice()} trackId="track-1" onBack={mockOnBack} />);
+        expect(screen.getByTestId('inspector-header')).toHaveAttribute('data-color', '#ff0000');
+    });
+
+    it('hands no colour to the header of a device on the master track', () => {
+        render(<DeviceInspector device={makeDevice()} trackId="master" onBack={mockOnBack} />);
+        expect(screen.getByTestId('header-parent')).toHaveTextContent('Master');
+        expect(screen.getByTestId('inspector-header')).not.toHaveAttribute('data-color');
+    });
+
     it('keeps device navigation and bypass visible above scrolling parameters', () => {
         render(<DeviceInspector device={makeDevice()} trackId="track-1" onBack={mockOnBack} />);
         const header = screen.getByTestId('device-inspector-header');
 
-        expect(header).toHaveClass('sticky', 'top-0', 'bg-surface-tray');
+        expect(header).toHaveClass('sticky', 'top-0', 'bg-(--surface-plate-top)', 'border-b', 'border-border-soft');
         expect(header).toContainElement(screen.getByTestId('back-btn'));
         expect(header).toContainElement(screen.getByTestId('mechanical-switch'));
     });
@@ -343,6 +401,43 @@ describe('DeviceInspector', () => {
         );
     });
 
+    it.each([
+        {
+            type: 'faust-minimoog-lead',
+            paramIds:
+                'glide,lfo_rate,lfo_depth,detune,osc3,cutoff,resonance,env_amount,attack,decay,sustain,release,gain,freq,gate',
+        },
+        {
+            type: 'faust-acid-bass-303',
+            paramIds: 'lfo_rate,lfo_depth,cutoff,resonance,envmod,decay,slide,drive,gain,freq,gate',
+        },
+        {
+            type: 'faust-morphing-synth',
+            paramIds: 'morph,attack,decay,sustain,release,gain,freq,gate',
+        },
+        {
+            type: 'faust-additive-synth',
+            paramIds: 'rolloff,gain,freq,gate',
+        },
+        {
+            type: 'faust-physical-model-string',
+            paramIds: 'damping,excitation,body,gain,freq,gate',
+        },
+    ])('resolves every declared control for a $type device from the real registry', async ({ type, paramIds }) => {
+        const actual = await vi.importActual<typeof import('#/modules/Arrangement/useCases')>(
+            '#/modules/Arrangement/useCases'
+        );
+        mockGetBuiltinPlugins.mockImplementation(actual.getBuiltinPlugins);
+        render(
+            <DeviceInspector
+                device={makeDevice({ id: `device-${type}`, name: 'Instrument', type, parameterValues: { gain: 0.35 } })}
+                trackId="track-1"
+                onBack={mockOnBack}
+            />
+        );
+        expect(screen.getByTestId('generic-layout').getAttribute('data-param-ids')).toBe(paramIds);
+    });
+
     // A project saved before the Faust builds were renamed stores the builtin's
     // name beside the Faust type; the type decides, never the shared name.
     it.each([
@@ -442,65 +537,291 @@ describe('DeviceInspector external plugin', () => {
         });
     };
 
+    const seedParameters = (): void => {
+        const preGain = {
+            id: 7,
+            name: 'Pre Gain',
+            value: 0.25,
+            defaultValue: 0.5,
+            minValue: 0,
+            maxValue: 1,
+            unit: '',
+            isAutomatable: true,
+            displayText: null,
+            stepCount: 0,
+            isList: false,
+            isReadOnly: false,
+        };
+        externalPluginParameterStore.set({
+            byInstanceId: {
+                [INSTANCE_ID]: {
+                    engineAttached: true,
+                    parameters: [preGain, { ...preGain, id: 8, name: 'Freeze', stepCount: 1 }],
+                },
+            },
+        });
+    };
+    const renderPlugin = () =>
+        render(<DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />);
+
     beforeEach(() => {
+        vi.clearAllMocks();
         mockGetBuiltinPlugins.mockReturnValue([builtinReverb]);
         mockResolveDeviceLayout.mockReturnValue(null);
+        mockHasRestoreFailure.mockReturnValue(false);
     });
 
     afterEach(() => {
         pluginScanStore.set(defaultPluginScanState);
         externalPluginActivationStore.set(defaultExternalPluginActivationState);
         externalPluginParameterStore.set(defaultExternalPluginParameterState);
+        pluginGuiStore.set(defaultPluginGuiState);
     });
 
-    it('points at the Open editor control and lists the published parameters when the plugin has an editor and is active', () => {
+    it('titles a scanned plugin with its format', () => {
+        seedPlugin(scannedReverb({ format: 'vst3' }), 'active');
+        render(<DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />);
+        expect(screen.getByTestId('header-kind')).toHaveTextContent('VST3');
+    });
+
+    it('offers the editor key and lists the published parameters when the plugin has an editor and is active', () => {
         seedPlugin(scannedReverb({ has_custom_ui: true }), 'active');
+        seedParameters();
+        renderPlugin();
+        expect(screen.getByRole('button', { name: 'Open editor for Reverb' })).toHaveTextContent('Open Editor');
+        expect(screen.queryByText(EXTERNAL_NO_EDITOR)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('generic-layout')).not.toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Pre Gain' })).toBeInTheDocument();
+    });
+
+    it('opens the editor from its key, and closes it from the same key while it is open', () => {
+        seedPlugin(scannedReverb({ has_custom_ui: true }), 'active');
+        renderPlugin();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open editor for Reverb' }));
+        expect(mockOpenPluginGui).toHaveBeenCalledExactlyOnceWith(INSTANCE_ID);
+
+        act(() => {
+            pluginGuiStore.set({ byInstanceId: { [INSTANCE_ID]: { isOpen: true } } });
+        });
+        const closeKey = screen.getByRole('button', { name: 'Close editor for Reverb' });
+        expect(closeKey).toHaveAttribute('aria-pressed', 'true');
+        expect(closeKey).toHaveTextContent('Close Editor');
+        fireEvent.click(closeKey);
+        expect(mockClosePluginGui).toHaveBeenCalledExactlyOnceWith(INSTANCE_ID);
+    });
+
+    it('says why the editor did not open', () => {
+        seedPlugin(scannedReverb({ has_custom_ui: true }), 'active');
+        pluginGuiStore.set({ byInstanceId: { [INSTANCE_ID]: { isOpen: false, error: 'No window server' } } });
+        renderPlugin();
+        expect(screen.getByRole('alert')).toHaveTextContent('No window server');
+    });
+
+    it('says the plugin has no editor window, and offers no editor key, when the scan reports none', () => {
+        seedPlugin(scannedReverb({ has_custom_ui: false }), 'active');
+        seedParameters();
+        renderPlugin();
+        expect(screen.getByText(EXTERNAL_NO_EDITOR)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /editor for/ })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('generic-layout')).not.toBeInTheDocument();
+    });
+
+    it('points at no list when a plugin with no editor window has no parameters listed', () => {
+        seedPlugin(scannedReverb({ has_custom_ui: false }), 'active');
+        renderPlugin();
+        expect(screen.getByText(EXTERNAL_NO_EDITOR_ALONE)).toBeInTheDocument();
+    });
+
+    it.each([
+        { status: 'loading' as const, sentence: 'Loading Reverb…' },
+        { status: 'error' as const, sentence: 'Reverb could not be started.' },
+    ])('offers no editor key while the plugin is $status', ({ status, sentence }) => {
+        seedPlugin(scannedReverb({ has_custom_ui: true }), status);
+        renderPlugin();
+        expect(screen.getByText(sentence)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /editor for/ })).not.toBeInTheDocument();
+    });
+
+    it('shows why a loaded plugin is degraded', () => {
+        seedPlugin(scannedReverb({}), 'active');
+        externalPluginActivationStore.set({
+            byInstanceId: { [INSTANCE_ID]: { status: 'active', message: 'Running without its sidechain.' } },
+        });
+        renderPlugin();
+        expect(screen.getByText('Running without its sidechain.')).toBeInTheDocument();
+    });
+
+    it('bypasses the plugin from the switch in its header, which stays with the title', () => {
+        seedPlugin(scannedReverb({}), 'active');
+        renderPlugin();
+        const toggle = screen.getByRole('switch', { name: 'Reverb on' });
+
+        expect(screen.getByTestId('device-inspector-header')).toContainElement(toggle);
+        expect(toggle).toBeChecked();
+        expect(screen.getByText('On')).toBeInTheDocument();
+        fireEvent.click(toggle);
+        expect(mockBypassDevice).toHaveBeenCalledExactlyOnceWith('device-ext', true);
+        expect(screen.queryByTestId('mechanical-switch')).not.toBeInTheDocument();
+    });
+
+    it('tries a failed plugin again from Retry', () => {
+        seedPlugin(scannedReverb({}), 'error');
+        renderPlugin();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+        expect(mockProjectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({
+            trackId: 'track-1',
+            activateDormantExternalPlugins: true,
+        });
+        expect(screen.queryByRole('button', { name: 'Replace saved state…' })).not.toBeInTheDocument();
+    });
+
+    it('replaces a rejected saved state with the chosen file', async () => {
+        mockHasRestoreFailure.mockReturnValue(true);
+        seedPlugin(scannedReverb({}), 'error');
+        const { container } = renderPlugin();
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+        expect(input).not.toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Replace saved state…' }));
+        fireEvent.change(input!, { target: { files: [new File(['chunk-bytes'], 'plugin-state.fxp')] } });
+
+        await waitFor(() => {
+            expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
+                type: 'setExternalPluginState',
+                payload: { intent: 'replacement', deviceId: 'device-ext', stateChunk: 'Y2h1bms=' },
+            });
+        });
+    });
+
+    it.each(['Delete', 'Backspace'])('keeps %s on its controls from the app, and leaves it to text fields', (key) => {
+        seedPlugin(scannedReverb({ has_custom_ui: true }), 'active');
+        seedParameters();
+        renderPlugin();
+        const appKeys = vi.fn();
+        window.addEventListener('keydown', appKeys);
+
+        const controls = [
+            screen.getByRole('slider', { name: 'Pre Gain' }),
+            screen.getByRole('switch', { name: 'Freeze' }),
+            screen.getByRole('switch', { name: 'Reverb on' }),
+            screen.getByRole('button', { name: 'Open editor for Reverb' }),
+            screen.getByTestId('back-btn'),
+        ];
+        const passed = controls.map((control) => fireEvent.keyDown(control, { key }));
+        expect(passed).toEqual([false, false, false, false, false]);
+        expect(appKeys).not.toHaveBeenCalled();
+
+        expect(fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Filter parameters' }), { key })).toBe(true);
+        expect(appKeys).toHaveBeenCalledTimes(1);
+        window.removeEventListener('keydown', appKeys);
+    });
+
+    it.each(['Delete', 'Backspace'])('takes focus itself and keeps %s pressed there from the app', (key) => {
+        seedPlugin(scannedReverb({ has_custom_ui: true }), 'active');
+        seedParameters();
+        renderPlugin();
+        const appKeys = vi.fn();
+        window.addEventListener('keydown', appKeys);
+        const view = screen.getByRole('group', { name: 'Reverb plugin' });
+
+        view.focus();
+
+        expect(view).toHaveFocus();
+        expect(fireEvent.keyDown(view, { key })).toBe(false);
+        expect(appKeys).not.toHaveBeenCalled();
+        window.removeEventListener('keydown', appKeys);
+    });
+
+    it('moves focus to the view on a read-only bar or stepped slider press without stealing internal focus', () => {
+        seedPlugin(scannedReverb({ has_custom_ui: true }), 'active');
+        const base = {
+            id: 7,
+            name: 'Pre Gain',
+            value: 0.25,
+            defaultValue: 0.5,
+            minValue: 0,
+            maxValue: 1,
+            unit: '',
+            isAutomatable: true,
+            displayText: null,
+            stepCount: 0,
+            isList: false,
+            isReadOnly: false,
+        };
         externalPluginParameterStore.set({
             byInstanceId: {
                 [INSTANCE_ID]: {
                     engineAttached: true,
                     parameters: [
-                        {
-                            id: 7,
-                            name: 'Pre Gain',
-                            value: 0.25,
-                            defaultValue: 0.5,
-                            minValue: 0,
-                            maxValue: 1,
-                            unit: '',
-                            isAutomatable: true,
-                            displayText: null,
-                            stepCount: 0,
-                            isList: false,
-                            isReadOnly: false,
-                        },
+                        base,
+                        { ...base, id: 8, name: 'Meter', isReadOnly: true },
+                        { ...base, id: 9, name: 'Mode', value: 0, maxValue: 7, stepCount: 7, isList: true },
                     ],
                 },
             },
         });
-        render(<DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />);
-        expect(screen.getByText(EXTERNAL_OPENABLE)).toBeInTheDocument();
-        expect(screen.queryByTestId('generic-layout')).not.toBeInTheDocument();
-        expect(screen.getByRole('slider', { name: 'Pre Gain' })).toBeInTheDocument();
-    });
+        render(
+            <>
+                <button type="button">Outside</button>
+                <DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />
+            </>
+        );
+        const appKeys = vi.fn();
+        window.addEventListener('keydown', appKeys);
+        const outside = screen.getByRole('button', { name: 'Outside' });
+        const view = screen.getByRole('group', { name: 'Reverb plugin' });
+        const meterBar = screen.getByRole('slider', { name: 'Meter' }).closest('[data-slot="slider"]');
+        const modeTrack = screen.getByRole('slider', { name: 'Mode' }).closest('[data-slot="slider"]');
+        expect(meterBar).not.toBeNull();
+        expect(modeTrack).not.toBeNull();
 
-    it('says the plugin has no editor window, not that Open editor exists, when the scan reports none', () => {
-        seedPlugin(scannedReverb({ has_custom_ui: false }), 'active');
-        render(<DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />);
-        expect(screen.getByText(EXTERNAL_NO_EDITOR)).toBeInTheDocument();
-        expect(screen.queryByText(EXTERNAL_OPENABLE)).not.toBeInTheDocument();
-        expect(screen.queryByTestId('generic-layout')).not.toBeInTheDocument();
-    });
+        try {
+            outside.focus();
+            fireEvent.pointerDown(meterBar!);
+            expect(view).toHaveFocus();
+            expect(fireEvent.keyDown(document.activeElement!, { key: 'Delete' })).toBe(false);
+            expect(appKeys).not.toHaveBeenCalled();
 
-    it.each(['loading', 'error'] as const)(
-        'says the editor opens once the plugin is loaded, while it is %s',
-        (status) => {
-            seedPlugin(scannedReverb({ has_custom_ui: true }), status);
-            render(<DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />);
-            expect(screen.getByText(EXTERNAL_NOT_LOADED)).toBeInTheDocument();
-            expect(screen.queryByText(EXTERNAL_OPENABLE)).not.toBeInTheDocument();
+            outside.focus();
+            fireEvent.pointerDown(modeTrack!);
+            expect(view).toHaveFocus();
+            expect(fireEvent.keyDown(document.activeElement!, { key: 'Delete' })).toBe(false);
+            expect(appKeys).not.toHaveBeenCalled();
+
+            const preGain = screen.getByRole('slider', { name: 'Pre Gain' });
+            preGain.focus();
+            fireEvent.pointerDown(meterBar!);
+            expect(preGain).toHaveFocus();
+        } finally {
+            window.removeEventListener('keydown', appKeys);
         }
-    );
+    });
+
+    it('moves focus to the plugin view when Retry is clicked', () => {
+        seedPlugin(scannedReverb({}), 'error');
+        renderPlugin();
+        const retry = screen.getByRole('button', { name: 'Retry' });
+        retry.focus();
+
+        fireEvent.click(retry);
+
+        expect(screen.getByRole('group', { name: 'Reverb plugin' })).toHaveFocus();
+    });
+
+    it('moves focus to the plugin view when Replace saved state… is clicked', () => {
+        mockHasRestoreFailure.mockReturnValue(true);
+        seedPlugin(scannedReverb({}), 'error');
+        renderPlugin();
+        const replace = screen.getByRole('button', { name: 'Replace saved state…' });
+        replace.focus();
+
+        fireEvent.click(replace);
+
+        expect(screen.getByRole('group', { name: 'Reverb plugin' })).toHaveFocus();
+    });
 
     it('resets the parameter list state when the inspector switches to another plugin instance', async () => {
         mockEditExternalPluginParameter.mockRejectedValueOnce(new Error('refused'));
@@ -533,7 +854,7 @@ describe('DeviceInspector external plugin', () => {
             <DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />
         );
         fireEvent.change(screen.getByRole('searchbox', { name: 'Filter parameters' }), { target: { value: 'pre' } });
-        fireEvent.change(screen.getByRole('slider', { name: 'Pre Gain' }), { target: { value: '0.5' } });
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Pre Gain' }), { key: 'PageUp' });
         expect(await screen.findByText('The plugin refused this change.')).toBeInTheDocument();
 
         rerender(
@@ -545,7 +866,7 @@ describe('DeviceInspector external plugin', () => {
         );
 
         expect(screen.queryByText('The plugin refused this change.')).not.toBeInTheDocument();
-        expect(screen.getByRole('slider', { name: 'Pre Gain' })).toHaveValue('0.75');
+        expect(screen.getByRole('slider', { name: 'Pre Gain' })).toHaveAttribute('aria-valuenow', '0.75');
         expect(screen.getByRole('searchbox', { name: 'Filter parameters' })).toHaveValue('');
     });
 

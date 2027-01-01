@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { gainEnvelopeStore } from '#/modules/Arrangement/stores';
+import { defaultTrackState, gainEnvelopeStore, trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
@@ -25,13 +25,75 @@ const renderSection = (clipId: string, duration = 8) =>
 
 const createdClipIds: string[] = [];
 
-function trackClipId(clipId: string): string {
+const TRACK_ID = 'track-1';
+
+function createClip(clipId: string): Clip {
+    return {
+        id: clipId,
+        trackId: TRACK_ID,
+        name: 'Test Clip',
+        startBeat: 0,
+        endBeat: 8,
+        type: 'audio',
+        audioBufferId: 'buffer-1',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1.0,
+        color: '#ff0000',
+        locked: false,
+        muted: false,
+    };
+}
+
+function createAudioTrack(clip: Clip): Track {
+    return {
+        id: TRACK_ID,
+        name: 'Track 1',
+        kind: 'audio',
+        muted: false,
+        soloed: false,
+        armed: false,
+        gain: 0.8,
+        pan: 0,
+        color: '#ff0000',
+        clips: [clip],
+        devices: [],
+        sends: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 80,
+        outputId: 'master',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: 'alt-1',
+        alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        midiFx: [],
+    };
+}
+
+function seedClip(clipId: string): string {
     createdClipIds.push(clipId);
+    trackStore.set({
+        ...structuredClone(defaultTrackState),
+        tracks: [createAudioTrack(createClip(clipId))],
+    });
     return clipId;
 }
 
 describe('ClipGainEnvelopeSection (integration)', () => {
     beforeEach(() => {
+        trackStore.set(structuredClone(defaultTrackState));
         vi.mocked(executeUserAppAction).mockClear();
         vi.mocked(executeUserAppAction).mockImplementation((action) => {
             const handlers = getArrangementHandlers();
@@ -59,10 +121,11 @@ describe('ClipGainEnvelopeSection (integration)', () => {
                 payload: { clipId, envelope: null },
             });
         }
+        trackStore.set(structuredClone(defaultTrackState));
     });
 
     it('adds a midpoint breakpoint, refreshes immediately, disables Add breakpoint, and ignores repeat clicks', async () => {
-        const clipId = trackClipId('clip-8779-add-midpoint');
+        const clipId = seedClip('clip-8779-add-midpoint');
         renderSection(clipId, 8);
 
         expect(screen.getByText('Enabled · 1 point')).toBeInTheDocument();
@@ -84,7 +147,7 @@ describe('ClipGainEnvelopeSection (integration)', () => {
     });
 
     it('removes a midpoint breakpoint, refreshes immediately, and re-enables Add breakpoint', async () => {
-        const clipId = trackClipId('clip-8779-remove-midpoint');
+        const clipId = seedClip('clip-8779-remove-midpoint');
         renderSection(clipId, 8);
 
         await act(async () => {
@@ -101,7 +164,7 @@ describe('ClipGainEnvelopeSection (integration)', () => {
     });
 
     it('toggles envelope enabled state and updates label and aria-label immediately', () => {
-        const clipId = trackClipId('clip-8779-toggle');
+        const clipId = seedClip('clip-8779-toggle');
         renderSection(clipId, 8);
 
         expect(screen.getByText('Enabled · 1 point')).toBeInTheDocument();
@@ -115,6 +178,9 @@ describe('ClipGainEnvelopeSection (integration)', () => {
         });
         expect(screen.getByText('Disabled · 1 point')).toBeInTheDocument();
         expect(screen.getByLabelText('Enable gain envelope')).toBeInTheDocument();
+        const disabledEnvelope = gainEnvelopeStore.value?.envelopes[clipId];
+        expect(disabledEnvelope).toMatchObject({ clipId, enabled: false });
+        expect(disabledEnvelope?.points).toHaveLength(1);
 
         fireEvent.click(screen.getByLabelText('Enable gain envelope'));
 
@@ -124,10 +190,13 @@ describe('ClipGainEnvelopeSection (integration)', () => {
         });
         expect(screen.getByText('Enabled · 1 point')).toBeInTheDocument();
         expect(screen.getByLabelText('Disable gain envelope')).toBeInTheDocument();
+        const enabledEnvelope = gainEnvelopeStore.value?.envelopes[clipId];
+        expect(enabledEnvelope).toMatchObject({ clipId, enabled: true });
+        expect(enabledEnvelope?.points).toHaveLength(1);
     });
 
     it('refreshes list, count, and Add breakpoint disabled state on undo/redo replay via setClipGainEnvelope', () => {
-        const clipId = trackClipId('clip-8779-undo-redo');
+        const clipId = seedClip('clip-8779-undo-redo');
         const handlers = getArrangementHandlers();
         renderSection(clipId, 8);
 
@@ -172,7 +241,7 @@ describe('ClipGainEnvelopeSection (integration)', () => {
     });
 
     it('resets the envelope back to Enabled · 1 point and re-enables Add breakpoint', async () => {
-        const clipId = trackClipId('clip-8779-reset');
+        const clipId = seedClip('clip-8779-reset');
         renderSection(clipId, 8);
 
         await act(async () => {

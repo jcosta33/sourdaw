@@ -6,12 +6,14 @@ export { sendTargetStripProjection } from './busControls/sendTargetStripProjecti
 export { captureClapAuxReturnProject } from './clapAuxReturn/captureClapAuxReturnProject';
 export { describeClapAuxReturnEndpointRefusal } from './clapAuxReturn/describeClapAuxReturnEndpointRefusal';
 export { getClapAuxReturn } from './clapAuxReturn/getClapAuxReturn';
+export { prepareLiveClapAuxReturnRemoval } from './clapAuxReturn/prepareLiveClapAuxReturnRemoval';
 export { rememberClapAuxReturnWitness } from './clapAuxReturn/rememberClapAuxReturnWitness';
 export { resetClapAuxReturnWitnesses } from './clapAuxReturn/resetClapAuxReturnWitnesses';
 export { restoreClapAuxReturnFromProject } from './clapAuxReturn/restoreClapAuxReturnFromProject';
 export { hydrateSidechainRoutes } from './hydrateSidechainRoutes';
 export { addSidechainRoute } from './sidechain/addSidechainRoute';
 export { addSidechainRouteSnapshot } from './sidechain/addSidechainRouteSnapshot';
+export { readSidechainRouteSnapshot } from './sidechain/readSidechainRouteSnapshot';
 export { removeSidechainRoute } from './sidechain/removeSidechainRoute';
 export { removeSidechainRouteSnapshot } from './sidechain/removeSidechainRouteSnapshot';
 export { restoreSidechainRoutes } from './sidechain/restoreSidechainRoutes';

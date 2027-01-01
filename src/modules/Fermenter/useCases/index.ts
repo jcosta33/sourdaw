@@ -17,5 +17,7 @@ export { mapFermenterParamToDspParam } from './fermenterParamBridge/mapFermenter
 // way this module spells it rather than restating the mapping.
 export { mapFermenterPatchToDspPatch } from './fermenterParamBridge/mapFermenterPatchToDspPatch';
 export { FERMENTER_PARAMS } from './fermenterQueries/FERMENTER_PARAMS';
+export { readFermenterAutomationParameterValues } from './readFermenterAutomationParameterValues';
+export { readFermenterEngineParameterValues } from './readFermenterEngineParameterValues';
 export { setFermenterMappedParam } from './setFermenterMappedParam';
 export { resetFermenterForProject } from './resetFermenterForProject';

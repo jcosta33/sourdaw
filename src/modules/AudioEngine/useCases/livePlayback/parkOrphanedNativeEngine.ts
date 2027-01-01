@@ -1,12 +1,12 @@
 /**
  * Park the transport of an orphaned native session once its engine is seen
- * rendering again (#3635).
+ * rendering again.
  *
  * `abandonNativeLiveGraphSession` retains the abandoned handle on
  * `orphanedBackend` rather than disposing it, because the engine behind it
  * keeps rolling the topology and the `playing` flag that session last set —
  * nothing told it to stop, since the whole point of an abandon is that the
- * engine was not answering. `watchNativeEngineLiveness.ts` keeps polling for
+ * engine was not answering. The liveness watch keeps polling for
  * exactly this handle, and calls here the moment a reading says the stream
  * is calling back again: rendering resumed with the old topology still
  * rolling is the one moment this handle can still reach the engine, and the
@@ -23,7 +23,10 @@
 
 import { logger } from '#/infra/logger/appLogger';
 
+import { captureNativeClapAuxReturnRecordingRelease } from '../../stores/nativeClapAuxReturnStatusStore';
+
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
 import type { AudioGraphBackend } from '../../models/AudioGraphBackend';
 
@@ -49,6 +52,7 @@ export function parkOrphanedNativeEngine(): Promise<void> {
         if (orphan === null) {
             return;
         }
+        const releaseClapRecording = captureNativeClapAuxReturnRecordingRelease();
         try {
             const result = await orphan.apply({
                 schemaVersion: 1,
@@ -68,9 +72,21 @@ export function parkOrphanedNativeEngine(): Promise<void> {
                     })),
                 ],
             });
-            if (result.application === 'applied') {
-                retireOrphan(orphan);
+            if (result.application !== 'applied') {
+                return;
             }
+            if (
+                releaseClapRecording &&
+                !(await waitForNativeMonitorFence(
+                    result,
+                    () => nativeLiveGraphSession.orphanedBackend === orphan,
+                    (position) => !position.playing
+                ))
+            ) {
+                return;
+            }
+            releaseClapRecording?.();
+            retireOrphan(orphan);
             // Any other application — the engine stalled again between the
             // reading and this batch — leaves the orphan in place. The next
             // `running: true` reading retries.

@@ -27,19 +27,18 @@ import { setTimeOperationDependencies } from '../../timeOperations/timeOperation
 import { nudgeClip } from '../nudgeClip';
 
 /**
- * #4988, the placement half of the anchor's write law. A start trim advances
- * the content offset and keeps the anchor (`trimClipStartLoopOrigin.spec.ts`);
- * every writer that relocates a clip WITHOUT touching its content offset — a
- * drag, a nudge, a ripple shift, a global time operation, a duplicate or a
- * paste placed elsewhere — must move the anchor by the same delta. The
- * advance `startBeat - loopOriginBeat` is the one number the loop window, the
- * per-pass occurrence count and the playback projection all derive from, so
- * each case pins the persisted anchor and asserts the probe (advance, window
- * membership, two-pass projection) is unchanged across the write. A writer
- * that spread `...clip` over a rewritten `startBeat` — the pre-fix state —
- * fails all three at once: dragging by exactly one loop length derives an
- * advance equal to the loop length, whose window admits nothing and silences
- * the clip.
+ * The placement half of the anchor's write law. A start trim advances the
+ * content offset and keeps the anchor; every writer that relocates a clip
+ * WITHOUT touching its content offset — a drag, a nudge, a ripple shift, a
+ * global time operation, a duplicate or a paste placed elsewhere — must move
+ * the anchor by the same delta. The advance `startBeat - loopOriginBeat` is
+ * the one number the loop window, the per-pass occurrence count and the
+ * playback projection all derive from, so each case pins the persisted anchor
+ * and asserts the probe (advance, window membership, two-pass projection) is
+ * unchanged across the write. A writer that spread `...clip` over a rewritten
+ * `startBeat` fails all three at once: dragging by exactly one loop length
+ * derives an advance equal to the loop length, whose window admits nothing and
+ * silences the clip.
  */
 
 const LOOP_LENGTH = 4;
@@ -152,7 +151,7 @@ describe('placement keeps a looped clip anchored (#4988)', () => {
         // The global time operations write their clip geometry through the
         // real executor; only the automation/transport/MIDI satellites are
         // stubbed, and the Arrangement handle's own hasChanges still decides
-        // `applied` from the clip rewrite this spec asserts on.
+        // `applied` from the clip rewrite this test asserts on.
         const unchanged = { status: 'ready' as const, hasChanges: false, apply: () => true, revert: () => true };
         setTimeOperationDependencies({
             savedRestorePlanValidators: { automation: () => false, midi: () => false, timelineMap: () => false },

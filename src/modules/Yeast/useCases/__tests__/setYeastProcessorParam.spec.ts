@@ -129,6 +129,15 @@ describe('setYeastProcessorParam', () => {
         expect(store.value.processors[0]?.params).toEqual({ transpose_mode: 1 });
     });
 
+    it('commits an active-rack scalar deletion and refreshes its runtime projection', async () => {
+        commit.mockReturnValueOnce(true);
+        expect(
+            await setYeastProcessorParam(null, 'cm-1', { name: 'transpose_mode', value: 1, deleteParameter: true })
+        ).toBe(true);
+        expect(commit).toHaveBeenCalledWith([{ ...store.value.processors[0], params: {} }, store.value.processors[1]]);
+        expect(runtimeMocks.applyYeastRuntimeProjection).toHaveBeenCalledOnce();
+    });
+
     it('still persists durable Chord Memory parameters', async () => {
         commit.mockReturnValueOnce(true);
         expect(await setYeastProcessorParam(null, 'cm-1', { name: 'transpose_mode', value: 0 })).toBe(true);

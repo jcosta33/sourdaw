@@ -9,8 +9,8 @@ import { type GrinderInstance } from '../wasm/daw_dsp.js';
 
 import { type GrinderPresetAutomation } from './grinderPresetAutomation';
 
-// Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts`;
-// pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
+// Restated for the isolated worklet realm: these bounds and keys must equal the
+// app-side neural parameter law; parity tests pin them.
 const MAX_NEURAL_CONV_LAYERS = 10;
 const NEURAL_CONV_WEIGHTS_PER_LAYER = 3;
 const NEURAL_MODEL_MODE_KEY = 'neuralModelMode';
@@ -19,7 +19,7 @@ const NEURAL_CUSTOM_TIER_KEY = 'neuralCustomTier';
 const NEURAL_CONV_WEIGHT_PARAM_PREFIX = 'neuralCustomConvWeight';
 type UnknownRecord = Record<string, unknown>;
 
-type GrinderNeuralPatch =
+export type GrinderNeuralPatch =
     | { neuralModelMode: 'builtin'; neuralModelSlot?: number }
     | {
           neuralModelMode: 'imported';
@@ -41,8 +41,8 @@ type GrinderNeuralPatch =
 /** The digest of the model the worklet has already parsed and loaded. */
 export type LoadedNeuralModelDigest = { current: string | null };
 
-// Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts` (`GRINDER_NEURAL_TIER_INDEX`);
-// pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
+// Restated for the isolated worklet realm: the tier ordinals must match the
+// app-side neural parameter law; parity tests pin them.
 const NEURAL_TIER_INDEX: Record<string, number> = {
     standard: 0,
     lite: 1,
@@ -93,8 +93,8 @@ function loadPatchNeuralModel(
     }
 }
 
-// Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts` (`GRINDER_NEURAL_PROFILE_SCALAR_FIELDS`);
-// pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
+// Restated for the isolated worklet realm: these field and parameter tuples
+// must match the app-side neural parameter law; parity tests pin them.
 const NEURAL_MODEL_CONTROLS = [
     ['inputDrive', 'neuralCustomInputDrive'],
     ['asymmetry', 'neuralCustomAsymmetry'],

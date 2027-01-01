@@ -26,6 +26,7 @@ type ThreadConfirmation = {
      */
     batchId: string | null;
     creativeAuthorityIds?: readonly string[];
+    pendingCreationRows?: ReadonlyArray<{ index: number; commandId: string }>;
     /** What each executed action changed: project state, or only the runtime (transport and the like). */
     executedActions: ReadonlyArray<{ executionKind: 'project' | 'runtime' }>;
     approvalSnapshot: {
@@ -74,6 +75,51 @@ export function readThreadWindow(messages: readonly ChatMessage[]): readonly Cha
         return messages;
     }
     return messages.slice(requestIndexes[requestIndexes.length - THREAD_CONTEXT_MAX_TURNS]);
+}
+
+/** A plain question-and-answer reply: no command, run, error, streaming state or confirmation. */
+function isOrdinaryAnswer(message: ChatMessage, confirmations: readonly ThreadConfirmation[]): boolean {
+    if (message.role !== 'assistant') {
+        return false;
+    }
+    if (message.error !== undefined || message.isCommandAction === true || message.isStreaming === true) {
+        return false;
+    }
+    if (
+        message.agentRunId !== undefined ||
+        message.stoppableRunId !== undefined ||
+        message.pendingActionConfirmationId !== undefined ||
+        message.pendingActionConfirmationStatus !== undefined ||
+        message.pendingActionFollowUpStatus !== undefined
+    ) {
+        return false;
+    }
+    return !confirmations.some((confirmation) => confirmation.assistantMessageId === message.id);
+}
+
+/**
+ * The ordinary assistant answer after each earlier request, aligned with the requests the window
+ * carries. An answer belongs only to the user message before it; a command message starts no
+ * answered turn, and a later ordinary reply replaces an earlier one in the same turn.
+ */
+function readQuestionAnswers(
+    window: readonly ChatMessage[],
+    confirmations: readonly ThreadConfirmation[]
+): Array<string | undefined> {
+    const answers: Array<string | undefined> = [];
+    let openRequest = -1;
+    for (const message of window) {
+        if (message.role === 'user') {
+            answers.push(undefined);
+            openRequest = message.isCommandAction === true ? -1 : answers.length - 1;
+            continue;
+        }
+        if (openRequest < 0 || !isOrdinaryAnswer(message, confirmations)) {
+            continue;
+        }
+        answers[openRequest] = message.content;
+    }
+    return answers;
 }
 
 function isOpenProjectConfirmation(confirmation: ThreadConfirmation, sources: ThreadContextSources): boolean {
@@ -261,7 +307,7 @@ function readDirectCommit(message: ChatMessage, sources: ThreadContextSources): 
  * whatever receipts the run holds for other batches. A message without one reports the batch it
  * committed directly, if it was stamped with one.
  */
-function readCommitAt(message: ChatMessage, sources: ThreadContextSources): ThreadContext['lastCommit'] {
+export function readCommitAt(message: ChatMessage, sources: ThreadContextSources): ThreadContext['lastCommit'] {
     const confirmations = sources.confirmations.filter((candidate) => candidate.assistantMessageId === message.id);
     if (confirmations.length === 0) {
         return readDirectCommit(message, sources);
@@ -296,7 +342,10 @@ function readPendingProposal(
                     sources.runs.find((run) => run.runId === pending.runId),
                     pending.creativeAuthorityIds
                 ),
-                commands: commandsOfSnapshot(pending.approvalSnapshot),
+                commands: commandsOfSnapshot(pending.approvalSnapshot).map((command, index) => {
+                    const row = pending.pendingCreationRows?.find((entry) => entry.index === index);
+                    return row === undefined ? command : { ...command, commandId: row.commandId };
+                }),
             };
         }
     }
@@ -349,19 +398,25 @@ function readLastCommit(window: readonly ChatMessage[], sources: ThreadContextSo
  * What the chat thread holds for the request about to be planned, read from the thread's messages,
  * the pending confirmations, the agent runs, the AI action history and the undo history, for the
  * open project only. The request being planned is not yet in the thread, so every request returned
- * is an earlier one. A thread with no pending proposal and no commit inside its window has no
- * state, and returns `null`.
+ * is an earlier one. A question-and-answer thread with no pending proposal, commit or cancellation
+ * carries its earlier answers beside its requests; a thread with none of those has no state, and
+ * returns `null`.
  */
 export function buildThreadContext(sources: ThreadContextSources): ThreadContext | null {
     const window = readThreadWindow(sources.messages);
     const pendingProposal = readPendingProposal(window, sources);
     const lastCommit = readLastCommit(window, sources);
     const lastCancelled = readLastCancelled(window, sources);
+    const requests = window.filter((message) => message.role === 'user').map((message) => message.content);
     if (pendingProposal === null && lastCommit === null && lastCancelled === null) {
-        return null;
+        const answers = readQuestionAnswers(window, sources.confirmations);
+        if (!answers.some((answer) => answer !== undefined)) {
+            return null;
+        }
+        return { requests, answers, pendingProposal: null, lastCommit: null };
     }
     const thread: ThreadContext = {
-        requests: window.filter((message) => message.role === 'user').map((message) => message.content),
+        requests,
         pendingProposal,
         lastCommit,
     };

@@ -64,10 +64,9 @@ type PreparedStem = {
 
 function readValidatedProjectTempo(): number {
     const projectTempo = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
-    // 20/999 are Transport's tempo-map bounds, owned by `MIN_TEMPO_MAP_TEMPO` /
-    // `MAX_TEMPO_MAP_TEMPO` in `src/modules/Transport/models/TempoMap.ts`. They are
-    // inlined rather than imported because models constants never cross module
-    // boundaries (docs/architecture/03-typescript-module.md §4.1).
+    // 20/999 are the tempo-map bounds, owned by `MIN_TEMPO_MAP_TEMPO` /
+    // `MAX_TEMPO_MAP_TEMPO`. They are inlined rather than imported because model constants
+    // never cross module boundaries.
     if (!Number.isFinite(projectTempo) || projectTempo < 20 || projectTempo > 999) {
         throw new Error('The current project tempo is unavailable for stem alignment.');
     }
@@ -101,10 +100,8 @@ function validateSelectedStemFiles(
 
 function isSafeStemTempo(tempo: number | null): tempo is number {
     // Same inlined tempo-map bounds as the project-tempo check above —
-    // owner `src/modules/Transport/models/TempoMap.ts`
-    // (`MIN_TEMPO_MAP_TEMPO`/`MAX_TEMPO_MAP_TEMPO`); models constants
-    // stay inlined across module boundaries
-    // (docs/architecture/03-typescript-module.md §4.1).
+    // `MIN_TEMPO_MAP_TEMPO`/`MAX_TEMPO_MAP_TEMPO` own these bounds; model constants stay
+    // inlined across module boundaries.
     return tempo !== null && Number.isFinite(tempo) && tempo >= 20 && tempo <= 999;
 }
 

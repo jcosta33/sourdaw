@@ -31,10 +31,10 @@ function crossfadeClipBEarliestStart(clipB: Clip, stretchFactor: number, timelin
 /**
  * Clip B's canonical clock with its start moved to `startBeat`: both the entry
  * and the unwrapped entry continue the readers' line through the tempo map at
- * the clip's consumed stretch factor (matching `audioSourceAtBeat.ts`), and the
- * repeat grid (loop start, pass entry, pass origin) is materialized and kept,
- * so passes after the old start keep their source. The entry keeps the beat
- * offset's signed lower bound, never below `min(0, entry)`.
+ * the clip's consumed stretch factor, and the repeat grid (loop start, pass
+ * entry, pass origin) is materialized and kept, so passes after the old start
+ * keep their source. The entry keeps the beat offset's signed lower bound,
+ * never below `min(0, entry)`.
  */
 function movedClipBAudioSource(clipB: Clip, startBeat: number, timeline: TempoTimeline): ClipAudioSourceFields | null {
     const loop = projectClipLoopExpansion({

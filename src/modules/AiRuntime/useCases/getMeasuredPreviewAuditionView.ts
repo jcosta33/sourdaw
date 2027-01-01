@@ -1,9 +1,29 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { markerStore, trackStore } from '#/modules/Arrangement/stores';
+import { getCommittedLastClipEndBeat } from '#/modules/Arrangement/useCases';
 
 import { measuredPreviewAuditionStore } from '../stores/measuredPreviewAuditionStore';
 
 import { listMeasuredPreviewAuditionTargetIds } from './listMeasuredPreviewAuditionTargetIds';
 import { resolveMeasuredPreviewAudition } from './resolveMeasuredPreviewAudition';
+
+function readMeasuredRange(
+    range: Extract<ReturnType<typeof resolveMeasuredPreviewAudition>, { status: 'available' }>['range']
+) {
+    if (range === null) {
+        return null;
+    }
+    if (range.sectionId === null) {
+        if (range.startBeat === 0 && range.endBeat === getCommittedLastClipEndBeat()) {
+            return null;
+        }
+        return { ...range, sectionName: null };
+    }
+    const section = markerStore.value?.sections.find(
+        (entry) =>
+            entry.id === range.sectionId && entry.startBeat === range.startBeat && entry.endBeat === range.endBeat
+    );
+    return section === undefined || section.name.trim().length === 0 ? null : { ...range, sectionName: section.name };
+}
 
 /** Read a musician-facing projection; no buffer, retained address or permit crosses this boundary. */
 export function getMeasuredPreviewAuditionView(input: {
@@ -27,6 +47,8 @@ export function getMeasuredPreviewAuditionView(input: {
             baselineLufs: resolved.baseline.lufs,
             proposalLufs: resolved.preview.lufs,
             matchedLufs: resolved.matchLufs,
+            excerptSeconds: resolved.excerptSeconds,
+            measuredRange: readMeasuredRange(resolved.range),
         };
     });
     const state = measuredPreviewAuditionStore.value;

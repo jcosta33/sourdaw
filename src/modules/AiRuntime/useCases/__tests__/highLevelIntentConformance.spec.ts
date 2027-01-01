@@ -75,7 +75,6 @@ import {
     searchCalls,
     type ScriptedTurn,
 } from './highLevelIntentWorkflowFixture';
-import { nonAcousticMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -83,25 +82,14 @@ beforeEach(() => {
 
 registerDeviceEnginePorts();
 
-const bluesIntake = nonAcousticMetricIntakeTurn({
-    modeId: 'create',
-    dimensions: ['arrangement', 'midi-content'],
-    creationSlotObjectTypes: ['track'],
-    nestedCreationSlotObjectTypes: ['clip'],
-});
-
 function cycleProviderAttemptAfterIntake(
     completion: typeof runtimeMocks.generateWebLlmCompletion,
     turns: readonly ScriptedTurn[]
 ): void {
     let turnIndex = 0;
     completion.mockImplementation((systemPrompt: string, userMessage: string) => {
-        const position = turnIndex % (turns.length + 1);
-        if (position === 0) {
-            turnIndex++;
-            return Promise.resolve(JSON.stringify(bluesIntake(userMessage, systemPrompt)));
-        }
-        const turn = turns[position - 1];
+        const position = turnIndex % turns.length;
+        const turn = turns[position];
         turnIndex++;
         if (turn === undefined) {
             throw new Error('Expected at least one scripted provider turn');
@@ -272,7 +260,6 @@ describe('high-level intent conformance', () => {
         vi.clearAllMocks();
         runtimeMocks.backend.value = 'webllm';
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            bluesIntake,
             () => searchCalls(),
             discoverSearchedCalls(),
             proposeDiscoveredCalls(bluesProposalItems()),
@@ -447,7 +434,6 @@ describe('high-level intent conformance', () => {
 
     it('proposes from what the command index returned rather than collapsing to no-match', async () => {
         const messages = scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            bluesIntake,
             () => searchCalls(),
             discoverSearchedCalls(),
             proposeDiscoveredCalls(bluesProposalItems()),
@@ -459,8 +445,8 @@ describe('high-level intent conformance', () => {
             projectRevision: captureProjectRevision(),
         });
 
-        const discoverTurnMessage = messages[2] ?? '';
-        const proposeTurnMessage = messages[3] ?? '';
+        const discoverTurnMessage = messages[1] ?? '';
+        const proposeTurnMessage = messages[2] ?? '';
         const searched = getSearchedCommandNames(discoverTurnMessage);
         expect([...PROPOSED_COMMAND_NAMES].every((name) => searched.has(name))).toBe(true);
         const discovery = getDiscoveryReceipt(proposeTurnMessage);
@@ -489,7 +475,7 @@ describe('high-level intent conformance', () => {
     it('says a decided no-match in its own words rather than the text a missing outcome produces', async () => {
         // The run searched and then returned no call at all: that is a decided outcome, and it is the
         // one the orchestrator's generic fallback would otherwise swallow.
-        scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [bluesIntake, () => searchCalls(), () => []]);
+        scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [() => searchCalls(), () => []]);
 
         await sendChatMessage(BLUES_PROMPT);
 

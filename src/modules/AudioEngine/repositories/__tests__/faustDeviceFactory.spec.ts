@@ -466,10 +466,22 @@ describe('createFaustDevice — wamControls param & lifecycle surface', () => {
         const ctx = { currentTime: 0, sampleRate: 48_000 } as unknown as AudioContext;
         const device = await createFaustDeviceForTest({ ctx, faustModuleId: 'faust' });
 
+        expect(device!.wamControls!.keyOnAvailable).toBe(false);
         expect(() => {
             device!.wamControls!.keyOn!(0, 60, 100, 1);
             device!.wamControls!.keyOff!(0, 60, 0, 1);
         }).not.toThrow();
+    });
+
+    it('reports keyOnAvailable when the loaded node exposes a real keyOn', async () => {
+        const node = makeKeyNode();
+        mocks.createFaustNode.mockResolvedValue(node);
+        const ctx = { currentTime: 0, sampleRate: 48_000 } as unknown as AudioContext;
+        const device = await createFaustDeviceForTest({ ctx, faustModuleId: 'faust' });
+
+        expect(device!.wamControls!.keyOnAvailable).toBe(true);
+        device!.wamControls!.keyOn!(0, 60, 100);
+        expect(node.keyOn).toHaveBeenCalledWith(0, 60, 100);
     });
 
     it('buildParamAddressCache skips parameter keys whose bare name is empty', async () => {

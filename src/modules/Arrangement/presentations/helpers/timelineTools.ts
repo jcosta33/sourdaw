@@ -87,6 +87,11 @@ export const handleDrawTool = (x: number, y: number, beat: number, drawDragRef: 
             stampInlineMidiNote(hit, clip);
             return true;
         }
+        // A clip already occupies the pointer: its double-click opens the clip,
+        // so the press must not arm a clip draw that would stack new clips
+        // before the double-click handler runs.
+        selectTrack(hit.trackId);
+        return true;
     }
 
     if (trackId) {

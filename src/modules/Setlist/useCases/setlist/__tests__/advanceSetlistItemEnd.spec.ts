@@ -9,6 +9,8 @@ import { setlistStore, type SetlistItem, type SetlistState } from '../../../stor
 import { advanceSetlistItemEnd } from '../advanceSetlistItemEnd';
 import { goToItem } from '../goToItem';
 import { removeSetlistItem } from '../removeSetlistItem';
+import { reorderSetlistItems } from '../reorderSetlistItems';
+import { updateSetlistItem } from '../updateSetlistItem';
 
 type EventBusShape = {
     emit: ReturnType<typeof vi.fn>;
@@ -551,5 +553,366 @@ describe('advanceSetlistItemEnd', () => {
 
         expect(setlistStore.value?.currentIndex).toBe(0);
         expect(stopPlayback).not.toHaveBeenCalled();
+    });
+
+    it('advances through consecutive items using each item duration at 120 BPM', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 1, estimatedDuration: 5 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 8 }),
+            ],
+        });
+        armAtBeat(0);
+
+        // At 120 BPM, 5s = 10 beats.
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        vi.advanceTimersByTime(999);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        vi.advanceTimersByTime(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+
+        // Re-arm for item b at beat 10; 5s (10 beats) should not end item b.
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        playheadPositionRef.current = 20;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(stopPlayback).not.toHaveBeenCalled();
+
+        // At 8s (16 beats from beat 10 = beat 26), last item stops playback.
+        playheadPositionRef.current = 26;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+    });
+
+    it('applies estimatedDuration edits made while playing on the next observer check', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 0, estimatedDuration: 180 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 180 }),
+            ],
+        });
+        armAtBeat(0);
+
+        // Shorten item a from 180s to 5s (10 beats at 120 BPM).
+        updateSetlistItem('a', { estimatedDuration: 5 });
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(setlistStore.value?.currentIndex).toBe(1);
+
+        // Setting item b to 0 disables auto-end on the next check.
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        updateSetlistItem('b', { estimatedDuration: 0 });
+        playheadPositionRef.current = 1000;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(stopPlayback).not.toHaveBeenCalled();
+    });
+
+    it('delays end when estimatedDuration is extended while playing and keeps a pending gap advance', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 2, estimatedDuration: 5 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 8 }),
+            ],
+        });
+        armAtBeat(0);
+
+        // Extend item a from 5s (10 beats) to 20s (40 beats) at 120 BPM.
+        updateSetlistItem('a', { estimatedDuration: 20 });
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+
+        playheadPositionRef.current = 40;
+        advanceSetlistItemEnd();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+
+        // Editing estimatedDuration during the pending gap does not cancel the scheduled advance.
+        updateSetlistItem('a', { estimatedDuration: 60 });
+        vi.advanceTimersByTime(1999);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        vi.advanceTimersByTime(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+    });
+
+    it('preserves elapsed time when a song above the current item is removed while playing', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 1,
+            items: [
+                makeItem({ id: 'a', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'b', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'c', estimatedDuration: 30, gapSeconds: 0 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 40;
+        advanceSetlistItemEnd();
+
+        removeSetlistItem('a');
+        advanceSetlistItemEnd();
+
+        playheadPositionRef.current = 60;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[1]?.id).toBe('c');
+    });
+
+    it('preserves elapsed time when a song above moves below the current item while playing', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 1,
+            items: [
+                makeItem({ id: 'a', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'b', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'c', estimatedDuration: 30, gapSeconds: 0 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 40;
+        advanceSetlistItemEnd();
+
+        reorderSetlistItems(0, 2);
+        advanceSetlistItemEnd();
+
+        playheadPositionRef.current = 60;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[1]?.id).toBe('c');
+    });
+
+    it('preserves elapsed time when a song below moves above the current item while playing', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 1,
+            items: [
+                makeItem({ id: 'a', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'b', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'c', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'd', estimatedDuration: 30, gapSeconds: 0 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 40;
+        advanceSetlistItemEnd();
+
+        reorderSetlistItems(3, 0);
+        advanceSetlistItemEnd();
+
+        playheadPositionRef.current = 60;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(3);
+        expect(setlistStore.value?.items[3]?.id).toBe('c');
+    });
+
+    it('still auto-advances on schedule when a song above is removed during the pause gap', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 1,
+            items: [
+                makeItem({ id: 'a', estimatedDuration: 4, gapSeconds: 2 }),
+                makeItem({ id: 'b', estimatedDuration: 4, gapSeconds: 2 }),
+                makeItem({ id: 'c', estimatedDuration: 4, gapSeconds: 2 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 8;
+        advanceSetlistItemEnd();
+
+        removeSetlistItem('a');
+        advanceSetlistItemEnd();
+
+        vi.advanceTimersByTime(1999);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        expect(setlistStore.value?.items[0]?.id).toBe('b');
+
+        vi.advanceTimersByTime(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[1]?.id).toBe('c');
+    });
+
+    it('still auto-advances on schedule when a song above moves during the pause gap', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 1,
+            items: [
+                makeItem({ id: 'a', estimatedDuration: 4, gapSeconds: 2 }),
+                makeItem({ id: 'b', estimatedDuration: 4, gapSeconds: 2 }),
+                makeItem({ id: 'c', estimatedDuration: 4, gapSeconds: 2 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 8;
+        advanceSetlistItemEnd();
+
+        reorderSetlistItems(0, 2);
+        advanceSetlistItemEnd();
+
+        vi.advanceTimersByTime(1999);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        expect(setlistStore.value?.items[0]?.id).toBe('b');
+
+        vi.advanceTimersByTime(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[1]?.id).toBe('c');
+    });
+
+    it('still auto-advances after resume when a song above is removed while paused in the gap', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 1,
+            items: [
+                makeItem({ id: 'a', estimatedDuration: 4, gapSeconds: 2 }),
+                makeItem({ id: 'b', estimatedDuration: 4, gapSeconds: 2 }),
+                makeItem({ id: 'c', estimatedDuration: 4, gapSeconds: 2 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 8;
+        advanceSetlistItemEnd();
+
+        setPlaying(false);
+        advanceSetlistItemEnd();
+
+        removeSetlistItem('a');
+
+        setPlaying(true);
+        advanceSetlistItemEnd();
+        advanceSetlistItemEnd();
+
+        vi.advanceTimersByTime(1999);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        expect(setlistStore.value?.items[0]?.id).toBe('b');
+
+        vi.advanceTimersByTime(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[1]?.id).toBe('c');
+    });
+
+    it('starts the successor time fresh when the current song itself is removed while playing', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'b', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'c', estimatedDuration: 30, gapSeconds: 0 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 40;
+        advanceSetlistItemEnd();
+
+        removeSetlistItem('a');
+        advanceSetlistItemEnd();
+
+        playheadPositionRef.current = 60;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        expect(setlistStore.value?.items[0]?.id).toBe('b');
+
+        playheadPositionRef.current = 100;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[1]?.id).toBe('c');
+    });
+
+    it('tracks duplicate songs with distinct entry IDs independently across edits above', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 1,
+            items: [
+                makeItem({ id: 'intro', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'dup-1', name: 'Chorus', bpm: 120, estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'dup-2', name: 'Chorus', bpm: 120, estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'outro', estimatedDuration: 30, gapSeconds: 0 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 40;
+        advanceSetlistItemEnd();
+
+        removeSetlistItem('intro');
+        advanceSetlistItemEnd();
+
+        playheadPositionRef.current = 60;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[1]?.id).toBe('dup-2');
+
+        advanceSetlistItemEnd();
+
+        playheadPositionRef.current = 100;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[1]?.id).toBe('dup-2');
+
+        playheadPositionRef.current = 120;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(setlistStore.value?.items[2]?.id).toBe('outro');
+    });
+
+    it('preserves elapsed time when goToItem is called on the current song', async () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', estimatedDuration: 30, gapSeconds: 0 }),
+                makeItem({ id: 'b', estimatedDuration: 30, gapSeconds: 0 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 40;
+        advanceSetlistItemEnd();
+
+        await goToItem(0);
+        advanceSetlistItemEnd();
+
+        playheadPositionRef.current = 60;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[1]?.id).toBe('b');
     });
 });

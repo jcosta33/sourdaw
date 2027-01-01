@@ -215,6 +215,57 @@ describe('crdtWorker processLoad', () => {
         expect(load<AnyDoc>(byId.get('root')!).role).toBe('root');
         expect(load<AnyDoc>(byId.get('branch_local')!).role).toBe('child');
     });
+
+    it('skips corrupt and orphan non-root docs when allowUnreadableNonRoot is true while keeping root strict', () => {
+        const root = freshDoc('aaaaaaaaaaaaaaaa', (doc) => {
+            doc.role = 'root';
+        });
+        const goodBase = freshDoc('bbbbbbbbbbbbbbbb', (doc) => {
+            doc.role = 'partial';
+        });
+        const bundle = new Map([
+            ['root', root],
+            ['branch_corrupt', new Uint8Array([1, 2, 3])],
+            ['branch_orphan:incremental:1-0', new Uint8Array([4, 5, 6])],
+            ['branch_partial', goodBase],
+            ['branch_partial:incremental:1-0', new Uint8Array([7, 8, 9])],
+        ]);
+
+        const result = processLoad(bundle, { allowUnreadableNonRoot: true });
+
+        expect(result.rootId).toBe('root');
+        expect(result.compacted.map(([id]) => id)).toEqual(['root']);
+        expect(result.documents.has('branch_partial')).toBe(false);
+        expect(result.unreadableDocIds).toEqual(['branch_corrupt', 'branch_orphan', 'branch_partial']);
+
+        expect(() =>
+            processLoad(new Map([['root', new Uint8Array([1, 2, 3])]]), { allowUnreadableNonRoot: true })
+        ).toThrow();
+        expect(() =>
+            processLoad(new Map([['root:incremental:1-0', new Uint8Array([1, 2, 3])]]), {
+                allowUnreadableNonRoot: true,
+            })
+        ).toThrow('missing base document');
+        expect(() =>
+            processLoad(
+                new Map([
+                    ['root', root],
+                    ['root:incremental:1-0', new Uint8Array([7, 8, 9])],
+                ]),
+                { allowUnreadableNonRoot: true }
+            )
+        ).toThrow();
+        expect(() => processLoad(new Map([['branch_corrupt', new Uint8Array([1, 2, 3])]]))).toThrow();
+        expect(() =>
+            processLoad(
+                new Map([
+                    ['root', root],
+                    ['branch_partial', goodBase],
+                    ['branch_partial:incremental:1-0', new Uint8Array([7, 8, 9])],
+                ])
+            )
+        ).toThrow();
+    });
 });
 
 // ─── processMerge & message dispatcher ──────────────────────────────────────
@@ -650,5 +701,49 @@ describe('crdtWorker message dispatcher', () => {
             throw new Error(`expected compactStale, got ${response.type}`);
         }
         expect(response.reason).toContain('no replica for root');
+    });
+
+    it('retains a valid shadow replica for compactShadow when loadBundle skips unreadable non-root docs', () => {
+        const rootBytes = freshDoc('aaaaaaaaaaaaaaaa', (doc) => {
+            doc.seed = 'ok';
+        });
+        const rootHeads = getHeads(load<AnyDoc>(rootBytes));
+        onmessage!({
+            data: {
+                id: 40,
+                type: 'loadBundle',
+                bundle: [
+                    ['root', rootBytes],
+                    ['branch_corrupt', new Uint8Array([1, 2, 3])],
+                ],
+                retainShadow: true,
+                allowUnreadableNonRoot: true,
+            },
+        });
+        const loadResp = posted[0]!;
+        expect(loadResp).toMatchObject({
+            id: 40,
+            type: 'loaded',
+            rootId: 'root',
+            unreadableDocIds: ['branch_corrupt'],
+        });
+        posted.length = 0;
+
+        onmessage!({
+            data: {
+                id: 41,
+                type: 'compactShadow',
+                seeds: [],
+                deltas: [],
+                removedDocIds: [],
+                expectedHeads: [['root', rootHeads]],
+            },
+        });
+        const compactResp = posted[0]!;
+        expect(compactResp).toMatchObject({ id: 41, type: 'compacted' });
+        if (compactResp.type !== 'compacted') {
+            throw new Error('expected compacted');
+        }
+        expect(compactResp.bundle).toEqual([['root', rootBytes]]);
     });
 });

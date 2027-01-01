@@ -28,6 +28,10 @@ type AutomationLaneInsertionCapture = {
 };
 
 export type AutomationAppAction =
+    | {
+          type: 'recordHostedParameterTouch';
+          payload: { receiptId: number; trackId: string; parameterId: string; laneId: string };
+      }
     | { type: 'addModulator'; payload: { modulator: Omit<ModulatorSnapshot, 'id'>; modulatorId?: string } }
     | { type: 'removeModulator'; payload: { modulatorId: string; expectedModulator?: ModulatorSnapshot } }
     | {

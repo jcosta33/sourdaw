@@ -55,7 +55,7 @@
         {
             "id": "EX-06",
             "disposition": "recovered",
-            "spec": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
+            "spec": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflowSidechain.spec.ts",
             "actionTypes": ["addSidechainRoute"],
             "risk": ["authority-sensitive"]
         },
@@ -100,7 +100,7 @@
         {
             "id": "EX-11",
             "disposition": "recovered",
-            "spec": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
+            "spec": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflowEx11.spec.ts",
             "actionTypes": [
                 "createBus",
                 "setTrackOutput",
@@ -164,7 +164,7 @@
         {
             "id": "MF-06",
             "disposition": "recovered",
-            "spec": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
+            "spec": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflowSidechain.spec.ts",
             "actionTypes": ["addSidechainRoute"],
             "risk": ["authority-sensitive"]
         }

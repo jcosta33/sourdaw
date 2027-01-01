@@ -12,20 +12,20 @@ import {
     resetGrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
 
-// Fermenter WASM-view lifecycle (audit RT-1 / RT-7): two output views revalidated
-// against a post-process() re-read of the live buffer. The peak/scope telemetry
-// reads the left-output view, so it too must map the post-grow buffer.
+// Fermenter WASM-view lifecycle: two output views revalidated against a
+// post-process() re-read of the live buffer. The peak/scope telemetry reads the
+// left-output view, so it too must map the post-grow buffer.
 //
-// Telemetry now lands in the SAB slot rather than a port message (audit RT-3),
-// so the grow assertions read the slot. Whether telemetry is published at all
-// (cadence, seqlock, zero allocation) is covered by
-// fermenterProcessorTelemetry.spec.ts.
+// Telemetry lands in the SAB slot rather than a port message, so the grow
+// assertions read the slot.
 
-// Mirrors engine/telemetryAllocator.ts FERMENTER_IDX / FERMENTER_SLOT_FLOATS.
+// Mirrors the main-thread telemetry slot geometry (`FERMENTER_IDX` /
+// `FERMENTER_SLOT_FLOATS`).
 const SLOT_FLOATS = 160;
 const PEAK_L_IDX = 0;
 const SCOPE_BASE = 32;
-// Mirrors fermenterProcessor.ts TELEMETRY_PERIOD_FRAMES.
+// Mirrors the processor's telemetry publication period
+// (`TELEMETRY_PERIOD_FRAMES`).
 const TELEMETRY_PERIOD_FRAMES = 2048;
 
 type FermenterProcessorLike = {
@@ -122,9 +122,8 @@ describe('FermenterProcessor WASM-view lifecycle (audit RT-1 / RT-7)', () => {
         const warmup = makeBlock();
         proc.process(warmup.inputs, warmup.outputs);
 
-        // This counter flags only views minted over WASM memory. That steady-state
-        // process() allocates nothing at all — the stricter RT-3 invariant — is
-        // asserted in fermenterProcessorTelemetry.spec.ts.
+        // This counter flags only views minted over WASM memory; it does not
+        // assert that steady-state process() allocates nothing at all.
         const counter = createViewCounter(memory);
         const allocations = measureWasmViewAllocations(counter, () => {
             for (let block = 0; block < 16; block++) {

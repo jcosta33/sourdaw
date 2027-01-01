@@ -29,11 +29,13 @@ const persistDeviceParam = vi.fn();
 const resolveEligibleDeviceWriteTarget = vi.fn();
 bacteriaParameterPersistencePort.configure((...args) => persistDeviceParam(...args));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: (...args: unknown[]) => updateDeviceParam(...args),
     updateDevicePatch: (...args: unknown[]) => updateDevicePatch(...args),
 }));
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: { value: null },
     resolveEligibleDeviceWriteTarget: (...args: unknown[]) => resolveEligibleDeviceWriteTarget(...args),
 }));

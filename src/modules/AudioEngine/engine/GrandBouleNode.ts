@@ -16,13 +16,13 @@
  * load value and no underrun (Web Audio §2.6): a slow worklet makes the render
  * slower, not worse. There is no deadline for the ring to protect, and its
  * back-pressure and macrotask pacing are what collapse an export into 97–99 %
- * silence (INVENTORY-device-clock-parity G-1) — the consumer cannot wait for the
- * producer, because `Atomics.wait` is banned in `AudioWorkletGlobalScope`.
+ * silence — the consumer cannot wait for the producer, because `Atomics.wait`
+ * is banned in `AudioWorkletGlobalScope`.
  *
  * The split is the shape every serious plugin API formalises: VST3
  * `ProcessSetup::processMode`, CLAP `clap_plugin_render`. Both transports run the
- * same engine and the same control surface — see `worklets/grandBouleEngineCore`,
- * which both hosts import and neither may re-implement.
+ * same engine and the same control surface, which both hosts import and neither
+ * may re-implement.
  *
  * Every method below is written once and posts through `transport.post`.
  */
@@ -37,6 +37,7 @@ import {
     GRAND_BOULE_SLEEP_HEAD_IDX,
     GRAND_BOULE_SYNC_INT_COUNT,
 } from '../models/GrandBouleRingProtocol';
+import { type NoteExpressionRequest } from '../models/NoteInputRequests';
 import grandBouleOfflineProcessorUrl from '../worklets/grandBouleOfflineProcessor.ts?worker&url';
 import grandBouleProcessorUrl from '../worklets/grandBouleProcessor.ts?worker&url';
 
@@ -58,20 +59,13 @@ export type GrandBouleNodeResult = {
     noteOn: (midiNote: number, velocity: number, sampleFrame?: number, channel?: number) => void;
     noteOff: (midiNote: number, sampleFrame?: number, releaseVelocity?: number, channel?: number) => void;
     /**
-     * MPE per-note expression (audit MD-2). Grand Boule sounds
-     * `bendSemitones` only — its ringing modal strings are retuned in
-     * place; `pressure` and `slide` have no counterpart on a struck string
-     * and are dropped at the engine. The expression registry advertises
-     * pitch bend alone for this device, so the editor never offers them.
+     * MPE per-note expression. Grand Boule sounds `bendSemitones` only — its
+     * ringing modal strings are retuned in place; `pressure` and `slide` have
+     * no counterpart on a struck string and are dropped at the engine. The
+     * expression registry advertises pitch bend alone for this device, so the
+     * editor never offers them.
      */
-    noteExpression: (
-        midiNote: number,
-        channel: number,
-        bendSemitones: number,
-        pressure: number,
-        slide: number,
-        sampleFrame?: number
-    ) => void;
+    noteExpression: (request: NoteExpressionRequest) => void;
     setParam: (name: string, value: number, sampleFrame?: number) => void;
     acceptsScheduledParam?: (name: string) => boolean;
     scheduleParam?: (name: string, segments: readonly OfflineAutomationSegment[]) => void;
@@ -209,7 +203,7 @@ function readRuntimeHealthResponse(event: MessageEvent): RuntimeHealthResponse |
 
 /**
  * Live transport: engine in a Worker, samples through a SharedArrayBuffer ring,
- * worklet as consumer. Behaviour is exactly as it has always been.
+ * worklet as consumer.
  */
 function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBouleTransportInput): GrandBouleTransport {
     // `requireSharedArrayBuffer` guards this transport and is called by the
@@ -248,15 +242,10 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
         type: 'module',
     });
 
-    // Two sides have to come up, and both of them have to be waited for.
-    //
-    // `ready` used to be the engine worker's handshake alone. The worklet does
-    // reply to its own `init` — `grandBouleProcessor` posts `{type:'ready'}` once
-    // it has mapped the ring — but nothing listened, so a caller could await
-    // `ready` and start a render against a worklet still holding no ring. Its
-    // `process()` returns at the not-ready guard before it can even detect an
-    // underrun, so the outcome is a completely silent export that reports zero
-    // dropouts: the one failure the dropout counters exist to make visible.
+    // Two sides have to come up, and both of them have to be waited for: a
+    // worklet still holding no ring returns at its not-ready guard and emits
+    // silence, recording zero dropouts — the one failure the dropout counters
+    // exist to make visible.
     const workerHandshake = createReadyHandshake({ pluginName: 'GrandBouleNode engine worker' });
     const workletHandshake = createReadyHandshake({ pluginName: 'GrandBouleNode worklet' });
 
@@ -345,22 +334,16 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
         stopFailedTransport(new Error('GrandBouleNode worklet processor failed'));
     };
 
-    // Init the worklet straight away rather than from the worker's ready handler.
-    // Nothing in this payload comes from the worker — the ring, the dropout
-    // counters and the sync slot all exist already — so the sequencing bought
-    // nothing and cost both handshakes an honest timeout: the worklet's clock
-    // would have started while it was still waiting for the worker's turn. The
-    // worklet reads an empty ring as an underrun and emits silence, which is what
-    // it does for the first few quanta of every live session anyway.
+    // Init the worklet straight away: nothing in this payload comes from the
+    // worker — the ring, dropout counters and sync slot all exist already. The
+    // worklet reads an empty ring as an underrun and emits silence, as it does
+    // for the first few quanta of every live session.
     //
     // The dropout counters travel with it so ring starvation is tallied instead
-    // of silently producing silence (audit RT-10).
+    // of silently producing silence.
     //
-    // `countPreRollStarvation` is false here because this transport is now only
-    // ever built for a live context. It used to be set for an offline render, to
-    // make a ring that never delivered visible in the dropout tally; offline no
-    // longer has a ring, and the starvation it was counting is what the inline
-    // transport removes rather than reports.
+    // `countPreRollStarvation` is false because this transport is only ever
+    // built for a live context.
     node.port.postMessage({
         type: 'init',
         sab,
@@ -559,10 +542,8 @@ export async function createGrandBouleNode(
     onFault?: (message: string) => void,
     signal?: AbortSignal
 ): Promise<GrandBouleNodeResult> {
-    // Branching on the context type rather than on the presence of a DOM global,
-    // the same way `faustDeviceFactory` picks its scheduler. This branch already
-    // existed here and only flipped a dropout-counting flag; it now decides which
-    // engine host is built, which is the thing the flag was compensating for.
+    // Branch on the context type rather than on the presence of a DOM global:
+    // the branch decides which engine host is built.
     const isOfflineRender = typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext;
 
     if (!isOfflineRender && ctx.sampleRate > GRAND_BOULE_MAX_LIVE_SAMPLE_RATE) {
@@ -571,12 +552,11 @@ export async function createGrandBouleNode(
         );
     }
 
-    // Fail fast, before any AudioContext / worklet / WASM work — the ordering
-    // every sibling factory keeps, and the reason it matters here: past this
-    // point the caller has resumed the context, permanently registered a
-    // processor module on it and downloaded 554 KB of wasm, and an abort landing
-    // in any of those awaits would replace the typed error `buildDeviceChain`
-    // maps to the cross-origin-isolation notification with an `AbortError`.
+    // Fail fast, before any AudioContext / worklet / WASM work: past this point
+    // the caller has resumed the context, permanently registered a processor
+    // module on it and downloaded the wasm, and an abort landing in any of
+    // those awaits would replace the typed error `buildDeviceChain` maps to the
+    // cross-origin-isolation notification with an `AbortError`.
     //
     // Only the live transport needs it: an offline render has no shared memory
     // at all, and refusing there would make a project unexportable over a
@@ -656,7 +636,7 @@ export async function createGrandBouleNode(
             }
         },
         // `channel` narrows the release to one MPE member channel; omit it
-        // and every voice at that pitch is released, as before.
+        // and every voice at that pitch is released.
         noteOff(midiNote: number, sampleFrame?: number, releaseVelocity?: number, channel?: number) {
             post({
                 type: 'noteOff',
@@ -666,14 +646,7 @@ export async function createGrandBouleNode(
                 channel,
             });
         },
-        noteExpression(
-            midiNote: number,
-            channel: number,
-            bendSemitones: number,
-            pressure: number,
-            slide: number,
-            sampleFrame?: number
-        ) {
+        noteExpression({ note: midiNote, channel, bendSemitones, pressure, slide, sampleFrame }) {
             if (midiNote < 0 || midiNote > 127) {
                 return;
             }
@@ -728,8 +701,8 @@ export async function createGrandBouleNode(
         },
         setBypass(state: boolean) {
             // Only gates *new* noteOn. Releasing voices already held on bypass
-            // entry is owned by TrackNode.updateBypass via controller.allNotesOff
-            // (wired above) — no in-node post, or the release would run twice.
+            // entry is owned by `TrackNode.updateBypass` via `controller.allNotesOff`;
+            // no in-node post, or the release would run twice.
             bypassed = state;
         },
         connect(dest: AudioNode) {

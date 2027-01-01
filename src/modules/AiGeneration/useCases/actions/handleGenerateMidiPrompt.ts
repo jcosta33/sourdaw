@@ -13,7 +13,9 @@ import { generateMidiViaLlm } from '../llmMidiGeneration';
 import { addTask } from './addTask';
 import { updateTask } from './updateTask';
 
-type MidiGenerationNote = Awaited<ReturnType<typeof generateMidiViaLlm>>[number];
+type MidiGenerationNote = Awaited<ReturnType<typeof generateMidiViaLlm>>['notes'][number];
+
+type FallbackPatternIdentity = NonNullable<Awaited<ReturnType<typeof generateMidiViaLlm>>['fallbackPattern']>;
 
 function isTaskProcessing(taskId: string): boolean {
     return getAiSnapshot().tasks.some((task) => task.id === taskId && task.status === 'processing');
@@ -50,6 +52,28 @@ function readInstrumentChoice(prompt: string): string | null {
 
 function requestsDrums(instrumentChoice: string | null): boolean {
     return instrumentChoice !== null && /drum/iu.test(instrumentChoice);
+}
+
+/**
+ * Fallback results name the built-in pattern instead of slicing raw prompt
+ * metadata or claiming AI authorship; model results drop the panel's leading
+ * bracket block before slicing so track/clip headers show the description.
+ */
+function buildGenerationLabels(prompt: string, fallbackPattern: FallbackPatternIdentity | null) {
+    if (fallbackPattern) {
+        const patternName = fallbackPattern.name;
+        return {
+            trackName: `Built-in: ${patternName}`,
+            clipName: `${patternName} · Built-in`,
+            groupLabel: `Built-in pattern: ${patternName}`,
+        };
+    }
+    const description = prompt.replace(PROMPT_METADATA_PATTERN, '').trim();
+    return {
+        trackName: description ? `AI: ${description.slice(0, 20)}` : 'AI MIDI',
+        clipName: description ? `✨ AI: ${description.slice(0, 15)}` : '✨ AI Generation',
+        groupLabel: `AI MIDI: ${description ? description.slice(0, 30) : 'Generation'}`,
+    };
 }
 
 function hasDurableGeneration(clipId: string, expectedNotes: readonly MidiGenerationNote[]): boolean {
@@ -96,7 +120,8 @@ export async function handleGenerateMidiPrompt(
     const startBeat = getTransportState()?.playheadPosition ?? 0;
 
     try {
-        const finalNotes = await generateMidiViaLlm(prompt, numNotes, creativity);
+        const generation = await generateMidiViaLlm(prompt, numNotes, creativity);
+        const finalNotes = generation.notes;
         if (!isTaskProcessing(taskId)) {
             return;
         }
@@ -143,11 +168,12 @@ export async function handleGenerateMidiPrompt(
             }
         }
 
+        const labels = buildGenerationLabels(prompt, generation.fallbackPattern);
         const actions: AppAction[] = [];
         if (!selectedMidiTrack) {
             const addTrackPayload: Extract<AppAction, { type: 'addTrack' }>['payload'] = {
                 id: targetTrackId,
-                name: prompt ? `AI: ${prompt.slice(0, 20)}` : 'AI MIDI',
+                name: labels.trackName,
                 kind: 'midi',
             };
             if (wantsDrumKit) {
@@ -174,7 +200,7 @@ export async function handleGenerateMidiPrompt(
                     trackId: targetTrackId,
                     startBeat,
                     endBeat: startBeat + maxNoteBeat,
-                    name: prompt ? `✨ AI: ${prompt.slice(0, 15)}` : '✨ AI Generation',
+                    name: labels.clipName,
                     type: 'midi',
                 },
             },
@@ -195,7 +221,7 @@ export async function handleGenerateMidiPrompt(
         const result = await executeAppActionBatch(actions, {
             source: 'ai',
             groupId: `ai-midi-${taskId}`,
-            groupLabel: `AI MIDI: ${prompt ? prompt.slice(0, 30) : 'Generation'}`,
+            groupLabel: labels.groupLabel,
             requireCompensation: true,
             skipMacroRecording: true,
             shouldExecute: () => isTaskProcessing(taskId) && captureProjectRevision() === projectRevision,
@@ -221,6 +247,8 @@ export async function handleGenerateMidiPrompt(
                     warning,
                     clipId,
                     trackId: targetTrackId,
+                    fallbackPatternId: generation.fallbackPattern?.id,
+                    fallbackPatternName: generation.fallbackPattern?.name,
                 } satisfies AiMidiGenerationTaskData,
                 durationMs: Math.round(performance.now() - start),
             });

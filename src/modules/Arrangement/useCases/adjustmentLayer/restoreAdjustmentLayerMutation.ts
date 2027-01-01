@@ -3,9 +3,9 @@ import { type AppAction } from '#/utils/handlerContract';
 import { matchesJsonFingerprint } from '#/utils/jsonSemanticEquality';
 
 import { createEffectiveAdjustmentLayerSignature } from '../../services/createEffectiveAdjustmentLayerSignature';
-import { createTrackFreezeSourceSignature } from '../../services/createTrackFreezeSourceSignature';
 import { adjustmentLayerStore, type AdjustmentLayer } from '../../stores/adjustmentLayer';
 import { trackStore } from '../../stores/trackStore';
+import { createTrackFreezeSourceSignature } from '../freezeBounce/createTrackFreezeSourceSignature';
 
 type RestoreAdjustmentLayerMutationAction = Extract<AppAction, { type: 'restoreAdjustmentLayerMutation' }>;
 

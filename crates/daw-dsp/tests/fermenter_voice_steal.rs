@@ -344,7 +344,7 @@ fn a_fading_steal_tail_keeps_the_engine_unconditionally_awake() {
     instance.process(BLOCK as u32);
 
     // Shortest release the layer allows. Its one-pole reaches the idle
-    // threshold in ~880 samples, so ten blocks retire every playable voice
+    // threshold in ~553 samples, so ten blocks retire every playable voice
     // while the 10 ms fade — which needs 26 blocks to reach -60 dB — is still
     // running.
     instance.set_param("amp_release", 0.001);

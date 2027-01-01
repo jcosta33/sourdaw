@@ -20,8 +20,8 @@ function warpState() {
     return { ...defaultWarpState, enabled: true, markers: [createWarpMarker(0, 0.5, { origin: 'user' as const })] };
 }
 
-/** A warp satellite as a pre-ADR 0024 build recorded it — the legacy id, not
- *  the canonical one the current build's stores hold. */
+/** A warp satellite as an older build recorded it — the legacy id, not the
+ *  canonical one the current build's stores hold. */
 function legacyRecordedEntry(): ClipSatelliteEntrySnapshot {
     return {
         clipId: 'clip-1',

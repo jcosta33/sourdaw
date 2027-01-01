@@ -26,26 +26,6 @@ export const SHAPE_OPTIONS: { value: AutomationShapeType; glyph: string; label: 
     { value: 'random', glyph: '⚡', label: 'Random' },
 ];
 
-/** Map curve type to single-char label for breakpoint nodes. */
-export const curveLabel = (curve: AutomationCurveType): string => {
-    switch (curve) {
-        case 's-curve':
-            return 'S';
-        case 'exponential':
-            return 'E';
-        case 'step':
-            return '⌐';
-        case 'stairs':
-            return '⊏';
-        case 'smooth':
-            return '~';
-        case 'linear':
-        case 'bezier':
-        default:
-            return '';
-    }
-};
-
 const SIGNIFICANT_DIGITS = 4;
 
 function formatSignificantValue(value: number, significantDigits = SIGNIFICANT_DIGITS): string {

@@ -43,7 +43,67 @@ export type BuiltinDrumKitDef = {
     voices: { name: string; midiNote: number; type: BuiltinDrumVoiceType }[];
 };
 
+/** The synth parameters a voice can take from automation. */
+export type BuiltinSynthAutomatableParam =
+    | 'attack'
+    | 'decay'
+    | 'sustain'
+    | 'release'
+    | 'filterCutoff'
+    | 'filterResonance'
+    | 'filterEnvAmount'
+    | 'detune'
+    | 'gain'
+    | 'osc2Detune'
+    | 'osc2Mix'
+    | 'subOscLevel'
+    | 'noiseLevel'
+    | 'vibratoRate'
+    | 'vibratoDepth'
+    | 'stereoSpread';
+
+/** The stretch of automation one `advance` call writes, on the audio clock. */
+export type BuiltinSynthAutomationSlice = {
+    valueAt: (param: BuiltinSynthAutomatableParam, time: number) => number;
+    untilTime: number;
+};
+
+export type BuiltinSynthAutomatedNoteInput = {
+    ctx: BaseAudioContext;
+    destination: AudioNode;
+    pitch: number;
+    startTime: number;
+    duration: number;
+    velocity: number;
+    params: SynthParams;
+    mpe?: BuiltinSynthMpe;
+    clipGain?: number;
+    connectSum?: BuiltinSynthOfflineConnectSum;
+    /** The parameters automation drives, fixed for the whole note. */
+    followedParams: ReadonlySet<string>;
+};
+
+export type BuiltinSynthAutomatedNote = {
+    source: OscillatorNode & { _env: GainNode };
+    /**
+     * Writes every point before the slice's `untilTime`; true once the voice has
+     * no more to write. The first call must reach past the note's start before
+     * the note sounds. Never call it on a voice the caller has stopped.
+     */
+    advance: (slice: BuiltinSynthAutomationSlice) => boolean;
+    retireAutomation: (audioTime: number) => boolean;
+};
+
 export type BuiltinSynthVoice = {
+    /** Schedule one built-in synth note that follows automation of its device parameters. */
+    scheduleAutomatedNote: {
+        (
+            input: BuiltinSynthAutomatedNoteInput & { monitoredPitchBend: { initialCents: number } }
+        ): BuiltinSynthAutomatedNote & {
+            setPitchBend: (cents: number, audioTime: number) => void;
+        };
+        (input: BuiltinSynthAutomatedNoteInput): BuiltinSynthAutomatedNote;
+    };
     /** Schedule one live built-in synth note; the returned oscillator carries its amplitude envelope. */
     scheduleNote: (
         ctx: BaseAudioContext,
@@ -82,7 +142,7 @@ export type BuiltinSynthVoice = {
         kitGain: number,
         connectSum?: BuiltinSynthOfflineConnectSum
     ) => OscillatorNode | null;
-    /** Schedule one hit of a synthesized drum kit. */
+    /** Schedule one hit of a synthesized drum kit; false when no voice covers the pitch or the hit has no level. */
     scheduleDrumKitNote: (
         ctx: BaseAudioContext,
         destination: AudioNode,
@@ -93,7 +153,7 @@ export type BuiltinSynthVoice = {
         clipGain: number,
         kitGain: number,
         connectSum?: BuiltinSynthOfflineConnectSum
-    ) => void;
+    ) => boolean;
     /** The synthesized drum kit a drum device's kit index selects, or `null`. */
     getDrumKitDefByIndex: (index: number) => BuiltinDrumKitDef | null;
     /** The built-in synth parameters a device chain plays, defaults when it holds no built-in synth. */

@@ -9,10 +9,17 @@ vi.mock('../engineAccess/readAudioEngine', () => ({
 const { applyNoteExpression } = await import('../noteExpression/applyNoteExpression');
 const { getNoteExpressionDimensions } = await import('../noteExpression/getNoteExpressionDimensions');
 
-/** (note, channel, bendSemitones, pressure, slide, sampleFrame). */
-type NoteExpressionCall = [number, number, number, number, number, number | undefined];
+/** The structured request `applyNoteExpression` sends to an engine node. */
+type NoteExpressionCall = {
+    note: number;
+    channel: number;
+    bendSemitones: number;
+    pressure: number;
+    slide: number;
+    sampleFrame?: number;
+};
 
-function stripWith(deviceType: string, controlsKey: string, noteExpression: (...args: NoteExpressionCall) => void) {
+function stripWith(deviceType: string, controlsKey: string, noteExpression: (request: NoteExpressionCall) => void) {
     return {
         deviceNodes: [{ type: deviceType, [controlsKey]: { noteExpression } }],
     };
@@ -38,15 +45,14 @@ describe('applyNoteExpression (audit MD-2)', () => {
 
         expect(applied).toBe(true);
         expect(get_track_strip).toHaveBeenCalledWith('track-1');
-        const [note, channel, bendSemitones, pressure, slide, sampleFrame] = noteExpression.mock
-            .calls[0] as NoteExpressionCall;
-        expect(note).toBe(64);
-        expect(channel).toBe(3);
+        const request = noteExpression.mock.calls[0]?.[0] as NoteExpressionCall;
+        expect(request.note).toBe(64);
+        expect(request.channel).toBe(3);
         // 4096 / 8192 of the ±48 semitone MPE member range.
-        expect(bendSemitones).toBeCloseTo(24, 6);
-        expect(pressure).toBeCloseTo(1, 6);
-        expect(slide).toBeCloseTo(1, 6);
-        expect(sampleFrame).toBe(9600);
+        expect(request.bendSemitones).toBeCloseTo(24, 6);
+        expect(request.pressure).toBeCloseTo(1, 6);
+        expect(request.slide).toBeCloseTo(1, 6);
+        expect(request.sampleFrame).toBe(9600);
     });
 
     it('addresses the non-MPE channel when the caller has none', () => {
@@ -55,8 +61,8 @@ describe('applyNoteExpression (audit MD-2)', () => {
 
         applyNoteExpression({ trackId: 'track-1', note: 60, expression: { pressure: 64 } });
 
-        const [, channel] = noteExpression.mock.calls[0] as NoteExpressionCall;
-        expect(channel).toBe(0);
+        const request = noteExpression.mock.calls[0]?.[0] as NoteExpressionCall;
+        expect(request.channel).toBe(0);
     });
 
     it('centres CC74 timbre on its rest position and honours a non-MPE bend range', () => {
@@ -70,12 +76,12 @@ describe('applyNoteExpression (audit MD-2)', () => {
             bendRangeSemitones: 2,
         });
 
-        const [, , bendSemitones, pressure, slide] = noteExpression.mock.calls[0] as NoteExpressionCall;
-        expect(bendSemitones).toBeCloseTo(-2, 6);
+        const request = noteExpression.mock.calls[0]?.[0] as NoteExpressionCall;
+        expect(request.bendSemitones).toBeCloseTo(-2, 6);
         // CC74 at 64 is the neutral rest position — no timbre shift.
-        expect(slide).toBeCloseTo(0, 6);
+        expect(request.slide).toBeCloseTo(0, 6);
         // A dimension the note does not carry resolves to neutral, not NaN.
-        expect(pressure).toBe(0);
+        expect(request.pressure).toBe(0);
     });
 
     it('clamps out-of-range wire values instead of forwarding them', () => {
@@ -88,10 +94,10 @@ describe('applyNoteExpression (audit MD-2)', () => {
             expression: { pitchBend: 99_999, pressure: 999, slide: 999 },
         });
 
-        const [, , bendSemitones, pressure, slide] = noteExpression.mock.calls[0] as NoteExpressionCall;
-        expect(bendSemitones).toBeCloseTo(48 * (8191 / 8192), 4);
-        expect(pressure).toBe(1);
-        expect(slide).toBeCloseTo(1, 6);
+        const request = noteExpression.mock.calls[0]?.[0] as NoteExpressionCall;
+        expect(request.bendSemitones).toBeCloseTo(48 * (8191 / 8192), 4);
+        expect(request.pressure).toBe(1);
+        expect(request.slide).toBeCloseTo(1, 6);
     });
 
     it('does nothing when the note carries no expression', () => {
@@ -146,9 +152,9 @@ describe('applyNoteExpression (audit MD-2)', () => {
         });
 
         expect(applied).toBe(true);
-        const [, , bendSemitones, pressure] = noteExpression.mock.calls[0] as NoteExpressionCall;
-        expect(bendSemitones).toBe(0);
-        expect(pressure).toBeCloseTo(1, 6);
+        const request = noteExpression.mock.calls[0]?.[0] as NoteExpressionCall;
+        expect(request.bendSemitones).toBe(0);
+        expect(request.pressure).toBeCloseTo(1, 6);
     });
 
     it('registers the dimensions each engine genuinely sounds', () => {
