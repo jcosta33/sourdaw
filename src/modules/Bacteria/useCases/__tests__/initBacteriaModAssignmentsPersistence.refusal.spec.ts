@@ -12,7 +12,13 @@ import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases'
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
-import { resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
+import {
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -76,13 +82,23 @@ function expectedSnapshotsWithCornerA(paramValues: Record<string, number>): Bact
 describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
     let stopPersistence: () => void;
 
-    beforeEach(() => {
+    beforeEach(async () => {
         fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
+        const project = runProjectLoadTransaction();
+        expect(await project.prepare()).toBe(true);
+        expect(project.activate()).toBe(true);
+        automergeStorage.configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('bacteria refusal');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         trackStore.set({ ...defaultTrackState, tracks: makeBacteriaTracks() });
+        automergeStorage.flushAutomergeStorageWrites();
         lock();
         bacteriaStore.set({});
         stopPersistence = initBacteriaModAssignmentsPersistence();
@@ -94,6 +110,11 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         stopPersistence();
         bacteriaStore.set({});
         unlock();
+        automergeStorage.flushAutomergeStorageWrites();
+        trackStore.set(defaultTrackState);
+        automergeStorage.flushAutomergeStorageWrites();
+        automergeStorage.configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
     });
 
     it('writes the refused table once the project is unlocked, without a further edit', async () => {
@@ -124,6 +145,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         // A load installs the new root, then clears the repair state; the new project holds the same device id.
         resetCrdtProjectAuthority('Replacement');
         trackStore.set({ ...defaultTrackState, tracks: makeBacteriaTracks() });
+        automergeStorage.flushAutomergeStorageWrites();
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
         expect(agentProjectRepairStateStore.value).toBeNull();
@@ -180,6 +202,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
 
         resetCrdtProjectAuthority('Replacement');
         trackStore.set({ ...defaultTrackState, tracks: makeBacteriaTracks() });
+        automergeStorage.flushAutomergeStorageWrites();
         await vi.waitFor(() => expect(agentProjectRepairStateStore.value).toBeNull());
         await setImmediate();
 
@@ -200,6 +223,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         }
         targetDevice.deviceState = toBacteriaSnapshotsState(externalSnapshots);
         trackStore.set({ ...defaultTrackState, tracks: updatedTracks });
+        automergeStorage.flushAutomergeStorageWrites();
 
         lock();
         setBacteriaModAssignments(DEVICE_ID, [row()]);
@@ -223,6 +247,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         }
         targetDevice.deviceState = toBacteriaModAssignmentsState([row({ amount: 0.99 })]);
         trackStore.set({ ...defaultTrackState, tracks: updatedTracks });
+        automergeStorage.flushAutomergeStorageWrites();
 
         lock();
         setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.45 });
@@ -287,6 +312,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         tracks[0]!.devices[0]!.parameterValues = { mix: 0.1 };
         tracks[0]!.devices[0]!.deviceState = initialDeviceState;
         trackStore.set({ ...defaultTrackState, tracks });
+        automergeStorage.flushAutomergeStorageWrites();
 
         hydrateBacteriaPatchFromProject(DEVICE_ID);
         expect(getBacteriaState(DEVICE_ID).patch.mix).toBe(0.1);
@@ -301,6 +327,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         updatedTracks[0]!.devices[0]!.parameterValues = { mix: 0.77 };
         updatedTracks[0]!.devices[0]!.deviceState = initialDeviceState;
         trackStore.set({ ...defaultTrackState, tracks: updatedTracks });
+        automergeStorage.flushAutomergeStorageWrites();
         hydrateBacteriaPatchFromProject(DEVICE_ID);
 
         expect(getBacteriaState(DEVICE_ID).patch.mix).toBe(0.77);
@@ -326,6 +353,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         }
         targetDevice.deviceState = toBacteriaSnapshotsState(expectedSnapshotsWithCornerA({ mix: 0.35 }));
         trackStore.set({ ...defaultTrackState, tracks: reconciledTracks });
+        automergeStorage.flushAutomergeStorageWrites();
 
         const dispatched = vi.spyOn(trackStore, 'set');
         try {
@@ -343,6 +371,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         }
         externalDevice.deviceState = toBacteriaSnapshotsState(expectedSnapshotsWithCornerA({ mix: 0.99 }));
         trackStore.set({ ...defaultTrackState, tracks: externalTracks });
+        automergeStorage.flushAutomergeStorageWrites();
 
         lock();
         setBacteriaModAssignments(DEVICE_ID, [row()]);
@@ -405,19 +434,13 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         const commit1Gate = Promise.withResolvers<void>();
         let waitCallCount = 0;
 
-        automergeStorage.configureAutomergeStoragePort({
-            getDoc: () => undefined,
-            getSemanticMessage: () => undefined,
-            hasDoc: () => false,
-            mutateDoc: () => undefined,
-            waitForSnapshotTransaction: () => {
-                waitCallCount += 1;
-                if (waitCallCount === 1) {
-                    commit1Entered.resolve();
-                    return commit1Gate.promise;
-                }
-                return Promise.resolve();
-            },
+        const waitSpy = vi.spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction').mockImplementation(() => {
+            waitCallCount += 1;
+            if (waitCallCount === 1) {
+                commit1Entered.resolve();
+                return commit1Gate.promise;
+            }
+            return Promise.resolve();
         });
 
         try {
@@ -443,7 +466,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
             });
         } finally {
             commit1Gate.resolve();
-            automergeStorage.configureAutomergeStoragePort(null);
+            waitSpy.mockRestore();
         }
     });
 
@@ -470,6 +493,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
             resetCrdtProjectAuthority('Project-2');
             bacteriaStore.set({});
             trackStore.set({ ...defaultTrackState, tracks: makeBacteriaTracks() });
+            automergeStorage.flushAutomergeStorageWrites();
             setBacteriaModAssignments(DEVICE_ID, []);
             setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.77 });
 
@@ -513,6 +537,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
             resetCrdtProjectAuthority('Project-2');
             bacteriaStore.set({});
             trackStore.set({ ...defaultTrackState, tracks: makeBacteriaTracks() });
+            automergeStorage.flushAutomergeStorageWrites();
             setBacteriaModAssignments(DEVICE_ID, []);
             setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.88 });
 

@@ -11,6 +11,8 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../events/bacteriaAppActions';
 import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '../models/BacteriaFactoryPatchDeviceState';
+import { BACTERIA_DEVICE_STATE_VERSION } from '../models/BacteriaModAssignmentsState';
+import { isSupportedBacteriaDeviceState } from '../models/SupportedBacteriaDeviceState';
 import { bacteriaFactoryPatchPublication } from '../useCases/bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import { readBacteriaFactoryPatchTarget } from '../useCases/bacteriaParamBridge/readBacteriaFactoryPatchTarget';
 import { reconcileBacteriaFactoryPatch } from '../useCases/bacteriaParamBridge/reconcileBacteriaFactoryPatch';
@@ -31,13 +33,19 @@ function readMatchingTarget(
     expected: BacteriaFactoryPatchSnapshot,
     context?: HandlerValidationContext
 ): MatchedTarget | null {
+    if (
+        !isSupportedBacteriaDeviceState(payload.before.deviceState) ||
+        !isSupportedBacteriaDeviceState(payload.after.deviceState)
+    ) {
+        return null;
+    }
     const target = readBacteriaFactoryPatchTarget(
         payload.deviceId,
         Object.keys(expected.parameterValues),
         payload.trackId,
         context
     );
-    if (!target) {
+    if (!target || !isSupportedBacteriaDeviceState(target.state.deviceState)) {
         return null;
     }
     if (!valuesEqual(target.deviceIds, payload.deviceIds)) {
@@ -90,6 +98,7 @@ function admit(action: BacteriaFactoryPatchAction, context?: HandlerValidationCo
         deviceId,
         parameterIds: Object.keys(before.parameterValues),
         requireCurrentProjection: true,
+        supportedDeviceStateVersion: BACTERIA_DEVICE_STATE_VERSION,
         deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(action.payload.deviceStateDataKeys),
     });
     if (!authority) {
