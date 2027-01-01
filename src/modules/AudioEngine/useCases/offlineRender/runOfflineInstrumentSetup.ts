@@ -31,6 +31,25 @@ function exportCancelled(): Error {
     return createExportError('Export cancelled');
 }
 
+function reportOfflineSetupFailure(
+    error: unknown,
+    input: Pick<RunOfflineInstrumentSetupInput, 'device' | 'logger' | 'trackLabel' | 'onWarning'>
+): void {
+    const { device, logger, trackLabel, onWarning } = input;
+    // Deliberately swallowed for degradable callers: the node stays in the chain.
+    logger.warn(
+        `Offline setup failed for ${device.type} (${device.id}); it will render silent rather than be replaced: ${String(error)}`
+    );
+    if (device.type !== DEVICE_TYPE_IDS.levain) {
+        return;
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    onWarning?.(
+        `Track "${trackLabel}" could not render device "${device.name}" (${device.type}): ${detail}. ` +
+            'The device renders silent in the export.'
+    );
+}
+
 /**
  * Run a device's offline setup under a deadline. Degradable callers retain the
  * device on setup failure; musician exports refuse failed audible Faust devices.
@@ -111,17 +130,7 @@ export async function runOfflineInstrumentSetup({
         if (refuseFailure) {
             throw error;
         }
-        // Deliberately swallowed for degradable callers: the node stays in the chain.
-        logger.warn(
-            `Offline setup failed for ${device.type} (${device.id}); it will render silent rather than be replaced: ${String(error)}`
-        );
-        if (device.type === DEVICE_TYPE_IDS.levain) {
-            const detail = error instanceof Error ? error.message : String(error);
-            onWarning?.(
-                `Track "${trackLabel}" could not render device "${device.name}" (${device.type}): ${detail}. ` +
-                    'The device renders silent in the export.'
-            );
-        }
+        reportOfflineSetupFailure(error, { device, logger, trackLabel, onWarning });
     } finally {
         signal?.removeEventListener('abort', callerAborts);
         clearTimeout(deadline);
