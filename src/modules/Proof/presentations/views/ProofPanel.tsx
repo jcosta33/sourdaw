@@ -162,21 +162,30 @@ const ProofPanelBody = ({
     onLookaheadCancel,
     onChainReorder,
 }: ProofPanelBodyProps): ReactElement => {
-    if (section === 'Chain') {
-        return (
-            <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)} className="min-w-0">
-                <div className="device-window-content">
-                    <ProofChainLoudness deviceId={deviceId} patch={patch} onSelectTarget={onSelectTarget} />
-                </div>
-                <div className="proof-hr" />
-                <Stack gap={3} className="device-window-content min-w-0 pb-3">
-                    <ProofLegacyComparisonSection
-                        deviceId={deviceId}
-                        patch={patch}
-                        gestureOwner={gestureOwner}
-                        gestureAuthority={gestureAuthority}
-                        onPatchChange={onPatchChange}
-                    />
+    const isChain = section === 'Chain';
+    const stackClassName = isChain ? 'device-window-content min-w-0 pb-3' : 'device-window-content min-w-0 py-3';
+
+    return (
+        <div className="min-w-0">
+            {isChain ? (
+                <>
+                    <div className="device-window-content">
+                        <ProofChainLoudness deviceId={deviceId} patch={patch} onSelectTarget={onSelectTarget} />
+                    </div>
+                    <div className="proof-hr" />
+                </>
+            ) : null}
+            <Stack gap={3} className={stackClassName}>
+                {isChain ? null : <ProofLegacyTargetControls patch={patch} onSelectTarget={onSelectTarget} />}
+                <ProofLegacyComparisonSection
+                    deviceId={deviceId}
+                    patch={patch}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={onPatchChange}
+                />
+                {isChain ? null : <ProofNormalizationAlert deviceId={deviceId} patch={patch} />}
+                <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
                     <ProofSectionContent
                         section={section}
                         patch={patch}
@@ -187,35 +196,9 @@ const ProofPanelBody = ({
                         onLookaheadCancel={onLookaheadCancel}
                         onChainReorder={onChainReorder}
                     />
-                </Stack>
-            </div>
-        );
-    }
-
-    return (
-        <Stack gap={3} className="device-window-content min-w-0 py-3">
-            <ProofLegacyTargetControls patch={patch} onSelectTarget={onSelectTarget} />
-            <ProofLegacyComparisonSection
-                deviceId={deviceId}
-                patch={patch}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-            />
-            <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
-            <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
-                <ProofSectionContent
-                    section={section}
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                    onLookaheadCancel={onLookaheadCancel}
-                    onChainReorder={onChainReorder}
-                />
-            </div>
-        </Stack>
+                </div>
+            </Stack>
+        </div>
     );
 };
 

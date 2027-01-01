@@ -326,7 +326,7 @@ export const ProofChainLoudnessDisplay = ({
     onResetLoudness,
 }: ProofChainLoudnessDisplayProps): ReactElement => {
     const { screenRef, screenWidth } = useLoudnessScreenWidth();
-    const targetRefs = useRef<Array<HTMLButtonElement | null>>([]);
+    const targetButtonsRef = useRef<Array<HTMLButtonElement | null>>([]);
 
     const handleTargetKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
         const nextIndex = getNextTargetIndex(event.key, index, PROOF_LOUDNESS_TARGETS.length);
@@ -338,7 +338,7 @@ export const ProofChainLoudnessDisplay = ({
             return;
         }
         event.preventDefault();
-        targetRefs.current[nextIndex]?.focus();
+        targetButtonsRef.current[nextIndex]?.focus();
         onSelectTarget(nextTarget.id);
     };
 
@@ -360,7 +360,7 @@ export const ProofChainLoudnessDisplay = ({
                         <button
                             key={item.id}
                             ref={(node) => {
-                                targetRefs.current[index] = node;
+                                targetButtonsRef.current[index] = node;
                             }}
                             type="button"
                             role="radio"
