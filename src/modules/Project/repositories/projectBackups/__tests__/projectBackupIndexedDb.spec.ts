@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deleteProjectBackupRecord } from '../deleteProjectBackupRecord';
 import { listProjectBackupMetadata } from '../listProjectBackupMetadata';
@@ -30,6 +30,10 @@ function makeBackupRecord(overrides: Partial<ProjectBackupRecord> = {}): Project
 describe('projectBackupIndexedDb repository', () => {
     beforeEach(() => {
         vi.stubGlobal('indexedDB', new IDBFactory());
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
     });
 
     it('writes and reads back a full backup record including rootBytes and optional folderFileName', async () => {

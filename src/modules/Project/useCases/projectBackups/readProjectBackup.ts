@@ -1,7 +1,8 @@
 import { readProjectBackupRecord } from '../../repositories/projectBackups/readProjectBackupRecord';
-import type { ProjectBackupRecord } from '../../repositories/projectBackups/projectBackupTypes';
 
 import { hashBackupBytes } from './hashBackupBytes';
+
+import type { ProjectBackupRecord } from '../../repositories/projectBackups/projectBackupTypes';
 
 /** Read a stored project backup by ID after verifying its byte length and SHA-256 digest. */
 export async function readProjectBackup(backupId: string): Promise<ProjectBackupRecord | null> {

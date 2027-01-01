@@ -1,3 +1,5 @@
+import { logger } from '#/infra/logger/appLogger';
+
 import { projectDirectoryBinding } from '../project/projectDirectoryBinding';
 
 import type { WriteProjectFolderBackupInput, WriteProjectFolderBackupResult } from './projectBackupTypes';
@@ -20,6 +22,36 @@ function formatBackupFileName(createdAt: number, backupId: string): string {
     return `backup-${yyyy}${mm}${dd}-${hh}${min}${ss}-${backupId.slice(0, 8)}.sdaw`;
 }
 
+async function resolveProjectDirectory(
+    root: FileSystemDirectoryHandle,
+    projectId: string
+): Promise<FileSystemDirectoryHandle> {
+    if (root.name === projectId) {
+        return root;
+    }
+    const projectsDir = await root.getDirectoryHandle('projects', { create: false });
+    return projectsDir.getDirectoryHandle(projectId, { create: false });
+}
+
+async function cleanupFailedFolderBackup(
+    backupsDir: FileSystemDirectoryHandle,
+    fileName: string,
+    writer: FileSystemWritableFileStream | undefined
+): Promise<void> {
+    if (writer !== undefined) {
+        try {
+            await writer.abort();
+        } catch (abortError) {
+            logger.warn('[writeProjectFolderBackup] Failed to abort folder backup stream:', fileName, abortError);
+        }
+    }
+    try {
+        await backupsDir.removeEntry(fileName);
+    } catch (removeError) {
+        logger.warn('[writeProjectFolderBackup] Failed to remove unverified folder backup:', fileName, removeError);
+    }
+}
+
 /**
  * Mirror a `.sdaw` backup into the project's already-granted folder without
  * prompting for permission, verifying byte length and SHA-256 after write.
@@ -39,12 +71,7 @@ export async function writeProjectFolderBackup({
         return { written: false };
     }
 
-    const projectDir =
-        root.name === projectId
-            ? root
-            : await (await root.getDirectoryHandle('projects', { create: false })).getDirectoryHandle(projectId, {
-                  create: false,
-              });
+    const projectDir = await resolveProjectDirectory(root, projectId);
     const backupsDir = await projectDir.getDirectoryHandle('backups', { create: true });
     const sdawBytes = encodeSdaw();
     const expectedSha256 = await hashSdawBytes(sdawBytes);
@@ -66,8 +93,7 @@ export async function writeProjectFolderBackup({
             throw new Error(`Project folder backup failed verification after write: ${fileName}`);
         }
     } catch (error) {
-        await writer?.abort().catch(() => undefined);
-        await backupsDir.removeEntry(fileName).catch(() => undefined);
+        await cleanupFailedFolderBackup(backupsDir, fileName, writer);
         throw error;
     }
 

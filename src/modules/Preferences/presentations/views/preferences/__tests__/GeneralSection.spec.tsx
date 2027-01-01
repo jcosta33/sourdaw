@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
 
@@ -17,6 +17,10 @@ const StoredGeneralSection = () => {
 const radiosIn = (group: string) => within(screen.getByRole('radiogroup', { name: group })).getAllByRole('radio');
 
 describe('GeneralSection', () => {
+    afterEach(() => {
+        resetPreferences();
+    });
+
     it('marks the active track height as selected and calls update on click', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, trackHeight: 'compact' }} update={update} />);

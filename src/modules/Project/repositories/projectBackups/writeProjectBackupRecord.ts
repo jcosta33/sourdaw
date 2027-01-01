@@ -1,4 +1,7 @@
+import { logger } from '#/infra/logger/appLogger';
+
 import { openProjectBackupsDatabase } from './openProjectBackupsDatabase';
+
 import type { ProjectBackupRecord } from './projectBackupTypes';
 
 const STORE_NAME = 'backups';
@@ -9,19 +12,45 @@ export async function writeProjectBackupRecord(record: ProjectBackupRecord): Pro
 
     await new Promise<void>((resolve, reject) => {
         const tx = database.transaction(STORE_NAME, 'readwrite');
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('Backup write transaction failed'));
-        tx.onabort = () => reject(tx.error ?? new Error('Backup write transaction aborted'));
+        let settled = false;
+        let requestError: DOMException | null = null;
+
+        const rejectOnce = (error: unknown): void => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            reject(error);
+        };
+
+        tx.oncomplete = () => {
+            if (!settled) {
+                settled = true;
+                resolve();
+            }
+        };
+        tx.onabort = () => {
+            rejectOnce(tx.error ?? requestError ?? new Error('Backup write transaction aborted'));
+        };
+        tx.onerror = () => {
+            const immediateError = tx.error ?? requestError;
+            if (immediateError !== null) {
+                rejectOnce(immediateError);
+            }
+        };
 
         try {
-            tx.objectStore(STORE_NAME).put(record);
+            const request = tx.objectStore(STORE_NAME).put(record);
+            request.onerror = () => {
+                requestError = request.error;
+            };
         } catch (error) {
             try {
                 tx.abort();
-            } catch {
-                // Transaction already settled.
+            } catch (abortError) {
+                logger.warn('[writeProjectBackupRecord] Failed to abort transaction after write error:', abortError);
             }
-            reject(error);
+            rejectOnce(error);
         }
     });
 }

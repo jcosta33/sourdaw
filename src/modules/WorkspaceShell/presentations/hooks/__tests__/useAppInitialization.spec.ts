@@ -513,6 +513,11 @@ describe('useAppInitialization — autosave governed by preferences', () => {
     afterEach(() => {
         vi.useRealTimers();
         vi.restoreAllMocks();
+        try {
+            localStorage.removeItem('wd:first-load-hint-shown');
+        } catch {
+            // ignore: localStorage may be unavailable
+        }
     });
 
     it('does NOT persist when the autoSave preference is disabled', () => {
@@ -1059,9 +1064,14 @@ describe('useAppInitialization — automatic project backups governed by prefere
     afterEach(() => {
         vi.useRealTimers();
         vi.restoreAllMocks();
+        try {
+            localStorage.removeItem('wd:first-load-hint-shown');
+        } catch {
+            // ignore: localStorage may be unavailable
+        }
     });
 
-    it('fires createProjectBackup with configured maxCount on the interval when enabled and a project is open', async () => {
+    it('fires createProjectBackup with configured maxCount on interval when enabled and project is open', async () => {
         mockPreferencesValueHolder.current = {
             uiScale: 1,
             autoSave: false,
@@ -1159,5 +1169,75 @@ describe('useAppInitialization — automatic project backups governed by prefere
 
         await vi.advanceTimersByTimeAsync(60_000);
         expect(createProjectBackup).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops firing and unsubscribes on unmount', async () => {
+        const { unmount } = renderHook(() => useAppInitialization());
+
+        unmount();
+        act(() => {
+            for (const listener of preferenceListeners) {
+                listener();
+            }
+        });
+
+        await vi.advanceTimersByTimeAsync(180_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+    });
+
+    it('skips when project is missing or loading, then fires once loading completes', async () => {
+        projectStoreMock.current = null;
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+
+        projectStoreMock.current = { projectId: 'project-1', loading: true, dirty: false };
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+
+        projectStoreMock.current = { projectId: 'project-1', loading: false, dirty: false };
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs a warning and continues firing subsequent ticks if createProjectBackup rejects', async () => {
+        vi.mocked(createProjectBackup)
+            .mockRejectedValueOnce(new Error('transient backup rejection'))
+            .mockResolvedValue({ status: 'skipped', reason: 'unchanged' });
+
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+        expect(logger.warn).toHaveBeenCalledWith(
+            '[useAppInitialization] Automatic project backup tick failed:',
+            expect.any(Error)
+        );
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not reset the active backup interval when unrelated preferences change', async () => {
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+
+        mockPreferencesValueHolder.current = {
+            ...mockPreferencesValueHolder.current,
+            theme: 'light',
+            autoBackupMaxCount: 20,
+        };
+        act(() => {
+            for (const listener of preferenceListeners) {
+                listener();
+            }
+        });
+
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+        expect(createProjectBackup).toHaveBeenLastCalledWith({ maxCount: 20 });
     });
 });

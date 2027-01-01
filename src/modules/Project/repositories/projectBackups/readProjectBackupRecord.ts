@@ -1,5 +1,6 @@
 import { openProjectBackupsDatabase } from './openProjectBackupsDatabase';
 import { parseProjectBackupRecord } from './parseProjectBackupRecord';
+
 import type { ProjectBackupRecord } from './projectBackupTypes';
 
 const STORE_NAME = 'backups';

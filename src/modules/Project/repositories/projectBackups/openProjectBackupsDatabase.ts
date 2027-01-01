@@ -1,3 +1,5 @@
+import { logger } from '#/infra/logger/appLogger';
+
 const DB_NAME = 'sourdaw-project-backups';
 const STORE_NAME = 'backups';
 const PROJECT_INDEX_NAME = 'byProjectId';
@@ -24,7 +26,12 @@ export function openProjectBackupsDatabase(): Promise<IDBDatabase> {
     if (databasePromise !== null && openedFactory !== currentFactory) {
         const stalePromise = databasePromise;
         databasePromise = null;
-        void stalePromise.then((db) => db.close(), () => undefined);
+        void stalePromise.then(
+            (db) => db.close(),
+            (closeError: unknown) => {
+                logger.warn('[openProjectBackupsDatabase] Failed to close stale backup database:', closeError);
+            }
+        );
     }
 
     if (databasePromise !== null) {
@@ -48,9 +55,12 @@ export function openProjectBackupsDatabase(): Promise<IDBDatabase> {
 
         request.onupgradeneeded = () => {
             const database = request.result;
-            const store = database.objectStoreNames.contains(STORE_NAME)
-                ? request.transaction?.objectStore(STORE_NAME)
-                : database.createObjectStore(STORE_NAME, { keyPath: 'backupId' });
+            let store: IDBObjectStore | undefined;
+            if (database.objectStoreNames.contains(STORE_NAME)) {
+                store = request.transaction?.objectStore(STORE_NAME);
+            } else {
+                store = database.createObjectStore(STORE_NAME, { keyPath: 'backupId' });
+            }
             if (store && !store.indexNames.contains(PROJECT_INDEX_NAME)) {
                 store.createIndex(PROJECT_INDEX_NAME, 'projectId', { unique: false });
             }

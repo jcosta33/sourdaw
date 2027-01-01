@@ -275,6 +275,8 @@ export const useAppInitialization = (): void => {
         let interval: ReturnType<typeof setInterval> | null = null;
         let backupInFlight = false;
         let disposed = false;
+        let activeEnabled: boolean | null = null;
+        let activeIntervalMs: number | null = null;
 
         const runAutoBackup = async (): Promise<void> => {
             if (backupInFlight || disposed) {
@@ -284,7 +286,14 @@ export const useAppInitialization = (): void => {
             const prefs = preferencesStore.value;
             const enabled = prefs?.autoBackupEnabled ?? true;
             const project = projectStore.value;
-            if (!enabled || !project?.projectId || project.loading === true || getTransportState()?.isRecording === true) {
+            if (
+                !enabled ||
+                !project?.projectId ||
+                project.loading === true ||
+                project.identityMigrationPending === true ||
+                project.initialized === false ||
+                getTransportState()?.isRecording === true
+            ) {
                 return;
             }
 
@@ -299,16 +308,22 @@ export const useAppInitialization = (): void => {
         };
 
         const applyAutoBackupSchedule = (): void => {
+            const prefs = preferencesStore.value;
+            const enabled = prefs?.autoBackupEnabled ?? true;
+            const intervalMs = prefs?.autoBackupIntervalMs ?? 300_000;
+            if (enabled === activeEnabled && intervalMs === activeIntervalMs) {
+                return;
+            }
+
+            activeEnabled = enabled;
+            activeIntervalMs = intervalMs;
             if (interval !== null) {
                 clearInterval(interval);
                 interval = null;
             }
-            const prefs = preferencesStore.value;
-            const enabled = prefs?.autoBackupEnabled ?? true;
             if (!enabled) {
                 return;
             }
-            const intervalMs = prefs?.autoBackupIntervalMs ?? 300_000;
             interval = setInterval(() => {
                 void runAutoBackup();
             }, intervalMs);

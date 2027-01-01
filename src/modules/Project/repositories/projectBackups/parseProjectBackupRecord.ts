@@ -37,7 +37,9 @@ function isValidByteLength(value: unknown): value is number {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-function hasValidBackupFields(candidate: Record<string, unknown>): candidate is Record<string, unknown> & ValidBackupFields {
+function hasValidBackupFields(
+    candidate: Record<string, unknown>
+): candidate is Record<string, unknown> & ValidBackupFields {
     return (
         isNonEmptyString(candidate.backupId) &&
         isNonEmptyString(candidate.projectId) &&

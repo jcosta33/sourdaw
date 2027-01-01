@@ -2,7 +2,11 @@ import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
-import { acquireCheckpointAudioRetention, ensureCachedAudioBuffersDurable, releaseCheckpointAudioRetention } from '#/modules/AudioEngine/useCases';
+import {
+    acquireCheckpointAudioRetention,
+    ensureCachedAudioBuffersDurable,
+    releaseCheckpointAudioRetention,
+} from '#/modules/AudioEngine/useCases';
 import {
     captureCheckpointRoot,
     inspectCheckpointRootMedia,
@@ -250,9 +254,12 @@ describe('createProjectBackup', () => {
     afterEach(() => {
         vi.useRealTimers();
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        projectLoadFailureStore.set(null);
+        projectStore.set(defaultProjectStoreState);
     });
 
-    it('creates a dated backup when revision changes and skips when unchanged regardless of project.dirty', async () => {
+    it('creates a backup when revision changes and skips when unchanged regardless of dirty flag', async () => {
         const first = await createProjectBackup({ now: () => 1_700_000_000_000 });
         expect(first.status).toBe('created');
         if (first.status !== 'created') {
@@ -314,7 +321,18 @@ describe('createProjectBackup', () => {
         });
     });
 
-    it('skips when recording is active, and succeeds during playback without recording', async () => {
+    it('skips when load failed, loading/migration pending, or recording; succeeds during playback', async () => {
+        projectLoadFailureStore.set({ message: 'Failed to load', projectName: 'Backup Song' });
+        expect(await createProjectBackup()).toEqual({ status: 'skipped', reason: 'load-failed' });
+        projectLoadFailureStore.set(null);
+
+        projectStore.set({ ...projectStore.value!, identityMigrationPending: true });
+        expect(await createProjectBackup()).toEqual({ status: 'skipped', reason: 'loading' });
+
+        projectStore.set({ ...projectStore.value!, identityMigrationPending: false, initialized: false });
+        expect(await createProjectBackup()).toEqual({ status: 'skipped', reason: 'loading' });
+        projectStore.set({ ...projectStore.value!, initialized: true });
+
         mocks.transportState = { isPlaying: true, isRecording: true };
         expect(await createProjectBackup()).toEqual({ status: 'skipped', reason: 'recording' });
         expect(captureCheckpointRoot).not.toHaveBeenCalled();
@@ -325,7 +343,7 @@ describe('createProjectBackup', () => {
         expect(getTransportState).toHaveBeenCalled();
     });
 
-    it('acquires durability and checkpoint audio retention with exact audioBufferIds and releases receipt', async () => {
+    it('acquires durability and retention with exact audioBufferIds and releases the receipt', async () => {
         mocks.audioBufferIds = ['clip-audio-9', 'freeze-audio-3'];
         const result = await createProjectBackup({ now: () => 1_700_000_000_000 });
         expect(result.status).toBe('created');
@@ -340,7 +358,25 @@ describe('createProjectBackup', () => {
         expect(mocks.durabilityRelease).toHaveBeenCalledTimes(1);
     });
 
-    it('cleans up, releases retention, notifies user, and refuses to prune when read-back verification detects corrupt bytes', async () => {
+    it('fails cleanly when audio durability cannot be secured', async () => {
+        mocks.ensureDurable.mockResolvedValueOnce({ status: 'failed', failedIds: ['buf-missing'] });
+
+        const result = await createProjectBackup({ now: () => 1_700_000_000_000 });
+
+        expect(result).toEqual({
+            status: 'failed',
+            reason: 'audio-durability-failed',
+            message: expect.stringContaining('buf-missing'),
+        });
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Automatic backup failed — project audio could not be secured.',
+            'error'
+        );
+        expect(acquireCheckpointAudioRetention).not.toHaveBeenCalled();
+        expect(await listProjectBackups('project-1')).toHaveLength(0);
+    });
+
+    it('cleans up, releases retention, notifies user, and skips pruning on corrupt read-back bytes', async () => {
         const baseline = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_000_000 });
         expect(baseline.status).toBe('created');
         vi.mocked(releaseCheckpointAudioRetention).mockClear();
@@ -366,14 +402,14 @@ describe('createProjectBackup', () => {
             throw new Error('Expected failure');
         }
         expect(failed.reason).toBe('verification-failed');
-        expect(notifyUser).toHaveBeenCalledWith('Automatic backup failed — the backup could not be verified.', 'error');
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Automatic backup failed — the backup could not be verified.',
+            'error'
+        );
 
-        // Older backup must NOT have been pruned, and the failed backup must be rolled back.
         const backups = await listProjectBackups('project-1');
         expect(backups).toHaveLength(1);
         expect(backups[0]?.projectRevision).toBe('rev-1');
-
-        // Retention acquired for the failed backup (token-2) must be released.
         expect(releaseCheckpointAudioRetention).toHaveBeenCalledTimes(1);
         expect(releaseCheckpointAudioRetention).toHaveBeenCalledWith({
             checkpointId: expect.any(String),
@@ -382,7 +418,7 @@ describe('createProjectBackup', () => {
         });
     });
 
-    it('cleans up, releases retention, notifies user, and refuses to prune when inspectCheckpointRootMedia fails on read-back', async () => {
+    it('cleans up, releases retention, notifies user, and skips pruning when inspect fails on read-back', async () => {
         const baseline = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_000_000 });
         expect(baseline.status).toBe('created');
         vi.mocked(releaseCheckpointAudioRetention).mockClear();
@@ -399,7 +435,10 @@ describe('createProjectBackup', () => {
             throw new Error('Expected failure');
         }
         expect(failed.reason).toBe('verification-failed');
-        expect(notifyUser).toHaveBeenCalledWith('Automatic backup failed — the backup could not be verified.', 'error');
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Automatic backup failed — the backup could not be verified.',
+            'error'
+        );
 
         const backups = await listProjectBackups('project-1');
         expect(backups).toHaveLength(1);
@@ -411,23 +450,38 @@ describe('createProjectBackup', () => {
         });
     });
 
-    it('handles QuotaExceededError by cleaning up, releasing retention, notifying user, and preserving existing backups', async () => {
+    it('handles sync and async IDB QuotaExceededError by rolling back without pruning existing backups', async () => {
         const baseline = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_000_000 });
         expect(baseline.status).toBe('created');
         vi.mocked(releaseCheckpointAudioRetention).mockClear();
 
         mocks.currentRevision = 'rev-2';
         mocks.rootBytesByRevision.set('rev-2', new Uint8Array([7, 7, 7, 7]));
-        vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
-            throw new DOMException('Browser storage quota exceeded', 'QuotaExceededError');
+        const originalPut = IDBObjectStore.prototype.put;
+        vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+            this: IDBObjectStore,
+            value,
+            key
+        ) {
+            const request = originalPut.call(this, value, key);
+            const transaction = this.transaction;
+            queueMicrotask(() => {
+                Object.defineProperty(request, 'error', {
+                    value: new DOMException('Browser storage quota exceeded', 'QuotaExceededError'),
+                    configurable: true,
+                });
+                request.dispatchEvent(new Event('error'));
+                transaction.abort();
+            });
+            return request;
         });
 
-        const failed = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
-        expect(failed.status).toBe('failed');
-        if (failed.status !== 'failed') {
+        const asyncQuota = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
+        expect(asyncQuota.status).toBe('failed');
+        if (asyncQuota.status !== 'failed') {
             throw new Error('Expected quota failure');
         }
-        expect(failed.reason).toBe('quota-exceeded');
+        expect(asyncQuota.reason).toBe('quota-exceeded');
         expect(notifyUser).toHaveBeenCalledWith(
             'Automatic backup failed — storage is full. Free space to keep backups.',
             'error'
@@ -443,42 +497,79 @@ describe('createProjectBackup', () => {
         });
     });
 
-    it('mirrors .sdaw into backups/ when folder permission is granted, and falls back to browser without requesting permission when prompt', async () => {
+    it('rolls back mirrored .sdaw file and retention on non-quota write failure', async () => {
         const projectDir = new InMemoryBackupDirectory('project-1');
         vi.mocked(projectDirectoryBinding.loadProjectDirectoryRoot).mockResolvedValue(projectDir);
+        vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+            throw new Error('Unexpected IDB write failure');
+        });
 
-        // 1. Granted: writes .sdaw into backups/ and records storageLocation: 'folder'.
+        const failed = await createProjectBackup({ now: () => Date.UTC(2027, 0, 15, 8, 5, 9) });
+
+        expect(failed).toEqual({
+            status: 'failed',
+            reason: 'write-failed',
+            message: 'Unexpected IDB write failure',
+        });
+        expect(notifyUser).toHaveBeenCalledWith('Automatic backup failed — could not write backup.', 'error');
+        expect(projectDir.dirs.get('backups')?.files.size ?? 0).toBe(0);
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledWith({
+            checkpointId: expect.any(String),
+            projectOwnerId: 'project-1',
+            ownershipToken: 'token-1',
+        });
+    });
+
+    it('mirrors .sdaw into backups/, prunes old folder files, and skips prompt grants', async () => {
+        const workspaceRoot = new InMemoryBackupDirectory('SourdawWorkspace');
+        const projectsDir = await workspaceRoot.getDirectoryHandle('projects', { create: true });
+        const projectDir = await projectsDir.getDirectoryHandle('project-1', { create: true });
+        vi.mocked(projectDirectoryBinding.loadProjectDirectoryRoot).mockResolvedValue(workspaceRoot);
+
+        // 1. Granted on workspace root: writes into projects/<projectId>/backups/.
         const createdAt = Date.UTC(2027, 0, 15, 8, 5, 9);
-        const grantedResult = await createProjectBackup({ now: () => createdAt });
-        expect(grantedResult.status).toBe('created');
-        if (grantedResult.status !== 'created') {
+        const first = await createProjectBackup({ maxCount: 1, now: () => createdAt });
+        expect(first.status).toBe('created');
+        if (first.status !== 'created') {
             throw new Error('Expected folder backup');
         }
-        expect(grantedResult.backup.storageLocation).toBe('folder');
-        expect(grantedResult.backup.folderFileName).toBe(
-            `backup-20270115-080509-${grantedResult.backup.backupId.slice(0, 8)}.sdaw`
+        expect(first.backup.storageLocation).toBe('folder');
+        expect(first.backup.folderFileName).toBe(
+            `backup-20270115-080509-${first.backup.backupId.slice(0, 8)}.sdaw`
         );
         expect(packageRootDocument).toHaveBeenCalledTimes(1);
         const backupsSubdir = projectDir.dirs.get('backups');
-        expect(backupsSubdir?.files.has(grantedResult.backup.folderFileName!)).toBe(true);
+        expect(backupsSubdir?.files.has(first.backup.folderFileName!)).toBe(true);
 
-        // 2. Prompt: falls back to 'browser' and NEVER calls requestPermission.
-        projectDir.permission = 'prompt';
+        // 2. Second granted folder backup with maxCount: 1 prunes the first .sdaw file from backups/.
         mocks.currentRevision = 'rev-2';
         mocks.rootBytesByRevision.set('rev-2', new Uint8Array([11, 22, 33]));
+        const second = await createProjectBackup({ maxCount: 1, now: () => createdAt + 60_000 });
+        expect(second.status).toBe('created');
+        if (second.status !== 'created') {
+            throw new Error('Expected second folder backup');
+        }
+        expect(backupsSubdir?.files.has(first.backup.folderFileName!)).toBe(false);
+        expect(backupsSubdir?.files.has(second.backup.folderFileName!)).toBe(true);
+        expect(packageRootDocument).toHaveBeenCalledTimes(2);
 
-        const promptResult = await createProjectBackup({ now: () => createdAt + 60_000 });
+        // 3. Prompt: falls back to 'browser' without calling requestPermission or packageRootDocument.
+        workspaceRoot.permission = 'prompt';
+        mocks.currentRevision = 'rev-3';
+        mocks.rootBytesByRevision.set('rev-3', new Uint8Array([44, 55, 66]));
+
+        const promptResult = await createProjectBackup({ now: () => createdAt + 120_000 });
         expect(promptResult.status).toBe('created');
         if (promptResult.status !== 'created') {
             throw new Error('Expected browser fallback backup');
         }
         expect(promptResult.backup.storageLocation).toBe('browser');
         expect(promptResult.backup.folderFileName).toBeUndefined();
-        expect(projectDir.requestPermission).not.toHaveBeenCalled();
-        expect(packageRootDocument).toHaveBeenCalledTimes(1);
+        expect(workspaceRoot.requestPermission).not.toHaveBeenCalled();
+        expect(packageRootDocument).toHaveBeenCalledTimes(2);
     });
 
-    it('skips as superseded without acquiring audio retention if recording starts during inspectCheckpointRootMedia', async () => {
+    it('skips as superseded without retaining audio if recording starts during media inspection', async () => {
         vi.mocked(inspectCheckpointRootMedia).mockImplementationOnce(async () => {
             mocks.transportState = { isPlaying: true, isRecording: true };
             return { audioBufferIds: ['buf-1'] };
@@ -489,6 +580,30 @@ describe('createProjectBackup', () => {
         expect(result).toEqual({ status: 'skipped', reason: 'superseded' });
         expect(ensureCachedAudioBuffersDurable).not.toHaveBeenCalled();
         expect(acquireCheckpointAudioRetention).not.toHaveBeenCalled();
+    });
+
+    it('retries queued retention release on the next createProjectBackup call when pruning release threw', async () => {
+        const first = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_000_000 });
+        expect(first.status).toBe('created');
+        if (first.status !== 'created') {
+            throw new Error('Expected first backup');
+        }
+
+        mocks.releaseRetention.mockRejectedValueOnce(new Error('transient lock timeout'));
+        mocks.currentRevision = 'rev-2';
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([2, 3, 4]));
+        const second = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
+        expect(second.status).toBe('created');
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledTimes(1);
+
+        // Next call drains the queued release for the first backup before running.
+        await createProjectBackup({ maxCount: 1, now: () => 1_700_000_120_000 });
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledTimes(2);
+        expect(releaseCheckpointAudioRetention).toHaveBeenLastCalledWith({
+            checkpointId: first.backup.backupId,
+            projectOwnerId: 'project-1',
+            ownershipToken: first.backup.audioOwnershipToken,
+        });
     });
 
     it('readProjectBackup returns verified record and returns null if stored bytes are tampered', async () => {
