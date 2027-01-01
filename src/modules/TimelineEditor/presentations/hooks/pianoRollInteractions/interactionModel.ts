@@ -16,6 +16,7 @@ import { quantizeMidiNoteToScale } from '#/utils/Music/MusicalScale';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
+import { resolveClipBeatOriginForTracks } from '../../helpers/audibleNoteWindow';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../../helpers/editPianoRollTakeNote';
 import {
     type DragState,
@@ -219,6 +220,16 @@ export function resolveTrackIdForClip(clipId: string, defaultTrackId: string): s
     }
     const track = tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));
     return track ? track.id : defaultTrackId;
+}
+
+export function resolveInteractionClipFloor(
+    args: Pick<PianoRollInteractionArgs, 'clipId' | 'originBeat'>,
+    ownerClipId: string
+): number {
+    if (ownerClipId === args.clipId) {
+        return args.originBeat ?? 0;
+    }
+    return resolveClipBeatOriginForTracks(ownerClipId, trackStore.value?.tracks ?? []);
 }
 
 /**

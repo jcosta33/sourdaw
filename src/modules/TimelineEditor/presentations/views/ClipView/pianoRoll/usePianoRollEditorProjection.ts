@@ -194,6 +194,40 @@ export type PianoRollEditorProjection = {
     mpeExpressionLanes: ReturnType<typeof getMpeExpressionLanesForDeviceTypes>;
 };
 
+type ReportViewportDimensionsInput = {
+    scrollRef: RefObject<HTMLDivElement | null>;
+    beatWidth: number;
+    contentWidth: number;
+    onBeatWidthChange?: (beatWidth: number) => void;
+    onContentWidthChange?: (contentWidth: number) => void;
+};
+
+function useReportViewportDimensions({
+    scrollRef,
+    beatWidth,
+    contentWidth,
+    onBeatWidthChange,
+    onContentWidthChange,
+}: ReportViewportDimensionsInput): void {
+    useLayoutEffect(() => {
+        onBeatWidthChange?.(beatWidth);
+    }, [beatWidth, onBeatWidthChange]);
+
+    useLayoutEffect(() => {
+        const viewport = scrollRef.current;
+        if (!viewport) {
+            return undefined;
+        }
+        const report = (): void => {
+            onContentWidthChange?.(Math.max(viewport.clientWidth, contentWidth));
+        };
+        report();
+        const ro = new ResizeObserver(report);
+        ro.observe(viewport);
+        return () => ro.disconnect();
+    }, [onContentWidthChange, contentWidth, scrollRef]);
+}
+
 export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInput): PianoRollEditorProjection {
     const { props, beatWidth, scrollRef } = input;
     const { onBeatWidthChange, onContentWidthChange } = props;
@@ -268,23 +302,13 @@ export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInp
         originBeat,
     });
 
-    useLayoutEffect(() => {
-        onBeatWidthChange?.(beatWidth);
-    }, [beatWidth, onBeatWidthChange]);
-
-    useLayoutEffect(() => {
-        const viewport = scrollRef.current;
-        if (!viewport) {
-            return undefined;
-        }
-        const report = (): void => {
-            onContentWidthChange?.(Math.max(viewport.clientWidth, contentWidth));
-        };
-        report();
-        const ro = new ResizeObserver(report);
-        ro.observe(viewport);
-        return () => ro.disconnect();
-    }, [onContentWidthChange, contentWidth, scrollRef]);
+    useReportViewportDimensions({
+        scrollRef,
+        beatWidth,
+        contentWidth,
+        onBeatWidthChange,
+        onContentWidthChange,
+    });
 
     return {
         baseNotes,

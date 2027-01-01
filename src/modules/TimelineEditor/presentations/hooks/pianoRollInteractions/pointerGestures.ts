@@ -25,6 +25,7 @@ import {
     insertFrozenNote,
     isStampedCell,
     pushMembershipUndo,
+    resolveInteractionClipFloor,
     resolveTrackIdForClip,
     snapPitchToScale,
     snapToGrid,
@@ -184,7 +185,11 @@ function insertStepInputNote(ctx: PianoRollInteractionContext, pitch: number): v
 
 function beginPaintNoteGesture(ctx: PianoRollInteractionContext, x: number, pitch: number, noteY: number): void {
     const { args, refs, targets } = ctx;
-    const beat = cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0));
+    const floor = resolveInteractionClipFloor(args, targets.targetClipId);
+    const beat = Math.max(
+        floor,
+        cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0))
+    );
     refs.stampedByClickRef.current = { pitch, beat };
     const velocity = getDefaultNoteVelocity();
     const inserted = insertFrozenNote({
@@ -231,7 +236,11 @@ function preparePendingStamp(ctx: PianoRollInteractionContext, pitch: number, be
 
 function beginDefaultGridGesture(ctx: PianoRollInteractionContext, x: number, pitch: number, noteY: number): void {
     const { args, refs, targets } = ctx;
-    const beat = cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0));
+    const floor = resolveInteractionClipFloor(args, targets.targetClipId);
+    const beat = Math.max(
+        floor,
+        cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0))
+    );
     if (args.chordMode) {
         refs.pendingStampRef.current = {
             pitch,
@@ -373,7 +382,11 @@ function handleIdlePointerMove(ctx: PianoRollInteractionContext, event: MouseEve
 
 function handlePaintPointerMove(ctx: PianoRollInteractionContext, drag: DragState, x: number): void {
     const { args, refs, targets } = ctx;
-    const currentBeat = cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0));
+    const floor = resolveInteractionClipFloor(args, targets.targetClipId);
+    const currentBeat = Math.max(
+        floor,
+        cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0))
+    );
     const lowBeat = Math.min(drag.origBeat, currentBeat);
     const highBeat = Math.max(drag.origBeat, currentBeat);
     for (let beat = lowBeat; beat <= highBeat; beat += args.gridSnap) {
@@ -470,10 +483,11 @@ function handleResizeLeftPointerMove(
     x: number
 ): void {
     const { args } = ctx;
+    const floor = resolveInteractionClipFloor(args, drag.ownerClipId ?? args.clipId);
     const deltaBeat = snapToGrid(args.gridSnap, (x - drag.startX) / args.beatWidth);
     const minimumDuration = Math.min(args.gridSnap, drag.origDuration);
     const latestStart = drag.origBeat + (drag.origDuration - minimumDuration);
-    const clampedBeat = Math.min(Math.max(args.originBeat ?? 0, drag.origBeat + deltaBeat), latestStart);
+    const clampedBeat = Math.min(Math.max(floor, drag.origBeat + deltaBeat), latestStart);
     const duration = drag.origDuration + (drag.origBeat - clampedBeat);
     const beatOverride = new Map([[noteId, { beat: clampedBeat, duration }]]);
     args.dragPreviewRef.current = {

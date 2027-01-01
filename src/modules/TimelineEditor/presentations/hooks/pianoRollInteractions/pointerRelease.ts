@@ -4,7 +4,6 @@ import { logger } from '#/infra/logger/appLogger';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import {
     addMidiNote,
-    batchAddMidiNotes,
     moveMidiNote,
     removeMidiNote,
     removeNotesByIds,
@@ -25,6 +24,7 @@ import { movePianoRollTakeRows } from '../../helpers/pianoRollTakeRowActions';
 import { releaseClips, refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
 import { selectNotesInLasso, selectNotesInRubberBand } from '../../renderers/pianoRoll/pianoRollGeometry';
 
+import { commitDuplicateDrag } from './duplicateDrag';
 import {
     type PianoRollInteractionArgs,
     type PianoRollInteractionContext,
@@ -39,6 +39,7 @@ import {
     findProjectionForViewId,
     insertFrozenNote,
     pushEditedNoteUndo,
+    resolveInteractionClipFloor,
     snapPitchToScale,
     snapshotClipNotes,
 } from './interactionModel';
@@ -182,101 +183,6 @@ function releaseDraw(ctx: PianoRollInteractionContext): void {
     args.draw();
 }
 
-type DuplicateTarget = { clipId: string; notes: ReturnType<typeof snapshotClipNotes> };
-
-function resolveDuplicateOriginal(ctx: PianoRollInteractionContext, id: string): MidiNote | undefined {
-    const { args } = ctx;
-    return (
-        findProjectionForViewId(args.takeProjections, id)?.ownersByViewId.get(id)?.row ??
-        findBaseGapOwnerForViewId(args.takeProjections, id)?.row
-    );
-}
-
-function collectDuplicateTargets(
-    ctx: PianoRollInteractionContext,
-    noteClipId: string,
-    preview: DragPreview & object
-): Map<string, MidiNote[]> {
-    const { args } = ctx;
-    const originBeat = args.originBeat ?? 0;
-    const { noteToClip, allNotesMap } = buildNoteOwnershipMaps(args.notes, args.clipId, args.openedClipNotes);
-    const byClip = new Map<string, MidiNote[]>();
-    const duplicatedRows = new Set<string>();
-    for (const id of preview.noteIds) {
-        const node = allNotesMap.get(id);
-        if (!node) {
-            continue;
-        }
-        const cid = noteToClip.get(id) ?? noteClipId;
-        const original = resolveDuplicateOriginal(ctx, id);
-        const key = JSON.stringify([cid, original?.id ?? id]);
-        if (duplicatedRows.has(key)) {
-            continue;
-        }
-        duplicatedRows.add(key);
-        const inserted = insertFrozenNote({
-            takeProjections: args.takeProjections,
-            ownerClipId: cid,
-            beat: Math.max(originBeat, node.startBeat + preview.beatDelta),
-            pitch: clampMidiData7(node.pitch + preview.pitchDelta),
-            duration: node.duration,
-            velocity: node.velocity,
-            copiedNote: node,
-        });
-        if (inserted) {
-            continue;
-        }
-        const existing = byClip.get(cid) ?? [];
-        existing.push(node);
-        byClip.set(cid, existing);
-    }
-    return byClip;
-}
-
-function commitDuplicateDrag(
-    ctx: PianoRollInteractionContext,
-    noteClipId: string,
-    preview: DragPreview & object
-): void {
-    const { args } = ctx;
-    const originBeat = args.originBeat ?? 0;
-    const byClip = collectDuplicateTargets(ctx, noteClipId, preview);
-    const allCopyIds: string[] = [];
-    const copyByClip: DuplicateTarget[] = [];
-    for (const [cid, srcNotes] of byClip) {
-        const copies = batchAddMidiNotes(
-            cid,
-            srcNotes.map((node) => ({
-                ...node,
-                id: undefined,
-                pitch: clampMidiData7(node.pitch + preview.pitchDelta),
-                startBeat: Math.max(originBeat, node.startBeat + preview.beatDelta),
-            }))
-        );
-        allCopyIds.push(...copies.map((context) => context.id));
-        copyByClip.push({ clipId: cid, notes: copies });
-    }
-    if (copyByClip.length > 0) {
-        pushUndoEntry(
-            `Duplicate ${allCopyIds.length} note${allCopyIds.length > 1 ? 's' : ''}`,
-            () => {
-                for (const entry of copyByClip) {
-                    removeNotesByIds(
-                        entry.clipId,
-                        entry.notes.map((node) => node.id)
-                    );
-                }
-            },
-            () => {
-                for (const entry of copyByClip) {
-                    appendNotesToClip(entry.clipId, entry.notes);
-                }
-            }
-        );
-    }
-    args.setSelectedNoteIds(new Set(allCopyIds));
-}
-
 type NotePosition = {
     viewId: string;
     id: string;
@@ -298,7 +204,6 @@ function collectMovePositions(
     preview: DragPreview & object
 ): MovePositions {
     const { args } = ctx;
-    const originBeat = args.originBeat ?? 0;
     const { noteToClip, allNotesMap } = buildNoteOwnershipMaps(args.notes, args.clipId, args.openedClipNotes);
     const original: NotePosition[] = Array.from(preview.noteIds).map((id) => {
         const node = allNotesMap.get(id);
@@ -312,15 +217,18 @@ function collectMovePositions(
             pitch: node?.pitch ?? 0,
         };
     });
-    const moved = original.map((param) => ({
-        viewId: param.viewId,
-        id: param.id,
-        clipId: param.clipId,
-        beat: Math.max(originBeat, param.beat + preview.beatDelta),
-        displayBeat: Math.max(originBeat, param.displayBeat + preview.beatDelta),
-        // R-A12: snap final pitch to scale when constrain is active
-        pitch: snapPitchToScale(clampMidiData7(param.pitch + preview.pitchDelta), args),
-    }));
+    const moved = original.map((param) => {
+        const floor = resolveInteractionClipFloor(args, param.clipId);
+        return {
+            viewId: param.viewId,
+            id: param.id,
+            clipId: param.clipId,
+            beat: Math.max(floor, param.beat + preview.beatDelta),
+            displayBeat: Math.max(floor, param.displayBeat + preview.beatDelta),
+            // R-A12: snap final pitch to scale when constrain is active
+            pitch: snapPitchToScale(clampMidiData7(param.pitch + preview.pitchDelta), args),
+        };
+    });
     return { original, moved, allNotesMap };
 }
 

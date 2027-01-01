@@ -216,10 +216,10 @@ function buildFrameSnapshot(state: PianoRollFrameState, deps: PianoRollRendererD
     const tracks = trackState?.tracks ?? null;
     const openedIds = state.mirror.openedClipIdsRef.current;
     const audibleWindow = resolvePrimaryClipWindow(tracks, props.clipId);
-    const originBeat =
-        audibleWindow !== undefined && Number.isFinite(audibleWindow.startBeat)
-            ? Math.min(0, audibleWindow.startBeat) || 0
-            : 0;
+    let originBeat = 0;
+    if (audibleWindow !== undefined && Number.isFinite(audibleWindow.startBeat)) {
+        originBeat = Math.min(0, audibleWindow.startBeat) || 0;
+    }
     const dpr = window.devicePixelRatio || 1;
     const grid = buildPitchGrid(props.scaleType, props.scaleRoot, props.isFolded, props.rowHeight);
     const scrollEl = deps.scrollRef.current;

@@ -276,13 +276,21 @@ export const drawNotePropertyLane = ({
     }
 };
 
-export const hitNoteAtX = (
-    laneNotes: readonly LaneNoteEntry[],
-    mx: number,
-    beatWidth: number,
-    selectedNoteIds: ReadonlySet<string>,
-    originBeat = 0
-): LaneNoteEntry | null =>
+type HitNoteAtXInput = {
+    laneNotes: readonly LaneNoteEntry[];
+    mx: number;
+    beatWidth: number;
+    selectedNoteIds: ReadonlySet<string>;
+    originBeat?: number;
+};
+
+export const hitNoteAtX = ({
+    laneNotes,
+    mx,
+    beatWidth,
+    selectedNoteIds,
+    originBeat = 0,
+}: HitNoteAtXInput): LaneNoteEntry | null =>
     // Of overlapping notes a press edits the bar painted on top, the one the user can see.
     findPaintedOnTop(
         laneNotes,

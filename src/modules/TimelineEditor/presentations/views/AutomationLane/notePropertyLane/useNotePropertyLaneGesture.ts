@@ -176,13 +176,13 @@ const startPaintDrag = ({ context, event, canvas, valueAt, height, pressedEntry 
     const onMove = (position: LanePointerPosition): void => {
         const point = toLanePoint(context, position.clientX, position.clientY);
         // Paint the note currently under the cursor (horizontal movement)
-        const entryAtX = hitNoteAtX(
-            context.laneNotes,
-            point.x,
-            context.beatWidth,
-            context.selectedNoteIds,
-            context.originBeat
-        );
+        const entryAtX = hitNoteAtX({
+            laneNotes: context.laneNotes,
+            mx: point.x,
+            beatWidth: context.beatWidth,
+            selectedNoteIds: context.selectedNoteIds,
+            originBeat: context.originBeat,
+        });
         if (entryAtX) {
             context.frozen.writeValue(entryAtX.clipId, entryAtX.note.id, valueFromLaneY(point.y, height));
         }
@@ -216,13 +216,13 @@ const onCanvasPointerDown = (base: GestureBaseContext, event: PointerEvent<HTMLC
         return;
     }
     const h = container.getBoundingClientRect().height;
-    const hitNote = hitNoteAtX(
-        context.laneNotes,
-        toLanePoint(context, event.clientX, event.clientY).x,
-        context.beatWidth,
-        context.selectedNoteIds,
-        context.originBeat
-    );
+    const hitNote = hitNoteAtX({
+        laneNotes: context.laneNotes,
+        mx: toLanePoint(context, event.clientX, event.clientY).x,
+        beatWidth: context.beatWidth,
+        selectedNoteIds: context.selectedNoteIds,
+        originBeat: context.originBeat,
+    });
 
     // A paint drag can reach any lane note and a shift ramp every selected one.
     if (!hitNote || refuseNoteEditOnFrozenTrack(context.laneNotes.map((entry) => entry.clipId))) {

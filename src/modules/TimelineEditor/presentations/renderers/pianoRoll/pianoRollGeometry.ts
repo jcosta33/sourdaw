@@ -49,14 +49,22 @@ export type PianoRollNoteHit = {
 
 export type PianoRollClipWindow = NonNullable<ReturnType<typeof resolveAudibleNoteWindow>>;
 
+type SpanVisibilityInput = {
+    startBeat: number;
+    duration: number;
+    beatWidth: number;
+    view: ViewportRange;
+    originBeat?: number;
+};
+
 /** True when a note's painted span overlaps the visible slice at all. */
-export function isSpanVisible(
-    startBeat: number,
-    duration: number,
-    beatWidth: number,
-    view: ViewportRange,
-    originBeat = 0
-): boolean {
+export function isSpanVisible({
+    startBeat,
+    duration,
+    beatWidth,
+    view,
+    originBeat = 0,
+}: SpanVisibilityInput): boolean {
     const startPx = getPaintedNoteLeft(startBeat, beatWidth, originBeat);
     const width = getPaintedNoteWidth(duration * beatWidth);
     return startPx <= view.rightPx && startPx + width >= view.leftPx;

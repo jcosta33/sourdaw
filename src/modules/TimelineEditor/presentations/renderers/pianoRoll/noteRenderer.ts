@@ -60,13 +60,15 @@ function isHeldByGesture(note: MidiNote, dragPreview: PianoRollDragPreview): boo
 
 type NoteRect = { left: number; top: number; width: number; height: number };
 
-function resolveNoteRect(
-    display: NoteDisplay,
-    row: number,
-    beatWidth: number,
-    rowHeight: number,
-    originBeat = 0
-): NoteRect {
+type NoteRectInput = {
+    display: NoteDisplay;
+    row: number;
+    beatWidth: number;
+    rowHeight: number;
+    originBeat?: number;
+};
+
+function resolveNoteRect({ display, row, beatWidth, rowHeight, originBeat = 0 }: NoteRectInput): NoteRect {
     return {
         left: getPaintedNoteLeft(display.startBeat, beatWidth, originBeat),
         top: row * rowHeight + 0.5,
@@ -116,7 +118,7 @@ function drawGhostNote(input: GhostNotesInput, note: MidiNote): void {
     if (row === -1) {
         return;
     }
-    if (!isSpanVisible(note.startBeat, note.duration, beatWidth, view, originBeat)) {
+    if (!isSpanVisible({ startBeat: note.startBeat, duration: note.duration, beatWidth, view, originBeat })) {
         return;
     }
     const top = row * rowHeight + Math.round(rowHeight / 2) - 1;
@@ -219,11 +221,19 @@ function drawClipNote(input: ClipNotesInput, note: MidiNote, style: ClipNoteStyl
     if (row === -1) {
         return;
     }
-    if (!isSpanVisible(display.startBeat, display.duration, input.beatWidth, input.view, originBeat)) {
+    if (
+        !isSpanVisible({
+            startBeat: display.startBeat,
+            duration: display.duration,
+            beatWidth: input.beatWidth,
+            view: input.view,
+            originBeat,
+        })
+    ) {
         return;
     }
     const { ctx, rowHeight } = input;
-    const rect = resolveNoteRect(display, row, input.beatWidth, rowHeight, originBeat);
+    const rect = resolveNoteRect({ display, row, beatWidth: input.beatWidth, rowHeight, originBeat });
     const selected = input.selectedNoteIds.has(note.id);
     const dragged = isHeldByGesture(note, input.dragPreview);
     const colors = resolveNoteColors(note, style, { selected, dragged });
@@ -335,7 +345,7 @@ export function drawNotePreview(input: NotePreviewInput): void {
 
     paintNoteBody({
         ctx,
-        ...resolveNoteRect(display, row, beatWidth, rowHeight, originBeat),
+        ...resolveNoteRect({ display, row, beatWidth, rowHeight, originBeat }),
         fill: palette.fills[clampMidiData7(Math.round(input.velocity))] ?? palette.edge,
         edge: resolveToken('--color-piano-roll-ink', '#f0ece7'),
         edgeWidth: EDGE_WIDTH,

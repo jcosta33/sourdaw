@@ -26,6 +26,7 @@ import {
     insertFrozenNote,
     pushEditedNoteUndo,
     pushMembershipUndo,
+    resolveInteractionClipFloor,
     snapshotClipNotes,
     storedNoteId,
 } from './interactionModel';
@@ -433,7 +434,6 @@ function nudgeSelection(
     delta: number
 ): void {
     const { args } = ctx;
-    const originBeat = args.originBeat ?? 0;
     const before: KeyboardPosition[] = selectedWithClip.map(({ note, ownerClipId: oid }) => ({
         viewId: note.id,
         id: storedNoteId(args.takeProjections, note.id),
@@ -442,11 +442,14 @@ function nudgeSelection(
         displayBeat: note.startBeat,
         pitch: note.pitch,
     }));
-    const after = before.map((entry) => ({
-        ...entry,
-        beat: Math.max(originBeat, entry.beat + delta),
-        displayBeat: Math.max(originBeat, entry.displayBeat + delta),
-    }));
+    const after = before.map((entry) => {
+        const floor = resolveInteractionClipFloor(args, entry.clipId);
+        return {
+            ...entry,
+            beat: Math.max(floor, entry.beat + delta),
+            displayBeat: Math.max(floor, entry.displayBeat + delta),
+        };
+    });
     const { baseBefore, baseAfter } = applyKeyboardPositions(ctx, { before, after, edit: 'nudge' });
     if (baseBefore.length > 0) {
         pushKeyboardPositionUndo(
