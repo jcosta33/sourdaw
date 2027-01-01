@@ -186,6 +186,7 @@ describe('file growth advisory CLI', () => {
         const linkedScripts = [
             'lintQualityBudget.ts',
             'lintSizeCeilings.ts',
+            'rustSizeCeilings.ts',
             'lintComplexityGrowth.ts',
             'lintNativeExceptionGrowth.ts',
             'fileSizeRatchet.ts',
@@ -237,6 +238,10 @@ describe('file growth advisory CLI', () => {
                 })
             );
             write('scripts/lintSizeCeilings.json', '{\n    "legacy.ts": 600\n}\n');
+            write(
+                'scripts/rustSizeCeilings.json',
+                '{\n    "crates/added/src/lib.rs": 700,\n    "crates/example/src/lib.rs": 700\n}\n'
+            );
             write('legacy.ts', 'export {};\n'.repeat(600));
             write('oxlint-quality-baseline.json', '{}\n');
             write('Cargo.toml', '[workspace]\nmembers = ["crates/example"]\n');
@@ -278,7 +283,10 @@ describe('file growth advisory CLI', () => {
             write('crates/example/vendor/other/Cargo.toml', '[workspace]\n');
             write('crates/example/vendor/other/src/lib.rs', 'invalid standalone Rust /*');
             write('crates/example/nested/Cargo.toml', '[package]\nname = "nested"\n');
-            write('crates/example/nested/src/lib.rs', 'fn item() {}\n'.repeat(601));
+            write(
+                'crates/example/nested/src/lib.rs',
+                `${'fn item() {}\n'.repeat(300)}#[cfg(test)]\nmod tests {\n${'    fn test_item() {}\n'.repeat(298)}}\n`
+            );
             write('crates/example-extra/Cargo.toml', '[workspace]\n');
             write('escape/Cargo.toml', '[workspace]\n');
             write('upstream/Cargo.toml', '[workspace]\n');
