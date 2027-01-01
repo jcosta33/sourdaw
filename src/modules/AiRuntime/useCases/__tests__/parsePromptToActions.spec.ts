@@ -999,8 +999,9 @@ describe('parsePromptToActions', () => {
             expect(result.rejectionReason).toBeUndefined();
             expect(result.planningOutcome).toEqual({
                 kind: 'denied',
-                reason: 'This request needs an AI model, and none is available. To run it locally, load the local model in Settings > AI > AI Model Manager. To run it on a hosted provider, add a hosted provider in Settings > AI > Hosted AI provider (desktop app) and choose Hosted provider as the AI execution backend.',
+                reason: 'Local models cannot edit the project. To edit the project, add a hosted provider in Settings > AI > Hosted AI provider (desktop app) and choose Hosted provider as the AI execution backend. You can still ask questions in the chat.',
             });
+            expect(JSON.stringify(result.planningOutcome)).not.toContain('load the local model');
             expect(JSON.stringify(result.planningOutcome)).not.toMatch(/OpenAI|Anthropic|Claude|GPT|Gemini/iu);
         });
 
@@ -1041,7 +1042,7 @@ describe('parsePromptToActions', () => {
 
             const reason = result.planningOutcome.kind === 'denied' ? result.planningOutcome.reason : '';
             expect(reason).toMatch(
-                /^Automatic uses only the local model and never sends requests to a hosted provider\. This request needs an AI model/u
+                /^Automatic uses only the local model and never sends requests to a hosted provider\. Local models cannot edit the project\./u
             );
             expect(reason).not.toMatch(/OpenAI|Anthropic|Claude|GPT|Gemini/iu);
         });
@@ -1073,18 +1074,26 @@ describe('parsePromptToActions', () => {
             mockGenerateWebLlmToolCalls.mockReset();
         });
 
-        // The real chain loop and application tool loop run here, so the typed error must survive both.
-        it('denies with the remedy and settles the answering status to it, never a provider failure', async () => {
+        // The real chain loop and application tool loop run here, so the typed error must survive both
+        // when Explain tries to run on a local model whose download awaits consent.
+        it('denies Explain with the local-or-hosted remedy and settles the answering status to it, never a provider failure', async () => {
             const result = await parsePromptToActions({
-                prompt: 'make the chorus feel warmer',
+                prompt: 'explain the chorus',
                 context: baseContext,
                 projectRevision: 'revision-1',
+                profile: 'readonly-answer',
             });
 
             expect(mockGenerateWebLlmToolCalls).toHaveBeenCalled();
             expect(result.rejectionReason).toBeUndefined();
-            expect(result.planningOutcome).toEqual({ kind: 'denied', reason: describeNoAiBackendRemedy() });
-            expect(llmStatusStore.value).toEqual({ state: 'error', message: describeNoAiBackendRemedy() });
+            expect(result.planningOutcome).toEqual({
+                kind: 'denied',
+                reason: describeNoAiBackendRemedy({ readonly: true }),
+            });
+            expect(llmStatusStore.value).toEqual({
+                state: 'error',
+                message: describeNoAiBackendRemedy({ readonly: true }),
+            });
         });
     });
 
@@ -2296,6 +2305,7 @@ describe('parsePromptToActions', () => {
                     context: providerContext,
                     musicalContentBinding,
                     projectRevision: musicalContentBinding.expectedRevision,
+                    ...(backend === 'webllm' ? { profile: 'readonly-answer' as const } : {}),
                 });
 
                 expect(providerTurn).toBeGreaterThanOrEqual(2);

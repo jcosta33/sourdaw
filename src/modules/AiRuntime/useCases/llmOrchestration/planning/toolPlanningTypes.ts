@@ -42,6 +42,8 @@ export type HostedTurnRequest = {
      * it, with a correctable receipt of its own. Absent, such a call fails the attempt as before.
      */
     answersSchemaInvalidCalls?: true;
+    /** Read-only Explain answer turn: local models may answer in Explain without planning edits. */
+    readonlyAnswer?: true;
 };
 
 export type ProviderAttemptAdmission = {

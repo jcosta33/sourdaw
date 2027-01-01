@@ -40,10 +40,12 @@ Use **Undo** to restore the previous level.
 
 Sourdaw checks proposed edits and asks for confirmation when needed.
 
-- **Local models** run through WebLLM on the web and desktop with WebGPU.
-  If WebGPU is unavailable, Sourdaw won’t silently switch to a hosted provider.
+- **Local models** run through WebLLM on the web and desktop with WebGPU for
+  local chat and Explain questions (not project edits). If WebGPU is
+  unavailable, Sourdaw won’t silently switch to a hosted provider.
 - **Hosted models** from Anthropic, OpenAI and OpenAI-compatible providers
-  connect through the desktop app. Configure them in **Preferences**.
+  plan project edits (and chat) through the desktop app. Configure them in
+  **Preferences**.
 - **Audio tools** include Basic Pitch for audio-to-MIDI conversion, MIDI pattern
   generation and mix analysis. The desktop app also supports dictation with Whisper.
 

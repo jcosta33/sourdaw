@@ -235,6 +235,7 @@ async function generateBackendTurnOutcome(input: {
             answeringTurn: turn.answeringTurn,
             signal: turn.signal,
             waitForInference: turn.waitForInference,
+            readonlyAnswer: turn.hostedTurn?.readonlyAnswer === true,
         });
         if (local.status === 'refused') {
             const refusedResult = prepared.providerSource.finish({

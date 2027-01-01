@@ -28,7 +28,7 @@ test.describe('Preferences — AI execution backend', () => {
         await expect(backend).toHaveValue('auto');
         await expect(options).toHaveText(['Automatic', 'Browser WebLLM']);
         await expect(backend).toHaveAccessibleDescription(
-            'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
+            'Automatic uses WebLLM in this browser only. Local models answer questions in chat; select a hosted provider explicitly to edit the project.'
         );
 
         await backend.selectOption('webllm');

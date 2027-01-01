@@ -79,7 +79,7 @@ async function askForWarmth(
     turns: ToolCallResult[][] = [[discover(VOCAL_ID)], [respond(ANSWER_TEXT, RECIPE_SUGGESTION)]]
 ) {
     script(turns);
-    await sendChatMessage(QUESTION);
+    await sendChatMessage(QUESTION, { mode: 'explain' });
     const answer = chatStore.value?.messages.at(-1);
     if (answer === undefined) {
         throw new Error('The question produced no reply.');

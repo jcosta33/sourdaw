@@ -35,16 +35,18 @@ function readMachineMemoryOrUnread(): MachineMemoryReading {
     return machineMemoryStore.value ?? { state: 'unread' };
 }
 
-/** The planning-capable local models the picker offers this machine, so a refusal never names a hidden one. */
-function readOfferedLocalPlanners(): typeof WEBLLM_MODELS {
-    return offeredLocalModels(WEBLLM_MODELS, readMachineMemoryOrUnread()).filter((model) =>
-        WEBLLM_PLANNING_MODEL_IDS.has(model.id)
-    );
+/** The local models the picker offers this machine, filtered to planners unless answering in Explain. */
+function readOfferedLocalModelsForRole(readonlyAnswer: boolean): typeof WEBLLM_MODELS {
+    const offered = offeredLocalModels(WEBLLM_MODELS, readMachineMemoryOrUnread());
+    if (readonlyAnswer) {
+        return offered;
+    }
+    return offered.filter((model) => WEBLLM_PLANNING_MODEL_IDS.has(model.id));
 }
 
 /** The display name of a local model whose larger window would hold a refused request, if one exists. */
-function findLocalModelHolding(shortfall: LocalContextWindowShortfall): string | undefined {
-    return readOfferedLocalPlanners().find((model) => {
+function findLocalModelHolding(shortfall: LocalContextWindowShortfall, readonlyAnswer: boolean): string | undefined {
+    return readOfferedLocalModelsForRole(readonlyAnswer).find((model) => {
         const windowTokens = WEBLLM_CONTEXT_WINDOW_TOKENS[model.id] ?? 0;
         return windowTokens > shortfall.windowTokens && windowTokens >= shortfall.neededTokens;
     })?.displayName;
@@ -54,17 +56,21 @@ function refusedLocalPlanningAttempt(code: string, reason: string): LocalToolPla
     return { status: 'refused', code, reason };
 }
 
-function exceededLocalPlanningAttempt(shortfall: LocalContextWindowShortfall): LocalToolPlanningAttempt {
+function exceededLocalPlanningAttempt(
+    shortfall: LocalContextWindowShortfall,
+    readonlyAnswer: boolean
+): LocalToolPlanningAttempt {
     return refusedLocalPlanningAttempt(
         LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE,
-        describeLocalContextWindowShortfall(shortfall, findLocalModelHolding(shortfall))
+        describeLocalContextWindowShortfall(shortfall, findLocalModelHolding(shortfall, readonlyAnswer))
     );
 }
 
 /**
- * Plans only on a planning-capable local model, and then only when the whole request fits its window: the serialized system
- * prompt, the user message and the template, plus a reserve for the reply. The engine is never
- * called over budget, and an overflow its own tokenizer finds is the same refusal.
+ * Plans only on a planning-capable local model (or any offered local model for a read-only Explain
+ * answer), and then only when the whole request fits its window: the serialized system prompt, the
+ * user message and the template, plus a reserve for the reply. The engine is never called over
+ * budget, and an overflow its own tokenizer finds is the same refusal.
  */
 export async function generateLocalToolPlanningOutcome(input: {
     systemPrompt: string;
@@ -74,17 +80,19 @@ export async function generateLocalToolPlanningOutcome(input: {
     answeringTurn: AnsweringTurn;
     signal?: AbortSignal;
     waitForInference: WaitForInference;
+    readonlyAnswer?: boolean;
 }): Promise<LocalToolPlanningAttempt> {
+    const readonlyAnswer = input.readonlyAnswer === true;
     const modelId = resolveLocalModelToAutoLoad();
     if (modelId === null) {
         return refusedLocalPlanningAttempt(LOCAL_PLANNER_REQUIRED_FAILURE_CODE, describeNoLocalModelOffered());
     }
-    if (!WEBLLM_PLANNING_MODEL_IDS.has(modelId)) {
+    if (!readonlyAnswer && !WEBLLM_PLANNING_MODEL_IDS.has(modelId)) {
         return refusedLocalPlanningAttempt(
             LOCAL_PLANNER_REQUIRED_FAILURE_CODE,
             describeLocalPlannerRequired(
                 modelId,
-                readOfferedLocalPlanners().map((model) => model.displayName)
+                readOfferedLocalModelsForRole(false).map((model) => model.displayName)
             )
         );
     }
@@ -96,7 +104,7 @@ export async function generateLocalToolPlanningOutcome(input: {
         configuredMaxOutputTokens: input.configuredMaxOutputTokens,
     });
     if (budget.status === 'exceeded') {
-        return exceededLocalPlanningAttempt(budget);
+        return exceededLocalPlanningAttempt(budget, readonlyAnswer);
     }
     if (!isWebLlmLoaded()) {
         await input.waitForInference(initWebLlmEngine(modelId, { signal: input.signal }), input.signal);
@@ -123,6 +131,6 @@ export async function generateLocalToolPlanningOutcome(input: {
         if (shortfall === null) {
             throw error;
         }
-        return exceededLocalPlanningAttempt(shortfall);
+        return exceededLocalPlanningAttempt(shortfall, readonlyAnswer);
     }
 }

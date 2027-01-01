@@ -1173,7 +1173,6 @@ describe('Explain reaches the shared answer kernel', () => {
                 expect(boundary.cloud.mock.calls.every((call) => call[3] === 2048)).toBe(true);
             },
         },
-        { backend: 'webllm', mode: 'plan', verifyBackend: verifyWebLlmReceipts },
         { backend: 'cloud', mode: 'plan', verifyBackend: verifyCloudReceipts },
     ] as const)(
         'answers from real query, measurement and recipe receipts through $backend/$mode without project writes',
@@ -1349,7 +1348,6 @@ describe('Explain reaches the shared answer kernel', () => {
     );
 
     it.each([
-        { mode: 'plan', backend: 'webllm' },
         { mode: 'explain', backend: 'webllm' },
         { mode: 'plan', backend: 'cloud' },
         { mode: 'explain', backend: 'cloud' },

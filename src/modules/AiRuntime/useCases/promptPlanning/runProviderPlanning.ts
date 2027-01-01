@@ -34,6 +34,7 @@ function createHostedTurn(run: PromptPlanningRun, request: RequestTurnInput): Ho
     };
     if (readonly) {
         hostedTurn.maxOutputTokens = READONLY_ANSWER_MAX_OUTPUT_TOKENS;
+        hostedTurn.readonlyAnswer = true;
     } else {
         hostedTurn.answersSchemaInvalidCalls = true;
     }

@@ -372,7 +372,7 @@ describe('WebLLM provider artifact admission', () => {
     });
 
     it('loads the planning window from code, apart from the digested manifest', () => {
-        expect(DEFAULT_WEBLLM_MODEL_ID).toBe('Qwen3-8B-q4f16_1-MLC');
+        expect(DEFAULT_WEBLLM_MODEL_ID).toBe('Qwen3-4B-q4f16_1-MLC');
         expect(getWebLlmContextWindowSize('Qwen3-8B-q4f16_1-MLC')).toBe(32_768);
         expect(getWebLlmContextWindowSize('Qwen3-4B-q4f16_1-MLC')).toBe(8_192);
         expect(getWebLlmContextWindowSize('Qwen3-1.7B-q4f16_1-MLC')).toBe(8_192);

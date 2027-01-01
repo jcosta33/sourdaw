@@ -40,7 +40,9 @@ test.describe('LlmStatusBadge — model download affordances', () => {
             const rows = page.getByRole('group', { name: 'Local models' }).getByRole('button');
             await expect(rows.nth(0)).toBeVisible({ timeout: 10_000 });
             expect(await rows.filter({ hasText: /GB/ }).count()).toBeGreaterThan(1);
-            await expect(page.getByRole('button', { name: /Download and load /i })).toHaveText(/Download and load Pro/);
+            await expect(page.getByRole('button', { name: /Download and load /i })).toHaveText(
+                /Download and load Standard/
+            );
             await expect(page.getByText(/Downloads and verifies this model/i)).toBeVisible();
         }
 
@@ -50,7 +52,7 @@ test.describe('LlmStatusBadge — model download affordances', () => {
         const dialog = page.getByRole('dialog');
         await dialog.getByRole('button', { name: 'AI', exact: true }).click();
         await expect(dialog.getByRole('combobox', { name: 'AI execution backend' })).toHaveAccessibleDescription(
-            'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
+            'Automatic uses WebLLM in this browser only. Local models answer questions in chat; select a hosted provider explicitly to edit the project.'
         );
     });
 });
