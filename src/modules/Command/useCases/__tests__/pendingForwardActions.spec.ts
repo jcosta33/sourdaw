@@ -537,9 +537,7 @@ describe('pendingForwardActions', () => {
     it('rejects with AppActionNotDispatchedError and leaves waitForPendingForwardActions undefined for an unregistered action', async () => {
         clearHandlerRegistry();
 
-        await expect(executeAppAction({ type: 'toggleSidebar' })).rejects.toBeInstanceOf(
-            AppActionNotDispatchedError
-        );
+        await expect(executeAppAction({ type: 'toggleSidebar' })).rejects.toBeInstanceOf(AppActionNotDispatchedError);
         expect(waitForPendingForwardActions()).toBeUndefined();
     });
 
