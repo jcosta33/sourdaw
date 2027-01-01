@@ -1,10 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { type selectChatChangeLines } from '../../../useCases/selectChatChangeLines';
+import { type selectChatChangeLines } from '../../../../useCases/selectChatChangeLines';
 import { ChatChangeLine } from '../ChatChangeLine';
 
-vi.mock('../../../useCases/aiHistoryActions', () => ({
+vi.mock('../../../../useCases/aiHistoryActions', () => ({
     revertAiActionGroup: vi.fn(),
 }));
 
