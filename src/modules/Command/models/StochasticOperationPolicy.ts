@@ -382,7 +382,6 @@ export const commandRequiresSeedByActionType: { readonly [Type in AppActionType]
     elasticRemoveMarker: false,
     elasticToggleMarkerLock: false,
     elasticSetTool: false,
-    toggleNodeView: false,
     setClapAuxReturn: false,
     setControlSurface: false,
     addCvOutput: false,

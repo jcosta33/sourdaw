@@ -401,7 +401,6 @@ export const plannedOwnerProjectorByActionType: {
     elasticRemoveMarker: projectEveryOwner,
     elasticToggleMarkerLock: projectEveryOwner,
     elasticSetTool: projectEveryOwner,
-    toggleNodeView: projectEveryOwner,
     setClapAuxReturn: projectEveryOwner,
     setControlSurface: projectEveryOwner,
     addCvOutput: projectEveryOwner,

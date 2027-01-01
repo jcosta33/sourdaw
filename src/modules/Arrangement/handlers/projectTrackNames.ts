@@ -452,7 +452,6 @@ export const trackNameProjectionByActionType: {
     elasticRemoveMarker: keepTrackNames,
     elasticToggleMarkerLock: keepTrackNames,
     elasticSetTool: keepTrackNames,
-    toggleNodeView: keepTrackNames,
     setClapAuxReturn: keepTrackNames,
     setControlSurface: keepTrackNames,
     addCvOutput: keepTrackNames,

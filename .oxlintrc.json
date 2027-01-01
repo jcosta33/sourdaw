@@ -1254,7 +1254,6 @@
                 "src/modules/DawInterchange/useCases/__tests__/parseProjectXml.spec.ts",
                 "src/modules/GrandBoule/models/GrandBoulePerNoteParams.ts",
                 "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
-                "src/modules/Levain/presentations/components/ArticulationList.tsx",
                 "src/modules/MIDI/useCases/midiClipData/__tests__/projectClipControllerRestore.spec.ts",
                 "src/modules/MIDI/useCases/webMidiInput/__tests__/handleWebMidiNoteOn.spec.ts",
                 "src/modules/PluginHost/__tests__/faustSoundOracle.ts",

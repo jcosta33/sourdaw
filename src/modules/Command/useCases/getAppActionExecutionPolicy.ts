@@ -449,7 +449,6 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     elasticRemoveMarker: defaultPolicy,
     elasticToggleMarkerLock: defaultPolicy,
     elasticSetTool: defaultPolicy,
-    toggleNodeView: defaultPolicy,
     setClapAuxReturn: defaultPolicy,
     setControlSurface: defaultPolicy,
     addCvOutput: defaultPolicy,

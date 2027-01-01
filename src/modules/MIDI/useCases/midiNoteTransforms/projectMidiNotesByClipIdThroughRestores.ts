@@ -592,7 +592,6 @@ const notesProjectionByActionType: {
     elasticRemoveMarker: noNotesProjection,
     elasticToggleMarkerLock: noNotesProjection,
     elasticSetTool: noNotesProjection,
-    toggleNodeView: noNotesProjection,
     setClapAuxReturn: noNotesProjection,
     setControlSurface: noNotesProjection,
     addCvOutput: noNotesProjection,

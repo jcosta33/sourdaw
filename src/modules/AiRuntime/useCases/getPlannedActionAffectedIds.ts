@@ -550,7 +550,6 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     elasticRemoveMarker: unaffected,
     elasticToggleMarkerLock: unaffected,
     elasticSetTool: unaffected,
-    toggleNodeView: unaffected,
     setClapAuxReturn: unaffected,
     setControlSurface: unaffected,
     addCvOutput: unaffected,
