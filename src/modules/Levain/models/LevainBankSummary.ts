@@ -16,6 +16,8 @@ export type LevainBankRecording = {
 export type LevainBankSummary = {
     instrumentId: InstrumentId;
     recordings: readonly LevainBankRecording[];
+    /** Whether the load plays recorded slurs between held notes. */
+    recordedSlurs: boolean;
 };
 
 /** A load failure to report: of the bank that plays, or of the copy an export or freeze loaded for itself. */

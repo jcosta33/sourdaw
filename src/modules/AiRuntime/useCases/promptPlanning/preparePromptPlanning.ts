@@ -349,8 +349,10 @@ export function preparePromptPlanning(
     if (readonly) {
         vcaAssignments = readExplainVcaAssignments(input.context);
         const outputRoutingGuidance = `In the channel strip, use Mixer ${TRACK_OUTPUT_ROUTING_LABELS.section} → ${TRACK_OUTPUT_ROUTING_LABELS.output} to choose ${TRACK_OUTPUT_ROUTING_LABELS.master} or one of the eligible existing buses in the ${TRACK_OUTPUT_ROUTING_LABELS.menu} menu.`;
+        const trackPanModeGuidance =
+            'The Mixer track strip has one pan value control (L/C/R). It does not offer selectable track pan modes.';
         getPlanningSystemPrompt = () =>
-            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}\n${outputRoutingGuidance}`;
+            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}\n${outputRoutingGuidance}\n${trackPanModeGuidance}`;
     }
 
     const buildPlanningContext = createPlanningContextBuilder({

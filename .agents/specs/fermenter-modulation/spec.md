@@ -23,7 +23,7 @@ ordering, and the unified Modulation Dock are the remaining work.
 
 - The project-wide procedural modulation system with halos
   (`../modulation-system/spec.md`).
-- The shared parameter and block contract (`../fermenter/spec.md`).
+- The shared parameter and block contract.
 
 ## Requirements
 

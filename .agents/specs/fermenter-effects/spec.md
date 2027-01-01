@@ -21,9 +21,9 @@ outstanding work.
 
 ## Non-goals
 
-- Filter-stage saturation (`../fermenter-filters/spec.md`).
+- Filter-stage saturation.
 - GPU convolution reverb tails (`../fermenter-gpu-compute/spec.md`).
-- The shared parameter and block contract (`../fermenter/spec.md`).
+- The shared parameter and block contract.
 
 ## Requirements
 

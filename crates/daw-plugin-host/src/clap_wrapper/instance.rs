@@ -251,21 +251,23 @@ impl ClapWrapper {
     /// the ask without the call: there is nothing to re-enter, and re-arming
     /// would spin the carrier against a plugin that can never answer.
     pub(super) fn service_main_thread_callback(&mut self) {
-        if !self.host_state.take_main_thread_callback_requested() {
-            return;
+        if let Some(callback) = self.claim_main_thread_callback() {
+            callback();
+        }
+    }
+
+    pub(crate) fn claim_main_thread_callback(&mut self) -> Option<impl FnOnce() + '_> {
+        if !self.host_state.take_main_thread_callback_requested() || self.plugin.is_null() {
+            return None;
         }
 
-        if self.plugin.is_null() {
-            return;
-        }
-        // SAFETY: non-null (checked above); `plugin` is a live instance for the
-        // wrapper's whole life.
-        if let Some(on_main_thread) = unsafe { (*self.plugin).on_main_thread } {
-            // SAFETY: the instance's own callback, matched as `Some`. CLAP marks
-            // `on_main_thread` [main-thread] — the control seam's caller guarantees
-            // exclusivity, and this host's control path is its main-thread service.
+        // SAFETY: a non-null plugin lives for the life of the wrapper.
+        let on_main_thread = unsafe { (*self.plugin).on_main_thread }?;
+        Some(move || {
+            // SAFETY: the closure borrows the live wrapper. The caller must
+            // run it on the host UI thread under exclusive access.
             unsafe { on_main_thread(self.plugin) };
-        }
+        })
     }
 
     /// Expose the per-instance host callback state for tests and control-path

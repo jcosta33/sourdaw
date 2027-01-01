@@ -449,6 +449,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
             role="tabpanel"
             id={browserPanelId}
             {...describeBrowserPanelName({ shownView, viewTitle: currentRoute.title, activeTab })}
+            data-block-selection-delete={section === 'effects' ? '' : undefined}
             className={libraryFillsPanel ? 'flex h-full min-h-0 flex-col pr-1.5' : nonFillTabPanelClassName}
         >
             {renderLibraryTab()}

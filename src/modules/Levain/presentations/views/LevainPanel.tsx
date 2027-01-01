@@ -1,9 +1,7 @@
 import { type ReactElement, type ReactNode, useId, useState } from 'react';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 
@@ -16,7 +14,6 @@ import {
     type InstrumentId,
     type LevainPatch,
     type MicPositionState,
-    type ReleaseTriggerConfig,
 } from '../../models/LevainPatch';
 import {
     defaultLevainState,
@@ -30,14 +27,15 @@ import { setLevainParamWithAudio } from '../../useCases/levainParamBridge/setLev
 import { setMacroWithAudio } from '../../useCases/levainParamBridge/setMacroWithAudio';
 import { loadInstrument } from '../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../useCases/selectLevainArticulation';
-import { ArticulationList } from '../components/ArticulationList';
 import { ExpressionPanel } from '../components/ExpressionPanel';
 import { HumanizePanel } from '../components/HumanizePanel';
-import { LegatoTuning } from '../components/LegatoTuning';
+import { LevainArticulationColumn } from '../components/LevainArticulationColumn';
 import { LevainHall } from '../components/LevainHall';
-import { LevainMacroStrip } from '../components/LevainMacroStrip';
-import { MicBlendSlider } from '../components/MicBlendSlider';
-import { articulationPartClassName } from '../helpers/levainPartColours';
+import { LevainLegatoControls } from '../components/LevainLegatoControls';
+import { LevainPlayGroup, LevainShapeGroup, LevainSpaceKnob } from '../components/LevainMacroKnobs';
+import { LevainMicGroup } from '../components/LevainMicGroup';
+import { LevainOutputGroup } from '../components/LevainOutputGroup';
+import { LevainStrip } from '../components/LevainStripGroup';
 import { useLevainMasterGesture } from '../hooks/useLevainMasterGesture';
 
 import { levainInstrumentName, LevainPanelHeader, type LevainTab } from './LevainPanelHeader';
@@ -99,57 +97,15 @@ const LevainStatus = ({ state }: { state: LevainState }): ReactElement => {
     );
 };
 
-const LevainSection = ({
-    title,
-    className,
-    children,
-}: {
-    title: string;
-    className?: string;
-    children: ReactNode;
-}): ReactElement => {
+const LevainSection = ({ title, children }: { title: string; children: ReactNode }): ReactElement => {
     const headingId = useId();
     return (
-        <Stack as="section" gap={2} aria-labelledby={headingId} className={className}>
+        <Stack as="section" gap={2} aria-labelledby={headingId}>
             <h3 id={headingId} className="text-xs text-text-secondary">
                 {title}
             </h3>
             {children}
         </Stack>
-    );
-};
-
-const LevainArticulations = ({ deviceId, state }: { deviceId: string; state: LevainState }): ReactElement => {
-    const { patch, currentArticulationDisplay } = state;
-    const enabled = offeredArticulations(patch.articulations);
-    if (enabled.length === 0) {
-        return (
-            <p className="text-compact text-muted-foreground" role="status">
-                {state.sampleLoadProgress === null ? 'No articulations available.' : 'Loading articulations…'}
-            </p>
-        );
-    }
-
-    // A saved patch can name an articulation this instrument doesn't offer, and then no choice in the list is on.
-    const currentIsOffered = enabled.some((articulation) => articulation.type === patch.currentArticulation);
-    return (
-        <>
-            {currentIsOffered ? null : (
-                <p className="text-compact text-muted-foreground">
-                    {currentArticulationDisplay
-                        ? `${currentArticulationDisplay} (unavailable)`
-                        : 'The selected articulation is unavailable.'}
-                </p>
-            )}
-            <ArticulationList
-                articulations={patch.articulations}
-                current={patch.currentArticulation}
-                grid
-                onSelect={(type) => {
-                    void selectLevainArticulation(deviceId, type);
-                }}
-            />
-        </>
     );
 };
 
@@ -187,83 +143,8 @@ function useLevainMicSelection(deviceId: string, patch: LevainPatch, bank: Levai
     };
 }
 
-const LevainMics = ({
-    deviceId,
-    mics,
-    loading,
-}: {
-    deviceId: string;
-    mics: ReturnType<typeof useLevainMicSelection>;
-    loading: boolean;
-}): ReactElement => {
-    const visibleMicCount = mics.positions.filter((mic) => mic !== null).length;
-    const selectedMic = mics.selectedIndex === null ? null : mics.positions[mics.selectedIndex];
-    return (
-        <Stack gap={2}>
-            <Row gap={2} wrap>
-                <DawReadoutRow
-                    label="Selected mic"
-                    value={selectedMic?.name ?? (visibleMicCount === 0 ? 'No loaded mic' : 'No mic selected')}
-                />
-                <DawReadoutRow label="Mics" value={`${visibleMicCount} mic${visibleMicCount === 1 ? '' : 's'}`} />
-            </Row>
-            {visibleMicCount === 0 ? (
-                <p className="text-compact text-muted-foreground" role="status">
-                    {loading ? 'Loading microphones…' : 'No microphones available.'}
-                </p>
-            ) : (
-                <MicBlendSlider
-                    micPositions={mics.positions}
-                    selectedMicIndex={mics.selectedIndex}
-                    onSelectMic={mics.select}
-                    showFull
-                    onSendMicParam={(index, name, value) => sendMicParamToEngine(deviceId, index, name, value)}
-                    onUpdateMicPosition={(index, partial) => updateMicPosition(deviceId, index, partial)}
-                />
-            )}
-        </Stack>
-    );
-};
-
-const LevainMaster = ({
-    deviceId,
-    master,
-}: {
-    deviceId: string;
-    master: ReturnType<typeof useLevainMasterGesture>;
-}): ReactElement => {
-    return (
-        <Stack align="center" gap={1} className="w-fit">
-            <RotaryKnob
-                key={deviceId}
-                value={master.displayedValue}
-                onChange={master.change}
-                gestureAuthority={master.authority}
-                onGestureCancel={master.cancel}
-                paramId="masterGain"
-                min={0}
-                max={2}
-                step={0.01}
-                defaultValue={0.8}
-                size="md"
-                tone="amber"
-                label="Master"
-                aria-label="Master"
-            />
-            <span className="font-mono text-caption text-foreground/85">
-                {(master.displayedValue * 100).toFixed(0)}%
-            </span>
-        </Stack>
-    );
-};
-
-const LevainTails = ({
-    deviceId,
-    releaseTriggers,
-}: {
-    deviceId: string;
-    releaseTriggers: ReleaseTriggerConfig;
-}): ReactElement => {
+const LevainPlayingKeys = ({ deviceId, patch }: { deviceId: string; patch: LevainPatch }): ReactElement => {
+    const { releaseTriggers, legato } = patch;
     return (
         <Row wrap gap={3}>
             <DawPluginChip
@@ -291,6 +172,19 @@ const LevainTails = ({
                 }
             >
                 Dynamic tails
+            </DawPluginChip>
+            <DawPluginChip
+                active={legato.adaptiveSpeed}
+                tone="amber"
+                size="sm"
+                onClick={() =>
+                    setLevainParamWithAudio(deviceId, 'legato', {
+                        ...legato,
+                        adaptiveSpeed: !legato.adaptiveSpeed,
+                    })
+                }
+            >
+                Adaptive legato
             </DawPluginChip>
         </Row>
     );
@@ -328,52 +222,85 @@ const LevainStageHall = ({ deviceId, state }: { deviceId: string; state: LevainS
     );
 };
 
-const LevainStage = ({
-    deviceId,
-    state,
-    mics,
-    master,
-}: {
+/** The column beside the hall: the articulations, and under them what happens between held notes. */
+const LevainStageSide = ({ deviceId, state }: { deviceId: string; state: LevainState }): ReactElement => {
+    const { patch, loadedBank } = state;
+    return (
+        <div className="flex max-w-[352px] min-w-0 flex-col">
+            <LevainArticulationColumn
+                // A bank still sounding after the patch moved on records another instrument's articulations.
+                bank={loadedBank?.instrumentId === patch.instrumentId ? loadedBank : null}
+                instrumentName={levainInstrumentName(patch.instrumentId)}
+                articulations={patch.articulations}
+                current={patch.currentArticulation}
+                currentDisplay={state.currentArticulationDisplay}
+                dynamics={patch.macros[0]}
+                loading={state.sampleLoadProgress !== null}
+                onSelect={(type) => {
+                    void selectLevainArticulation(deviceId, type);
+                }}
+            />
+            <div className="min-h-3.5 flex-1" />
+            <div aria-hidden="true" className="daw-groove-x mb-3.5 h-0.5" />
+            <LevainLegatoControls
+                config={patch.legato}
+                recordedSlurs={loadedBank?.recordedSlurs ?? false}
+                onChange={(partial) => setLevainParamWithAudio(deviceId, 'legato', { ...patch.legato, ...partial })}
+            />
+        </div>
+    );
+};
+
+type LevainStageProps = {
     deviceId: string;
     state: LevainState;
     mics: ReturnType<typeof useLevainMicSelection>;
     master: ReturnType<typeof useLevainMasterGesture>;
-}): ReactElement => {
+};
+
+const LevainStageStrip = ({ deviceId, state, mics, master }: LevainStageProps): ReactElement => {
     const { patch, loadedMicPositions } = state;
+    const macros = {
+        macros: patch.macros,
+        labels: patch.macroLabels,
+        onMacroChange: (index: number, value: number) => setMacroWithAudio(deviceId, index, value),
+    };
     return (
-        <>
-            <div className="grid grid-cols-[minmax(0,792px)] items-start gap-x-6 gap-y-4 @min-[56rem]/levain:grid-cols-[minmax(0,792px)_352px]">
-                <LevainStageHall deviceId={deviceId} state={state} />
-                <Stack gap={4}>
-                    <LevainSection title="Articulations">
-                        <LevainArticulations deviceId={deviceId} state={state} />
-                    </LevainSection>
-                    <LevainSection title="Legato" className={articulationPartClassName('legato')}>
-                        <LegatoTuning
-                            config={patch.legato}
-                            onChange={(partial) =>
-                                setLevainParamWithAudio(deviceId, 'legato', { ...patch.legato, ...partial })
-                            }
-                        />
-                    </LevainSection>
-                </Stack>
-            </div>
-            <LevainMacroStrip
-                macros={patch.macros}
-                labels={patch.macroLabels}
-                onMacroChange={(macro, value) => setMacroWithAudio(deviceId, macro, value)}
-                spaceAvailable={loadedMicPositions?.includes('room') ?? false}
-                compact
-            />
-            <LevainSection title="Mics">
-                <LevainMics deviceId={deviceId} mics={mics} loading={state.sampleLoadProgress !== null} />
-            </LevainSection>
-            <LevainSection title="Output">
-                <LevainMaster deviceId={deviceId} master={master} />
-            </LevainSection>
-        </>
+        <LevainStrip>
+            <LevainPlayGroup {...macros} vibratoDepthMax={patch.expression.vibratoDepthMax} />
+            <LevainShapeGroup {...macros} />
+            <LevainMicGroup
+                deviceId={deviceId}
+                positions={mics.positions}
+                selectedIndex={mics.selectedIndex}
+                loading={state.sampleLoadProgress !== null}
+                onSelectMic={mics.select}
+                onSendMicParam={(index, name, value) => sendMicParamToEngine(deviceId, index, name, value)}
+                onUpdateMicPosition={(index, partial) => updateMicPosition(deviceId, index, partial)}
+            >
+                <LevainSpaceKnob {...macros} available={loadedMicPositions?.includes('room') ?? false} />
+            </LevainMicGroup>
+            <LevainOutputGroup deviceId={deviceId} master={master} />
+        </LevainStrip>
     );
 };
+
+const LevainStage = (props: LevainStageProps): ReactElement => (
+    <>
+        <div className="device-window-content pt-3.5">
+            <div className="grid grid-cols-[minmax(0,792px)] gap-x-6 gap-y-3.5 @min-[56rem]/levain:grid-cols-[minmax(0,792px)_352px]">
+                <div className="min-w-0 self-start">
+                    <LevainStageHall deviceId={props.deviceId} state={props.state} />
+                </div>
+                <LevainStageSide deviceId={props.deviceId} state={props.state} />
+            </div>
+        </div>
+        <div aria-hidden="true" className="daw-groove-x mt-3.5 h-0.5 shrink-0" />
+        <div className="device-window-content">
+            <LevainStageStrip {...props} />
+        </div>
+    </>
+);
 
 const LevainPlaying = ({ deviceId, patch }: { deviceId: string; patch: LevainPatch }): ReactElement => {
     return (
@@ -394,7 +321,7 @@ const LevainPlaying = ({ deviceId, patch }: { deviceId: string; patch: LevainPat
                     }
                 />
             </LevainSection>
-            <LevainTails deviceId={deviceId} releaseTriggers={patch.releaseTriggers} />
+            <LevainPlayingKeys deviceId={deviceId} patch={patch} />
         </>
     );
 };
@@ -434,13 +361,13 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 tabIndex={0}
                 className="device-window-scroller @container/levain min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-py-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
             >
-                <Stack gap={4} className="device-window-content py-3.5">
-                    {tab === 'Stage' ? (
-                        <LevainStage deviceId={deviceId} state={state} mics={mics} master={master} />
-                    ) : (
+                {tab === 'Stage' ? (
+                    <LevainStage deviceId={deviceId} state={state} mics={mics} master={master} />
+                ) : (
+                    <Stack gap={4} className="device-window-content py-3.5">
                         <LevainPlaying deviceId={deviceId} patch={patch} />
-                    )}
-                </Stack>
+                    </Stack>
+                )}
             </div>
         </Stack>
     );

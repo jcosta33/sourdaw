@@ -146,7 +146,7 @@
             ],
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
-                "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
+                "sha256:406da997a173a463040bcbdedbc49e69217e1e53bdce26bbf3b697d377072b6e:NOTICE",
                 "sha256:a455f31508d04a965b7e4fa345d98271d10d1d91fb2070b58cd6db0f08199d1f:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:4e2e066a17c4982eb2ba13c1ec0b11cbd5641ddcfd33b4532131cfaa3f10b24b:@curated-packages:release/dependency-license-proofs.json"
             ],
@@ -1366,7 +1366,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:c4eda4fa48797963363fdc2da1cf0fca667d431b12144b735cb3293aa107b600:public/wasm/manifest.json"
+                "sha256:33d46add5084a75e5f8530d4cdf2a306285ede0fcc2a42845fd1ac5403261b81:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1438,7 +1438,7 @@
                 "not-applicable:direct-project-source"
             ],
             "digests": [
-                "sha256:4a1bea47b5d0ad1b62675863d8e0907fbaab7b4d50f4bea2574cf56d34bda592:public/themePrepaint.js"
+                "sha256:fd8a7d4f3bf7c81b1ab78853d2b9f0ca11ed8bd5deec7ced356612c589ddf6a9:public/themePrepaint.js"
             ],
             "licenses": [
                 "Apache-2.0"
@@ -1928,7 +1928,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "c4eda4fa48797963363fdc2da1cf0fca667d431b12144b735cb3293aa107b600"
+            "sha256": "33d46add5084a75e5f8530d4cdf2a306285ede0fcc2a42845fd1ac5403261b81"
         }
     ],
     "externalReferences": [

@@ -3,6 +3,7 @@ import { setCrustParam } from '../../stores/crustStore';
 
 import { algorithmFromStyle } from './algorithmFromStyle';
 import { createFlushHandlers } from './createFlushHandlers';
+import { crustChoicePreviews } from './crustChoicePreviews';
 import { crustBridgeDeps, encodeCrustValue, paramBatcher } from './helpers';
 
 const { flushParam: flushCrustParam } = createFlushHandlers(crustBridgeDeps);
@@ -31,24 +32,23 @@ export function setCrustParamWithAudio<Key extends keyof CrustPatch>(
         return;
     }
 
+    let algorithm: ReturnType<typeof algorithmFromStyle> = null;
+    if (key === 'style' && typeof value === 'string') {
+        algorithm = algorithmFromStyle(value);
+    }
+    const encodedAlgorithm = algorithm === null ? undefined : encodeCrustValue('algorithm', algorithm);
+    const derivedAlgorithm = typeof encodedAlgorithm === 'number' ? encodedAlgorithm : undefined;
+
+    const choice = crustChoicePreviews.isProjectedChoice(key) && typeof encodedValue === 'number';
+    if (choice && !crustChoicePreviews.capture(deviceId, key, encodedValue, derivedAlgorithm)) {
+        return;
+    }
+
     setCrustParam(deviceId, key, value);
 
-    let derivedAlgorithm: number | undefined;
-    if (key === 'style' && typeof value === 'string') {
-        const algorithm = algorithmFromStyle(value);
-        if (algorithm !== null) {
-            // Engine already applied from_style_index from the style write, so
-            // the derived key never reaches the engine; it is persisted from
-            // the same flush as style, after it, because the web host replays
-            // a record in first-insertion order and style must precede the
-            // algorithm it derives.
-            setCrustParam(deviceId, 'algorithm', algorithm);
-
-            const encodedAlgorithm = encodeCrustValue('algorithm', algorithm);
-            if (typeof encodedAlgorithm === 'number') {
-                derivedAlgorithm = encodedAlgorithm;
-            }
-        }
+    if (algorithm !== null) {
+        // Style must precede its derived algorithm in the persisted record.
+        setCrustParam(deviceId, 'algorithm', algorithm);
     }
 
     if (encodedValue === undefined) {
@@ -56,5 +56,23 @@ export function setCrustParamWithAudio<Key extends keyof CrustPatch>(
     }
 
     const compositeKey = `${deviceId}:${key}`;
-    paramBatcher.schedule(compositeKey, { deviceId, key, value: encodedValue, derivedAlgorithm }, flushCrustParam);
+    paramBatcher.schedule(compositeKey, { deviceId, key, value: encodedValue, derivedAlgorithm }, (batchKey, entry) => {
+        if (!choice) {
+            flushCrustParam(batchKey, entry);
+            return;
+        }
+        const effectiveAlgorithm = key === 'style' ? crustChoicePreviews.readEffectiveAlgorithm(deviceId) : undefined;
+        const fields = crustChoicePreviews.take(deviceId, key);
+        if (!fields) {
+            return;
+        }
+        const derived = key === 'style' ? fields.get('algorithm') : undefined;
+        flushCrustParam(batchKey, { ...entry, derivedAlgorithm: derived });
+        if (key === 'style' && derived === undefined && effectiveAlgorithm !== undefined) {
+            const target = crustBridgeDeps.resolveEligibleDeviceWriteTarget(deviceId);
+            if (target.status === 'eligible') {
+                crustBridgeDeps.updateDeviceParam(target.trackId, deviceId, 'algorithm', effectiveAlgorithm);
+            }
+        }
+    });
 }

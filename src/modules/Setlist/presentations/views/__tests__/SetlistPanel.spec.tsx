@@ -206,7 +206,7 @@ describe('SetlistPanel', () => {
             expect(screen.getByRole('button', { name: 'Previous song, Opener' })).toBeEnabled();
             // The name opens with the words on the key, so saying them reaches it.
             const next = screen.getByRole('button', { name: 'Next, Closer' });
-            expect(next).toHaveAttribute('aria-disabled', 'false');
+            expect(next).not.toHaveAttribute('aria-disabled');
             expect(next).toHaveTextContent('NextCloser');
         });
 
@@ -215,10 +215,10 @@ describe('SetlistPanel', () => {
             render(<SetlistPanel />);
             const previous = screen.getByRole('button', { name: 'Previous song' });
             expect(previous).toHaveAttribute('aria-disabled', 'true');
-            expect(previous).toHaveClass('daw-quiet-focusable');
+            expect(previous).toHaveAttribute('data-unavailable', 'true');
             fireEvent.click(previous);
             expect(previousItem).not.toHaveBeenCalled();
-            expect(screen.getByRole('button', { name: 'Next, Middle' })).toHaveAttribute('aria-disabled', 'false');
+            expect(screen.getByRole('button', { name: 'Next, Middle' })).not.toHaveAttribute('aria-disabled');
         });
 
         it('disables Next on the last song and says the set ends there', () => {
@@ -226,14 +226,11 @@ describe('SetlistPanel', () => {
             render(<SetlistPanel />);
             const next = screen.getByRole('button', { name: 'Next, end of the set' });
             expect(next).toHaveAttribute('aria-disabled', 'true');
-            expect(next).toHaveClass('daw-quiet-focusable');
+            expect(next).toHaveAttribute('data-unavailable', 'true');
             expect(next).toHaveTextContent('End of the set');
             fireEvent.click(next);
             expect(nextItem).not.toHaveBeenCalled();
-            expect(screen.getByRole('button', { name: 'Previous song, Middle' })).toHaveAttribute(
-                'aria-disabled',
-                'false'
-            );
+            expect(screen.getByRole('button', { name: 'Previous song, Middle' })).not.toHaveAttribute('aria-disabled');
         });
 
         // Only the named step is stubbed: a queued stub that went unused would reach a later test.

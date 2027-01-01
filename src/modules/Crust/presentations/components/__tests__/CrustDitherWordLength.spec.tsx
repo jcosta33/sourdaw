@@ -8,20 +8,28 @@ import {
     effectiveCrustOutputBitDepth,
     impliedCrustDitherBitDepth,
 } from '../../../models/CrustPatch';
+import { CRUST_HIT_AT_REST } from '../../helpers/crustHitMoves';
 import { CrustRoutingView } from '../CrustRoutingView';
 
 function renderDitherRows(
     patch: Partial<CrustPatch>,
     setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>()
 ) {
-    const rendered = render(<CrustRoutingView setParam={setParam} patch={{ ...DEFAULT_CRUST_PATCH, ...patch }} />);
+    const view = (shown: Partial<CrustPatch>) => (
+        <CrustRoutingView
+            setParam={setParam}
+            patch={{ ...DEFAULT_CRUST_PATCH, ...shown }}
+            sampleRate={48_000}
+            hit={CRUST_HIT_AT_REST}
+            onMoveHit={vi.fn()}
+        />
+    );
+    const rendered = render(view(patch));
+
     return {
         ...rendered,
         setParam,
-        rerenderPatch: (nextPatch: Partial<CrustPatch>) =>
-            rendered.rerender(
-                <CrustRoutingView setParam={setParam} patch={{ ...DEFAULT_CRUST_PATCH, ...nextPatch }} />
-            ),
+        rerenderPatch: (nextPatch: Partial<CrustPatch>) => rendered.rerender(view(nextPatch)),
     };
 }
 
@@ -30,16 +38,23 @@ function describedReason(control: HTMLElement): HTMLElement | null {
 }
 
 describe('Crust Routing view dither word length', () => {
-    it('hides output bit-depth chips and fixed-depth note when dither is off', () => {
-        renderDitherRows({ dither: 'off', outputBitDepth: 24 });
+    it('keeps the bit-depth keys in place, locked with the reason, when dither is off', () => {
+        const { setParam } = renderDitherRows({ dither: 'off', outputBitDepth: 24 });
 
-        expect(screen.queryByRole('group', { name: 'Output bit depth' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: '16-bit' })).not.toBeInTheDocument();
-        expect(screen.queryByText('Bit depth')).not.toBeInTheDocument();
+        const group = screen.getByRole('group', { name: 'Output bit depth' });
+
+        expect(within(group).getByRole('button', { name: '24-bit' })).toHaveAttribute('aria-pressed', 'true');
+        for (const chip of within(group).getAllByRole('button')) {
+            expect(chip).toHaveAttribute('aria-disabled', 'true');
+            expect(chip).not.toBeDisabled();
+            expect(describedReason(chip)).toHaveTextContent('Choose a dither first.');
+            fireEvent.click(chip);
+        }
+        expect(setParam).not.toHaveBeenCalled();
         expect(screen.queryByText(/Fixed at/)).not.toBeInTheDocument();
     });
 
-    it.each(['tpdf16', 'powr1'] as const)('prints a quiet Bit depth label beside the keys for %s', (dither) => {
+    it.each(['off', 'tpdf16', 'powr1'] as const)('prints a quiet Bit depth label beside the keys for %s', (dither) => {
         renderDitherRows({ dither });
 
         const label = screen.getByText('Bit depth');

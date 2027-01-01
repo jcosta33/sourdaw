@@ -52,7 +52,7 @@ export function DesktopStartupError({
                 role="alert"
                 titleStrip={titleStripFor(navigator.userAgent)}
                 actions={
-                    <Button variant="primary" type="button" onClick={onReload}>
+                    <Button variant="primary" size="lg" type="button" onClick={onReload}>
                         Reload Sourdaw
                     </Button>
                 }
