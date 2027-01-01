@@ -215,19 +215,21 @@ const ExciterBandLane = ({ lane }: { lane: LaneGeometry }): ReactElement => (
     <>
         {lane.separatorPath.length > 0 ? <path d={lane.separatorPath} stroke="var(--proof-axis)" /> : null}
         <path d={lane.gridPath} stroke="var(--proof-grid)" />
-        <g data-exciter-lane={lane.bandIndex} opacity={lane.enabled ? undefined : 0.4}>
-            <path d={lane.dottedRefPath} stroke="var(--color-text-tertiary)" strokeDasharray="2 4" opacity="0.7" />
-            <path d={lane.curveFillPath} fill={lane.bandColor} opacity="0.2" />
-            <path d={lane.curveStrokePath} fill="none" stroke={lane.bandColor} strokeWidth="2" />
-            <path d={lane.sineFillPath} fill={lane.bandColor} opacity="0.3" />
-            <path d={lane.sineBeforePath} fill="none" stroke="var(--color-text-tertiary)" strokeWidth="1.2" />
-            <path d={lane.sineAfterPath} fill="none" stroke={lane.bandColor} strokeWidth="2" />
-            {lane.bars.map((bar) => (
-                <g key={bar.harmonic}>
-                    <path d={bar.bodyPath} fill={lane.bandColor} opacity={bar.opacity} />
-                    <path d={bar.capPath} fill={lane.bandColor} />
-                </g>
-            ))}
+        <g className="proof-exc-ink">
+            <g data-exciter-lane={lane.bandIndex} opacity={lane.enabled ? undefined : 0.4}>
+                <path d={lane.dottedRefPath} stroke="var(--color-text-tertiary)" strokeDasharray="2 4" opacity="0.7" />
+                <path d={lane.curveFillPath} fill={lane.bandColor} opacity="0.2" />
+                <path d={lane.curveStrokePath} fill="none" stroke={lane.bandColor} strokeWidth="2" />
+                <path d={lane.sineFillPath} fill={lane.bandColor} opacity="0.3" />
+                <path d={lane.sineBeforePath} fill="none" stroke="var(--color-text-tertiary)" strokeWidth="1.2" />
+                <path d={lane.sineAfterPath} fill="none" stroke={lane.bandColor} strokeWidth="2" />
+                {lane.bars.map((bar) => (
+                    <g key={bar.harmonic}>
+                        <path d={bar.bodyPath} fill={lane.bandColor} opacity={bar.opacity} />
+                        <path d={bar.capPath} fill={lane.bandColor} />
+                    </g>
+                ))}
+            </g>
         </g>
         <path d={lane.harmonicAxisPath} stroke="var(--proof-axis)" />
         {lane.dbTickLabels.map((tick) => (
@@ -274,14 +276,9 @@ export const ProofExciterScreen = ({ patch, hasAlert }: ProofExciterScreenProps)
     return (
         <section className="proof-exc-screen" aria-label="What each band adds" style={{ height }}>
             <svg width={EXCITER_SCREEN_WIDTH} height={height} role="img" aria-label={SCREEN_ARIA_LABEL}>
-                <g className="proof-exc-ink">
-                    {lanes.map((lane) => (
-                        <ExciterBandLane
-                            key={PROOF_EXCITER_BAND_NAMES[lane.bandIndex] ?? lane.bandIndex}
-                            lane={lane}
-                        />
-                    ))}
-                </g>
+                {lanes.map((lane) => (
+                    <ExciterBandLane key={PROOF_EXCITER_BAND_NAMES[lane.bandIndex] ?? lane.bandIndex} lane={lane} />
+                ))}
                 <ExciterScreenFooter height={height} />
             </svg>
         </section>

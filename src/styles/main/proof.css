@@ -1195,17 +1195,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+}
+
+.proof-exc-row + .proof-exc-row {
     border-top: 2px solid;
     border-image: linear-gradient(180deg, var(--color-shadow-edge) 1px, var(--color-edge-sheet) 1px) 2;
 }
 
-:root.light .proof-exc-row {
+:root.light .proof-exc-row + .proof-exc-row {
     border-image: linear-gradient(180deg, var(--color-border-tile) 1px, transparent 1px) 2;
-}
-
-.proof-exc-row:first-child {
-    border-color: transparent;
-    border-image: none;
 }
 
 .proof-exc-set {
@@ -1213,6 +1211,11 @@
     flex-direction: column;
     gap: 10px;
     width: 252px;
+}
+
+.proof-exc-set [role='radiogroup'] > [role='radio'] {
+    flex: 1 1 auto;
+    padding-inline: 0;
 }
 
 .proof-exc-band-key {
