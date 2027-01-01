@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
+import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -551,29 +552,45 @@ describe('Crust switches and choices through real Command and CRDT', () => {
         openPanel(BASE_VALUES);
         selectView('Routing');
         const loud = choice('Limiter style', 'Loud');
+        const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        const firstStarted = Promise.withResolvers<void>();
+        const releaseFirst = Promise.withResolvers<void>();
+        const waitSpy = vi
+            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+            .mockImplementationOnce(async (transaction) => {
+                firstStarted.resolve();
+                await releaseFirst.promise;
+                return originalWait(transaction);
+            });
 
-        await act(async () => {
+        try {
             fireEvent.click(loud);
+            await firstStarted.promise;
             selectView('Limiter');
             fireEvent.click(choice('Limiter algorithm', 'Punchy'));
-        });
+            releaseFirst.resolve();
 
-        await expectHistoryLength(2);
-        expect(savedValues()).toEqual({ ...BASE_VALUES, style: 2, algorithm: 1 });
-        expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'punchy' });
-        expect(choice('Limiter algorithm', 'Punchy')).toHaveAttribute('aria-pressed', 'true');
-        expect(engineAlgorithm()).toBe(1);
+            await expectHistoryLength(2);
+            expect(waitSpy).toHaveBeenCalledTimes(1);
+            expect(savedValues()).toEqual({ ...BASE_VALUES, style: 2, algorithm: 1 });
+            expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'punchy' });
+            expect(choice('Limiter algorithm', 'Punchy')).toHaveAttribute('aria-pressed', 'true');
+            expect(engineAlgorithm()).toBe(1);
 
-        await act(() => undo());
-        expect(savedValues()).toEqual({ ...BASE_VALUES, style: 2, algorithm: 7 });
-        expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'wall' });
-        expect(choice('Limiter algorithm', 'Wall')).toHaveAttribute('aria-pressed', 'true');
-        expect(enginePlays('algorithm')).toBe(7);
+            await act(() => undo());
+            expect(savedValues()).toEqual({ ...BASE_VALUES, style: 2, algorithm: 7 });
+            expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'wall' });
+            expect(choice('Limiter algorithm', 'Wall')).toHaveAttribute('aria-pressed', 'true');
+            expect(enginePlays('algorithm')).toBe(7);
 
-        await act(() => undo());
-        expect(savedValues()).toEqual(BASE_VALUES);
-        expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'transparent', algorithm: 'transparent' });
-        expect(choice('Limiter algorithm', 'Transparent')).toHaveAttribute('aria-pressed', 'true');
-        expect(engineAlgorithm()).toBe(0);
+            await act(() => undo());
+            expect(savedValues()).toEqual(BASE_VALUES);
+            expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'transparent', algorithm: 'transparent' });
+            expect(choice('Limiter algorithm', 'Transparent')).toHaveAttribute('aria-pressed', 'true');
+            expect(engineAlgorithm()).toBe(0);
+        } finally {
+            releaseFirst.resolve();
+            waitSpy.mockRestore();
+        }
     });
 });
