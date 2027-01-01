@@ -1,9 +1,12 @@
+import { type ReactElement, useSyncExternalStore } from 'react';
+
 import { render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { Container } from '#/infra/di/Container';
+import { ConfirmDialog } from '#/infra/dialogService/ConfirmDialog';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
@@ -18,6 +21,7 @@ import {
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
+    transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import {
@@ -395,6 +399,44 @@ function deletedTrackClipSpan(): Array<{ id: string; startBeat: number; endBeat:
     return (track?.clips ?? []).map((clip) => ({ id: clip.id, startBeat: clip.startBeat, endBeat: clip.endBeat }));
 }
 
+function seedTracks(ids: readonly string[], selectedTrackId: string | null): void {
+    trackStore.set({
+        tracks: ids.map((id, index) =>
+            TrackDummy.create({
+                id,
+                name: `Track ${index + 1}`,
+                kind: 'audio',
+                activeAlternativeId: `alt-${id}`,
+                alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+            })
+        ),
+        selectedTrackId,
+        ghostClips: [],
+    });
+}
+
+function getTrackRowById(trackId: string): HTMLElement {
+    const row = document.querySelector<HTMLElement>(`[data-track-id="${trackId}"]`);
+    if (!row) {
+        throw new Error(`Expected row for ${trackId}`);
+    }
+    return row;
+}
+
+function TrackListWithEmptyState({ showOutsideControl = false }: { showOutsideControl?: boolean }): ReactElement {
+    const tracks = useSyncExternalStore(trackStore.subscribeReact, trackStore.getSnapshot)?.tracks ?? [];
+
+    return (
+        <>
+            <main id="main-content" data-focus-landmark="" tabIndex={-1}>
+                {tracks.length > 0 ? <TrackListView /> : <div>No tracks</div>}
+                {showOutsideControl ? <button type="button">Outside control</button> : null}
+            </main>
+            <ConfirmDialog />
+        </>
+    );
+}
+
 describe('deleting a track from the UI', () => {
     let notifications: NotifyPayload[];
 
@@ -506,5 +548,205 @@ describe('deleting a track from the UI', () => {
         // must not make a *cancelled* delete undoable-into-existence either.
         await undo();
         expect(trackIds()).toEqual([TRACK_ID, OTHER_TRACK_ID]);
+    });
+
+    describe('focus restoration with the real confirmation dialog', () => {
+        beforeEach(async () => {
+            const { confirmUser: actualConfirmUser } = await vi.importActual<
+                typeof import('#/utils/Notification/confirmUser')
+            >('#/utils/Notification/confirmUser');
+            vi.mocked(confirmUser).mockImplementation(actualConfirmUser);
+        });
+
+        it.each(['Delete', 'Backspace'])(
+            'returns focus to main after %s removes the last track on deferred commit',
+            async (key) => {
+                seedTracks([TRACK_ID], TRACK_ID);
+                render(
+                    <TooltipProvider>
+                        <TrackListWithEmptyState />
+                    </TooltipProvider>
+                );
+
+                let releaseTransaction = () => {};
+                const heldTransaction = new Promise<void>((resolve) => {
+                    releaseTransaction = resolve;
+                });
+                const pendingTransaction = transactSnapshot(async () => {
+                    await heldTransaction;
+                });
+
+                const row = getTrackRowById(TRACK_ID);
+                row.focus();
+                expect(row).toHaveFocus();
+
+                fireEvent.keyDown(row, { key });
+
+                const deleteButton = await screen.findByRole('button', { name: 'Delete track' });
+                fireEvent.click(deleteButton);
+
+                await vi.waitFor(() => {
+                    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                    expect(row).toHaveFocus();
+                });
+                expect(trackIds()).toEqual([TRACK_ID]);
+
+                releaseTransaction();
+                await pendingTransaction;
+
+                await vi.waitFor(() => {
+                    expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
+                    expect(screen.getByRole('main')).toHaveFocus();
+                });
+            }
+        );
+
+        it('returns focus to main after Delete removes the last track immediately', async () => {
+            seedTracks([TRACK_ID], TRACK_ID);
+            render(
+                <TooltipProvider>
+                    <TrackListWithEmptyState />
+                </TooltipProvider>
+            );
+
+            const row = getTrackRowById(TRACK_ID);
+            row.focus();
+            expect(row).toHaveFocus();
+
+            fireEvent.keyDown(row, { key: 'Delete' });
+
+            const deleteButton = await screen.findByRole('button', { name: 'Delete track' });
+            fireEvent.click(deleteButton);
+
+            await vi.waitFor(() => {
+                expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
+                expect(screen.getByRole('main')).toHaveFocus();
+            });
+        });
+
+        it('keeps the row focused when the real confirmation is cancelled', async () => {
+            seedTracks([TRACK_ID], TRACK_ID);
+            render(
+                <TooltipProvider>
+                    <TrackListWithEmptyState />
+                </TooltipProvider>
+            );
+
+            const row = getTrackRowById(TRACK_ID);
+            row.focus();
+            expect(row).toHaveFocus();
+
+            fireEvent.keyDown(row, { key: 'Delete' });
+
+            const cancelButton = await screen.findByRole('button', { name: 'Cancel' });
+            fireEvent.click(cancelButton);
+
+            await vi.waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                expect(row).toHaveFocus();
+            });
+            expect(trackIds()).toEqual([TRACK_ID]);
+        });
+
+        it('focuses the next surviving row after confirming Delete on a middle track', async () => {
+            seedTracks(['track-first', 'track-middle', 'track-last'], 'track-middle');
+            render(
+                <TooltipProvider>
+                    <TrackListWithEmptyState />
+                </TooltipProvider>
+            );
+
+            const row = getTrackRowById('track-middle');
+            row.focus();
+            expect(row).toHaveFocus();
+
+            fireEvent.keyDown(row, { key: 'Delete' });
+
+            const deleteButton = await screen.findByRole('button', { name: 'Delete track' });
+            fireEvent.click(deleteButton);
+
+            await vi.waitFor(() => {
+                expect(trackIds()).toEqual(['track-first', 'track-last']);
+                expect(document.querySelector('[data-track-id="track-last"]')).toHaveFocus();
+            });
+            expect(document.querySelector('[data-track-id="track-first"]')).not.toHaveFocus();
+            expect(screen.getByRole('main')).not.toHaveFocus();
+        });
+
+        it('focuses the previous surviving row after confirming Delete on the last of multiple tracks', async () => {
+            seedTracks(['track-first', 'track-middle', 'track-last'], 'track-last');
+            render(
+                <TooltipProvider>
+                    <TrackListWithEmptyState />
+                </TooltipProvider>
+            );
+
+            const row = getTrackRowById('track-last');
+            row.focus();
+            expect(row).toHaveFocus();
+
+            fireEvent.keyDown(row, { key: 'Delete' });
+
+            const deleteButton = await screen.findByRole('button', { name: 'Delete track' });
+            fireEvent.click(deleteButton);
+
+            await vi.waitFor(() => {
+                expect(trackIds()).toEqual(['track-first', 'track-middle']);
+                expect(document.querySelector('[data-track-id="track-middle"]')).toHaveFocus();
+            });
+        });
+
+        it('preserves focus on an outside control when focus moves before deferred last-track removal commits', async () => {
+            seedTracks([TRACK_ID], TRACK_ID);
+            render(
+                <TooltipProvider>
+                    <TrackListWithEmptyState showOutsideControl />
+                </TooltipProvider>
+            );
+
+            let releaseTransaction = () => {};
+            const heldTransaction = new Promise<void>((resolve) => {
+                releaseTransaction = resolve;
+            });
+            const pendingTransaction = transactSnapshot(async () => {
+                await heldTransaction;
+            });
+
+            const row = getTrackRowById(TRACK_ID);
+            row.focus();
+            expect(row).toHaveFocus();
+
+            fireEvent.keyDown(row, { key: 'Delete' });
+
+            const deleteButton = await screen.findByRole('button', { name: 'Delete track' });
+            fireEvent.click(deleteButton);
+
+            await vi.waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+                expect(row).toHaveFocus();
+            });
+
+            const outsideControl = screen.getByRole('button', { name: 'Outside control' });
+            outsideControl.focus();
+            expect(outsideControl).toHaveFocus();
+
+            releaseTransaction();
+            await pendingTransaction;
+
+            await vi.waitFor(() => {
+                expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
+            });
+
+            await new Promise<void>((resolve) => {
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        resolve();
+                    });
+                });
+            });
+
+            expect(outsideControl).toHaveFocus();
+            expect(screen.getByRole('main')).not.toHaveFocus();
+        });
     });
 });

@@ -1,5 +1,7 @@
 import { type FocusEvent, type RefObject, useLayoutEffect, useRef } from 'react';
 
+import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
+
 // A NUL cannot occur in a track id, so the joined key stays unambiguous.
 const ROW_ID_SEPARATOR = '\u0000';
 
@@ -15,7 +17,7 @@ function isInPortaledOverlay(element: Element): boolean {
  * Where focus goes once the focused row is gone: the first row after it in the
  * previous order that survives, else the nearest surviving row before it.
  */
-function getNeighbourRowId(
+export function getNeighbourRowId(
     previousIds: readonly string[],
     removedId: string,
     currentIds: readonly string[]
@@ -40,10 +42,60 @@ function isFocusAdrift(active: Element | null): boolean {
     return active === null || active === document.body || active.closest('[role="menu"]') !== null;
 }
 
+function isFocusAdriftOrOnLandmark(active: Element | null): boolean {
+    return (
+        active === null ||
+        active === document.body ||
+        !active.isConnected ||
+        active.hasAttribute('data-focus-landmark')
+    );
+}
+
+export function getDrawnRowIds(grid: Element): string[] {
+    return Array.from(grid.children).flatMap((child) => {
+        if (!(child instanceof HTMLElement)) {
+            return [];
+        }
+        const trackId = child.getAttribute('data-track-id');
+        return trackId !== null ? [trackId] : [];
+    });
+}
+
 export function getDrawnRow(grid: Element, trackId: string): HTMLElement | undefined {
     return Array.from(grid.children).find(
         (child): child is HTMLElement => child instanceof HTMLElement && child.getAttribute('data-track-id') === trackId
     );
+}
+
+/**
+ * Restores focus after keyboard-triggered track deletion commits: moves focus
+ * to the workspace landmark when the track list unmounted and focus is adrift,
+ * or to the surviving neighbour row (or grid) when the list remains mounted.
+ */
+export function restoreTrackListFocusAfterKeyboardRemoval(
+    grid: HTMLElement | null,
+    trackId: string,
+    previousRowIds: readonly string[]
+): void {
+    requestAnimationFrame(() => {
+        if (!grid || !grid.isConnected) {
+            focusLandmarkIfUnfocused();
+            return;
+        }
+        const currentRowIds = getDrawnRowIds(grid);
+        if (currentRowIds.includes(trackId)) {
+            return;
+        }
+        if (!isFocusAdriftOrOnLandmark(document.activeElement)) {
+            return;
+        }
+        const neighbourId = getNeighbourRowId(previousRowIds, trackId, currentRowIds);
+        if (neighbourId === null) {
+            grid.focus({ preventScroll: true });
+            return;
+        }
+        (getDrawnRow(grid, neighbourId) ?? grid).focus({ preventScroll: true });
+    });
 }
 
 type FocusRestoreHandlers = {
