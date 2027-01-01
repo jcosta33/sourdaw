@@ -32,7 +32,7 @@ function formatBytes(bytes: number): string {
 function ModelProgress({ name, progress }: { name: string; progress: number }): ReactElement {
     const progressPercent = Math.round(progress * 100);
     return (
-        <span className="flex items-center gap-2">
+        <div className="flex items-center gap-2">
             <div
                 className="h-1.5 w-12 overflow-hidden rounded-[2px] bg-slider-slot"
                 role="progressbar"
@@ -47,7 +47,7 @@ function ModelProgress({ name, progress }: { name: string; progress: number }): 
                 />
             </div>
             <span className="text-xs text-text-tertiary tabular-nums">{progressPercent}%</span>
-        </span>
+        </div>
     );
 }
 
