@@ -48,6 +48,18 @@ function tempRoot(): string {
     return root;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readJsonRecord(path: string): Record<string, unknown> {
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (!isRecord(parsed)) {
+        throw new Error(`Expected JSON object in ${path}`);
+    }
+    return parsed;
+}
+
 function findTarget(contract: ElectronRuntimeContract, platform: string, arch: string): ElectronReleaseTarget {
     const target = contract.targets.find((entry) => entry.platform === platform && entry.arch === arch);
     if (target === undefined) {
@@ -156,22 +168,20 @@ describe('Electron non-proprietary FFmpeg contract', () => {
         const repoRoot = join(import.meta.dirname, '..', '..');
         const manifestPath = join(repoRoot, 'public', 'legal', 'ELECTRON-SOURCES.json');
         const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
-        const projectPackage = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
-            devDependencies?: Record<string, string>;
-        };
-        const electronPackage = JSON.parse(
-            readFileSync(join(repoRoot, 'node_modules', 'electron', 'package.json'), 'utf8')
-        ) as { version?: string };
-        const electronChecksums = JSON.parse(
-            readFileSync(join(repoRoot, 'node_modules', 'electron', 'checksums.json'), 'utf8')
-        ) as Record<string, string>;
+        const projectPackage = readJsonRecord(join(repoRoot, 'package.json'));
+        const electronPackage = readJsonRecord(join(repoRoot, 'node_modules', 'electron', 'package.json'));
+        const electronChecksums = readJsonRecord(join(repoRoot, 'node_modules', 'electron', 'checksums.json'));
 
         const installedElectronVersion = electronPackage.version;
         expect(installedElectronVersion).toMatch(/^\d+\.\d+\.\d+$/);
-        if (installedElectronVersion === undefined) {
+        if (typeof installedElectronVersion !== 'string') {
             throw new Error('Installed Electron package.json is missing version');
         }
-        expect(projectPackage.devDependencies?.electron).toBe(installedElectronVersion);
+        const devDependencies = projectPackage.devDependencies;
+        if (!isRecord(devDependencies)) {
+            throw new Error('package.json is missing devDependencies');
+        }
+        expect(devDependencies.electron).toBe(installedElectronVersion);
         expect(ELECTRON_RUNTIME_CONTRACT.version).toBe(installedElectronVersion);
         expect(ELECTRON_RUNTIME_CONTRACT.specifier).toBe(installedElectronVersion);
         expect(manifest).toEqual(ELECTRON_RUNTIME_CONTRACT);
