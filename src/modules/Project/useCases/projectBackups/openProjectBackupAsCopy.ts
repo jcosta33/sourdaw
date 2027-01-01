@@ -116,7 +116,7 @@ async function prepareBackupCopyDocument(
 
 async function executeBackupCopyLoad(input: BackupCopyLoadInput): Promise<OpenProjectBackupAsCopyResult> {
     let userDeclined = false;
-    let loaded = false;
+    let loaded: boolean;
     try {
         loaded = await loadProject({
             directory: {
@@ -179,17 +179,33 @@ type PreparedBackupCopyTarget =
           commitDocument: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['commit'];
       }
     | { status: 'aborted' }
-    | { status: 'unverified' };
+    | { status: 'unverified' }
+    | { status: 'failed' };
+
+async function readBackupForCopy(
+    backupId: string
+): Promise<{ status: 'ok'; record: Awaited<ReturnType<typeof readProjectBackup>> } | { status: 'failed' }> {
+    try {
+        return { status: 'ok', record: await readProjectBackup(backupId) };
+    } catch (error) {
+        logger.error(new Error('[openProjectBackupAsCopy] Could not read backup record', { cause: error }));
+        return { status: 'failed' };
+    }
+}
 
 async function prepareBackupCopyTarget(
     backupId: string,
     now: () => number,
     isStillCurrent: () => boolean
 ): Promise<PreparedBackupCopyTarget> {
-    const record = await readProjectBackup(backupId);
+    const readResult = await readBackupForCopy(backupId);
     if (!isStillCurrent()) {
         return { status: 'aborted' };
     }
+    if (readResult.status === 'failed') {
+        return { status: 'failed' };
+    }
+    const { record } = readResult;
     if (record === null) {
         return { status: 'unverified' };
     }
@@ -243,7 +259,9 @@ export async function openProjectBackupAsCopy(
 
     const { outgoingProject, isStillChosen } = session;
     const transaction = runProjectLoadTransaction();
-    const isStillCurrent = (): boolean => !transaction.signal.aborted && transaction.canActivate() && isStillChosen();
+    function isStillCurrent(): boolean {
+        return !transaction.signal.aborted && transaction.canActivate() && isStillChosen();
+    }
 
     const target = await prepareBackupCopyTarget(backupId, options?.now ?? Date.now, isStillCurrent);
     if (target.status !== 'ready') {

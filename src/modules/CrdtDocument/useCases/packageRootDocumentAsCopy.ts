@@ -47,7 +47,7 @@ export function packageRootDocumentAsCopy(
         };
     });
 
-    const projectMeta = isRecord(updated.projectMeta) ? { ...updated.projectMeta } : {};
+    const projectMeta = isRecord(updated.projectMeta) ? Object.fromEntries(Object.entries(updated.projectMeta)) : {};
     const nextBytes = save(updated);
     return {
         projectMeta,

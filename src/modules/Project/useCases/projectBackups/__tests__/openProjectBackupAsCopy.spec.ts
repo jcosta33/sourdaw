@@ -35,7 +35,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     packageRootDocumentAsCopy: vi.fn((_bytes, identity) => ({
-        projectMeta: { ...identity },
+        projectMeta: identity,
         sdaw: new Uint8Array([1, 2, 3]),
     })),
     prepareExternalProjectDocument: vi.fn(async () => ({

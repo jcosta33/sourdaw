@@ -94,13 +94,7 @@ const ProjectLoadFailureActions = ({
                 Open Newest Backup as Copy
             </Button>
         ) : null}
-        <Button
-            variant={canRecover ? 'default' : 'primary'}
-            size="lg"
-            ref={reloadRef}
-            type="button"
-            onClick={onReload}
-        >
+        <Button variant={canRecover ? 'default' : 'primary'} size="lg" ref={reloadRef} type="button" onClick={onReload}>
             Reload
         </Button>
         {recoveryError ? (

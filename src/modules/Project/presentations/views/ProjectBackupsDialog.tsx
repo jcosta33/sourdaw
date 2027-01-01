@@ -239,13 +239,7 @@ const ProjectBackupsListContent = ({
     );
 };
 
-const ProjectBackupsSheet = ({
-    projectName,
-    children,
-}: {
-    projectName: string;
-    children: ReactNode;
-}): ReactElement => (
+const ProjectBackupsSheet = ({ projectName, children }: { projectName: string; children: ReactNode }): ReactElement => (
     <DialogContent
         frame="flush"
         showCloseButton={false}

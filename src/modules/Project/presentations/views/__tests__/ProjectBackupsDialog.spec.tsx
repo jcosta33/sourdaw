@@ -8,7 +8,7 @@ import { listProjectBackups } from '../../../useCases/projectBackups/listProject
 import { openProjectBackupAsCopy } from '../../../useCases/projectBackups/openProjectBackupAsCopy';
 import { ProjectBackupsDialog } from '../ProjectBackupsDialog';
 
-import type { ProjectBackupMetadata } from '../../../repositories/projectBackups/projectBackupTypes';
+type ProjectBackupMetadata = Awaited<ReturnType<typeof listProjectBackups>>[number];
 
 const mocks = vi.hoisted(() => ({
     projectState: {
