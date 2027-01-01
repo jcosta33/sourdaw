@@ -29,12 +29,12 @@ describe('isSessionSceneLaunched', () => {
     });
 
     it('ignores a stale or deleted clip id on a track with no clip in that scene', () => {
-        expect(isSessionSceneLaunched([track1, track2], { 'track-1': 'clip-b', 'track-2': 'deleted-clip' }, 1)).toBe(
-            true
-        );
+        expect(
+            isSessionSceneLaunched([track1, track2], { 'track-1': 'clip-b', 'track-2': 'deleted-clip' }, 1)
+        ).toBe(true);
     });
 
-    it('keeps the scene containing a shifted clip launched and the old index unlit after deleting an earlier clip', () => {
+    it('keeps the shifted clip scene launched and old index unlit after deleting an earlier clip', () => {
         const track1AfterDelete = { id: 'track-1', clips: [{ id: 'clip-b' }] };
         const activeSlots = { 'track-1': 'clip-b' };
 

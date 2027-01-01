@@ -62,10 +62,19 @@ describe('sessionLaunch write boundary', () => {
             });
         });
 
-        it('replaces any prior active slots', () => {
-            toggleSessionSlot('track-9', 'clip-9a');
-            launchSessionScene([track1], 0);
-            expect(sessionLaunchStore.value?.activeSlots).toEqual({ 'track-1': 'clip-1a' });
+        it('replaces targeted track slots while preserving non-targeted tracks', () => {
+            sessionLaunchStore.set({
+                activeSlots: {
+                    'track-1': 'clip-1b',
+                    'track-2': 'clip-2a',
+                    'hidden-track': 'clip-h1',
+                },
+            });
+            launchSessionScene([track1, { id: 'track-2', clips: [] }], 0);
+            expect(sessionLaunchStore.value?.activeSlots).toEqual({
+                'track-1': 'clip-1a',
+                'hidden-track': 'clip-h1',
+            });
         });
 
         it('sets empty activeSlots when no track has a clip at sceneIndex', () => {
