@@ -8,18 +8,16 @@ import {
     BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
     projectBacteriaConstructionParameterIds,
 } from '#/utils/bacteriaParameterReplay';
+import { resolveBuiltinDeviceType } from '#/utils/builtinDeviceTypes';
 
+import { BUILTIN_PLUGINS } from '../models/DeviceParameter';
 import { BACTERIA_DESCRIPTOR } from '../models/PluginDescriptors/BacteriaDescriptor';
-import { CRUST_DESCRIPTOR } from '../models/PluginDescriptors/CrustDescriptor';
-import { FERMENTER_DESCRIPTOR } from '../models/PluginDescriptors/FermenterDescriptor';
-import { GRINDER_DESCRIPTOR } from '../models/PluginDescriptors/GrinderDescriptor';
-import { PROOF_DESCRIPTOR } from '../models/PluginDescriptors/ProofDescriptor';
 import { getAllTracks } from '../repositories/track/getAllTracks';
 
 import type { Track, TrackKind } from '../stores/trackStore';
 
 const WEB_AUDIO_CONTROL_IDS = new Map(
-    [GRINDER_DESCRIPTOR, FERMENTER_DESCRIPTOR, BACTERIA_DESCRIPTOR, CRUST_DESCRIPTOR, PROOF_DESCRIPTOR].map(
+    BUILTIN_PLUGINS.map(
         (descriptor) =>
             [
                 descriptor.id,
@@ -29,6 +27,15 @@ const WEB_AUDIO_CONTROL_IDS = new Map(
             ] as const
     )
 );
+
+function getWebAudioControlIds(deviceType: string): readonly string[] | undefined {
+    const exactMatch = WEB_AUDIO_CONTROL_IDS.get(deviceType);
+    if (exactMatch !== undefined) {
+        return exactMatch;
+    }
+    const builtinType = resolveBuiltinDeviceType(deviceType);
+    return builtinType !== null ? WEB_AUDIO_CONTROL_IDS.get(builtinType) : undefined;
+}
 
 export type RuntimeGraphTopologyNode = Readonly<{
     id: string;
@@ -67,9 +74,9 @@ function createWebAudioGraphTopologyNode(track: Track): RuntimeGraphTopologyNode
                     !isDrumDevice(device.type) &&
                     !isMidiTransformDevice(device.type)
             )
-            // These devices persist sparse patch fields without changing the node's declared controls.
+            // Built-in devices persist sparse patch fields without changing the node's declared controls.
             .map((device) => {
-                const parameterIds = WEB_AUDIO_CONTROL_IDS.get(device.type);
+                const parameterIds = getWebAudioControlIds(device.type);
                 if (!parameterIds) {
                     return device;
                 }

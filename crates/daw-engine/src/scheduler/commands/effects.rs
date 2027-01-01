@@ -95,6 +95,7 @@ impl GraphCommand {
             | Self::SetTrackMute(..)
             | Self::SetTrackPanLawBypass(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackDirectOutputMute(..)
             | Self::SetTrackSolo(..)
             | Self::SetTrackSoloSafe(..)
             | Self::SetTrackVca(..)
@@ -103,14 +104,17 @@ impl GraphCommand {
             | Self::InsertBusDevice { .. }
             | Self::RemoveBusDevice { .. }
             | Self::AddSend { .. }
+            | Self::SetSendSoloGate { .. }
             | Self::RemoveSend { .. }
             | Self::AddBusSend { .. }
+            | Self::SetBusSendSoloGate { .. }
             | Self::RemoveBusSend { .. }
             | Self::AddBus(..)
             | Self::RemoveBus(..)
             | Self::SetBusOutput(..)
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusDirectOutputMute(..)
             | Self::SetBusSolo(..)
             | Self::SetBusSoloSafe(..)
             | Self::SetBusVca(..)
@@ -217,11 +221,15 @@ impl GraphCommand {
             | Self::SetTrackMute(..)
             | Self::SetTrackPanLawBypass(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackDirectOutputMute(..)
             | Self::SetTrackSolo(..)
             | Self::SetTrackSoloSafe(..)
             | Self::SetTrackVca(..)
+            | Self::SetSendSoloGate { .. }
+            | Self::SetBusSendSoloGate { .. }
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusDirectOutputMute(..)
             | Self::SetBusSolo(..)
             | Self::SetBusSoloSafe(..)
             | Self::SetBusVca(..)

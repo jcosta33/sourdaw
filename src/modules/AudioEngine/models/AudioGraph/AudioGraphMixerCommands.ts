@@ -111,6 +111,8 @@ export type AudioGraphAddSendCommand = Readonly<{
     tap: AudioGraphSendTap;
     /** Stored linear level, clamped to `[0, 1]` by the backend. */
     level: number;
+    /** Whether solo send-audition currently gates this send off. */
+    soloGated?: boolean;
 }>;
 
 export type AudioGraphRemoveSendCommand = Readonly<{

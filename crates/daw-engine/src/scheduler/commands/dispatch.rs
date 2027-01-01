@@ -92,6 +92,9 @@ impl AudioScheduler {
                 self.handle_set_track_pan_law_bypass(id, bypassed)
             }
             GraphCommand::SetTrackSoloGate(id, gated) => self.handle_set_track_solo_gate(id, gated),
+            GraphCommand::SetTrackDirectOutputMute(id, muted) => {
+                self.handle_set_track_direct_output_mute(id, muted)
+            }
             GraphCommand::SetTrackSolo(id, soloed) => self.handle_set_track_solo(id, soloed),
             GraphCommand::SetTrackSoloSafe(id, solo_safe) => {
                 self.handle_set_track_solo_safe(id, solo_safe)
@@ -132,6 +135,12 @@ impl AudioScheduler {
                 level,
                 delay,
             } => self.handle_add_send(track_id, bus_id, tap, level, delay),
+            GraphCommand::SetSendSoloGate {
+                track_id,
+                bus_id,
+                gated,
+                settled,
+            } => self.handle_set_send_solo_gate(track_id, bus_id, gated, settled),
             GraphCommand::RemoveSend { track_id, bus_id } => {
                 self.handle_remove_send(track_id, bus_id)
             }
@@ -142,6 +151,12 @@ impl AudioScheduler {
                 level,
                 delay,
             } => self.handle_add_bus_send(source_bus_id, bus_id, tap, level, delay),
+            GraphCommand::SetBusSendSoloGate {
+                source_bus_id,
+                bus_id,
+                gated,
+                settled,
+            } => self.handle_set_bus_send_solo_gate(source_bus_id, bus_id, gated, settled),
             GraphCommand::RemoveBusSend {
                 source_bus_id,
                 bus_id,
@@ -151,6 +166,9 @@ impl AudioScheduler {
             GraphCommand::SetBusOutput(id, target) => self.handle_set_bus_output(id, target),
             GraphCommand::SetBusMute(id, muted) => self.handle_set_bus_mute(id, muted),
             GraphCommand::SetBusSoloGate(id, gated) => self.handle_set_bus_solo_gate(id, gated),
+            GraphCommand::SetBusDirectOutputMute(id, muted) => {
+                self.handle_set_bus_direct_output_mute(id, muted)
+            }
             GraphCommand::SetBusSolo(id, soloed) => self.handle_set_bus_solo(id, soloed),
             GraphCommand::SetBusSoloSafe(id, solo_safe) => {
                 self.handle_set_bus_solo_safe(id, solo_safe)

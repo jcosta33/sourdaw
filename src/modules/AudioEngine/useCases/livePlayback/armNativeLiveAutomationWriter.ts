@@ -52,13 +52,7 @@
  */
 
 import { logger } from '#/infra/logger/appLogger';
-import {
-    deriveEffectiveAudibility,
-    findActiveVcaTrack,
-    soloModeStore,
-    trackStore,
-    type Track,
-} from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
 
 import {
@@ -82,6 +76,7 @@ import {
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
 import { readLiveAutomationWrites } from './readLiveAutomationWrites';
+import { resolveNativeLiveSoloState } from './resolveNativeLiveSoloState';
 import { secondsToFrames } from './secondsToFrames';
 import { wrapDelayedAutomationWrites } from './wrapDelayedAutomationWrites';
 
@@ -227,31 +222,36 @@ function reportExclusions(exclusions: readonly string[]): void {
 
 function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPass['inputs']['strips'] {
     const project = trackStore.value?.tracks ?? [];
-    const stripTrackIds = new Set(
-        stripTracks
-            .filter((track) => project.filter((row) => row.id === track.id).length === 1)
-            .map((track) => track.id)
-    );
-    const { soloGatedByTrackId } = deriveEffectiveAudibility({
-        tracks: project,
+    const { soloGatedTrackIds, directOutputMutedTrackIds } = resolveNativeLiveSoloState({
+        projectTracks: project,
+        stripTracks,
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
-        stripTrackIds,
     });
     return new Map(
         currentStripTracks(stripTracks).map((track) => {
             const activeVca = findActiveVcaTrack(track.vcaGroupId, project);
-            return [
-                track.id,
-                {
-                    multiplier: 1,
-                    gain: track.gain,
-                    muted: track.disabled || track.muted,
-                    soloGated: soloGatedByTrackId.get(track.id) ?? false,
-                    soloed: !track.disabled && track.soloed,
-                    soloSafe: track.kind === 'master' || track.soloSafe,
-                    vcaId: activeVca ? activeVca.id : null,
-                },
-            ];
+            const entry: {
+                multiplier: number;
+                gain: number;
+                muted: boolean;
+                soloGated: boolean;
+                directOutputMuted?: boolean;
+                soloed?: boolean;
+                soloSafe?: boolean;
+                vcaId?: string | null;
+            } = {
+                multiplier: 1,
+                gain: track.gain,
+                muted: track.disabled || track.muted,
+                soloGated: soloGatedTrackIds.has(track.id),
+                soloed: !track.disabled && track.soloed,
+                soloSafe: track.kind === 'master' || track.soloSafe,
+                vcaId: activeVca ? activeVca.id : null,
+            };
+            if (directOutputMutedTrackIds.has(track.id)) {
+                entry.directOutputMuted = true;
+            }
+            return [track.id, entry];
         })
     );
 }
@@ -293,6 +293,24 @@ function readSendLevels(
         }
     }
     return levels;
+}
+
+function readSendSoloGates(
+    stripTracks: readonly Track[],
+    installedSends: readonly AudioGraphAddSendCommand[]
+): NonNullable<LiveAutomationWriterPass['inputs']['sendSoloGates']> {
+    const projectTracks = trackStore.value?.tracks ?? [];
+    const { allowedSendBusIdsByTrackId } = resolveNativeLiveSoloState({
+        projectTracks,
+        stripTracks,
+        soloMode: soloModeStore.value?.soloMode ?? 'sip',
+    });
+    const gates = new Map<AudioGraphAddSendCommand, boolean>();
+    for (const installed of installedSends) {
+        const allowed = allowedSendBusIdsByTrackId.get(installed.trackId);
+        gates.set(installed, allowed !== undefined && !allowed.has(installed.busId));
+    }
+    return gates;
 }
 
 function unacceptedHolds(previous: LiveAutomationWriterPass | null): readonly AudioGraphParameterTarget[] {
@@ -348,6 +366,44 @@ function seekCanceledSendTargets(
 
 type WriterInputs = LiveAutomationWriterPass['inputs'];
 
+function hasPendingSeedControls(
+    inheritedHolds: WriterInputs['inheritedHolds'],
+    inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>,
+    inheritedVcaControls: NonNullable<WriterInputs['inheritedVcaControls']>,
+    inheritedSendSoloGates: NonNullable<WriterInputs['inheritedSendSoloGates']>
+): boolean {
+    return (
+        inheritedHolds.length > 0 ||
+        inheritedStripControls.length > 0 ||
+        inheritedVcaControls.length > 0 ||
+        inheritedSendSoloGates.length > 0
+    );
+}
+
+function seedRebasedInputs(
+    inputs: WriterInputs,
+    stripTracks: readonly Track[],
+    installedSends: readonly AudioGraphAddSendCommand[],
+    hasPending: boolean
+): Pick<WriterInputs, 'revision' | 'strips' | 'vcas' | 'sendLevels' | 'sendSoloGates'> {
+    if (inputs.revision !== inputs.acceptedRevision) {
+        return {
+            revision: 1,
+            strips: inputs.strips,
+            vcas: inputs.vcas ?? readVcaValues(stripTracks),
+            sendLevels: inputs.sendLevels,
+            sendSoloGates: inputs.sendSoloGates ?? readSendSoloGates(stripTracks, installedSends),
+        };
+    }
+    return {
+        revision: hasPending ? 1 : 0,
+        strips: readStripValues(stripTracks),
+        vcas: readVcaValues(stripTracks),
+        sendLevels: inputs.sendLevels,
+        sendSoloGates: readSendSoloGates(stripTracks, installedSends),
+    };
+}
+
 function seedInputBaselines({
     previous,
     stripTracks,
@@ -355,6 +411,7 @@ function seedInputBaselines({
     inheritedHolds,
     inheritedStripControls,
     inheritedVcaControls,
+    inheritedSendSoloGates,
 }: Readonly<{
     previous: LiveAutomationWriterPass | null;
     stripTracks: readonly Track[];
@@ -362,25 +419,24 @@ function seedInputBaselines({
     inheritedHolds: WriterInputs['inheritedHolds'];
     inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>;
     inheritedVcaControls: NonNullable<WriterInputs['inheritedVcaControls']>;
-}>): Pick<WriterInputs, 'revision' | 'strips' | 'vcas' | 'sendLevels'> {
-    const hasPendingControls =
-        inheritedHolds.length > 0 || inheritedStripControls.length > 0 || inheritedVcaControls.length > 0;
+    inheritedSendSoloGates: NonNullable<WriterInputs['inheritedSendSoloGates']>;
+}>): Pick<WriterInputs, 'revision' | 'strips' | 'vcas' | 'sendLevels' | 'sendSoloGates'> {
+    const hasPending = hasPendingSeedControls(
+        inheritedHolds,
+        inheritedStripControls,
+        inheritedVcaControls,
+        inheritedSendSoloGates
+    );
     if (!previous) {
         return {
-            revision: hasPendingControls || installedSends.length > 0 ? 1 : 0,
+            revision: hasPending || installedSends.length > 0 ? 1 : 0,
             strips: readStripValues(stripTracks),
             vcas: readVcaValues(stripTracks),
             sendLevels: new Map(installedSends.map((send) => [send, send.level])),
+            sendSoloGates: new Map(installedSends.map((send) => [send, send.soloGated ?? false])),
         };
     }
-    const { inputs } = previous;
-    const refreshUnaccepted = inputs.revision !== inputs.acceptedRevision;
-    return {
-        revision: hasPendingControls || refreshUnaccepted ? 1 : 0,
-        strips: refreshUnaccepted ? inputs.strips : readStripValues(stripTracks),
-        vcas: refreshUnaccepted ? (inputs.vcas ?? readVcaValues(stripTracks)) : readVcaValues(stripTracks),
-        sendLevels: inputs.sendLevels,
-    };
+    return seedRebasedInputs(previous.inputs, stripTracks, installedSends, hasPending);
 }
 
 function observeInputs(pass: LiveAutomationWriterPass): void {
@@ -411,6 +467,7 @@ function collectInheritedOnArm(
     inheritedHolds: readonly AudioGraphParameterTarget[];
     inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>;
     inheritedVcaControls: NonNullable<WriterInputs['inheritedVcaControls']>;
+    inheritedSendSoloGates: NonNullable<WriterInputs['inheritedSendSoloGates']>;
 }> {
     if (previousPass === null) {
         nativeLiveAutomationWriter.appliedVcas = new Map(activeVcas);
@@ -423,7 +480,8 @@ function collectInheritedOnArm(
     const inheritedVcaControls = (previousPass?.inputs.inheritedVcaControls ?? []).filter((entry) =>
         activeVcas.has(entry.vcaId)
     );
-    return { inheritedHolds, inheritedStripControls, inheritedVcaControls };
+    const inheritedSendSoloGates = previousPass?.inputs.inheritedSendSoloGates ?? [];
+    return { inheritedHolds, inheritedStripControls, inheritedVcaControls, inheritedSendSoloGates };
 }
 
 function carryActiveEntryTargets(
@@ -449,11 +507,8 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     const projectionInput = { ...input, installedSends };
     const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
     const activeVcas = readVcaValues(input.stripTracks);
-    const { inheritedHolds, inheritedStripControls, inheritedVcaControls } = collectInheritedOnArm(
-        previousPass,
-        activeVcas,
-        seekFrame
-    );
+    const { inheritedHolds, inheritedStripControls, inheritedVcaControls, inheritedSendSoloGates } =
+        collectInheritedOnArm(previousPass, activeVcas, seekFrame);
     const spans = passSpans(input);
     const entry = readSpan(projectionInput, spans.entry);
     const loop = spans.loop ? readSpan(projectionInput, spans.loop) : null;
@@ -474,6 +529,7 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
                 inheritedHolds,
                 inheritedStripControls,
                 inheritedVcaControls,
+                inheritedSendSoloGates,
             }),
             acceptedRevision: 0,
             referenceSpan: spans.entry,
@@ -484,10 +540,12 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
             readStrips: () => readStripValues(input.stripTracks),
             readVcas: () => readVcaValues(input.stripTracks),
             readSendLevels: () => readSendLevels(installedSends ?? []),
+            readSendSoloGates: () => readSendSoloGates(input.stripTracks, installedSends ?? []),
             pending: null,
             inheritedHolds,
             inheritedStripControls,
             inheritedVcaControls,
+            inheritedSendSoloGates,
             observers: [],
         },
         stripTracks: input.stripTracks,

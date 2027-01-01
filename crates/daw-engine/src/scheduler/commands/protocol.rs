@@ -466,6 +466,7 @@ pub enum GraphCommand {
     /// acts at a different point of the strip and for a different reason; see
     /// [`crate::timeline::TimelineTrack`].
     SetTrackSoloGate(usize, bool),
+    SetTrackDirectOutputMute(usize, bool),
     SetTrackSolo(usize, bool),
     SetTrackSoloSafe(usize, bool),
     SetTrackVca(usize, Option<usize>),
@@ -549,6 +550,12 @@ pub enum GraphCommand {
         level: f32,
         delay: Box<CompensationDelay>,
     },
+    SetSendSoloGate {
+        track_id: usize,
+        bus_id: usize,
+        gated: bool,
+        settled: bool,
+    },
     RemoveSend {
         track_id: usize,
         bus_id: usize,
@@ -563,6 +570,12 @@ pub enum GraphCommand {
         level: f32,
         delay: Box<CompensationDelay>,
     },
+    SetBusSendSoloGate {
+        source_bus_id: usize,
+        bus_id: usize,
+        gated: bool,
+        settled: bool,
+    },
     RemoveBusSend {
         source_bus_id: usize,
         bus_id: usize,
@@ -576,6 +589,7 @@ pub enum GraphCommand {
     /// [`GraphCommand::SetTrackSoloGate`]. See
     /// [`crate::timeline::TimelineBus`].
     SetBusSoloGate(usize, bool),
+    SetBusDirectOutputMute(usize, bool),
     SetBusSolo(usize, bool),
     SetBusSoloSafe(usize, bool),
     SetBusVca(usize, Option<usize>),

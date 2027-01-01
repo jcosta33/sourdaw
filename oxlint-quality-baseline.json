@@ -7142,12 +7142,6 @@
         }
     },
     "src/modules/AudioEngine/useCases/livePlayback/pumpNativeLiveAutomationWriter.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         },
@@ -8276,19 +8270,6 @@
     "src/modules/BrowserAi/presentations/views/AiRenderClipPreview.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/BrowserAi/presentations/views/CapabilityReportPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 3
         }
     },
     "src/modules/BrowserAi/repositories/__tests__/cleanupUnpublishedDdspGeneration.spec.ts": {
@@ -11900,20 +11881,6 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Preferences/presentations/views/preferences/AiSection.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },

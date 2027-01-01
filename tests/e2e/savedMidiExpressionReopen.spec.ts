@@ -60,13 +60,14 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
             throw new Error('New MIDI clip already contains notes');
         }
         const notes = [
-            { id: 'expression-absent', pitch: 60, startBeat: 0, duration: 1, velocity: 80 },
+            { id: 'expression-absent', pitch: 60, startBeat: 0, duration: 1, velocity: 80, probability: 100 },
             {
                 id: 'expression-zero',
                 pitch: 61,
                 startBeat: 1,
                 duration: 1,
                 velocity: 80,
+                probability: 100,
                 pressure: 0,
                 slide: 0,
                 pitchBend: 0,
@@ -78,6 +79,7 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
                 startBeat: 2,
                 duration: 1,
                 velocity: 80,
+                probability: 100,
                 pressure: 91,
                 slide: 37,
                 pitchBend: -4096,

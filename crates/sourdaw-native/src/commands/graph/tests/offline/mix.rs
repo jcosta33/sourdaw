@@ -591,3 +591,118 @@ fn offline_render_applies_set_pan_law_and_track_bypass() {
         );
     }
 }
+
+#[test]
+fn send_audition_soloing_renders_and_toggles_through_offline_graph() {
+    const RATE: f32 = 48_000.0;
+    const SETTLE: usize = 4_096;
+
+    let samples = sample_pool();
+    let initial_batch = batch(json!([
+        {
+            "kind": "create-track-strip", "trackId": "t1", "name": "Feeder",
+            "state": { "gain": 1.0, "pan": 0, "muted": false, "soloGated": false,
+                       "directOutputMuted": true, "vcaMultiplier": 1 },
+            "devices": [], "honorMuted": true, "contributesAudio": true
+        },
+        {
+            "kind": "create-bus-strip", "busId": "soloed-return", "name": "Soloed Return",
+            "state": strip_state(1.0), "devices": [], "honorMuted": true,
+            "contributesAudio": false
+        },
+        {
+            "kind": "create-bus-strip", "busId": "sibling-return", "name": "Sibling Return",
+            "state": strip_state(1.0), "devices": [], "honorMuted": true,
+            "contributesAudio": false
+        },
+        {
+            "kind": "add-send", "trackId": "t1", "busId": "soloed-return",
+            "tap": "post-fader", "level": 0.5, "soloGated": false
+        },
+        {
+            "kind": "add-send", "trackId": "t1", "busId": "sibling-return",
+            "tap": "post-fader", "level": 0.25, "soloGated": true
+        },
+        {
+            "kind": "schedule-clip",
+            "playback": {
+                "trackId": "t1", "source": { "sourceId": "source-a" },
+                "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.5,
+                "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+            }
+        }
+    ]));
+
+    // Initial render: sample_pool() produces 0.5 stereo, directOutputMuted silences dry,
+    // sibling-return is settled soloGated, so only soloed-return (0.5 * 0.5 = 0.25) plays.
+    let rendered = render_offline_batch(
+        &initial_batch,
+        &samples,
+        &mut LevainBankStore::default(),
+        256,
+        RATE,
+    )
+    .expect("initial send-audition batch must render offline");
+    assert!(
+        rendered.iter().all(|&sample| sample == 0.25),
+        "expected settled wet-only 0.25, got {:?}",
+        &rendered[..4]
+    );
+
+    // Live toggling via write-parameter glides smoothly and settles.
+    let mut registry = GraphRegistry::default();
+    let mut renderer = OfflineRenderer::new(RATE, 128);
+    let mapped = map_unbound_batch(&initial_batch, &mut registry, &samples, RATE)
+        .expect("initial batch must map");
+    send_mapped(&mut renderer, mapped.ops);
+    admit_and_send(
+        &mut registry,
+        &mut renderer,
+        json!([{ "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": false }]),
+        &samples,
+    )
+    .unwrap();
+
+    let sample = |renderer: &mut OfflineRenderer| {
+        let (left, right) = renderer.render(1);
+        (left[0], right[0])
+    };
+    assert_eq!(sample(&mut renderer), (0.25, 0.25));
+
+    // Reopen direct output and sibling send via write-parameter; both glide up without stepping.
+    admit_and_send(
+        &mut registry,
+        &mut renderer,
+        json!([
+            {
+                "kind": "write-parameter",
+                "target": { "kind": "track-direct-output-gate", "trackId": "t1" },
+                "write": { "shape": "step", "value": 1, "time": 0 }
+            },
+            {
+                "kind": "write-parameter",
+                "target": { "kind": "track-send-solo-gate", "trackId": "t1", "busId": "sibling-return" },
+                "write": { "shape": "step", "value": 1, "time": 0 }
+            }
+        ]),
+        &samples,
+    )
+    .unwrap();
+    assert_eq!(
+        sample(&mut renderer),
+        (0.25, 0.25),
+        "reopening gates must hold previous level on the first sample"
+    );
+    let opening = sample(&mut renderer);
+    let full = 0.5 + 0.25 + 0.125;
+    assert!(
+        opening.0 > 0.25 && opening.0 < full,
+        "reopening gates must glide smoothly: {opening:?}"
+    );
+    renderer.render(SETTLE);
+    assert_eq!(
+        sample(&mut renderer),
+        (full, full),
+        "reopened direct output and sibling send must settle at full sum"
+    );
+}

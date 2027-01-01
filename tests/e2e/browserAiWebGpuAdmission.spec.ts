@@ -197,8 +197,8 @@ async function assertBrowserAiCapabilityBoundary({
 
     const capabilityStatus = dialog.getByRole('status', { name: 'Browser AI capabilities' });
     await expect(capabilityStatus).toBeVisible();
-    const webGpuRow = capabilityStatus.getByText('WebGPU', { exact: true }).locator('..');
-    await expect(webGpuRow.getByText('Available', { exact: true })).toBeVisible();
+    const webGpuValue = capabilityStatus.locator('dt:text-is("WebGPU") + dd');
+    await expect(webGpuValue).toHaveText('Available');
     await expect(capabilityStatus.getByText('Cross-Origin Isolation', { exact: true })).toBeVisible();
     await expect(capabilityStatus.getByText('Web Workers', { exact: true })).toBeVisible();
     await expect(capabilityStatus.getByText('Not Measured', { exact: true })).toBeVisible();

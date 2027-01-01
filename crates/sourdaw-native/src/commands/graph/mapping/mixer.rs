@@ -65,6 +65,54 @@ pub(in crate::commands::graph) fn map_parameter_write(
                 }
                 return Ok(());
             }
+            StripParameterTargetPayload::TrackDirectOutputGate { track_id } => {
+                let strip = strip_for(track_id)?;
+                let closed = gate_step("track-direct-output-gate")?;
+                match strip.kind() {
+                    StripKind::Track => ops.push(GraphCommand::SetTrackDirectOutputMute(
+                        strip.native_id(),
+                        closed,
+                    )),
+                    StripKind::Bus => ops.push(GraphCommand::SetBusDirectOutputMute(
+                        strip.native_id(),
+                        closed,
+                    )),
+                }
+                return Ok(());
+            }
+            StripParameterTargetPayload::TrackSendSoloGate { track_id, bus_id } => {
+                let strip = strip_for(track_id)?;
+                if !strip.send_bus_ids().iter().any(|id| id == bus_id) {
+                    return Err(GraphRefusal::NoSend {
+                        command: "write-parameter",
+                        track_id: track_id.clone(),
+                        bus_id: bus_id.clone(),
+                    });
+                }
+                let destination =
+                    registry
+                        .strip(bus_id)
+                        .ok_or_else(|| GraphRefusal::UnknownBus {
+                            command: "write-parameter",
+                            bus_id: bus_id.clone(),
+                        })?;
+                let closed = gate_step("track-send-solo-gate")?;
+                match strip.kind() {
+                    StripKind::Track => ops.push(GraphCommand::SetSendSoloGate {
+                        track_id: strip.native_id(),
+                        bus_id: destination.native_id(),
+                        gated: closed,
+                        settled: false,
+                    }),
+                    StripKind::Bus => ops.push(GraphCommand::SetBusSendSoloGate {
+                        source_bus_id: strip.native_id(),
+                        bus_id: destination.native_id(),
+                        gated: closed,
+                        settled: false,
+                    }),
+                }
+                return Ok(());
+            }
             StripParameterTargetPayload::TrackFader { track_id } => {
                 let strip = strip_for(track_id)?;
                 let target = match strip.kind() {

@@ -161,6 +161,8 @@ pub enum GraphCommandPayload {
         bus_id: String,
         tap: SendTapPayload,
         level: f64,
+        #[serde(default)]
+        solo_gated: bool,
     },
     #[serde(rename_all = "camelCase")]
     RemoveSend { track_id: String, bus_id: String },

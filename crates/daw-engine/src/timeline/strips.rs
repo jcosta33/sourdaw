@@ -26,6 +26,8 @@ pub struct StripSend {
     pub(super) bus_id: usize,
     pub(super) tap: SendTap,
     pub(super) level: RampedParam,
+    pub(super) solo_gated: bool,
+    pub(super) solo_gate: super::GateRamp,
     pub(super) bus_missing: bool,
     /// This send's own plugin delay compensation: the bus it lands on is a
     /// summing point of its own, and a send taps a strip at a different depth
@@ -33,6 +35,12 @@ pub struct StripSend {
     /// in by [`crate::scheduler::GraphCommand::AddSend`], because the callback
     /// may neither allocate it nor free it.
     pub(super) delay: Box<CompensationDelay>,
+}
+
+impl StripSend {
+    pub const fn is_solo_gated(&self) -> bool {
+        self.solo_gated
+    }
 }
 
 /// A stereo slice of the current device capture block.
@@ -91,6 +99,7 @@ pub struct InitialStripGates {
     /// Whether `solo_gated` is the shared planner's resolved gate and must not
     /// be re-derived from the strip's solo, solo-safe or VCA state.
     pub solo_gate_authoritative: bool,
+    pub direct_output_muted: bool,
 }
 
 /// One track: an input sum, clips, a device chain, a solo gate, sends, a fader,
@@ -138,12 +147,14 @@ pub struct TimelineTrack {
     pub(super) soloed: bool,
     pub(super) solo_safe: bool,
     pub(super) solo_gate_authoritative: bool,
+    pub(super) direct_output_muted: bool,
     pub(super) vca_id: Option<usize>,
-    /// The declicking glides the two flags drive, one level each so a mute
-    /// and a solo closing together ramp at their own strip points
-    /// independently. See [`GateRamp`].
+    /// The declicking glides the flags drive, one level each so a mute, a
+    /// solo, and a direct-output mute closing together ramp at their own
+    /// strip points independently. See [`GateRamp`].
     pub(super) mute_gate: super::GateRamp,
     pub(super) solo_gate: super::GateRamp,
+    pub(super) direct_output_gate: super::GateRamp,
     pub(super) output: RouteTarget,
     /// Plugin delay compensation for this track's own clips. Whatever is
     /// routed into this track's input arrives at that input's compensated
@@ -182,6 +193,7 @@ impl TimelineTrack {
             muted,
             solo_gated,
             solo_gate_authoritative,
+            direct_output_muted,
         } = gates;
         Box::new(Self {
             id,
@@ -200,9 +212,11 @@ impl TimelineTrack {
             soloed: false,
             solo_safe: false,
             solo_gate_authoritative,
+            direct_output_muted,
             vca_id: None,
             mute_gate: GateRamp::settled(muted),
             solo_gate: GateRamp::settled(solo_gated),
+            direct_output_gate: GateRamp::settled(direct_output_muted),
             output: RouteTarget::Master,
             source_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
@@ -277,6 +291,10 @@ impl TimelineTrack {
         self.solo_safe
     }
 
+    pub const fn is_direct_output_muted(&self) -> bool {
+        self.direct_output_muted
+    }
+
     pub const fn vca_id(&self) -> Option<usize> {
         self.vca_id
     }
@@ -338,11 +356,13 @@ pub struct TimelineBus {
     pub(super) soloed: bool,
     pub(super) solo_safe: bool,
     pub(super) solo_gate_authoritative: bool,
+    pub(super) direct_output_muted: bool,
     pub(super) vca_id: Option<usize>,
-    /// The declicking glides the two flags drive, on the same law as a
-    /// track's. See [`GateRamp`].
+    /// The declicking glides the flags drive, on the same law as a track's.
+    /// See [`GateRamp`].
     pub(super) mute_gate: super::GateRamp,
     pub(super) solo_gate: super::GateRamp,
+    pub(super) direct_output_gate: super::GateRamp,
     pub(super) output: RouteTarget,
     /// Plugin delay compensation for this bus's own output, on the same law as
     /// a track's: a bus is a contributor to whatever it feeds.
@@ -367,6 +387,7 @@ impl TimelineBus {
             muted,
             solo_gated,
             solo_gate_authoritative,
+            direct_output_muted,
         } = gates;
         Box::new(Self {
             id,
@@ -381,9 +402,11 @@ impl TimelineBus {
             soloed: false,
             solo_safe: false,
             solo_gate_authoritative,
+            direct_output_muted,
             vca_id: None,
             mute_gate: GateRamp::settled(muted),
             solo_gate: GateRamp::settled(solo_gated),
+            direct_output_gate: GateRamp::settled(direct_output_muted),
             output: RouteTarget::Master,
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
         })
@@ -457,6 +480,10 @@ impl TimelineBus {
 
     pub const fn is_solo_safe(&self) -> bool {
         self.solo_safe
+    }
+
+    pub const fn is_direct_output_muted(&self) -> bool {
+        self.direct_output_muted
     }
 
     pub const fn vca_id(&self) -> Option<usize> {
