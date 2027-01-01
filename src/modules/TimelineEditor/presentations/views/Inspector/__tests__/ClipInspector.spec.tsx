@@ -1,6 +1,7 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { CLIP_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { dbToGain } from '#/utils/audioLevelLaw';
 
@@ -202,10 +203,6 @@ vi.mock('../ClipAudioAiSection', () => ({
 
 vi.mock('../ClipMidiAiSection', () => ({
     ClipMidiAiSection: () => <div data-testid="midi-ai-section">MIDI AI Section</div>,
-}));
-
-vi.mock('#/utils/UI/colorPresets', () => ({
-    CLIP_COLOR_PRESETS: ['#ff0000', '#00ff00', '#0000ff', ''],
 }));
 
 const arrangementMocks = vi.hoisted(() => ({
@@ -798,5 +795,49 @@ describe('ClipInspector', () => {
             type: 'lockClip',
             payload: { clipId: 'clip-1', locked: false },
         });
+    });
+
+    it('gives every clip color chip a distinct spoken label matching CLIP_COLOR_SWATCHES', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
+        const labels = chips.map((chip) => chip.getAttribute('aria-label'));
+
+        expect(labels).toEqual(CLIP_COLOR_SWATCHES.map((swatch) => swatch.label));
+        expect(new Set(labels).size).toBe(CLIP_COLOR_SWATCHES.length);
+        for (const label of labels) {
+            expect(label).not.toContain('oklch');
+            expect(label).not.toMatch(/\d/);
+        }
+    });
+
+    it('dispatches setClipColor with muted coral oklch value when "Set color muted coral" is clicked', () => {
+        render(<ClipInspector {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Set color muted coral' }));
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setClipColor',
+            payload: { clipId: 'clip-1', color: 'oklch(0.40 0.07 20)' },
+        });
+    });
+
+    it('renders every clip color chip with no outline style when clip.color is a custom color', () => {
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, color: '#123456' }} />);
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
+        expect(chips).toHaveLength(CLIP_COLOR_SWATCHES.length);
+        for (const chip of chips) {
+            expect(chip.style.outlineStyle).toBe('none');
+        }
+    });
+
+    it('marks only the matching clip color chip with a white outline', () => {
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, color: 'oklch(0.40 0.07 20)' }} />);
+        const selected = screen.getByRole('button', { name: 'Set color muted coral' });
+        expect(selected.style.outline).toBe('2px solid white');
+        expect(selected.style.outlineStyle).toBe('solid');
+
+        const otherChips = screen.getAllByRole('button', { name: /^Set color / }).filter((chip) => chip !== selected);
+        expect(otherChips).toHaveLength(CLIP_COLOR_SWATCHES.length - 1);
+        for (const chip of otherChips) {
+            expect(chip.style.outlineStyle).toBe('none');
+        }
     });
 });

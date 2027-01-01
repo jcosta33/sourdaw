@@ -1,9 +1,9 @@
 import { type ReactElement } from 'react';
 
+import { TRACK_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
@@ -15,26 +15,26 @@ type TrackColorProps = {
 
 export const TrackColorSwatches = ({ track }: TrackColorProps): ReactElement => (
     <Row align="stretch" wrap gap={1}>
-        {TRACK_COLOR_PRESETS.map((context) => (
+        {TRACK_COLOR_SWATCHES.map(({ value, label }) => (
             <Button
                 variant="bare"
                 size="bare"
                 type="button"
-                key={context}
+                key={value}
                 className="size-4 rounded border border-border transition-transform hover:scale-125"
                 style={{
-                    backgroundColor: context,
-                    outline: context === track.color ? '2px solid white' : 'none',
+                    backgroundColor: value,
+                    outline: value === track.color ? '2px solid white' : 'none',
                     outlineOffset: '1px',
                 }}
                 onClick={() => {
                     void executeUserAppAction({
                         type: 'setTrackColor',
-                        payload: { trackId: track.id, color: context },
+                        payload: { trackId: track.id, color: value },
                     });
                 }}
-                aria-pressed={context === track.color}
-                aria-label={`Set color ${context}`}
+                aria-pressed={value === track.color}
+                aria-label={label}
             />
         ))}
     </Row>
