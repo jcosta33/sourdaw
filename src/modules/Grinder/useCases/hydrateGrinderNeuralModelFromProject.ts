@@ -118,6 +118,42 @@ function readBuiltinSlot(parameterValues: Readonly<Record<string, unknown>>): nu
     return typeof raw === 'number' && Number.isFinite(raw) ? Math.round(raw) : null;
 }
 
+function resolveDefaultBuiltinSlot(): number {
+    return getNeuralModelSlot(DEFAULT_PATCH.neuralModelId) ?? 0;
+}
+
+function syncBuiltinSlotSelectionIfNeeded(live: LiveGrinderTarget): void {
+    const slot = readBuiltinSlot(live.parameterValues);
+    if (slot === null) {
+        if (
+            grinderNeuralHydration.hasObservedBuiltinSlot(live.deviceId) &&
+            grinderNeuralHydration.lastBuiltinSlot(live.deviceId) !== null
+        ) {
+            grinderNeuralHydration.recordBuiltinSlot(live.deviceId, null);
+            replaceGrinderProjectParameters(live.deviceId, {
+                ...live.parameterValues,
+                [GRINDER_NEURAL_MODEL_MODE_KEY]: 0,
+            });
+            pushNeuralPatch(
+                live,
+                { neuralModelMode: 'builtin', neuralModelSlot: resolveDefaultBuiltinSlot() },
+                false
+            );
+        }
+        return;
+    }
+    if (!grinderNeuralHydration.hasObservedBuiltinSlot(live.deviceId)) {
+        grinderNeuralHydration.observeBuiltinSlot(live.deviceId, slot);
+        return;
+    }
+    if (grinderNeuralHydration.lastBuiltinSlot(live.deviceId) === slot) {
+        return;
+    }
+    grinderNeuralHydration.recordBuiltinSlot(live.deviceId, slot);
+    replaceGrinderProjectParameters(live.deviceId, { ...live.parameterValues, [GRINDER_NEURAL_MODEL_MODE_KEY]: 0 });
+    pushNeuralPatch(live, { neuralModelMode: 'builtin', neuralModelSlot: slot }, false);
+}
+
 function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: boolean; webOnly: boolean }): void {
     if (options.force) {
         if (options.webOnly) {
@@ -127,35 +163,9 @@ function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: bo
         return;
     }
     if (!grinderNeuralHydration.needsBuiltinRevert(live.deviceId)) {
-        if (options.webOnly) {
-            return;
+        if (!options.webOnly) {
+            syncBuiltinSlotSelectionIfNeeded(live);
         }
-        const slot = readBuiltinSlot(live.parameterValues);
-        if (slot === null) {
-            if (
-                grinderNeuralHydration.hasObservedBuiltinSlot(live.deviceId) &&
-                grinderNeuralHydration.lastBuiltinSlot(live.deviceId) !== null
-            ) {
-                grinderNeuralHydration.recordBuiltinSlot(live.deviceId, null);
-                replaceGrinderProjectParameters(live.deviceId, {
-                    ...live.parameterValues,
-                    [GRINDER_NEURAL_MODEL_MODE_KEY]: 0,
-                });
-                const defaultSlot = getNeuralModelSlot(DEFAULT_PATCH.neuralModelId) ?? 0;
-                pushNeuralPatch(live, { neuralModelMode: 'builtin', neuralModelSlot: defaultSlot }, false);
-            }
-            return;
-        }
-        if (!grinderNeuralHydration.hasObservedBuiltinSlot(live.deviceId)) {
-            grinderNeuralHydration.observeBuiltinSlot(live.deviceId, slot);
-            return;
-        }
-        if (grinderNeuralHydration.lastBuiltinSlot(live.deviceId) === slot) {
-            return;
-        }
-        grinderNeuralHydration.recordBuiltinSlot(live.deviceId, slot);
-        replaceGrinderProjectParameters(live.deviceId, { ...live.parameterValues, [GRINDER_NEURAL_MODEL_MODE_KEY]: 0 });
-        pushNeuralPatch(live, { neuralModelMode: 'builtin', neuralModelSlot: slot }, false);
         return;
     }
     const builtinParameters = { ...live.parameterValues, [GRINDER_NEURAL_MODEL_MODE_KEY]: 0 };
@@ -169,8 +179,7 @@ function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: bo
     if (!options.webOnly) {
         grinderNeuralHydration.recordBuiltinSlot(live.deviceId, slot);
     }
-    const defaultSlot = getNeuralModelSlot(DEFAULT_PATCH.neuralModelId) ?? 0;
-    const builtinPatch = { neuralModelMode: 'builtin', neuralModelSlot: slot ?? defaultSlot };
+    const builtinPatch = { neuralModelMode: 'builtin', neuralModelSlot: slot ?? resolveDefaultBuiltinSlot() };
     pushNeuralPatch(live, builtinPatch, options.webOnly);
 }
 
