@@ -163,6 +163,39 @@ const stopRecordingBeforeCloseSave = async (requestId: number, projectKey: strin
     return true;
 };
 
+const matchesCloseAuthority = (intent: NativeMenuIntent): boolean => {
+    const currentProject = projectStore.value;
+    return (
+        intent.projectKey !== undefined &&
+        intent.revision !== undefined &&
+        currentProject !== null &&
+        nativeProjectKey(currentProject) === intent.projectKey &&
+        captureProjectRevision() === intent.revision
+    );
+};
+
+const handleSaveProjectMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
+    if (intent.requestId === undefined) {
+        await saveProject({ requestFolderSelection: true });
+        return;
+    }
+    if (!matchesCloseAuthority(intent)) {
+        if (intent.projectKey !== undefined) {
+            await reportCloseResult(intent.requestId, false, intent.projectKey, true);
+        }
+        return;
+    }
+    const { requestId, projectKey } = intent;
+    if (projectKey === undefined) {
+        return;
+    }
+    if (!(await stopRecordingBeforeCloseSave(requestId, projectKey))) {
+        return;
+    }
+    const saved = await saveProject({ requestFolderSelection: true });
+    await reportCloseResult(requestId, saved, projectKey);
+};
+
 /** Choosing the open project withdraws a pending replacement; any other project opens after a clean save or Don't Save. */
 const openRecentProject = async (recentKey: string): Promise<void> => {
     // Reopening the open project would hydrate a read taken before a closing take's save (#5536).
@@ -243,34 +276,9 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
         case 'project:import-project':
             await pickAndImportProjectFile();
             return;
-        case 'project:save': {
-            const currentProject = projectStore.value;
-            if (
-                intent.requestId !== undefined &&
-                (intent.projectKey === undefined ||
-                    intent.revision === undefined ||
-                    currentProject === null ||
-                    nativeProjectKey(currentProject) !== intent.projectKey ||
-                    captureProjectRevision() !== intent.revision)
-            ) {
-                if (intent.projectKey !== undefined) {
-                    await reportCloseResult(intent.requestId, false, intent.projectKey, true);
-                }
-                return;
-            }
-            if (
-                intent.requestId !== undefined &&
-                intent.projectKey !== undefined &&
-                !(await stopRecordingBeforeCloseSave(intent.requestId, intent.projectKey))
-            ) {
-                return;
-            }
-            const saved = await saveProject({ requestFolderSelection: true });
-            if (intent.requestId !== undefined && intent.projectKey !== undefined) {
-                await reportCloseResult(intent.requestId, saved, intent.projectKey);
-            }
+        case 'project:save':
+            await handleSaveProjectMenuAction(intent);
             return;
-        }
         case 'project:discard': {
             const currentProject = projectStore.value;
             if (
