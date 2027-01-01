@@ -83,7 +83,7 @@ function rawDevice() {
 }
 
 function savedValues(): Record<string, number> {
-    return { ...rawDevice().parameterValues };
+    return structuredClone(rawDevice().parameterValues);
 }
 
 function historyLength(): number {

@@ -94,9 +94,12 @@ function withGlobalFields(patch: CrustPatch, parameterValues: Record<string, num
     }
 
     for (const field of BOOLEAN_FIELDS) {
-        const stored = Object.hasOwn(parameterValues, field)
-            ? parameterValues[field]
-            : Number(DEFAULT_CRUST_PATCH[field]);
+        let stored: number | undefined;
+        if (Object.hasOwn(parameterValues, field)) {
+            stored = parameterValues[field];
+        } else {
+            stored = Number(DEFAULT_CRUST_PATCH[field]);
+        }
         if (isFiniteNumber(stored) && !Object.is(next[field], isStoredTrue(stored))) {
             next = { ...next, [field]: isStoredTrue(stored) };
         }
@@ -127,9 +130,12 @@ function absentEnumValue(field: EnumField, patch: CrustPatch): string {
 function withEnumFields(patch: CrustPatch, parameterValues: Record<string, number>): CrustPatch {
     let next = patch;
     for (const field of Object.keys(ENUM_FIELD_NAMES) as EnumField[]) {
-        const name = Object.hasOwn(parameterValues, field)
-            ? nameAt(ENUM_FIELD_NAMES[field], parameterValues[field])
-            : absentEnumValue(field, next);
+        let name: string | null;
+        if (Object.hasOwn(parameterValues, field)) {
+            name = nameAt(ENUM_FIELD_NAMES[field], parameterValues[field]);
+        } else {
+            name = absentEnumValue(field, next);
+        }
         if (name !== null && next[field] !== name) {
             next = { ...next, [field]: name };
         }

@@ -221,10 +221,10 @@ Ceiling, timing, links, Drive, Mix, Frequency, oversampling and bit depth. Each 
 both tabs — including Auto, True peak, High-pass, Saturation, saturation type, Delta, A=B,
 Algorithm, Style, Bands, Stereo, and Dither — creates one undo entry when it changes, and choosing
 a Style updates its matching Algorithm in the same undo step. A factory preset load is a grouped
-undo/redo step that restores numeric settings and preset name, and loudness target. A named Target
-sets Ceiling. When it changes Ceiling, only that numeric change adds an undo entry. Custom leaves
-Ceiling unchanged. Numeric settings, the Target choice and factory preset name persist in the
-project. Direct Target choice changes are not themselves undoable.
+undo/redo step that restores numeric settings, switches, choices, preset name, and loudness target.
+Choosing a Target creates one undo entry that restores the Target choice (and Ceiling when it
+changed); Custom leaves Ceiling unchanged. Numeric settings, the Target choice, and factory preset
+name persist in the project.
 
 ## See also
 
