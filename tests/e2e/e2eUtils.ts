@@ -400,3 +400,20 @@ export async function raise_device_window(page: Page, device: string): Promise<v
         await move.press('ArrowUp');
     }
 }
+
+/**
+ * Selects a bottom dock tab by its name. At the 1280x720 window the last tabs can sit behind the "more"
+ * key, so a tab that is not in the row is chosen from that key's menu.
+ */
+export async function select_dock_tab(page: Page, name: string): Promise<void> {
+    const tablist = page.getByRole('tablist', { name: 'Bottom dock' });
+    await expect(tablist).toBeVisible();
+    const tab = tablist.getByRole('tab', { name, exact: true });
+    if (await tab.isVisible()) {
+        await tab.click();
+    } else {
+        await page.getByRole('button', { name: /more tabs?$/ }).click();
+        await page.getByRole('menuitem', { name, exact: true }).click();
+    }
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+}
