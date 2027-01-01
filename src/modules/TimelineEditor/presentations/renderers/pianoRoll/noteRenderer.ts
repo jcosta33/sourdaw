@@ -122,7 +122,12 @@ function drawGhostNote(input: GhostNotesInput, note: MidiNote): void {
         return;
     }
     const top = row * rowHeight + Math.round(rowHeight / 2) - 1;
-    ctx.fillRect(beatToPianoRollX(note.startBeat, beatWidth, originBeat) + 1, top, Math.max(3, note.duration * beatWidth - 2), 1.5);
+    ctx.fillRect(
+        beatToPianoRollX(note.startBeat, beatWidth, originBeat) + 1,
+        top,
+        Math.max(3, note.duration * beatWidth - 2),
+        1.5
+    );
 }
 
 function drawGhostTrack(input: GhostNotesInput, track: PianoRollRenderTrack, skipPrimaryClip: boolean): void {

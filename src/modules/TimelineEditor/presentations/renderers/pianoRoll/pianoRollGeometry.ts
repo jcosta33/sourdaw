@@ -58,13 +58,7 @@ type SpanVisibilityInput = {
 };
 
 /** True when a note's painted span overlaps the visible slice at all. */
-export function isSpanVisible({
-    startBeat,
-    duration,
-    beatWidth,
-    view,
-    originBeat = 0,
-}: SpanVisibilityInput): boolean {
+export function isSpanVisible({ startBeat, duration, beatWidth, view, originBeat = 0 }: SpanVisibilityInput): boolean {
     const startPx = getPaintedNoteLeft(startBeat, beatWidth, originBeat);
     const width = getPaintedNoteWidth(duration * beatWidth);
     return startPx <= view.rightPx && startPx + width >= view.leftPx;

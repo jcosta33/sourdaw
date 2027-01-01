@@ -107,7 +107,15 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
             },
             readPoints: () => midiStore.value?.ccByClipId[CLIP_ID] ?? [],
             renderLane: (scrollRef: { current: HTMLDivElement }) =>
-                render(<CCLane clipId={CLIP_ID} controller={1} beatWidth={BEAT_WIDTH} contentWidth={800} scrollRef={scrollRef} />),
+                render(
+                    <CCLane
+                        clipId={CLIP_ID}
+                        controller={1}
+                        beatWidth={BEAT_WIDTH}
+                        contentWidth={800}
+                        scrollRef={scrollRef}
+                    />
+                ),
         },
         {
             kind: 'PitchBendLane' as const,
@@ -124,7 +132,14 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
             },
             readPoints: () => midiStore.value?.pitchBendByClipId[CLIP_ID] ?? [],
             renderLane: (scrollRef: { current: HTMLDivElement }) =>
-                render(<PitchBendLane clipId={CLIP_ID} beatWidth={BEAT_WIDTH} contentWidth={800} scrollRef={scrollRef} />),
+                render(
+                    <PitchBendLane
+                        clipId={CLIP_ID}
+                        beatWidth={BEAT_WIDTH}
+                        contentWidth={800}
+                        scrollRef={scrollRef}
+                    />
+                ),
         },
     ])('$kind', ({ selector, seedPoint, readPoints, renderLane }) => {
         it('renders a point at -3.5 at left 20px for a whole-loop trimmed clip', () => {
@@ -163,7 +178,7 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
             expect(readPoints().map((point) => point.beat)).toEqual([-3.5, -4]);
         });
 
-        it('drags point -3.5 right by 40px to -2.5 with identity-preserving undo/redo and clamps left drags to -4', () => {
+        it('drags -3.5 right 40px to -2.5 with identity-preserving undo/redo and clamps left drag to -4', () => {
             seedClip({
                 startBeat: 4,
                 endBeat: 12,
@@ -226,7 +241,7 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
             expect(container.querySelector<HTMLElement>(selector)?.style.left).toBe('20px');
         });
 
-        it('keeps originBeat = 0, paints 0.5 at left 20px, and clamps click at x=0 to 0 for a sub-loop fractional trim', () => {
+        it('keeps originBeat = 0, paints 0.5 at left 20px, and clamps click at x=0 to 0 for sub-loop trim', () => {
             seedClip({
                 startBeat: 1,
                 endBeat: 12,

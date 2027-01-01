@@ -13,7 +13,7 @@ import {
     findProjectionForViewId,
     insertFrozenNote,
     resolveInteractionClipFloor,
-    snapshotClipNotes,
+    type snapshotClipNotes,
 } from './interactionModel';
 
 type DragPreview = NonNullable<PianoRollInteractionArgs['dragPreviewRef']['current']>;

@@ -222,7 +222,11 @@ describe('trimmed-loop piano roll viewport alignment', () => {
             endBeat: 8,
             loopEnabled: false,
         });
-        trackStore.set({ tracks: [makeTrack([trimmedClip, untrimmedClip])], selectedTrackId: 'track-1', ghostClips: [] });
+        trackStore.set({
+            tracks: [makeTrack([trimmedClip, untrimmedClip])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
         midiStore.set({
             ...defaultMidiStoreState,
             ccByClipId: {

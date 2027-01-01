@@ -1,8 +1,4 @@
-import {
-    type ClipAudibleWindow,
-    resolveClipAudibleWindow,
-    resolveClipBeatOrigin,
-} from '#/utils/clipLoopOrigin';
+import { type ClipAudibleWindow, resolveClipAudibleWindow, resolveClipBeatOrigin } from '#/utils/clipLoopOrigin';
 
 /** The arrangement placement fields that decide which stored notes play. */
 export type ClipPlacement = {
