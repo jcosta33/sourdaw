@@ -23,6 +23,7 @@ import {
     getAutomationParameterRange,
     getDeviceParameterRange,
     getPluginById,
+    getPlannedDisplayTrackState,
     getAutomationParameterUnavailableReason,
     persistDevicePatch,
     quantiseDeviceParameterValue,
@@ -52,6 +53,7 @@ import {
     stopAllScheduled,
 } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
+import { modulationDisplayPort } from '#/modules/Automation/ports';
 import {
     captureTouchAutomationRecordingAuthority,
     prepareAutomationTimeOperation,
@@ -165,6 +167,7 @@ import { initHostedPluginTouchRecording } from './initHostedPluginTouchRecording
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
 import { initYeastRackReachability } from './initYeastRackReachability';
+import { installExternalFileDropGuard } from './installExternalFileDropGuard';
 import { registerCommandPorts } from './registerCommandPorts';
 import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
@@ -322,6 +325,7 @@ function configureProjectTimeAndIdentity(): void {
 
 function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => void): void {
     const stopWindowVisibility = startWindowVisibilityObservation();
+    const disposeExternalFileDropGuard = installExternalFileDropGuard();
 
     function disposeYeastRealtimeBridge(): void {
         disposeWebMidiRealtimeProcessor();
@@ -345,6 +349,7 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger });
     import.meta.hot?.dispose(() => {
         stopWindowVisibility();
+        disposeExternalFileDropGuard();
         disposeGlobalErrorHandlers();
         window.removeEventListener('beforeunload', handleBeforeUnload);
         disposeYeastRealtimeBridge();
@@ -407,6 +412,11 @@ function configureDeviceControlDependencies(): void {
 
     registerCompoundModulationRestore();
 
+    modulationDisplayPort.configure({
+        getPlannedDisplayTrackState,
+        getParameterName: (deviceType, parameterId) =>
+            getPluginById(deviceType)?.parameters.find((parameter) => parameter.id === parameterId)?.name,
+    });
     setModulationDependencies({
         resolveAutomationValues: engineParameterAdmissionRegistry.resolveAutomation,
         updateDeviceParam,

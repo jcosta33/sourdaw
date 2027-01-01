@@ -18,6 +18,7 @@ import {
     setMarqueeSelection,
     setTrackState,
 } from '#/modules/Arrangement/useCases';
+import { autoSaveHealthStore, type AutoSaveHealthState } from '#/modules/CrdtDocument/stores';
 import { togglePlayback } from '#/modules/Transport/useCases';
 import { selectorDeclaring, stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 
@@ -76,7 +77,7 @@ vi.mock('../../hooks/useUndoState', () => ({
     useUndoState: () => ({ lastAction: undefined }),
 }));
 
-const projectState = vi.hoisted(() => ({ name: 'Test', dirty: false }));
+const projectState = vi.hoisted(() => ({ name: 'Test', dirty: false, initialized: true, loading: false }));
 const projectMock = vi.hoisted(() => vi.fn());
 vi.mock('../../hooks/useProjectState', () => ({
     useProjectState: projectMock.mockReturnValue(projectState),
@@ -210,6 +211,7 @@ vi.mock('#/components/daw/DawInlineHint', () => ({
 
 let voiceStatus = { isListening: false, transcribing: false };
 let voiceInputAvailable = false;
+let autoSaveHealthState: AutoSaveHealthState = { status: 'healthy' };
 
 // jsdom applies no CSS, so a rendered class name proves nothing about the drag
 // region; match the element against the selector declared for the property.
@@ -316,6 +318,9 @@ describe('TransportBar', () => {
         undoState.canRedo = false;
         projectState.name = 'Test';
         projectState.dirty = false;
+        projectState.initialized = true;
+        projectState.loading = false;
+        autoSaveHealthState = { status: 'healthy' };
         setViewportWidth(VIEWPORT_FULL_WIDTH);
         vi.mocked(useStore).mockImplementation((store, defaultValue) => {
             if (store === voiceStatusStore) {
@@ -323,6 +328,9 @@ describe('TransportBar', () => {
             }
             if (store === voiceInputAvailabilityStore) {
                 return { hasVerifiedLocalModel: voiceInputAvailable };
+            }
+            if (store === autoSaveHealthStore) {
+                return autoSaveHealthState;
             }
             // Return the caller's defaultValue so workspaceState/undo/etc. get
             // their proper defaults; override per-test via the trackStore check.
@@ -1423,5 +1431,35 @@ describe('TransportBar', () => {
         } finally {
             addEventListener.mockRestore();
         }
+    });
+
+    it('shows Not saving in the transport bar while background saving is failing and the project is ready', () => {
+        autoSaveHealthState = {
+            status: 'failing',
+            consecutiveFailures: 4,
+            failingSinceMs: 1_000,
+            reason: 'storage',
+            errorMessage: 'IndexedDB write failed',
+        };
+        const { rerender } = renderTransportBar();
+
+        expect(screen.getByTestId('autosave-failing-indicator')).toHaveTextContent('Not saving');
+
+        projectState.loading = true;
+        rerender(
+            <TooltipProvider delayDuration={0}>
+                <TransportBar onReviewRun={() => undefined} />
+            </TooltipProvider>
+        );
+        expect(screen.queryByTestId('autosave-failing-indicator')).not.toBeInTheDocument();
+
+        projectState.loading = false;
+        autoSaveHealthState = { status: 'healthy' };
+        rerender(
+            <TooltipProvider delayDuration={0}>
+                <TransportBar onReviewRun={() => undefined} />
+            </TooltipProvider>
+        );
+        expect(screen.queryByTestId('autosave-failing-indicator')).not.toBeInTheDocument();
     });
 });

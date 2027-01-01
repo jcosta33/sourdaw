@@ -33,6 +33,12 @@ export function PickButtonDemo(): ReactElement {
                 </DropdownMenuContent>
             </DropdownMenu>
             <DawPickButton disabled>Unavailable patch</DawPickButton>
+            <DawPickButton size="slot" inlineLabel="Model">
+                Slot value
+            </DawPickButton>
+            <DawPickButton size="slot" inlineLabel="Model" disabled>
+                Unavailable slot value
+            </DawPickButton>
         </>
     );
 }

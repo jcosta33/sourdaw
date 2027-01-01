@@ -16,6 +16,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { undoStepStore, type UndoStepStoreState } from '../../stores/undoStepStore';
 import { moveHistoryToStep } from '../../useCases/moveHistoryToStep';
+import { reportUndoRedoFailure } from '../../useCases/reportUndoRedoFailure';
 import { useUndoHistoryKeyboardFocus } from '../hooks/useUndoHistoryKeyboardFocus';
 
 const defaultState: UndoStepStoreState = { pastSteps: [], futureSteps: [] };
@@ -43,7 +44,7 @@ const UndoHistoryList = (): ReactElement => {
         useUndoHistoryKeyboardFocus(state);
 
     const handleClick = (targetEntryId: string) => {
-        void moveHistoryToStep(targetEntryId);
+        void moveHistoryToStep(targetEntryId, { onError: reportUndoRedoFailure });
     };
 
     return (
@@ -101,7 +102,7 @@ const UndoHistoryList = (): ReactElement => {
                 ) : null}
 
                 <div className="px-3 py-1">
-                    <DawEyebrowLabel className="flex items-center gap-1 text-[var(--color-state-success)]/80">
+                    <DawEyebrowLabel className="flex items-center gap-1 text-[var(--color-state-success)]/(--label-soft-share)">
                         <span className="size-1.5 rounded-full bg-[var(--color-state-success)]" />
                         Current State
                     </DawEyebrowLabel>

@@ -104,7 +104,8 @@ test('enables the chat composer once a WebGPU device is admitted', async ({ page
     const input = page.getByRole('textbox', { name: 'Chat message input', exact: true });
     await expect(input).toBeEnabled();
     const panel = page.getByRole('complementary', { name: 'Agent', exact: true });
+    // Nothing is loaded yet, so the model key reads None on an admitted device too.
+    await expect(panel.getByRole('button', { name: 'Model: None', exact: true })).toBeVisible();
     await expect(panel.getByText('Checking…', { exact: true })).toHaveCount(0);
-    await expect(panel.getByText('None', { exact: true })).toHaveCount(0);
     await expect(input).toHaveAttribute('placeholder', 'Ask, or say what to change');
 });

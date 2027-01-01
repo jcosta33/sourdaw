@@ -251,21 +251,21 @@ export const AUTOMATION_MODE_CONFIG = {
     read: {
         label: 'R',
         color: 'var(--color-accent-mint)',
-        textColor: 'color-mix(in oklch, var(--color-accent-mint) 70%, white)',
+        textColor: 'color-mix(in oklch, var(--color-accent-mint) var(--automation-mode-text-share), white)',
     },
     touch: {
         label: 'TCH',
         color: 'var(--color-accent-amber)',
-        textColor: 'color-mix(in oklch, var(--color-accent-amber) 70%, white)',
+        textColor: 'color-mix(in oklch, var(--color-accent-amber) var(--automation-mode-text-share), white)',
     },
     latch: {
         label: 'LCH',
         color: 'var(--color-accent-peach)',
-        textColor: 'color-mix(in oklch, var(--color-accent-peach) 70%, white)',
+        textColor: 'color-mix(in oklch, var(--color-accent-peach) var(--automation-mode-text-share), white)',
     },
     write: {
         label: 'W',
         color: 'var(--color-state-record)',
-        textColor: 'color-mix(in oklch, var(--color-state-record) 70%, white)',
+        textColor: 'color-mix(in oklch, var(--color-state-record) var(--automation-mode-text-share), white)',
     },
 } as const;

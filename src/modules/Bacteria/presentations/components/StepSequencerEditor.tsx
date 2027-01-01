@@ -21,27 +21,26 @@ type StepSequencerEditorProps = {
 const BAR_SHARE = 0.84;
 
 function useStepDrawing({ steps: initialSteps, numSteps, onStepsChange }: StepSequencerEditorProps) {
-    const resolveSteps = (): number[] =>
-        initialSteps.length >= numSteps ? initialSteps : Array.from({ length: numSteps }, () => 0);
-
-    // Content signature of the controlled props. Step values are quantized
-    // numbers (never NaN/object), so a join is a faithful content key.
-    const controlledSignature = `${numSteps}:${initialSteps.join(',')}`;
-
-    const [steps, setSteps] = useState<number[]>(resolveSteps);
-    // Re-sync local edits to the controlled props only when their *content*
-    // changes. The live mount passes a fresh `steps={[]}` literal on every
-    // parent render, so a prior effect keyed on the array identity re-fired
-    // each render and clobbered in-progress edits. Tracking the last-synced
-    // content signature and adjusting state during render (React's recommended
-    // "reset state on prop change" pattern) re-syncs on real content changes
-    // only, with no dependency on the unstable array reference.
-    const lastSignatureRef = useRef(controlledSignature);
-    if (lastSignatureRef.current !== controlledSignature) {
-        lastSignatureRef.current = controlledSignature;
-        setSteps(resolveSteps());
+    const inputSignature = initialSteps.join(',');
+    const createControlledDraft = () => ({
+        inputSignature,
+        numSteps,
+        steps: initialSteps.length >= numSteps ? initialSteps : Array.from({ length: numSteps }, () => 0),
+    });
+    const [draft, setDraft] = useState(createControlledDraft);
+    if (draft.inputSignature !== inputSignature) {
+        setDraft(createControlledDraft());
+    } else if (draft.numSteps !== numSteps) {
+        const resizedSteps = Array.from({ length: numSteps }, (_, index) => {
+            if (index >= draft.numSteps) {
+                return 0;
+            }
+            return draft.steps[index] ?? 0;
+        });
+        setDraft({ inputSignature, numSteps, steps: resizedSteps });
     }
 
+    const { steps } = draft;
     const drawingRef = useRef(false);
 
     const updateStepFromPointer = (event: PointerEvent<HTMLDivElement>): void => {
@@ -60,7 +59,7 @@ function useStepDrawing({ steps: initialSteps, numSteps, onStepsChange }: StepSe
 
         const newSteps = [...steps];
         newSteps[stepIdx] = Math.round(value * 20) / 20; // Quantize slightly
-        setSteps(newSteps);
+        setDraft({ ...draft, steps: newSteps });
     };
 
     const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {

@@ -28,6 +28,7 @@ import {
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readLiveStripTracks } from './readLiveStripTracks';
 import { readSessionProgramme } from './readSessionProgramme';
+import { type rollNativeSessionTransport } from './rollNativeSessionTransport';
 
 /**
  * Whether a live input is reaching this track's Web Audio strip.
@@ -133,15 +134,38 @@ function projectSessionTopology(input: Omit<LiveGraphTopologyInput, 'masterGain'
  */
 function createSessionBackend(
     transport: NativeGraphTransport,
-    materialOwner: ReturnType<typeof nativeTimelineMaterialLeases.captureOwner>
+    materialOwner: ReturnType<typeof nativeTimelineMaterialLeases.captureOwner>,
+    sessionTransport: Parameters<typeof rollNativeSessionTransport>[0]['transport'] | undefined
 ) {
-    return createNativeLiveGraphBackend({
+    const priorBackend = nativeLiveGraphSession.backend;
+    const countIn = sessionTransport?.kind === 'held' ? sessionTransport.countIn : undefined;
+    let countInPending = countIn !== undefined;
+    const backend = createNativeLiveGraphBackend({
         transport,
         materialOwner,
-        captureNativeAdmission,
+        captureNativeAdmission: (batch) => {
+            const existing = captureNativeAdmission(batch);
+            if (!countInPending || !countIn || !batch.replaceTopology) {
+                return existing;
+            }
+            return () => {
+                existing?.();
+                if (
+                    nativeLiveGraphSession.backend !== priorBackend ||
+                    !countIn.stillOwnsRequest() ||
+                    !countIn.mapsCurrent()
+                ) {
+                    throw new Error('Count-in projection was superseded');
+                }
+            };
+        },
         acquireNativeSampleBank: getAudioDeviceRuntimeSink().acquireNativeSampleBank,
         onBatchApplied: flushPendingLiveHoldReleasesAfterApply,
     });
+    function finishCountInAdmission(): void {
+        countInPending = false;
+    }
+    return { backend, finishCountInAdmission };
 }
 
 function captureNativeAdmission(batch: AudioGraphCommandBatch): (() => void) | undefined {
@@ -183,6 +207,7 @@ type Prepared = Readonly<{
     monitor: LiveGraphMonitorMode;
     programme: LiveGraphProgramme;
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
+    finishCountInAdmission: () => void;
     firstCommands: readonly AudioGraphCommand[];
     waitsForModels: boolean;
     validateModelRoll?: () => void;
@@ -194,14 +219,46 @@ type Prepared = Readonly<{
     stillMonitorsDefaultInput: (trackIds: readonly string[]) => boolean;
 }>;
 
+type PrepareNativeSessionStartInput = Readonly<{
+    session: Readonly<{
+        positionSeconds: number;
+        sampleRate: number;
+        monitor?: LiveGraphMonitorMode;
+        transport?: Parameters<typeof rollNativeSessionTransport>[0]['transport'];
+    }>;
+    transport: NativeGraphTransport;
+    defaultMonitor: LiveGraphMonitorMode;
+    materialOwner: ReturnType<typeof nativeTimelineMaterialLeases.captureOwner>;
+}>;
+
+function buildModelRollValidator(
+    commands: readonly AudioGraphCommand[],
+    backend: ReturnType<typeof createNativeLiveGraphBackend>,
+    epoch: number
+): (() => void) | undefined {
+    const waitsForModels = commands.some(
+        (command) =>
+            (command.kind === 'create-track-strip' || command.kind === 'create-bus-strip') &&
+            command.devices.some((device) => device.grinderModel !== undefined)
+    );
+    if (!waitsForModels) {
+        return undefined;
+    }
+    const project = trackStore.value;
+    return () => {
+        if (
+            trackStore.value !== project ||
+            nativeLiveGraphSession.backend !== backend ||
+            nativeLiveGraphSession.rearmEpoch !== epoch
+        ) {
+            throw new Error('Native NAM project/session changed during material preparation');
+        }
+    };
+}
+
 /** Fresh synchronous preparation after the availability probe, before any carrier claim. */
 export function prepareNativeSessionStart(
-    input: Readonly<{
-        session: Readonly<{ positionSeconds: number; sampleRate: number; monitor?: LiveGraphMonitorMode }>;
-        transport: NativeGraphTransport;
-        defaultMonitor: LiveGraphMonitorMode;
-        materialOwner: ReturnType<typeof nativeTimelineMaterialLeases.captureOwner>;
-    }>
+    input: PrepareNativeSessionStartInput
 ): Prepared | Readonly<{ outcome: 'projection-failed'; error: unknown }> {
     const monitor = input.session.monitor ?? input.defaultMonitor;
     const topology = readSessionTopology(monitor);
@@ -241,7 +298,11 @@ export function prepareNativeSessionStart(
             programme: against,
             nativeMonitoredTrackIds: allowNativeInput ? topology.nativeMonitoredTrackIds : new Set(),
         });
-    const backend = createSessionBackend(input.transport, input.materialOwner);
+    const { backend, finishCountInAdmission } = createSessionBackend(
+        input.transport,
+        input.materialOwner,
+        input.session.transport
+    );
     let firstCommands: readonly AudioGraphCommand[];
     try {
         firstCommands = projectTopology(topology.attachedInstanceIds, programme);
@@ -249,31 +310,16 @@ export function prepareNativeSessionStart(
         backend.dispose();
         return { outcome: 'projection-failed', error };
     }
-    const waitsForModels = firstCommands.some(
-        (command) =>
-            (command.kind === 'create-track-strip' || command.kind === 'create-bus-strip') &&
-            command.devices.some((device) => device.grinderModel !== undefined)
-    );
-    const project = trackStore.value;
     const epoch = nativeLiveGraphSession.rearmEpoch;
-    let validateModelRoll: (() => void) | undefined;
-    if (waitsForModels) {
-        validateModelRoll = () => {
-            if (
-                trackStore.value !== project ||
-                nativeLiveGraphSession.backend !== backend ||
-                nativeLiveGraphSession.rearmEpoch !== epoch
-            ) {
-                throw new Error('Native NAM project/session changed during material preparation');
-            }
-        };
-    }
+    const validateModelRoll = buildModelRollValidator(firstCommands, backend, epoch);
+    const waitsForModels = validateModelRoll !== undefined;
     return {
         outcome: 'prepared',
         topology,
         monitor,
         programme,
         backend,
+        finishCountInAdmission,
         firstCommands,
         waitsForModels,
         validateModelRoll,

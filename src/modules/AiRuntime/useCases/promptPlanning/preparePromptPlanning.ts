@@ -1,7 +1,8 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { getPluginById, TRACK_OUTPUT_ROUTING_LABELS } from '#/modules/Arrangement/useCases';
+import { CLIP_GAIN_CONTROL_LABELS, getPluginById, TRACK_OUTPUT_ROUTING_LABELS } from '#/modules/Arrangement/useCases';
 import { AUDIO_EXPORT_LABELS } from '#/modules/AudioRendering/useCases';
 import { AUDIO_PROCESSING_PROFILE_GUIDANCE, SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
+import { SAVED_PROJECT_NAVIGATION_LABELS } from '#/modules/Project/useCases';
 
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
@@ -44,6 +45,8 @@ import {
     type PromptPlanningAuthorities,
     type PromptPlanningInput,
 } from './promptPlanningTypes';
+
+const SAVED_PROJECT_NAVIGATION_POLICY = `To reopen a saved local project, open the project-name menu, choose ${SAVED_PROJECT_NAVIGATION_LABELS.recent} and select a listed project, or choose ${SAVED_PROJECT_NAVIGATION_LABELS.allProjects}. On the launch screen, choose its entry under ${SAVED_PROJECT_NAVIGATION_LABELS.launchRecent} when available, or choose ${SAVED_PROJECT_NAVIGATION_LABELS.allProjects}. If the project is missing from ${SAVED_PROJECT_NAVIGATION_LABELS.recent}, check ${SAVED_PROJECT_NAVIGATION_LABELS.allProjects} for a saved copy. Avoid claims of automatic recovery or recovery of unsaved edits.`;
 
 type ToolLoopInput = Parameters<typeof import('../applicationOwnedToolLoop').runApplicationOwnedToolLoop>[0];
 type ToolLoopMeasurement = NonNullable<ToolLoopInput['measurement']>;
@@ -149,8 +152,9 @@ function createPlanningSystemPromptGetter(input: PromptPlanningInput, readonly: 
             const systemPrompt = buildReadonlyAnswerSystemPrompt({
                 commandPalette: commandPaletteLabelsPort.read('preparePromptPlanning'),
                 audioExport: AUDIO_EXPORT_LABELS,
+                clipGain: CLIP_GAIN_CONTROL_LABELS,
             });
-            return `${systemPrompt}\nUsers can inspect and change keyboard shortcuts in ${SHORTCUT_PREFERENCES_LABELS.dialog} → ${SHORTCUT_PREFERENCES_LABELS.section}. A current binding may differ from its default.`;
+            return `${systemPrompt}\n${SAVED_PROJECT_NAVIGATION_POLICY}\nUsers can inspect and change keyboard shortcuts in ${SHORTCUT_PREFERENCES_LABELS.dialog} → ${SHORTCUT_PREFERENCES_LABELS.section}. A current binding may differ from its default.`;
         }
         const systemPrompt = buildPlanningSystemPrompt();
         if (input.streamIdentity) {
@@ -349,8 +353,10 @@ export function preparePromptPlanning(
     if (readonly) {
         vcaAssignments = readExplainVcaAssignments(input.context);
         const outputRoutingGuidance = `In the channel strip, use Mixer ${TRACK_OUTPUT_ROUTING_LABELS.section} → ${TRACK_OUTPUT_ROUTING_LABELS.output} to choose ${TRACK_OUTPUT_ROUTING_LABELS.master} or one of the eligible existing buses in the ${TRACK_OUTPUT_ROUTING_LABELS.menu} menu.`;
+        const trackPanModeGuidance =
+            'The Mixer track strip has one pan value control (L/C/R). It does not offer selectable track pan modes.';
         getPlanningSystemPrompt = () =>
-            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}\n${outputRoutingGuidance}`;
+            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}\n${outputRoutingGuidance}\n${trackPanModeGuidance}`;
     }
 
     const buildPlanningContext = createPlanningContextBuilder({

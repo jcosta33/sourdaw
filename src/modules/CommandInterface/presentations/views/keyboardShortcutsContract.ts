@@ -119,7 +119,79 @@ function isShortcutTextEntryTarget(target: EventTarget | null): boolean {
     );
 }
 
-function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): void {
+const NON_BUTTON_INTERACTIVE_CONTROL_SELECTOR = [
+    'input',
+    'select',
+    'textarea',
+    'a[href]',
+    'summary',
+    '[role="button"]',
+    '[role="slider"]',
+    '[role="spinbutton"]',
+    '[role="checkbox"]',
+    '[role="radio"]',
+    '[role="switch"]',
+    '[role="tab"]',
+    '[role="scrollbar"]',
+    '[role="separator"]',
+    '[role="combobox"]',
+    '[role="listbox"]',
+    '[role="option"]',
+    '[role="menuitem"]',
+    '[role="menuitemcheckbox"]',
+    '[role="menuitemradio"]',
+    '[role="treeitem"]',
+    '[role="gridcell"]',
+].join(', ');
+
+function isPageRootTarget(target: EventTarget | null): boolean {
+    if (target === null || target === window || target === globalThis || target === document) {
+        return true;
+    }
+    if (target instanceof Window || target instanceof Document || ('window' in target && target.window === target)) {
+        return true;
+    }
+    return (
+        target instanceof Element &&
+        (target === target.ownerDocument.body || target === target.ownerDocument.documentElement)
+    );
+}
+
+function allowsSelectionDeletion(
+    target: EventTarget | null,
+    pointerFocusedButton: Element | null,
+    restoredPointerOwner: Element | null
+): boolean {
+    if (isPageRootTarget(target)) {
+        return true;
+    }
+    if (!(target instanceof Element)) {
+        return false;
+    }
+    if (target.closest('[data-block-selection-delete]') !== null) {
+        return false;
+    }
+    if (target.matches('[data-focus-landmark]')) {
+        return true;
+    }
+    if (target.closest('[data-selection-delete-scope]') === null) {
+        return false;
+    }
+    const button = closestButton(target);
+    if (button !== null) {
+        return button === pointerFocusedButton || button === restoredPointerOwner;
+    }
+    if (target.closest(NON_BUTTON_INTERACTIVE_CONTROL_SELECTOR) !== null) {
+        return false;
+    }
+    return true;
+}
+
+function dispatchShortcut(
+    event: KeyboardEvent,
+    pointerButton: Element | null,
+    restoredPointerOwner: Element | null
+): void {
     if (preservesNativeTabTraversal(event) || preservesNativeButtonActivation(event, pointerButton)) {
         return;
     }
@@ -148,12 +220,6 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
     // also reach a global shortcut such as arrangement clip-delete.
     // Keys the editor does not claim (undo, redo, Space, save, ...)
     // keep routing globally, as in every other DAW's note editor.
-    //
-    // Not covered by a claim, by design:
-    //   • Elastic editor — its Delete is a `window` listener and its
-    //     canvas is not focusable, so no React handler can claim it.
-    //     Its double-fire with the global clip-delete needs a
-    //     different mechanism.
     if (event.defaultPrevented) {
         return;
     }
@@ -171,6 +237,7 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
         alt: event.altKey,
         repeat: event.repeat,
         keyTarget,
+        blocksSelectionDeletion: !allowsSelectionDeletion(target, pointerButton, restoredPointerOwner),
     });
 
     if (shouldPreventDefault || (!isTextEntry && claimsButtonActivation(event, pointerButton))) {
@@ -318,7 +385,7 @@ function handler(state: PointerFocusState, event: KeyboardEvent): void {
             state.popup = null;
         }
     }
-    dispatchShortcut(event, state.pointerFocusedButton);
+    dispatchShortcut(event, state.pointerFocusedButton, state.restoredPointerOwner);
 }
 
 function captureRestoredActivation(state: PointerFocusState, event: KeyboardEvent): void {
@@ -333,7 +400,7 @@ function captureRestoredActivation(state: PointerFocusState, event: KeyboardEven
     ) {
         return;
     }
-    dispatchShortcut(event, state.restoredPointerOwner);
+    dispatchShortcut(event, state.restoredPointerOwner, state.restoredPointerOwner);
 }
 
 function isMenuKey(event: KeyboardEvent): boolean {

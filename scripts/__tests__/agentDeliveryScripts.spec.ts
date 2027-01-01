@@ -63,7 +63,10 @@ import {
     runPublishReviewCli,
     type PublishReviewCoordinatorDependencies,
 } from '../publishReview.ts';
-import { withPullRequestReviewPublicationMutationLock } from '../pullRequestMutationLock.ts';
+import {
+    withPullRequestReviewPublicationMutationLock,
+    type PullRequestRemoteMutationBoundary,
+} from '../pullRequestMutationLock.ts';
 import { githubTrackerIssuePort } from '../reconcileTrackerIssue.ts';
 import { runRecoverPublishReviewLockCli } from '../recoverPublishReviewLock.ts';
 import { runRepairReviewFindingCli } from '../repairReviewFinding.ts';
@@ -168,6 +171,8 @@ const deliverPullRequestModuleFiles = [
     'scripts/delivery/gate-provenance.ts',
     'scripts/delivery/gate-required-checks.ts',
     'scripts/delivery/gate-validation.ts',
+    'scripts/delivery/main-proof.ts',
+    'scripts/delivery/merged-delivery.ts',
     'scripts/delivery/pull-request-inspection.ts',
     'scripts/delivery/shell-port.ts',
 ];
@@ -451,7 +456,7 @@ async function expectAmbiguousDeliveryMutationRetainsOwner(
             withPullRequestDeliveryLock(root, number, async () => {
                 reacquired = true;
             })
-        ).rejects.toThrow(/already being delivered/);
+        ).rejects.toThrow(/mutation lock held/);
         expect(reacquired).toBe(false);
         expect(readDeliveryLockOid(root, number)).toBe(retainedOwnerOid);
     } finally {
@@ -557,7 +562,8 @@ function deliveryReceiptComment(body: string, id = 'comment-1'): DeliveryReceipt
 async function coordinateMovedDeliveryHead(
     headKind: 'ordinary' | 'workflow',
     alreadyMerged: boolean,
-    mainAdvance?: 'same-scope' | 'changed-scope' | 'before-proof'
+    mainAdvance?: 'same-scope' | 'changed-scope' | 'before-proof',
+    receiptResponse: 'unacknowledged' | 'acknowledged' = 'unacknowledged'
 ) {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-transaction-'));
     initializeDeliveryLockRepository(root);
@@ -632,9 +638,10 @@ async function coordinateMovedDeliveryHead(
         },
         authenticateTracker: async () => authentication({ issues: 'write' }),
         repositoryName: () => 'jcosta33/sourdaw',
-        deliveryPort: (_repository, auth, _root, markRemoteMutationAttempt): DeliveryPort => ({
+        deliveryPort: (_repository, auth, _root, writes): DeliveryPort => ({
             liveDeliveryTarget: () => ({ head: selectedHead, main: liveMain }),
             fetch: () => undefined,
+            waitForMergeability: () => undefined,
             lintLedgerCrossing: (pair) => {
                 proofPairs.push(pair);
                 return { main: pair.main, mergeBase: base, paths: [] };
@@ -676,7 +683,7 @@ async function coordinateMovedDeliveryHead(
             repositoryDeletesMergedBranches: () => false,
             mergeCommitMessage: () => expect.fail('there is no closing issue to recover'),
             merge: (_number, pair) => {
-                markRemoteMutationAttempt();
+                writes.markRemoteMutationAttempt();
                 merges.push({ head: pair.head, permissions: auth.minted.permissions });
                 merged = true;
             },
@@ -684,12 +691,15 @@ async function coordinateMovedDeliveryHead(
             deliveryReceipts: () => (receipt === undefined ? [] : [receipt]),
             deliveryReceiptProof: () => deliveryReceiptProof(receipt === undefined ? [] : [receipt]),
             addDeliveryReceipt: (_number, body) => {
-                markRemoteMutationAttempt();
+                writes.markRemoteMutationAttempt();
                 receiptPermissions.push(auth.minted.permissions);
                 receipt = deliveryReceiptComment(body);
                 mintCountAtReceipt = mintedPermissions.length;
                 if (mainAdvance !== undefined) {
                     liveMain = advancedMain;
+                }
+                if (receiptResponse === 'acknowledged') {
+                    writes.markRemoteMutationSettled();
                 }
                 return receipt;
             },
@@ -737,7 +747,7 @@ async function coordinateMovedDeliveryHead(
             throw outcome.error;
         }
         const lockHeld = deliveryLockExists(root, 2495);
-        expect(lockHeld).toBe(outcome.status === 'rejected');
+        expect(lockHeld).toBe(outcome.status === 'rejected' && receiptResponse === 'unacknowledged');
         const lockOwnerOid = lockHeld ? readDeliveryLockOid(root, 2495) : undefined;
         return {
             preliminaryHead,
@@ -2020,6 +2030,7 @@ describe('package scripts and gitignore', () => {
                 return pair;
             },
             fetch: () => undefined,
+            waitForMergeability: () => undefined,
             lintLedgerCrossing: () => ({ main: 'a'.repeat(40), mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
@@ -2144,7 +2155,22 @@ describe('package scripts and gitignore', () => {
         expect(result.mintedPermissions.every((permissions) => permissions.workflows === undefined)).toBe(true);
     }, 30_000);
 
-    it('retains the native owner when main changes workflow authority after a receipt write', async () => {
+    it('retries and releases the owner when main changes workflow authority after an acknowledged receipt', async () => {
+        const result = await coordinateMovedDeliveryHead('workflow', false, 'changed-scope', 'acknowledged');
+
+        expect(result.outcome).toEqual({
+            status: 'rejected',
+            error: expect.objectContaining({
+                message:
+                    'PR #2495 delivery target moved again; wait for a stable current state before rerunning pnpm deliver',
+            }),
+        });
+        expect(result.receiptPermissions).toEqual([DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS]);
+        expect(result.merges).toEqual([]);
+        expect(result.lockHeld).toBe(false);
+    }, 30_000);
+
+    it('retains the native owner when main changes workflow authority after an unacknowledged receipt write', async () => {
         const result = await coordinateMovedDeliveryHead('workflow', false, 'changed-scope');
 
         expect(result.outcome).toEqual({
@@ -4415,7 +4441,7 @@ describe('package scripts and gitignore', () => {
 
         try {
             await withPullRequestDeliveryLock(root, 2495, async () => {
-                await expect(coordinateDelivery(2495, dependencies)).rejects.toThrow(/already being delivered/);
+                await expect(coordinateDelivery(2495, dependencies)).rejects.toThrow(/mutation lock held/);
             });
             expect(entered).toEqual([]);
         } finally {
@@ -4502,9 +4528,7 @@ describe('package scripts and gitignore', () => {
         };
         try {
             await withPullRequestDeliveryLock(root, 2495, async () => {
-                await expect(coordinatePublishReview(2495, publishDependencies)).rejects.toThrow(
-                    /already being delivered/
-                );
+                await expect(coordinatePublishReview(2495, publishDependencies)).rejects.toThrow(/mutation lock held/);
                 expect(entered).toEqual(['publish:authenticate']);
                 expect(deliveryLockExists(root, 2495)).toBe(true);
             });
@@ -4638,7 +4662,7 @@ describe('package scripts and gitignore', () => {
                 withPullRequestDeliveryLock(root, 2495, async () => {
                     delivered = true;
                 })
-            ).rejects.toThrow(/already being delivered/);
+            ).rejects.toThrow(/mutation lock held/);
             expect(delivered).toBe(false);
             expect(readDeliveryLockOid(root, 2495)).toBe(originalOid);
             expect(runGit(root, ['cat-file', 'blob', originalOid])).toBe(contents);
@@ -4695,7 +4719,7 @@ describe('package scripts and gitignore', () => {
                 withPullRequestDeliveryLock(root, 2495, async () => {
                     reacquired = true;
                 })
-            ).rejects.toThrow(/already being delivered/);
+            ).rejects.toThrow(/mutation lock held/);
             expect(reacquired).toBe(false);
             expect(readDeliveryLockOid(root, 2495)).toBe(retainedOwnerOid);
         } finally {
@@ -4827,6 +4851,7 @@ describe('package scripts and gitignore', () => {
                 const unusedPort: DeliveryPort = {
                     liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
                     fetch: () => undefined,
+                    waitForMergeability: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
                     lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
@@ -4887,6 +4912,118 @@ describe('package scripts and gitignore', () => {
         }
     );
 
+    it.each<[string, 'releases' | 'keeps', (boundary: PullRequestRemoteMutationBoundary) => void]>([
+        [
+            'the attempted write was answered',
+            'releases',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+            },
+        ],
+        [
+            'another write follows the answered one',
+            'keeps',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+                boundary.markRemoteMutationAttempt();
+            },
+        ],
+        [
+            'another write follows one known absent',
+            'keeps',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationKnownAbsent?.();
+                boundary.markRemoteMutationAttempt();
+            },
+        ],
+        [
+            'a successful-completion cleanup is registered',
+            'keeps',
+            (boundary) => {
+                boundary.registerSuccessfulCompletion(() => undefined);
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+            },
+        ],
+        [
+            'an earlier write was never answered and a later one was',
+            'keeps',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+            },
+        ],
+        [
+            'an earlier write was never answered and a later one is known absent',
+            'keeps',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationKnownAbsent?.();
+            },
+        ],
+        [
+            'every write was answered or known absent',
+            'releases',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+                boundary.markRemoteMutationKnownAbsent?.();
+            },
+        ],
+        [
+            'a known-absent write has a registered cleanup',
+            'releases',
+            (boundary) => {
+                boundary.registerSuccessfulCompletion(() => undefined);
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationKnownAbsent?.();
+            },
+        ],
+    ])('after a failure where %s, the delivery lock %s its owner', { timeout: 30_000 }, async (_case, lock, write) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
+        try {
+            await expect(
+                withPullRequestDeliveryLock(root, 2495, async (boundary) => {
+                    write(boundary);
+                    throw new Error('later failure');
+                })
+            ).rejects.toThrow('later failure');
+            expect(deliveryLockExists(root, 2495)).toBe(lock === 'keeps');
+        } finally {
+            restorePs();
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it.each<[string, (boundary: PullRequestRemoteMutationBoundary) => void]>([
+        ['settling', (boundary) => boundary.markRemoteMutationSettled?.()],
+        ['recording an absent write', (boundary) => boundary.markRemoteMutationKnownAbsent?.()],
+    ])('refuses %s more often than a write was attempted', { timeout: 30_000 }, async (_case, resolve) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
+        try {
+            await expect(
+                withPullRequestDeliveryLock(root, 2495, async (boundary) => {
+                    boundary.markRemoteMutationAttempt();
+                    resolve(boundary);
+                    resolve(boundary);
+                })
+            ).rejects.toThrow(/before an attempt/);
+        } finally {
+            restorePs();
+            removeTemporaryDirectory(root);
+        }
+    });
+
     it('forwards the known-absent marker so a definitive merge rejection releases the exact owner', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
         initializeDeliveryLockRepository(root);
@@ -4904,6 +5041,7 @@ describe('package scripts and gitignore', () => {
         const unusedPort: DeliveryPort = {
             liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
+            waitForMergeability: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
             lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
@@ -4942,8 +5080,8 @@ describe('package scripts and gitignore', () => {
             authenticateAuthor: async () => authentication,
             authenticateTracker: async () => authentication,
             repositoryName: () => 'jcosta33/sourdaw',
-            deliveryPort: (_repository, _authentication, _primaryRoot, attempt) => {
-                markRemoteMutationAttempt = attempt;
+            deliveryPort: (_repository, _authentication, _primaryRoot, writes) => {
+                markRemoteMutationAttempt = writes.markRemoteMutationAttempt;
                 return unusedPort;
             },
             trackerPort: () => ({
@@ -5010,13 +5148,149 @@ describe('package scripts and gitignore', () => {
                 expect(deliveryLockExists(root, 2495)).toBe(true);
                 expect(deliveryLockExists(root, 2496)).toBe(false);
                 await expect(withPullRequestDeliveryLock(root, 2495, async () => undefined)).rejects.toThrow(
-                    /already being delivered/
+                    /mutation lock held/
                 );
                 expect(deliveryLockExists(root, 2495)).toBe(true);
             });
             expect(deliveryLockExists(root, 2495)).toBe(false);
         } finally {
             restorePs();
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('reports the exact delivery owner and guarded recovery without entering a contender', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
+        let contenderEntered = false;
+
+        try {
+            await withPullRequestDeliveryLock(root, 2495, async () => {
+                const ownerOid = readDeliveryLockOid(root, 2495);
+                const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                    contenderEntered = true;
+                });
+
+                await expect(refusal).rejects.toThrow('recorded operation delivery');
+                await expect(refusal).rejects.toThrow(`recorded PID ${process.pid}`);
+                await expect(refusal).rejects.toThrow('liveness unverified');
+                await expect(refusal).rejects.toThrow(`pnpm deliver --recover-lock 2495 --owner ${ownerOid}`);
+                await expect(refusal).rejects.toThrow('remote');
+                expect(contenderEntered).toBe(false);
+                expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+            });
+        } finally {
+            restorePs();
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('reports a recorded attempted review-publication owner when delivery contends for the shared ref', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const ownerOid = writeDeliveryLockOwner(
+            root,
+            2495,
+            JSON.stringify({
+                version: 3,
+                pid: 99999,
+                token: '00000000-0000-4000-8000-000000000001',
+                operation: 'review-publication',
+                number: 2495,
+                expectedHead: 'a'.repeat(40),
+                payloadDigest: 'b'.repeat(64),
+                reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                ownerFence: { kind: 'pid', pid: 99999, startedAt: 'Thu Jan 01 00:00:00 1970' },
+                mutation: { phase: 'remote-mutation-attempted', epoch: 1 },
+            })
+        );
+        let contenderEntered = false;
+
+        try {
+            const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                contenderEntered = true;
+            });
+
+            await expect(refusal).rejects.toThrow('recorded operation review-publication');
+            await expect(refusal).rejects.toThrow(`owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('recorded PID 99999');
+            await expect(refusal).rejects.toThrow('liveness unverified');
+            await expect(refusal).rejects.toThrow(`pnpm review:publish:recover 2495 --owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('payload');
+            await expect(refusal).rejects.toThrow('bundle');
+            await expect(refusal).rejects.toThrow('remote');
+            await expect(refusal).rejects.toThrow('authenticates the recorded publication identity');
+            await expect(refusal).rejects.toThrow('independently prove no review landed');
+            await expect(refusal).rejects.toThrow('--attest-absent');
+            expect(contenderEntered).toBe(false);
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('omits absent-review attestation for a prepared review-publication owner', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const ownerOid = writeDeliveryLockOwner(
+            root,
+            2495,
+            JSON.stringify({
+                version: 3,
+                pid: 99999,
+                token: '00000000-0000-4000-8000-000000000001',
+                operation: 'review-publication',
+                number: 2495,
+                expectedHead: 'a'.repeat(40),
+                payloadDigest: 'b'.repeat(64),
+                reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                ownerFence: { kind: 'pid', pid: 99999, startedAt: 'Thu Jan 01 00:00:00 1970' },
+                mutation: { phase: 'prepared', epoch: 0 },
+            })
+        );
+        let contenderEntered = false;
+
+        try {
+            const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                contenderEntered = true;
+            });
+
+            await expect(refusal).rejects.toThrow(`pnpm review:publish:recover 2495 --owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('authenticates the recorded publication identity');
+            await expect(refusal).rejects.not.toThrow('independently prove no review landed');
+            await expect(refusal).rejects.not.toThrow('--attest-absent');
+            expect(contenderEntered).toBe(false);
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('does not invent a generic recovery command for a legacy owner with unknown operation', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const ownerOid = writeDeliveryLockOwner(
+            root,
+            2495,
+            JSON.stringify({ version: 1, pid: 99999, token: '00000000-0000-4000-8000-000000000001' })
+        );
+        let contenderEntered = false;
+
+        try {
+            const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                contenderEntered = true;
+            });
+
+            await expect(refusal).rejects.toThrow('original operation unknown');
+            await expect(refusal).rejects.toThrow(`owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('recorded PID 99999');
+            await expect(refusal).rejects.toThrow('liveness unverified');
+            await expect(refusal).rejects.toThrow('legacy incident');
+            await expect(refusal).rejects.not.toThrow(/pnpm (?:deliver --recover-lock|review:publish:recover)/u);
+            expect(contenderEntered).toBe(false);
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+        } finally {
             removeTemporaryDirectory(root);
         }
     }, 30_000);
@@ -5032,7 +5306,9 @@ describe('package scripts and gitignore', () => {
             expect(values).toEqual(
                 expect.arrayContaining([
                     'entered',
-                    expect.stringMatching(/^refused:PR #2495 is already being delivered by process [1-9]\d*$/u),
+                    expect.stringMatching(
+                        /^refused:PR #2495 mutation lock held by recorded operation delivery, owner [0-9a-f]{40}, recorded PID [1-9]\d* \(liveness unverified\)\./u
+                    ),
                 ])
             );
             expect(deliveryLockExists(root, 2495)).toBe(false);
@@ -5141,7 +5417,13 @@ try {
                 .filter((line) => line !== '');
             expect(code, stderr.join('')).toBe(0);
             expect(stderr.join('').trim()).toBe('');
-            expect(lines).toEqual(['refused:PR #2495 is already being delivered by process 99999']);
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain('refused:PR #2495');
+            expect(lines[0]).toContain('original operation unknown');
+            expect(lines[0]).toContain(`owner ${ownerOid}`);
+            expect(lines[0]).toContain('recorded PID 99999');
+            expect(lines[0]).not.toContain('pnpm deliver --recover-lock');
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
         } finally {
             if (child !== undefined && child.exitCode === null && child.signalCode === null) {
                 child.kill();
@@ -5565,6 +5847,7 @@ try {
         const deliveryPort: DeliveryPort = {
             liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
+            waitForMergeability: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),

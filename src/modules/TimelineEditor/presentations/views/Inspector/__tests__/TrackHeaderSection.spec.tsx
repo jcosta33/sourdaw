@@ -160,7 +160,7 @@ describe('TrackHeaderSection', () => {
         expect(field).toHaveClass('-mx-1', 'px-1', 'text-base', 'leading-5', 'block', 'h-6', '-my-0.5', 'py-0');
     });
 
-    it.each(['audio', 'midi', 'bus'] as const)('gives a %s track a Freeze row holding the freeze key', (kind) => {
+    it.each(['audio', 'midi'] as const)('gives a %s track a Freeze row holding the freeze key', (kind) => {
         render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
         const row = screen.getByRole('button', { name: 'Freeze Live' });
         const content = document.getElementById(row.getAttribute('aria-controls') ?? '');
@@ -169,11 +169,21 @@ describe('TrackHeaderSection', () => {
         expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(3);
     });
 
-    it.each(['folder', 'vca'] as const)('gives a %s track colours and no Freeze row', (kind) => {
+    it.each(['folder', 'vca', 'bus'] as const)('gives a %s track colours and no Freeze row', (kind) => {
         render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
 
         expect(screen.queryByRole('button', { name: /Freeze/ })).not.toBeInTheDocument();
         expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(3);
+    });
+
+    it.each(['frozen', 'stale'] as const)('unfreezes a legacy %s bus', (status) => {
+        const bus = { ...mockTrack, kind: 'bus' as const, frozen: true, freezeState: { status } };
+        render(<TrackHeaderSection track={bus} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Unfreeze' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'unfreezeTrack',
+            payload: { trackId: 'track-1' },
+        });
     });
 
     it('keeps the freeze progress and its cancel in the Freeze row while rendering', () => {

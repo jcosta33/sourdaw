@@ -186,6 +186,65 @@ describe('Toaster real controls', () => {
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
+    it('holds fill from the pattern panel and releases it on the same device', () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        expect(screen.getByRole('region', { name: 'Pattern steps' })).toBeInTheDocument();
+        const fill = screen.getByRole('button', { name: 'Hold Fill' });
+
+        fireEvent.keyDown(fill, { key: ' ' });
+        expect(fill).toHaveAttribute('aria-pressed', 'true');
+        expect(engine.getToasterDeviceControls).toHaveBeenCalledWith(DEVICE);
+        expect(controls.setFillActive).toHaveBeenLastCalledWith(true);
+        fireEvent.keyUp(fill, { key: ' ' });
+        expect(fill).toHaveAttribute('aria-pressed', 'false');
+        expect(controls.setFillActive).toHaveBeenLastCalledWith(false);
+    });
+
+    it('keeps fill active until every held key is released', () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        const fill = screen.getByRole('button', { name: 'Hold Fill' });
+
+        fireEvent.keyDown(fill, { key: ' ' });
+        fireEvent.keyDown(fill, { key: 'Enter' });
+        fireEvent.keyUp(fill, { key: ' ' });
+        expect(fill).toHaveAttribute('aria-pressed', 'true');
+        expect(controls.setFillActive).toHaveBeenLastCalledWith(true);
+        fireEvent.keyUp(fill, { key: 'Enter' });
+        expect(fill).toHaveAttribute('aria-pressed', 'false');
+        expect(controls.setFillActive).toHaveBeenLastCalledWith(false);
+    });
+
+    it('keeps a pointer hold active after releasing a key', () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        const fill = screen.getByRole('button', { name: 'Hold Fill' });
+        fill.setPointerCapture = vi.fn();
+        function pointerEvent(type: string): MouseEvent {
+            const event = new MouseEvent(type, { bubbles: true, button: 0 });
+            Object.defineProperty(event, 'pointerId', { value: 1 });
+            return event;
+        }
+
+        fireEvent(fill, pointerEvent('pointerdown'));
+        fireEvent.keyDown(fill, { key: ' ' });
+        fireEvent.keyUp(fill, { key: ' ' });
+        expect(fill).toHaveAttribute('aria-pressed', 'true');
+        fireEvent(fill, pointerEvent('pointerup'));
+        expect(fill).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('releases fill on window blur and panel unmount', () => {
+        const { unmount } = render(<ToasterPanel deviceId={DEVICE} />);
+        const fill = screen.getByRole('button', { name: 'Hold Fill' });
+
+        fireEvent.keyDown(fill, { key: 'Enter' });
+        fireEvent(window, new Event('blur'));
+        expect(fill).toHaveAttribute('aria-pressed', 'false');
+        expect(controls.setFillActive).toHaveBeenLastCalledWith(false);
+        fireEvent.keyDown(fill, { key: 'Enter' });
+        unmount();
+        expect(controls.setFillActive).toHaveBeenLastCalledWith(false);
+    });
+
     it.each([
         ['Swing', 'swing', 0, 0.01, 'ArrowUp', 'swing', []],
         ['Space', 'reverbMix', 0.15, 0.16, 'ArrowUp', 'reverb_mix', []],

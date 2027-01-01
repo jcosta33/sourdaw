@@ -6,6 +6,7 @@ import { DawMeterBar } from '#/components/daw/DawMeterBar';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip';
+import { getTrackEligibility } from '#/modules/Arrangement/stores';
 import { cancelFreezeTrack } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
@@ -52,9 +53,11 @@ const FreezeProgress = ({ track }: TrackFreezeSectionProps): ReactElement => (
 
 const FreezeKey = ({ track }: TrackFreezeSectionProps): ReactElement => {
     const isStale = track.freezeState.status === 'stale';
+    const acceptsFreeze = getTrackEligibility(track.kind).acceptsFreeze;
+    const canUpdateFreeze = isStale && acceptsFreeze;
 
     const freezeButtonIcon = (): ReactElement => {
-        if (isStale) {
+        if (canUpdateFreeze) {
             return <RefreshCw className="size-3" />;
         }
         if (track.frozen) {
@@ -63,7 +66,7 @@ const FreezeKey = ({ track }: TrackFreezeSectionProps): ReactElement => {
         return <Snowflake className="size-3" />;
     };
     const freezeButtonLabel = (): string => {
-        if (isStale) {
+        if (canUpdateFreeze) {
             return 'Update Freeze';
         }
         if (track.frozen) {
@@ -97,7 +100,7 @@ const FreezeKey = ({ track }: TrackFreezeSectionProps): ReactElement => {
                     isStale && 'border-state-warning/40 text-state-warning hover:bg-state-warning/10'
                 )}
                 onClick={() => {
-                    if (track.frozen && !isStale) {
+                    if (track.frozen && !canUpdateFreeze) {
                         void executeUserAppAction({
                             type: 'unfreezeTrack',
                             payload: { trackId: track.id },
@@ -119,11 +122,16 @@ const FreezeKey = ({ track }: TrackFreezeSectionProps): ReactElement => {
 };
 
 export const TrackFreezeSection = ({ track }: TrackFreezeSectionProps): ReactElement | null => {
+    const isFreezing = track.freezeState.status === 'freezing';
+    const acceptsFreeze = getTrackEligibility(track.kind).acceptsFreeze;
+
     if (track.kind === 'master' || track.kind === 'folder' || track.kind === 'vca') {
         return null;
     }
 
-    const isFreezing = track.freezeState.status === 'freezing';
+    if (!acceptsFreeze && !track.frozen && !isFreezing) {
+        return null;
+    }
 
     return (
         <InspectorFoldRow name="Freeze" value={describeFreeze(track)} needsAttention={isFreezing}>

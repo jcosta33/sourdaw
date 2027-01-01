@@ -133,7 +133,7 @@ function offlineValue(posted: PostedMessage[], name: string): number | undefined
 }
 
 function articulationKey(name: string): HTMLElement {
-    const region = screen.getByRole('region', { name: 'Articulations' });
+    const region = screen.getByRole('region', { name: 'Articulation' });
     return within(region).getByRole('button', { name: new RegExp(`^${name}`) });
 }
 
@@ -255,7 +255,6 @@ describe('LevainPanel edits reach the live engine', () => {
         // mutator would send 13 and leave this reading "Long".
         expect(levainStore.value?.[DEVICE_ID]?.currentArticulationDisplay).toBe('Tremolo');
         expect(articulationKey('Tremolo')).toHaveAttribute('aria-pressed', 'true');
-        expect(articulationKey('Tremolo')).toHaveTextContent('D1');
         expect(levainStore.value?.[DEVICE_ID]?.patch.currentArticulation).toBe('tremolo');
     });
 

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { redo, undo } from '#/modules/Command/useCases';
+import { executeUserRedo, executeUserUndo } from '#/modules/Command/useCases';
 
 import { openUndoHistory } from '../../../../useCases/togglePanel/panelToggles/openUndoHistory';
 import { UndoRedoButtons } from '../UndoRedoButtons';
@@ -12,8 +12,8 @@ vi.unmock('#/components/ui/tooltip');
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    undo: vi.fn(),
-    redo: vi.fn(),
+    executeUserUndo: vi.fn(),
+    executeUserRedo: vi.fn(),
 }));
 
 vi.mock('../../../../useCases/togglePanel/panelToggles/openUndoHistory', () => ({
@@ -98,8 +98,8 @@ describe('UndoRedoButtons', () => {
     });
 
     it.each([
-        { name: 'Undo', step: undo },
-        { name: 'Redo', step: redo },
+        { name: 'Undo', step: executeUserUndo },
+        { name: 'Redo', step: executeUserRedo },
     ])('opens the history on a held press of $name without stepping it', ({ name, step }) => {
         vi.useFakeTimers();
         renderKeys();
@@ -117,7 +117,7 @@ describe('UndoRedoButtons', () => {
 
         press(key, 499);
 
-        expect(undo).toHaveBeenCalledOnce();
+        expect(executeUserUndo).toHaveBeenCalledOnce();
         expect(openUndoHistory).not.toHaveBeenCalled();
 
         fireEvent.pointerDown(key, { button: 0 });
@@ -128,7 +128,7 @@ describe('UndoRedoButtons', () => {
         // A click from the keyboard carries no press count.
         fireEvent.click(key, { detail: 0 });
 
-        expect(undo).toHaveBeenCalledTimes(2);
+        expect(executeUserUndo).toHaveBeenCalledTimes(2);
     });
 
     it('names the last step in the Undo tooltip', async () => {

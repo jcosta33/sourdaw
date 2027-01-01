@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-loudness-metering-ebur128
 title: EBU R 128 loudness metering
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - intake/implementation-gaps.md

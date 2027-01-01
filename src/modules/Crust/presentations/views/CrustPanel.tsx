@@ -3,6 +3,7 @@ import { type ReactElement, useId, useState } from 'react';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
+import { getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import { type CrustPatch } from '../../models/CrustPatch';
@@ -16,6 +17,7 @@ import { CrustFaderRow } from '../components/CrustFaderRow';
 import { CrustLimiterView } from '../components/CrustLimiterView';
 import { CrustRoutingView } from '../components/CrustRoutingView';
 import { CrustWallScreen } from '../components/CrustWallScreen';
+import { CRUST_HIT_AT_REST } from '../helpers/crustHitMoves';
 import { getLufsTarget, type StreamingPreset } from '../helpers/crustStreamingTargets';
 import { useCrustParameterGesture } from '../hooks/useCrustParameterGesture';
 import { useCrustWallFeed } from '../hooks/useCrustWallFeed';
@@ -39,6 +41,8 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     // Held here rather than in the Limiter view, so that the wall's history outlives a look at Routing.
     const feed = useCrustWallFeed(deviceId);
     const [view, setView] = useState<CrustView>('limiter');
+    // Where the Routing pictures' hit lies. It lasts as long as the window and is no setting of the device.
+    const [hit, setHit] = useState(CRUST_HIT_AT_REST);
     const tabsId = useId();
     const panelId = useId();
 
@@ -126,9 +130,20 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     className="flex grow flex-col gap-2"
                 >
                     {view === 'routing' ? (
-                        <CrustRoutingView patch={patch} setParam={handleSetParam} />
+                        <CrustRoutingView
+                            patch={patch}
+                            setParam={handleSetParam}
+                            sampleRate={getAudioSampleRate()}
+                            hit={hit}
+                            onMoveHit={setHit}
+                        />
                     ) : (
-                        <CrustLimiterView patch={patch} setParam={handleSetParam} gestures={numeric}>
+                        <CrustLimiterView
+                            patch={patch}
+                            setParam={handleSetParam}
+                            gestures={numeric}
+                            sampleRate={getAudioSampleRate()}
+                        >
                             {levelReadings}
                         </CrustLimiterView>
                     )}

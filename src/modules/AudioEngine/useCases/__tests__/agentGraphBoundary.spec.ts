@@ -292,7 +292,7 @@ describe('agent runtime graph boundary', () => {
     });
 
     it('initializes the exact saved Bitcrush Cascade topology above the generic identifier cap', () => {
-        expect(SAVED_BACTERIA_PRESET_PARAMETER_IDS).toHaveLength(174);
+        expect(SAVED_BACTERIA_PRESET_PARAMETER_IDS).toHaveLength(184);
 
         const result = compileRuntimeGraphDelta(createSavedBacteriaInitialization(SAVED_BACTERIA_PRESET_PARAMETER_IDS));
 

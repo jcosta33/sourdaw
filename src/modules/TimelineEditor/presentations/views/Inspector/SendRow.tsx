@@ -144,6 +144,7 @@ const SendSlider = ({ busName, level, onPreview, onCommit }: SendSliderProps): R
             max={100}
             step={1}
             aria-label={`Send to ${busName}`}
+            aria-valuetext={formatSendLevel(level)}
             typedText={sendTypedText(level)}
             className="w-full"
         />

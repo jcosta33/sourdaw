@@ -23,6 +23,9 @@ export const BROWSER_ROW_EDGE_CLASS_NAME = 'rounded-[4px] pr-2.5 pl-3';
 /** The height of a one-line browser row, for rows that draw their own content. */
 export const BROWSER_ROW_HEIGHT_CLASS_NAME = 'h-8';
 
+/** A sentence that stands where rows would, at the group titles' inset. */
+export const BROWSER_SENTENCE_CLASS_NAME = 'px-1 py-1 text-xs leading-[1.3] text-text-secondary';
+
 /** The flat fill of a browser row under the pointer. */
 export const BROWSER_ROW_HOVER_CLASS_NAME = 'hover:bg-[var(--color-browser-row-hover)]';
 
@@ -55,6 +58,8 @@ type DawBrowserRowProps = ClosedProps<{
     isDimmed?: boolean;
     /** Makes the row a toggle, and says whether it is on. */
     isPressed?: boolean;
+    /** Makes the row a fold, and says whether it is open. */
+    isExpanded?: boolean;
     /** Replaces the visible name and count as the accessible name, when the row needs more context. */
     accessibleName?: string;
     /** A mark at the right edge that shows under the pointer and on keyboard focus. */
@@ -306,6 +311,7 @@ export const DawBrowserRow = ({
     isQuiet,
     isDimmed,
     isPressed,
+    isExpanded,
     accessibleName,
     hoverMark,
     endMark,
@@ -327,6 +333,7 @@ export const DawBrowserRow = ({
             aria-label={accessibleName}
             aria-labelledby={accessibleName === undefined ? visibleNameIds : undefined}
             aria-pressed={isPressed}
+            aria-expanded={isExpanded}
             className={rowClassName(look)}
             isSinglePress={isSinglePress}
             onDragStart={onDragStart}

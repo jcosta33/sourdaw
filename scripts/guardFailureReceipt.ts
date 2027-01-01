@@ -24,6 +24,12 @@ function fail(message: string): never {
 export const GUARD_FAILURES_DIR = '.agents/guard-failures';
 export type GuardFailureReason = 'leak' | 'memory' | 'monitor' | 'pressure' | 'timeout';
 
+export type GuardMonitorStop =
+    | { source: 'admission-process-table' | 'admission-disk' | 'runtime-disk' }
+    | { source: 'runtime-process-tree' | 'reservation-publication'; failureStreak: number }
+    // These triggers share the existing host-sampler failure counter.
+    | { source: 'host-memory' | 'interval-exception'; sharedHostFailureStreak: number };
+
 export type GuardOriginalEvidence = {
     reason: GuardFailureReason;
     phase: 'ready' | 'spawning' | 'running' | 'unavailable';
@@ -39,6 +45,8 @@ export type GuardOriginalEvidence = {
 export type GuardFailureReceipt = {
     version: 1;
     original?: GuardOriginalEvidence;
+    monitorStop?: GuardMonitorStop;
+    originalMonitorStop?: GuardMonitorStop;
     lane: string;
     branch: string;
     headSha: string;
@@ -63,6 +71,36 @@ export function isGuardFailureReason(value: unknown): value is GuardFailureReaso
 
 const onlyKeys = (record: Record<string, unknown>, keys: string[]): boolean =>
     Object.keys(record).every((key) => keys.includes(key));
+
+function isDiagnosticFailureStreak(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 255;
+}
+
+export function parseGuardMonitorStop(value: unknown): GuardMonitorStop | undefined {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return undefined;
+    }
+    const item = value as Record<string, unknown>;
+    const { source } = item;
+    if (source === 'admission-process-table' || source === 'admission-disk' || source === 'runtime-disk') {
+        return onlyKeys(item, ['source']) ? { source } : undefined;
+    }
+    if (
+        (source === 'runtime-process-tree' || source === 'reservation-publication') &&
+        isDiagnosticFailureStreak(item.failureStreak) &&
+        onlyKeys(item, ['source', 'failureStreak'])
+    ) {
+        return { source, failureStreak: item.failureStreak };
+    }
+    if (
+        (source === 'host-memory' || source === 'interval-exception') &&
+        isDiagnosticFailureStreak(item.sharedHostFailureStreak) &&
+        onlyKeys(item, ['source', 'sharedHostFailureStreak'])
+    ) {
+        return { source, sharedHostFailureStreak: item.sharedHostFailureStreak };
+    }
+    return undefined;
+}
 
 function validateGuardSupervisor(value: unknown, label: string): void {
     const bad = (): never => fail(`${label} original evidence is invalid`);
@@ -248,6 +286,14 @@ export function parseGuardFailureReceipt(raw: string, label = 'guard-failure rec
     if (candidate.original !== undefined) {
         receipt.original = parseGuardOriginalEvidence(candidate.original, label);
     }
+    const monitorStop = parseGuardMonitorStop(candidate.monitorStop);
+    if (receipt.reason === 'monitor' && monitorStop !== undefined) {
+        receipt.monitorStop = monitorStop;
+    }
+    const originalMonitorStop = parseGuardMonitorStop(candidate.originalMonitorStop);
+    if (receipt.original?.reason === 'monitor' && originalMonitorStop !== undefined) {
+        receipt.originalMonitorStop = originalMonitorStop;
+    }
     if (candidate.cwd !== undefined) {
         receipt.cwd = candidate.cwd;
     }
@@ -385,6 +431,8 @@ function guardFailureReceiptsEqual(a: GuardFailureReceipt, b: GuardFailureReceip
         a.reason === b.reason &&
         a.census === b.census &&
         JSON.stringify(a.original) === JSON.stringify(b.original) &&
+        JSON.stringify(a.monitorStop) === JSON.stringify(b.monitorStop) &&
+        JSON.stringify(a.originalMonitorStop) === JSON.stringify(b.originalMonitorStop) &&
         a.command === b.command &&
         a.cwd === b.cwd &&
         a.profile === b.profile &&

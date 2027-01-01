@@ -1,10 +1,12 @@
-export function finalRollAdmission(
-    validateModel: (() => void) | undefined,
-    validateInput: (() => void) | undefined,
-    ownsDetector: (() => boolean) | undefined,
-    claim: () => void
-): Readonly<{ validate: () => void; claim: () => void }> | undefined {
-    if (!validateModel && !validateInput && !ownsDetector) {
+export function finalRollAdmission(input: {
+    validateModel?: () => void;
+    validateInput?: () => void;
+    ownsDetector?: () => boolean;
+    claim: () => void;
+    deferCountInCarrier?: boolean;
+}): Readonly<{ validate: () => void; claim: () => void }> | undefined {
+    const { validateModel, validateInput, ownsDetector, claim, deferCountInCarrier = false } = input;
+    if (!validateModel && !validateInput && !ownsDetector && !deferCountInCarrier) {
         return undefined;
     }
     return {

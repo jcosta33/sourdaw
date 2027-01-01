@@ -179,7 +179,7 @@ export function validateStructuralMergeability(pullRequest: PullRequestSnapshot)
 
 export function refreshStructuralMergeability(
     initial: PullRequestSnapshot,
-    port: Pick<DeliveryPort, 'pullRequest'>,
+    port: Pick<DeliveryPort, 'pullRequest' | 'waitForMergeability'>,
     observe?: (pullRequest: PullRequestSnapshot) => void
 ): PullRequestSnapshot {
     let pullRequest = initial;
@@ -194,6 +194,8 @@ export function refreshStructuralMergeability(
         refreshes < STRUCTURAL_MERGEABILITY_REFRESH_LIMIT;
         refreshes += 1
     ) {
+        // GitHub recomputes mergeability only after it is asked, so an immediate re-read repeats UNKNOWN.
+        port.waitForMergeability();
         const refreshed = port.pullRequest(initial.number);
         observe?.(refreshed);
         if (refreshed.state === PR_STATE.MERGED || refreshed.state === PR_STATE.CLOSED) {
@@ -207,7 +209,7 @@ export function refreshStructuralMergeability(
 
 export function resolveStructuralMergeability(
     initial: PullRequestSnapshot,
-    port: Pick<DeliveryPort, 'pullRequest'>
+    port: Pick<DeliveryPort, 'pullRequest' | 'waitForMergeability'>
 ): PullRequestSnapshot {
     const pullRequest = refreshStructuralMergeability(initial, port);
     if (pullRequest.state === PR_STATE.MERGED || pullRequest.state === PR_STATE.CLOSED) {

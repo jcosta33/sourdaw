@@ -282,7 +282,7 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
 
     const onTensionMouseDown = (ring: TensionHandle, event: MouseEvent<SVGCircleElement>): void => {
         state.setPressedRingKey(ring.key);
-        refs.setActiveDragCancel(startTensionDrag(ring.beat, event, lane, state.setTensionDrag));
+        refs.setActiveDragCancel(startTensionDrag(ring.point, event, lane, state.setTensionDrag));
     };
 
     const onPointMouseEnter = (point: AutomationPoint): void => {

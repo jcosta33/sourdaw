@@ -1,14 +1,46 @@
 use super::plugin_error::PluginCommandError;
 use super::plugin_state::try_parameter_text;
 use super::unload::dormant_plugin_runtime;
-use crate::host::native_bridge::merge_parameter_text;
-use crate::host::native_bridge::with_unchanged_text_carried;
-use crate::host::native_bridge::PARAMETER_TEXT_BUDGET;
+use crate::host::native_bridge::{
+    merge_parameter_text, with_unchanged_text_carried, PolledParameters, PARAMETER_TEXT_BUDGET,
+};
 use crate::state::AppState;
 use daw_core::PluginInstanceId;
 use daw_plugin_host::AudioPlugin;
 use daw_plugin_host::PluginParameter;
 use std::sync::Arc;
+
+#[cfg(test)]
+type AfterPollHook = Box<dyn FnOnce()>;
+
+#[cfg(test)]
+thread_local! {
+    static AFTER_POLL_HOOK: std::cell::RefCell<Option<AfterPollHook>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) struct AfterPollHookGuard {
+    previous: Option<AfterPollHook>,
+}
+
+#[cfg(test)]
+impl AfterPollHookGuard {
+    pub(crate) fn install(hook: impl FnOnce() + 'static) -> Self {
+        let previous = AFTER_POLL_HOOK.with(|slot| slot.borrow_mut().replace(Box::new(hook)));
+        Self { previous }
+    }
+}
+
+#[cfg(test)]
+impl Drop for AfterPollHookGuard {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        AFTER_POLL_HOOK.with(|slot| {
+            *slot.borrow_mut() = previous;
+        });
+    }
+}
 
 pub(crate) fn update_parameter_cache_after_enqueue(
     parameters: &mut [PluginParameter],
@@ -151,8 +183,13 @@ pub(crate) fn read_plugin_parameters(
     // wait on the audio thread, and holding the instance map across that would
     // stall every other command for the same reason.
     let polled_parameters = runtime
-        .poll_parameters(std::time::Duration::from_secs(2))
+        .poll_parameters_with_epoch(std::time::Duration::from_secs(2))
         .map_err(PluginCommandError::Control)?;
+
+    #[cfg(test)]
+    if let Some(hook) = AFTER_POLL_HOOK.with(|slot| slot.borrow_mut().take()) {
+        hook();
+    }
 
     let mut engine_plugins = state
         .engine_plugins
@@ -170,15 +207,23 @@ pub(crate) fn read_plugin_parameters(
     // overwrites this record's cache nor is answered as this record's values.
     let is_same_runtime = Arc::ptr_eq(&instance.runtime, &runtime);
 
-    let Some(mut parameters) = polled_parameters else {
+    let Some(PolledParameters {
+        mut parameters,
+        write_epoch,
+    }) = polled_parameters
+    else {
         return Ok(instance.parameters.clone());
     };
     // A write accepted between the poll and here is newer than the snapshot
-    // and is already in the cache; storing the snapshot would revert it —
-    // the exact knob snap-back this path exists to prevent.
-    if is_same_runtime && !runtime.has_pending_parameter_writes() {
-        instance.parameters = with_unchanged_text_carried(&instance.parameters, &parameters);
+    // and is already in the cache — even if the audio thread already drained
+    // it before this lock acquisition. Storing the snapshot would revert it.
+    let poll_still_current = is_same_runtime
+        && !runtime.has_pending_parameter_writes()
+        && runtime.parameter_write_epoch() == write_epoch;
+    if !poll_still_current {
+        return Ok(instance.parameters.clone());
     }
+    instance.parameters = with_unchanged_text_carried(&instance.parameters, &parameters);
     drop(engine_plugins);
 
     // Text is read after the values are cached and the gate released, one short

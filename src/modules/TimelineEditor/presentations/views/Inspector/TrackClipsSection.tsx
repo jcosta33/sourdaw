@@ -16,6 +16,7 @@ import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 import { MetaText } from '../../components/Inspector/MetaText';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
+import { claimRemoveKey } from './claimRemoveKey';
 import { InspectorFoldRow } from './InspectorFoldRow';
 
 type TrackClipsSectionProps = {
@@ -44,6 +45,8 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                             onClick={() => {
                                 onSelectClip(clip.id);
                             }}
+                            // Also covers the groove grip and the ghost keys inside the card.
+                            onKeyDown={claimRemoveKey}
                         >
                             <Row gap={1.5}>
                                 {clip.isGhost ? (
