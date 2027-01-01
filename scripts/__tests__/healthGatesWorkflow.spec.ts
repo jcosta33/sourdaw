@@ -573,10 +573,12 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
                 code: 'true',
                 tooling: 'false',
                 wasm: 'false',
+                boundaries: 'true',
             },
         },
         static: { result: 'success' },
         lint: { result: 'success' },
+        boundaries: { result: 'success' },
         'affected-unit': { result: 'success', outputs: { outcome: 'affected' } },
         rust: { result: 'skipped' },
         'native-linux': { result: 'skipped' },
@@ -1657,6 +1659,7 @@ print('fixture passed')
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
+                        BOUNDARIES: 'false',
                         UNCLASSIFIED: 'false',
                         GITHUB_OUTPUT: output,
                     },
@@ -1677,6 +1680,7 @@ print('fixture passed')
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
+                        BOUNDARIES: 'false',
                         UNCLASSIFIED: 'false',
                         GITHUB_OUTPUT: output,
                     },
@@ -1866,6 +1870,7 @@ print('fixture passed')
                             E2E: 'false',
                             WEB: 'false',
                             WASM: 'false',
+                            BOUNDARIES: 'false',
                             UNCLASSIFIED: 'false',
                             GITHUB_OUTPUT: output,
                             ...extraEnv,
@@ -1891,6 +1896,184 @@ print('fixture passed')
                 expect(readFileSync(output, 'utf8')).toContain('native_linux=true\n');
 
                 const emptyVerdict = runScope({ NATIVE_LINUX: '' });
+                expect(emptyVerdict.status).not.toBe(0);
+            } finally {
+                rmSync(temporary, { recursive: true, force: true });
+            }
+        });
+
+        it('selects and requires the module boundaries job, and refuses failed or skipped results when it should run', () => {
+            const decide = getJob(workflows, 'validation.yml', 'decide');
+            const outputs = toObject(decide.outputs, 'decide outputs');
+            expect(outputs.boundaries).toBe('${{ steps.scope.outputs.boundaries }}');
+            const workflowCall = toObject(
+                toObject(workflows['validation.yml'], 'validation.yml').on,
+                'validation.yml on'
+            );
+            expect(
+                toObject(toObject(workflowCall.workflow_call, 'workflow_call').outputs, 'workflow_call outputs')
+                    .boundaries
+            ).toEqual({
+                description: 'Whether the head touches module-boundary inputs.',
+                value: '${{ jobs.decide.outputs.boundaries }}',
+            });
+
+            const boundaryTriggerPaths = [
+                'src/app/bootstrap.ts',
+                'tests/unit/example.spec.ts',
+                'scripts/__tests__/healthGatesWorkflow.spec.ts',
+                'scripts/check-dependency-boundaries.mjs',
+                'scripts/boundaries/dependency-cruiser.types.cjs',
+                '.dependency-cruiser.cjs',
+                '.dependency-cruiser-known-violations-contract-reexports.json',
+                '.dependency-cruiser-warning-census.json',
+                'tsconfig.json',
+                'tsconfig.test.json',
+                'package.json',
+                'pnpm-lock.yaml',
+                '.github/workflows/validation.yml',
+                '.github/workflows/health-gates.yml',
+            ] as const;
+            const boundaryNonTriggerPaths = [
+                'docs/architecture.md',
+                'README.md',
+                'crates/daw-dsp/src/lib.rs',
+            ] as const;
+
+            const decideSteps = toArray(decide.steps, 'decide steps').map((step) => toObject(step, 'decide step'));
+            const filterSteps = decideSteps.filter(
+                (step) =>
+                    step.name === 'Filter changed paths' ||
+                    step.name === 'Retry changed-paths filter after a transient API failure'
+            );
+            expect(filterSteps.map((step) => step.name)).toEqual([
+                'Filter changed paths',
+                'Retry changed-paths filter after a transient API failure',
+            ]);
+            for (const filterStep of filterSteps) {
+                const label = String(filterStep.name);
+                const scopes = parseValidationFilterScopes(
+                    String(toObject(filterStep.with, 'filter with').filters),
+                    label
+                );
+                for (const triggerPath of boundaryTriggerPaths) {
+                    assertValidationScopeExpectations(label, scopes, [triggerPath], { boundaries: true });
+                }
+                for (const nonTriggerPath of boundaryNonTriggerPaths) {
+                    assertValidationScopeExpectations(label, scopes, [nonTriggerPath], { boundaries: false });
+                }
+            }
+
+            const job = getJob(workflows, 'validation.yml', 'boundaries');
+            expect(job.name).toBe('Module boundaries');
+            expect(job.needs).toBe('decide');
+            expect(job.if).toBe("needs.decide.outputs.boundaries == 'true'");
+            expect(job['runs-on']).toBe('ubuntu-latest');
+            expect(job['timeout-minutes']).toBe(20);
+            expect(job['continue-on-error']).toBeUndefined();
+
+            const steps = toArray(job.steps, 'boundaries steps').map((step) => toObject(step, 'boundaries step'));
+            const checkout = steps.find((step) => step.name === 'Checkout');
+            expect(checkout?.uses).toBe('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+            expect(toObject(checkout?.with, 'boundaries checkout with')).toEqual({ 'persist-credentials': false });
+
+            const setupPnpm = steps.find((step) => step.name === 'Set up pnpm');
+            expect(setupPnpm?.uses).toBe('./.github/actions/setup-pnpm');
+            expect(toObject(setupPnpm?.with, 'boundaries setup-pnpm with')).toEqual({
+                package_json_file: 'package.json',
+            });
+
+            const setupNode = steps.find((step) => step.name === 'Set up Node');
+            expect(setupNode?.uses).toBe('actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1');
+            expect(setupNode?.['timeout-minutes']).toBe(3);
+            expect(setupNode?.['continue-on-error']).toBe(true);
+            expect(toObject(setupNode?.with, 'boundaries setup-node with')).toEqual({
+                'node-version': '${{ env.NODE_VERSION }}',
+                cache: 'pnpm',
+            });
+
+            const installStep = steps.find((step) => step.name === 'Install dependencies');
+            expect(installStep?.run).toBe('pnpm install --frozen-lockfile');
+
+            const validateStep = steps.find((step) => step.name === 'Validate the dependency graph');
+            expect(validateStep?.run).toBe('pnpm deps:validate');
+
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('boundaries');
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).toContain('.boundaries.result == selected(.decide.outputs.boundaries)');
+
+            const runGate = (results: string): number | null =>
+                spawnSync('bash', ['-c', validationGateRun], {
+                    env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: results },
+                    encoding: 'utf8',
+                }).status;
+            const unselected = toObject(JSON.parse(makeValidationResults()), 'validation results');
+            const unselectedDecide = toObject(unselected.decide, 'unselected decide result');
+            const unselectedOutputs = toObject(unselectedDecide.outputs, 'unselected decide outputs');
+            unselectedOutputs.boundaries = 'false';
+            unselectedDecide.outputs = unselectedOutputs;
+            unselected.decide = unselectedDecide;
+            unselected.boundaries = { result: 'skipped' };
+            expect(runGate(JSON.stringify(unselected))).toBe(0);
+
+            const unselectedSuccess = structuredClone(unselected);
+            unselectedSuccess.boundaries = { result: 'success' };
+            expect(runGate(JSON.stringify(unselectedSuccess))).not.toBe(0);
+
+            const required = toObject(JSON.parse(makeValidationResults()), 'required validation results');
+            expect(runGate(JSON.stringify(required))).toBe(0);
+
+            for (const badResult of ['failure', 'cancelled', 'skipped'] as const) {
+                const rejected = structuredClone(required);
+                rejected.boundaries = { result: badResult };
+                expect(runGate(JSON.stringify(rejected)), `boundaries=true with ${badResult}`).not.toBe(0);
+            }
+
+            const resolveScope = decideSteps.find((step) => step.name === 'Resolve scope');
+            const run = resolveScope?.run;
+            expect(typeof run).toBe('string');
+            const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-boundaries-scope-'));
+            try {
+                const output = join(temporary, 'outputs');
+                const runScope = (extraEnv: Record<string, string>) => {
+                    writeFileSync(output, '');
+                    return spawnSync('bash', ['-c', String(run)], {
+                        env: {
+                            ...runnerEnvironment,
+                            EVENT: 'pull_request',
+                            PROFILE: 'broad',
+                            RUST: 'false',
+                            NATIVE_LINUX: 'false',
+                            E2E: 'false',
+                            WEB: 'false',
+                            WASM: 'false',
+                            BOUNDARIES: 'false',
+                            UNCLASSIFIED: 'false',
+                            GITHUB_OUTPUT: output,
+                            ...extraEnv,
+                        },
+                        encoding: 'utf8',
+                    });
+                };
+
+                const broadBoundaries = runScope({ PROFILE: 'broad', BOUNDARIES: 'true' });
+                expect(broadBoundaries.status, broadBoundaries.stderr).toBe(0);
+                const broadBoundariesOutput = readFileSync(output, 'utf8');
+                expect(broadBoundariesOutput).toContain('boundaries=true\n');
+                expect(broadBoundariesOutput).toContain('code=true\n');
+
+                for (const profile of ['docs', 'tooling'] as const) {
+                    const narrowRun = runScope({ PROFILE: profile, BOUNDARIES: 'true' });
+                    expect(narrowRun.status, narrowRun.stderr).toBe(0);
+                    expect(readFileSync(output, 'utf8'), profile).toContain('boundaries=false\n');
+                }
+
+                const unclassifiedRun = runScope({ UNCLASSIFIED: 'true', BOUNDARIES: 'false' });
+                expect(unclassifiedRun.status, unclassifiedRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('boundaries=true\n');
+
+                const emptyVerdict = runScope({ BOUNDARIES: '' });
                 expect(emptyVerdict.status).not.toBe(0);
             } finally {
                 rmSync(temporary, { recursive: true, force: true });
@@ -2206,7 +2389,6 @@ print('fixture passed')
             const validation = toObject(workflows['validation.yml'], 'validation.yml');
             const validationJobs = toObject(validation.jobs, 'validation.yml jobs');
             const removedJobIds = [
-                'boundaries',
                 'native-macos',
                 'native-windows',
                 'native-windows-crate',
@@ -2339,6 +2521,7 @@ print('fixture passed')
             'decide',
             'static',
             'lint',
+            'boundaries',
             'affected-unit',
             'rust',
             'native-linux',
@@ -2364,6 +2547,7 @@ print('fixture passed')
             E2E: 'false',
             WEB: 'false',
             WASM: 'false',
+            BOUNDARIES: 'false',
             UNCLASSIFIED: 'false',
         };
 
@@ -2376,6 +2560,7 @@ print('fixture passed')
             code: 'false',
             tooling: 'false',
             wasm: 'false',
+            boundaries: 'false',
         };
 
         const scenarios: readonly StaticScopeScenario[] = [
@@ -2412,6 +2597,18 @@ print('fixture passed')
                 selectedJobs: ['static', 'lint', 'affected-unit', 'dependency-review', 'pr-secrets'],
             },
             {
+                label: 'broad boundary-input pull request',
+                profile: 'broad',
+                filters: { ...allFalseFilters, BOUNDARIES: 'true' },
+                expectedOutputs: {
+                    ...allScopeOutputs,
+                    boundaries: 'true',
+                    code: 'true',
+                },
+                codeOnlyStaticSelected: true,
+                selectedJobs: ['static', 'lint', 'boundaries', 'dependency-review', 'pr-secrets'],
+            },
+            {
                 label: 'broad non-web code pull request',
                 profile: 'broad',
                 filters: allFalseFilters,
@@ -2435,11 +2632,13 @@ print('fixture passed')
                     code: 'true',
                     tooling: 'false',
                     wasm: 'true',
+                    boundaries: 'true',
                 },
                 codeOnlyStaticSelected: true,
                 selectedJobs: [
                     'static',
                     'lint',
+                    'boundaries',
                     'affected-unit',
                     'rust',
                     'native-linux',
@@ -2596,6 +2795,7 @@ print('fixture passed')
                         e2e: false,
                         web: false,
                         wasm: false,
+                        boundaries: false,
                         unclassified: true,
                     });
                 }
