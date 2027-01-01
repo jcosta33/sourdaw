@@ -1,24 +1,16 @@
 import { configurePreJoinBackupPort } from '#/modules/Collaboration/ports';
 import { createProjectBackup, openProjectBackupAsCopy, releaseProjectBackupPin } from '#/modules/Project/useCases';
 
-function formatPreJoinBackupSkipReason(
-    reason: 'load-failed' | 'no-project' | 'loading' | 'recording' | 'unchanged' | 'superseded'
-): string {
-    switch (reason) {
-        case 'recording':
-            return 'recording was in progress';
-        case 'loading':
-            return 'the project was still loading';
-        case 'no-project':
-            return 'no project was open';
-        case 'load-failed':
-            return 'the project failed to load';
-        case 'superseded':
-            return 'the project changed while saving the snapshot';
-        case 'unchanged':
-            return 'no previous snapshot could be reused';
-    }
-}
+type PreJoinBackupSkipReason = 'load-failed' | 'no-project' | 'loading' | 'recording' | 'unchanged' | 'superseded';
+
+const PRE_JOIN_BACKUP_SKIP_REASONS: Record<PreJoinBackupSkipReason, string> = {
+    recording: 'recording was in progress',
+    loading: 'the project was still loading',
+    'no-project': 'no project was open',
+    'load-failed': 'the project failed to load',
+    superseded: 'the project changed while saving the snapshot',
+    unchanged: 'no previous snapshot could be reused',
+};
 
 /**
  * Collaboration needs pre-join backup capture and copy opening without importing
@@ -42,7 +34,7 @@ export function configureCollaborationPreJoinBackupPort(): void {
             if (result.status === 'failed') {
                 return { status: 'unavailable', reason: result.message };
             }
-            return { status: 'unavailable', reason: formatPreJoinBackupSkipReason(result.reason) };
+            return { status: 'unavailable', reason: PRE_JOIN_BACKUP_SKIP_REASONS[result.reason] };
         },
         openPreJoinBackupAsCopy: ({ backupId, copyLabel }) => openProjectBackupAsCopy(backupId, { copyLabel }),
         releasePreJoinBackupPin: (backupId) => {

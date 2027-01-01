@@ -94,7 +94,7 @@ function recordRemovedPeerRecovery(
         return;
     }
     const nextEntry = buildRemovedPeerRecovery(peerId, peerName, preJoinRecord);
-    const existing = preJoinRecoveryStore.value;
+    const existing = preJoinRecoveryStore.value ?? [];
     const previous = existing.find((entry) => entry.peerId === peerId);
     if (previous?.status === 'available') {
         preJoinBackup.releasePreJoinBackupPin(previous.backupId);

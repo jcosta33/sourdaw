@@ -11,7 +11,8 @@ export type OpenRemovedPeerPreJoinCopyResult = PreJoinBackupOpenResult | { statu
  * joined, keeping the current project intact (saved first by Project).
  */
 export async function openRemovedPeerPreJoinCopy(peerId: string): Promise<OpenRemovedPeerPreJoinCopyResult> {
-    const entry = preJoinRecoveryStore.value.find((item) => item.peerId === peerId);
+    const current = preJoinRecoveryStore.value ?? [];
+    const entry = current.find((item) => item.peerId === peerId);
     if (!entry || entry.status !== 'available') {
         return { status: 'unavailable' };
     }
@@ -29,11 +30,12 @@ export async function openRemovedPeerPreJoinCopy(peerId: string): Promise<OpenRe
     }
 
     if (result.status === 'committed') {
-        const stillPresent = preJoinRecoveryStore.value.some(
+        const latest = preJoinRecoveryStore.value ?? [];
+        const stillPresent = latest.some(
             (item) => item.peerId === peerId && item.status === 'available' && item.backupId === entry.backupId
         );
         if (stillPresent) {
-            preJoinRecoveryStore.set(preJoinRecoveryStore.value.filter((item) => item.peerId !== peerId));
+            preJoinRecoveryStore.set(latest.filter((item) => item.peerId !== peerId));
             preJoinBackup.releasePreJoinBackupPin(entry.backupId);
         }
         notifyUser(`Opened "${result.projectName}" as a separate copy.`, 'info');
