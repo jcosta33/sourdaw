@@ -9,16 +9,11 @@ import { expect, test } from './e2eTest';
 import { launch_from_template, select_dock_tab, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 /**
- * #8436 — the Analysis dock's LUFS and Phase Correlation cards must keep
- * their readings inside their own boxes. The LUFS card stacks a canvas above
- * its integrated numeric readout, and Phase Correlation draws a full-width
- * meter; both cards used fixed dimensions that ignored the wrapped header
- * and the content they stacked, so the card body clipped the reading.
- *
- * The measured-loudness leg plays an imported tone so the wider "-NN.N LUFS"
- * value is exercised; the canvas backing store must match its rendered box
- * and the readout must stay on one line without horizontal overflow. The
- * usable-height floor keeps the widened LUFS card header pinned.
+ * #8436 — the Analysis dock's 5 columns (Spectrum, Oscilloscope, Spectrogram,
+ * Stereo, LUFS) fill one full-height row when dock width >= 900px and wrap to
+ * two scrollable rows below 900px. LUFS and Phase Correlation (inside Stereo)
+ * must keep their readings inside their own flat recesses through dock height
+ * resizes, narrow two-row wrap + scroll, and measured audio playback.
  */
 
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
@@ -33,8 +28,14 @@ type DockGeometry = {
         viewport: Rect;
         clientHeight: number;
         scrollHeight: number;
-        spaceBelowContent: number;
         contentFits: boolean;
+    };
+    cards: {
+        spectrum: Rect;
+        oscilloscope: Rect;
+        spectrogram: Rect;
+        stereo: Rect;
+        lufs: Rect;
     };
     lufs: {
         card: Rect;
@@ -92,8 +93,12 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
             return body;
         };
 
+        const spectrumCard = cardByHeading('Spectrum');
+        const oscilloscopeCard = cardByHeading('Oscilloscope');
+        const spectrogramCard = cardByHeading('Spectrogram');
+        const stereoCard = cardByHeading('Stereo');
         const lufsCard = cardByHeading('LUFS');
-        const phaseCard = cardByHeading('Phase Correlation');
+
         const lufsCanvas = required(
             lufsCard.querySelector<HTMLCanvasElement>('canvas[aria-label^="LUFS:"]'),
             'LUFS canvas'
@@ -108,11 +113,15 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
             'LUFS integrated label'
         );
         const readoutRow = required(lufsReadout.parentElement, 'LUFS readout row');
-        const phaseMeter = required(phaseCard.querySelector<HTMLElement>('[role="meter"]'), 'Phase correlation meter');
-        const phaseCanvas = required(phaseCard.querySelector<HTMLCanvasElement>('canvas'), 'Phase correlation canvas');
-        const row = required(lufsCard.parentElement, 'Analysis card row');
+        const phaseMeter = required(stereoCard.querySelector<HTMLElement>('[role="meter"]'), 'Phase correlation meter');
+        const phaseCanvas = required(phaseMeter.querySelector<HTMLCanvasElement>('canvas'), 'Phase correlation canvas');
+        const phaseBody = required(
+            phaseMeter.closest<HTMLElement>('[data-slot="analysis-recess"]'),
+            'Phase correlation recess'
+        );
+        const grid = required(lufsCard.parentElement, 'Analysis card grid');
         const viewportRect = viewport.getBoundingClientRect();
-        const rowRect = row.getBoundingClientRect();
+        const gridRect = grid.getBoundingClientRect();
 
         return {
             dpr: window.devicePixelRatio,
@@ -121,8 +130,16 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
                 viewport: rectOf(viewport),
                 clientHeight: viewport.clientHeight,
                 scrollHeight: viewport.scrollHeight,
-                spaceBelowContent: viewportRect.bottom - rowRect.bottom,
-                contentFits: rowRect.bottom <= viewportRect.bottom + 0.01,
+                contentFits:
+                    gridRect.bottom <= viewportRect.bottom + 0.01 &&
+                    viewport.scrollHeight <= viewport.clientHeight + 1,
+            },
+            cards: {
+                spectrum: rectOf(spectrumCard),
+                oscilloscope: rectOf(oscilloscopeCard),
+                spectrogram: rectOf(spectrogramCard),
+                stereo: rectOf(stereoCard),
+                lufs: rectOf(lufsCard),
             },
             lufs: {
                 card: rectOf(lufsCard),
@@ -140,8 +157,8 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
                 readoutRowScrollWidth: readoutRow.scrollWidth,
             },
             phase: {
-                card: rectOf(phaseCard),
-                body: rectOf(bodyOf(phaseCard)),
+                card: rectOf(stereoCard),
+                body: rectOf(phaseBody),
                 meter: rectOf(phaseMeter),
                 canvas: rectOf(phaseCanvas),
             },
@@ -156,37 +173,51 @@ function expectInside(inner: Rect, container: Rect, what: string): void {
     expect(inner.bottom, `${what}: bottom`).toBeLessThanOrEqual(container.bottom + 0.01);
 }
 
+function expectOneRowFit(geometry: DockGeometry): void {
+    expect(geometry.scroll.contentFits, 'one-row layout fits without vertical scroll').toBe(true);
+    expectInside(geometry.cards.spectrum, geometry.scroll.viewport, 'Spectrum card in wide dock viewport');
+    expectInside(geometry.cards.oscilloscope, geometry.scroll.viewport, 'Oscilloscope card in wide dock viewport');
+    expectInside(geometry.cards.spectrogram, geometry.scroll.viewport, 'Spectrogram card in wide dock viewport');
+    expectInside(geometry.cards.stereo, geometry.scroll.viewport, 'Stereo card in wide dock viewport');
+    expectInside(geometry.cards.lufs, geometry.scroll.viewport, 'LUFS card in wide dock viewport');
+
+    const rowTop = geometry.cards.spectrum.top;
+    expect(Math.abs(geometry.cards.oscilloscope.top - rowTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs(geometry.cards.spectrogram.top - rowTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs(geometry.cards.stereo.top - rowTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs(geometry.cards.lufs.top - rowTop)).toBeLessThanOrEqual(1);
+
+    expect(geometry.cards.spectrum.right).toBeLessThanOrEqual(geometry.cards.oscilloscope.left + 0.01);
+    expect(geometry.cards.oscilloscope.right).toBeLessThanOrEqual(geometry.cards.spectrogram.left + 0.01);
+    expect(geometry.cards.spectrogram.right).toBeLessThanOrEqual(geometry.cards.stereo.left + 0.01);
+    expect(geometry.cards.stereo.right).toBeLessThanOrEqual(geometry.cards.lufs.left + 0.01);
+}
+
 function expectReadingsFitted(geometry: DockGeometry): void {
     expect(geometry.lufs.readout.height).toBeGreaterThan(0);
     expect(geometry.lufs.label.height).toBeGreaterThan(0);
     expect(geometry.lufs.canvas.height).toBeGreaterThan(0);
     expect(geometry.phase.meter.height).toBeGreaterThan(0);
-    // The 64px Phase card leaves a 22px measured meter; reverting the card to
-    // h-[48px] collapses the body and meter to single digits while staying inside it.
     expect(geometry.phase.meter.height, 'Phase Correlation meter usable height').toBeGreaterThanOrEqual(20);
 
     expectInside(geometry.lufs.readout, geometry.lufs.card, 'LUFS numeric readout in its card');
-    expectInside(geometry.lufs.readout, geometry.lufs.body, 'LUFS numeric readout in its body');
+    expectInside(geometry.lufs.readout, geometry.lufs.body, 'LUFS numeric readout in its recess');
     expectInside(geometry.lufs.label, geometry.lufs.card, 'LUFS integrated label in its card');
-    expectInside(geometry.lufs.label, geometry.lufs.body, 'LUFS integrated label in its body');
+    expectInside(geometry.lufs.label, geometry.lufs.body, 'LUFS integrated label in its recess');
     expectInside(geometry.lufs.canvas, geometry.lufs.card, 'LUFS canvas in its card');
-    expectInside(geometry.lufs.canvas, geometry.lufs.body, 'LUFS canvas in its body');
-    expectInside(geometry.phase.meter, geometry.phase.card, 'Phase Correlation meter in its card');
-    expectInside(geometry.phase.meter, geometry.phase.body, 'Phase Correlation meter in its body');
-    expectInside(geometry.phase.canvas, geometry.phase.card, 'Phase Correlation canvas in its card');
-    expectInside(geometry.phase.canvas, geometry.phase.body, 'Phase Correlation canvas in its body');
+    expectInside(geometry.lufs.canvas, geometry.lufs.body, 'LUFS canvas in its recess');
+    expectInside(geometry.phase.meter, geometry.phase.card, 'Phase Correlation meter in Stereo card');
+    expectInside(geometry.phase.meter, geometry.phase.body, 'Phase Correlation meter in its recess');
+    expectInside(geometry.phase.canvas, geometry.phase.card, 'Phase Correlation canvas in Stereo card');
+    expectInside(geometry.phase.canvas, geometry.phase.body, 'Phase Correlation canvas in its recess');
 
-    // The widened LUFS card leaves the canvas enough room above the readout;
-    // a width-reverted 80px card collapses it below this floor.
     expect(geometry.lufs.canvas.height, 'LUFS canvas usable height').toBeGreaterThanOrEqual(40);
-    // The canvas backing store is the rendered CSS box at the viewport DPR.
     expect(geometry.lufs.canvasAttrWidth, 'LUFS canvas backing-store width').toBe(
         Math.round(geometry.lufs.canvas.width * geometry.dpr)
     );
     expect(geometry.lufs.canvasAttrHeight, 'LUFS canvas backing-store height').toBe(
         Math.round(geometry.lufs.canvas.height * geometry.dpr)
     );
-    // The wider measured "-NN.N LUFS" value stays on one line inside its row.
     expect(geometry.lufs.readoutLineCount, 'LUFS numeric readout line count').toBe(1);
     expect(geometry.lufs.readout.height, 'LUFS numeric readout single-line height').toBeLessThan(20);
     expect(geometry.lufs.readoutRowScrollWidth, 'LUFS readout row scroll width').toBeLessThanOrEqual(
@@ -230,62 +261,86 @@ async function openAnalysisDock(page: Page): Promise<void> {
     await select_dock_tab(page, 'Analysis');
 
     await expect(page.getByRole('heading', { name: 'LUFS', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Phase Correlation', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Stereo', exact: true })).toBeVisible();
     await expect.poll(async () => (await readDockGeometry(page)).lufs.canvas.height).toBeGreaterThan(0);
     await expect.poll(async () => (await readDockGeometry(page)).phase.canvas.height).toBeGreaterThan(0);
 }
 
-async function enlargeDockUntilCardsFit(page: Page): Promise<DockGeometry> {
+async function resizeAndRestoreDock(page: Page): Promise<DockGeometry> {
+    const initial = await readDockGeometry(page);
+    expectOneRowFit(initial);
+    expectReadingsFitted(initial);
+
     const separator = page.getByRole('separator', { name: 'Resize mixer panel' });
     await expect(separator).toBeVisible();
 
-    let geometry = await readDockGeometry(page);
-    let drags = 0;
-    while (drags < 8 && !(geometry.scroll.contentFits && geometry.scroll.spaceBelowContent > 4)) {
-        const previousHeight = geometry.dockHeight;
-        await dragDockEdge(page, 80);
-        await expect.poll(async () => (await readDockGeometry(page)).dockHeight).toBeGreaterThan(previousHeight);
-        geometry = await readDockGeometry(page);
-        drags += 1;
-    }
-    expect(drags, 'drag count before all Analysis cards fit').toBeLessThan(8);
-    geometry = await readDockGeometry(page);
-    expect(geometry.scroll.contentFits).toBe(true);
-    expect(geometry.scroll.spaceBelowContent).toBeGreaterThan(4);
-    expectInside(geometry.lufs.card, geometry.scroll.viewport, 'LUFS card in the enlarged dock viewport');
-    expectInside(geometry.phase.card, geometry.scroll.viewport, 'Phase Correlation card in the enlarged dock viewport');
-    return geometry;
-}
+    await dragDockEdge(page, 60);
+    await expect.poll(async () => (await readDockGeometry(page)).dockHeight).toBeGreaterThan(initial.dockHeight);
+    const enlarged = await readDockGeometry(page);
+    expectOneRowFit(enlarged);
+    expectReadingsFitted(enlarged);
+    expect(enlarged.lufs.card.height).toBeGreaterThan(initial.lufs.card.height);
 
-async function shrinkAndRestoreDock(page: Page, enlargedHeight: number): Promise<void> {
-    const separator = page.getByRole('separator', { name: 'Resize mixer panel' });
     await separator.focus();
-    for (let press = 0; press < 10; press += 1) {
+    let smaller = enlarged;
+    let presses = 0;
+    while (presses < 30 && smaller.scroll.scrollHeight <= smaller.scroll.clientHeight) {
+        const previousHeight = smaller.dockHeight;
         await separator.press('ArrowDown');
+        await expect.poll(async () => (await readDockGeometry(page)).dockHeight).toBeLessThan(previousHeight);
+        smaller = await readDockGeometry(page);
+        presses += 1;
     }
-    await expect.poll(async () => (await readDockGeometry(page)).dockHeight).toBe(enlargedHeight - 100);
-    const smaller = await readDockGeometry(page);
+    expect(presses, 'ArrowDown presses before one-row min-height starts scrolling').toBeLessThan(30);
     expect(smaller.scroll.scrollHeight).toBeGreaterThan(smaller.scroll.clientHeight);
     expectReadingsFitted(smaller);
+
+    for (let step = 0; step < presses; step += 1) {
+        await separator.press('ArrowUp');
+    }
+    await expect.poll(async () => (await readDockGeometry(page)).dockHeight).toBe(enlarged.dockHeight);
+    const dockViewport = page.locator('#bottom-dock-tabpanel [data-slot="scroll-area-viewport"]');
+    await dockViewport.evaluate((element) => {
+        element.scrollTop = 0;
+    });
+    const restored = await readDockGeometry(page);
+    expectOneRowFit(restored);
+    expectReadingsFitted(restored);
+    return restored;
+}
+
+async function verifyNarrowTwoRowWrapAndRestore(page: Page): Promise<void> {
+    await page.setViewportSize({ width: 1200, height: 940 });
+    await expect
+        .poll(async () => {
+            const current = await readDockGeometry(page);
+            return current.cards.stereo.top >= current.cards.spectrum.bottom - 1;
+        })
+        .toBe(true);
+
+    const narrow = await readDockGeometry(page);
+    const row1Top = narrow.cards.spectrum.top;
+    const row2Top = narrow.cards.stereo.top;
+    expect(Math.abs(narrow.cards.oscilloscope.top - row1Top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(narrow.cards.spectrogram.top - row1Top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(narrow.cards.lufs.top - row2Top)).toBeLessThanOrEqual(1);
+    expect(row2Top).toBeGreaterThanOrEqual(narrow.cards.spectrum.bottom - 1);
+    expect(narrow.scroll.scrollHeight).toBeGreaterThan(narrow.scroll.clientHeight);
 
     const dockViewport = page.locator('#bottom-dock-tabpanel [data-slot="scroll-area-viewport"]');
     await dockViewport.evaluate((element) => {
         element.scrollTop = element.scrollHeight;
     });
     const scrolled = await readDockGeometry(page);
-    expectInside(scrolled.phase.card, scrolled.scroll.viewport, 'Phase Correlation card in the scrolled dock viewport');
+    expectInside(scrolled.cards.stereo, scrolled.scroll.viewport, 'Stereo card in scrolled narrow dock viewport');
+    expectInside(scrolled.cards.lufs, scrolled.scroll.viewport, 'LUFS card in scrolled narrow dock viewport');
     expectReadingsFitted(scrolled);
 
-    for (let press = 0; press < 10; press += 1) {
-        await separator.press('ArrowUp');
-    }
-    await expect.poll(async () => (await readDockGeometry(page)).dockHeight).toBe(enlargedHeight);
+    await page.setViewportSize({ width: 1500, height: 940 });
+    await expect.poll(async () => (await readDockGeometry(page)).scroll.contentFits).toBe(true);
     await dockViewport.evaluate((element) => {
         element.scrollTop = 0;
     });
-    const restored = await readDockGeometry(page);
-    expect(restored.scroll.contentFits).toBe(true);
-    expectReadingsFitted(restored);
 }
 
 async function addAudioTrackAndImportTone(page: Page): Promise<string> {
@@ -396,12 +451,11 @@ async function playMeasuredLoudness(page: Page): Promise<void> {
     await expect(page.getByTestId('transport-play')).toHaveAttribute('aria-label', 'Play');
 }
 
-test('LUFS and Phase Correlation readings stay inside their cards through dock resize', async ({ page }) => {
+test('LUFS and Phase Correlation readings stay inside their recesses across dock sizes', async ({ page }) => {
     test.setTimeout(240_000);
     await openAnalysisDock(page);
 
-    const geometry = await enlargeDockUntilCardsFit(page);
-    expectReadingsFitted(geometry);
+    const geometry = await resizeAndRestoreDock(page);
 
     // The accessible reading keeps its established three-value shape and the
     // visible integrated readout agrees with the integrated measurement.
@@ -417,9 +471,9 @@ test('LUFS and Phase Correlation readings stay inside their cards through dock r
         body: JSON.stringify(geometry, null, 2),
     });
 
-    // Shrink with the separator's own keyboard controls: the cards still fit
-    // their own boxes even when the dock starts scrolling the list.
-    await shrinkAndRestoreDock(page, geometry.dockHeight);
+    // Below 900px dock width, the five columns wrap to two scrollable rows
+    // while keeping LUFS and Phase Correlation inside their recesses.
+    await verifyNarrowTwoRowWrapAndRestore(page);
 
     // A real audio clip drives the meter out of its silence floor so the
     // wider measured "-NN.N LUFS" value goes through the same layout.

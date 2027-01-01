@@ -376,7 +376,7 @@ export const LUFSMeter = ({
                         <div ref={boxRef} className="h-full min-h-0 shrink-0">
                             {meterCanvas}
                         </div>
-                        <div className="w-44 min-w-0">
+                        <div className="max-w-44 min-w-0 flex-1">
                             <ScreenReadout label="Integrated" value={integratedText} />
                         </div>
                     </Row>
