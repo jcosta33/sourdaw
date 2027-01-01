@@ -1,5 +1,6 @@
 import { expect } from './e2eTest';
 
+import type { DependencyToken } from '#/infra/di/DependencyToken';
 import type { Page } from '@playwright/test';
 
 type Launch = { frame: number; offset: number; buffer: AudioBuffer };
@@ -30,7 +31,7 @@ export async function observeFolderLoopMonitor(page: Page): Promise<void> {
         const { Container }: typeof import('../../src/infra/di/Container') = await import('/src/infra/di/Container.ts');
         const {
             AudioEngineInternalsToken,
-        }: typeof import('../../src/modules/AudioEngine/repositories/createWebAudioEngine') =
+        }: { AudioEngineInternalsToken: DependencyToken<{ readonly monitorDimNode: GainNode }> } =
             await import('/src/modules/AudioEngine/repositories/createWebAudioEngine.ts');
         const audioEngineInternals = Container.get(AudioEngineInternalsToken);
         const context = getAudioContext();
