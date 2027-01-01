@@ -142,6 +142,32 @@ describe('deriveEffectiveAudibility', () => {
         expect(map.has('master')).toBe(false);
         expect(map.get('a')).toBe(true);
     });
+
+    it('projects the sendAudition feeder plan without altering audibleByTrackId or soloGatedByTrackId', () => {
+        const tracks = [
+            TrackDummy.create({
+                id: 'source',
+                sends: [
+                    { busId: 'verb', level: 0.5, preFader: false },
+                    { busId: 'delay', level: 0.4, preFader: false },
+                ],
+            }),
+            TrackDummy.create({ id: 'verb', kind: 'bus', soloed: true }),
+            TrackDummy.create({ id: 'delay', kind: 'bus' }),
+        ];
+
+        const result = deriveEffectiveAudibility({
+            tracks,
+            soloMode: 'sip',
+            stripTrackIds: new Set(tracks.map((track) => track.id)),
+        });
+
+        expect(result.audibleByTrackId.get('source')).toBe(false);
+        expect(result.soloGatedByTrackId.get('source')).toBe(true);
+        expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['source']));
+        expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['source']));
+        expect(result.sendAudition.allowedSendBusIdsByTrackId.get('source')).toEqual(new Set(['source', 'verb']));
+    });
 });
 
 describe('hasActiveSolo', () => {

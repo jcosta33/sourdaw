@@ -184,3 +184,149 @@ fn releasing_track_input_carrier_closes_default_capture() {
         json!({ "kind": "release-track-input-carrier", "trackId": "t1" }),
     );
 }
+
+#[test]
+fn direct_output_muted_and_send_solo_gates_map_for_tracks_and_buses() {
+    let batch = batch(json!([
+        {
+            "kind": "create-track-strip", "trackId": "t1", "name": "Track",
+            "state": { "gain": 1.0, "pan": 0, "muted": false, "soloGated": false,
+                       "directOutputMuted": true, "vcaMultiplier": 1 },
+            "devices": [], "honorMuted": true, "contributesAudio": true
+        },
+        {
+            "kind": "create-bus-strip", "busId": "b1", "name": "Bus A",
+            "state": { "gain": 1.0, "pan": 0, "muted": false, "soloGated": false,
+                       "directOutputMuted": true, "vcaMultiplier": 1 },
+            "devices": [], "honorMuted": true, "contributesAudio": false
+        },
+        {
+            "kind": "create-bus-strip", "busId": "b2", "name": "Bus B",
+            "state": strip_state(1.0),
+            "devices": [], "honorMuted": true, "contributesAudio": false
+        },
+        { "kind": "add-send", "trackId": "t1", "busId": "b1",
+          "tap": "post-fader", "level": 0.5, "soloGated": true },
+        { "kind": "add-send", "trackId": "b1", "busId": "b2",
+          "tap": "post-fader", "level": 0.5, "soloGated": true },
+        { "kind": "write-parameter",
+          "target": { "kind": "track-direct-output-gate", "trackId": "t1" },
+          "write": { "shape": "step", "value": 1, "time": 0 } },
+        { "kind": "write-parameter",
+          "target": { "kind": "track-direct-output-gate", "trackId": "b1" },
+          "write": { "shape": "step", "value": 0, "time": 0 } },
+        { "kind": "write-parameter",
+          "target": { "kind": "track-send-solo-gate", "trackId": "t1", "busId": "b1" },
+          "write": { "shape": "step", "value": 1, "time": 0 } },
+        { "kind": "write-parameter",
+          "target": { "kind": "track-send-solo-gate", "trackId": "b1", "busId": "b2" },
+          "write": { "shape": "step", "value": 0, "time": 0 } }
+    ]));
+
+    let mut registry = GraphRegistry::default();
+    let mapped = map_unbound_batch(&batch, &mut registry, &sample_pool(), 48_000.0)
+        .expect("direct output mute and send solo gates must map");
+
+    let t1 = registry.strip("t1").unwrap().native_id();
+    let b1 = registry.strip("b1").unwrap().native_id();
+    let b2 = registry.strip("b2").unwrap().native_id();
+
+    assert!(mapped.ops.iter().any(|op| matches!(
+        op,
+        GraphCommand::AddTrack(track) if track.id() == t1 && track.is_direct_output_muted()
+    )));
+    assert!(mapped.ops.iter().any(|op| matches!(
+        op,
+        GraphCommand::AddBus(bus) if bus.id() == b1 && bus.is_direct_output_muted()
+    )));
+    assert!(mapped.ops.iter().any(|op| matches!(
+        op,
+        GraphCommand::AddBus(bus) if bus.id() == b2 && !bus.is_direct_output_muted()
+    )));
+    assert!(mapped.ops.iter().any(|op| matches!(
+        op,
+        GraphCommand::SetSendSoloGate { track_id, bus_id, gated: true, settled: true }
+            if *track_id == t1 && *bus_id == b1
+    )));
+    assert!(mapped.ops.iter().any(|op| matches!(
+        op,
+        GraphCommand::SetBusSendSoloGate { source_bus_id, bus_id, gated: true, settled: true }
+            if *source_bus_id == b1 && *bus_id == b2
+    )));
+    assert!(mapped.ops.iter().any(|op| matches!(
+        op,
+        GraphCommand::SetTrackDirectOutputMute(id, false) if *id == t1
+    )));
+    assert!(mapped.ops.iter().any(|op| matches!(
+        op,
+        GraphCommand::SetBusDirectOutputMute(id, true) if *id == b1
+    )));
+    assert!(mapped.ops.iter().any(|op| matches!(
+        op,
+        GraphCommand::SetSendSoloGate { track_id, bus_id, gated: false, settled: false }
+            if *track_id == t1 && *bus_id == b1
+    )));
+    assert!(mapped.ops.iter().any(|op| matches!(
+        op,
+        GraphCommand::SetBusSendSoloGate { source_bus_id, bus_id, gated: true, settled: false }
+            if *source_bus_id == b1 && *bus_id == b2
+    )));
+}
+
+#[test]
+fn direct_output_and_send_solo_gate_writes_refuse_non_step_and_unknown_send() {
+    let base = json!([
+        { "kind": "create-track-strip", "trackId": "t1", "name": "Track",
+          "state": strip_state(1.0), "devices": [], "honorMuted": true, "contributesAudio": true },
+        { "kind": "create-bus-strip", "busId": "b1", "name": "Bus",
+          "state": strip_state(1.0), "devices": [], "honorMuted": true, "contributesAudio": false },
+        { "kind": "add-send", "trackId": "t1", "busId": "b1", "tap": "post-fader", "level": 0.5 }
+    ]);
+
+    for (target, gate_name) in [
+        (
+            json!({ "kind": "track-direct-output-gate", "trackId": "t1" }),
+            "track-direct-output-gate",
+        ),
+        (
+            json!({ "kind": "track-send-solo-gate", "trackId": "t1", "busId": "b1" }),
+            "track-send-solo-gate",
+        ),
+    ] {
+        let mut commands = base.as_array().unwrap().clone();
+        commands.push(json!({
+            "kind": "write-parameter",
+            "target": target,
+            "write": { "shape": "ramp-to", "value": 0, "startTime": 0, "landTime": 0.1 }
+        }));
+        let refusal = map_unbound_batch(
+            &batch(Value::Array(commands)),
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("non-step gate write must refuse");
+        assert!(
+            refusal.contains("gate-write-shape-unsupported") && refusal.contains(gate_name),
+            "expected gate-write-shape-unsupported for {gate_name}, got: {refusal}"
+        );
+    }
+
+    let mut missing_send = base.as_array().unwrap().clone();
+    missing_send.push(json!({
+        "kind": "write-parameter",
+        "target": { "kind": "track-send-solo-gate", "trackId": "t1", "busId": "b-missing" },
+        "write": { "shape": "step", "value": 0, "time": 0 }
+    }));
+    let refusal = map_unbound_batch(
+        &batch(Value::Array(missing_send)),
+        &mut GraphRegistry::default(),
+        &sample_pool(),
+        48_000.0,
+    )
+    .expect_err("missing send must refuse");
+    assert!(
+        refusal.contains("has no send to 'b-missing'"),
+        "expected NoSend refusal, got: {refusal}"
+    );
+}

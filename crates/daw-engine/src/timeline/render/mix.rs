@@ -308,6 +308,8 @@ pub(super) fn run_sends(
         send_left.copy_from_slice(&left[..frames]);
         send_right.copy_from_slice(&right[..frames]);
         send.delay.run(send_left, send_right, frames);
+        send.solo_gate
+            .run(send.solo_gated, &mut send_left[..frames], &mut send_right[..frames]);
         let (left, right) = (&send_left[..frames], &send_right[..frames]);
 
         let Some(bus) = buses.iter_mut().find(|bus| bus.id == send.bus_id) else {

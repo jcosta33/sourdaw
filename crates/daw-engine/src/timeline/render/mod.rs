@@ -310,6 +310,9 @@ impl TimelineGraph {
                         // replacing it, because a callback can render this track
                         // over several chunks.
                         track.callback_peak = track.callback_peak.max(pair_peak(left, right));
+                        track
+                            .direct_output_gate
+                            .run(track.direct_output_muted, left, right);
                         track.output_delay.run(left, right, frames);
                     }
 
@@ -420,6 +423,9 @@ impl TimelineGraph {
                     if let Some(route) = detector_route.filter(|route| route.source == target) {
                         route.tap(left, right, detector_scratch);
                     }
+                    buses[index]
+                        .direct_output_gate
+                        .run(buses[index].direct_output_muted, left, right);
                     buses[index].output_delay.run(left, right, frames);
 
                     route_sum(

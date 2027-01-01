@@ -59,7 +59,11 @@ pub enum StripParameterTargetPayload {
     #[serde(rename_all = "camelCase")]
     TrackSoloGate { track_id: String },
     #[serde(rename_all = "camelCase")]
+    TrackDirectOutputGate { track_id: String },
+    #[serde(rename_all = "camelCase")]
     TrackSendLevel { track_id: String, bus_id: String },
+    #[serde(rename_all = "camelCase")]
+    TrackSendSoloGate { track_id: String, bus_id: String },
     #[serde(rename_all = "camelCase")]
     VcaFader { vca_id: String },
 }

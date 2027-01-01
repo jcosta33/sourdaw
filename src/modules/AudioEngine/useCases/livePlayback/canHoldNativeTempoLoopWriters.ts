@@ -35,7 +35,8 @@ function hasAutomationTargets(pass: NonNullable<typeof nativeLiveAutomationWrite
         pass.targets.length > 0 ||
         (pass.loopTargets?.length ?? 0) > 0 ||
         pass.inputs.inheritedHolds.length > 0 ||
-        (pass.inputs.inheritedStripControls?.length ?? 0) > 0
+        (pass.inputs.inheritedStripControls?.length ?? 0) > 0 ||
+        (pass.inputs.inheritedSendSoloGates?.length ?? 0) > 0
     );
 }
 
@@ -47,7 +48,8 @@ function hasPendingAutomationTargets(
         pending.reference.length > 0 ||
         (pending.loop?.length ?? 0) > 0 ||
         pending.strips.size !== inputs.strips.size ||
-        pending.sendLevels.size !== inputs.sendLevels.size
+        pending.sendLevels.size !== inputs.sendLevels.size ||
+        (pending.sendSoloGates?.size ?? 0) !== (inputs.sendSoloGates?.size ?? 0)
     );
 }
 
@@ -62,13 +64,19 @@ function pendingAutomationChanged(
             previous.multiplier !== value.multiplier ||
             previous.gain !== value.gain ||
             previous.muted !== value.muted ||
-            previous.soloGated !== value.soloGated
+            previous.soloGated !== value.soloGated ||
+            Boolean(previous.directOutputMuted) !== Boolean(value.directOutputMuted)
         ) {
             return true;
         }
     }
     for (const [send, level] of pending.sendLevels) {
         if (inputs.sendLevels.get(send) !== level) {
+            return true;
+        }
+    }
+    for (const [send, gated] of pending.sendSoloGates ?? []) {
+        if ((inputs.sendSoloGates?.get(send) ?? false) !== gated) {
             return true;
         }
     }

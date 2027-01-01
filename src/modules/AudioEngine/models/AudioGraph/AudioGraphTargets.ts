@@ -64,6 +64,8 @@ export type AudioGraphStripState = Readonly<{
      * `soloed`, `soloSafe` and VCA state.
      */
     soloGateAuthoritative?: boolean;
+    /** Whether the strip's direct output is muted while keeping its send feeders open. */
+    directOutputMuted?: boolean;
     /** The track's VCA group master as a plain multiplier; `1` outside a group. */
     vcaMultiplier: number;
     /** Whether the strip itself is soloed. */
@@ -91,8 +93,12 @@ export type AudioGraphStripParameterTarget =
     | Readonly<{ kind: 'track-mute-gate'; trackId: AudioGraphStripId }>
     /** The pre-fader gate: `0` silences, `1` opens. */
     | Readonly<{ kind: 'track-solo-gate'; trackId: AudioGraphStripId }>
+    /** The direct output gate for send-audition feeders: `0` silences, `1` opens. */
+    | Readonly<{ kind: 'track-direct-output-gate'; trackId: AudioGraphStripId }>
     /** Stored linear send level, clamped to `[0, 1]`. */
     | Readonly<{ kind: 'track-send-level'; trackId: AudioGraphStripId; busId: AudioGraphStripId }>
+    /** Per-send solo gate for send-audition feeders: `0` silences, `1` opens. */
+    | Readonly<{ kind: 'track-send-solo-gate'; trackId: AudioGraphStripId; busId: AudioGraphStripId }>
     /** Stored linear VCA gain multiplier applied post-fader to assigned strips. */
     | Readonly<{ kind: 'vca-fader'; vcaId: string }>;
 
