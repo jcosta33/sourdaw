@@ -23,7 +23,6 @@
     "crates/proof-chamber/src/fdn.rs": 854,
     "crates/proof-chamber/src/lib.rs": 715,
     "crates/scoring/src/lib.rs": 853,
-    "crates/sourdaw-harness-fx/src/vst3_front.rs": 1054,
     "crates/sourdaw-native/src/addon/mod.rs": 2099,
     "crates/sourdaw-native/src/addon/windows.rs": 667,
     "crates/sourdaw-native/src/commands/graph/live/apply.rs": 753,
