@@ -26,6 +26,29 @@ import { type Track } from '../../models/TrackViewTypes';
  */
 const PERFORMATIVE_TOGGLE = { skipUndo: true } as const;
 
+function enqueueStripCommit(
+    inFlightRef: { current: boolean },
+    pendingRef: { current: Promise<void> },
+    task: () => Promise<void>
+): void {
+    const run = (): Promise<void> => task().catch(() => undefined);
+
+    let tail: Promise<void>;
+    if (inFlightRef.current) {
+        tail = pendingRef.current.then(run);
+    } else {
+        inFlightRef.current = true;
+        tail = run();
+    }
+
+    const settled = tail.then(() => {
+        if (pendingRef.current === settled) {
+            inFlightRef.current = false;
+        }
+    });
+    pendingRef.current = settled;
+}
+
 export type ChannelStripActions = {
     select: () => void;
     toggleMute: () => void;
@@ -133,6 +156,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
     const gainGestureOpen = useRef(false);
     const displayedGain = useRef<number | null>(null);
     const pendingGainCommit = useRef<Promise<void>>(Promise.resolve());
+    const gainCommitInFlight = useRef(false);
     // Recency stamp arming the double-click reset's coalescing. Only a
     // gesture settle's own recording arms it, and only when its commit
     // actually recorded an undo entry: a jittered first click re-committing
@@ -145,6 +169,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
     const panGestureOpen = useRef(false);
     const displayedPan = useRef<number | null>(null);
     const pendingPanCommit = useRef<Promise<void>>(Promise.resolve());
+    const panCommitInFlight = useRef(false);
     const lastPanSettleTime = useRef(0);
 
     let displayGain = track.gain;
@@ -386,66 +411,60 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
             if (!wasOpen) {
                 setTrackGain(track.id, value, true);
             }
-            pendingGainCommit.current = pendingGainCommit.current
-                .catch(() => undefined)
-                .then(() => commitGain(value, token, wasOpen));
+            enqueueStripCommit(gainCommitInFlight, pendingGainCommit, () => commitGain(value, token, wasOpen));
         },
         setGainFromMenu: ({ trackId, expectedGain, gain, shouldExecute, onCommitted }) => {
-            pendingGainCommit.current = pendingGainCommit.current
-                .catch(() => undefined)
-                .then(async () => {
-                    if (!shouldExecute()) {
-                        return;
-                    }
-                    try {
-                        await executeUserAppAction(
-                            {
-                                type: 'setTrackGain',
-                                payload: { trackId, gain, expectedGain, automationRecordingPolicy: 'suppressed' },
+            enqueueStripCommit(gainCommitInFlight, pendingGainCommit, async () => {
+                if (!shouldExecute()) {
+                    return;
+                }
+                try {
+                    await executeUserAppAction(
+                        {
+                            type: 'setTrackGain',
+                            payload: { trackId, gain, expectedGain, automationRecordingPolicy: 'suppressed' },
+                        },
+                        {
+                            shouldExecute,
+                            onCommitted: () => {
+                                lastGainSettleTime.current = 0;
+                                onCommitted();
                             },
-                            {
-                                shouldExecute,
-                                onCommitted: () => {
-                                    lastGainSettleTime.current = 0;
-                                    onCommitted();
-                                },
-                            }
-                        );
-                    } catch (error) {
-                        logger.error(new Error('Channel strip menu gain commit failed', { cause: error }));
-                    }
-                });
+                        }
+                    );
+                } catch (error) {
+                    logger.error(new Error('Channel strip menu gain commit failed', { cause: error }));
+                }
+            });
         },
         setPanFromMenu: ({ trackId, expectedPan, pan, shouldExecute, onCommitted }) => {
-            pendingPanCommit.current = pendingPanCommit.current
-                .catch(() => undefined)
-                .then(async () => {
-                    if (!shouldExecute()) {
-                        return;
-                    }
-                    try {
-                        await executeUserAppAction(
-                            {
-                                type: 'setTrackPan',
-                                payload: {
-                                    trackId,
-                                    pan,
-                                    expectedPan,
-                                    automationRecordingPolicy: 'suppressed',
-                                },
+            enqueueStripCommit(panCommitInFlight, pendingPanCommit, async () => {
+                if (!shouldExecute()) {
+                    return;
+                }
+                try {
+                    await executeUserAppAction(
+                        {
+                            type: 'setTrackPan',
+                            payload: {
+                                trackId,
+                                pan,
+                                expectedPan,
+                                automationRecordingPolicy: 'suppressed',
                             },
-                            {
-                                shouldExecute,
-                                onCommitted: () => {
-                                    lastPanSettleTime.current = 0;
-                                    onCommitted();
-                                },
-                            }
-                        );
-                    } catch (error) {
-                        logger.error(new Error('Channel strip menu pan commit failed', { cause: error }));
-                    }
-                });
+                        },
+                        {
+                            shouldExecute,
+                            onCommitted: () => {
+                                lastPanSettleTime.current = 0;
+                                onCommitted();
+                            },
+                        }
+                    );
+                } catch (error) {
+                    logger.error(new Error('Channel strip menu pan commit failed', { cause: error }));
+                }
+            });
         },
         setPan: (value, isTransient = false) => {
             if (isTransient) {
@@ -467,9 +486,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
             if (!wasOpen) {
                 setTrackPan(track.id, value, true);
             }
-            pendingPanCommit.current = pendingPanCommit.current
-                .catch(() => undefined)
-                .then(() => commitPan(value, token, wasOpen));
+            enqueueStripCommit(panCommitInFlight, pendingPanCommit, () => commitPan(value, token, wasOpen));
         },
         setColor: (color) => {
             void executeUserAppAction({ type: 'setTrackColor', payload: { trackId: track.id, color } });

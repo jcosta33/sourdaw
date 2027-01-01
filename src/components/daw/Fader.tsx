@@ -81,6 +81,19 @@ const DB_MARKS = [6, 0, -6, -12, -24, -48] as const;
 /** Keyboard coarse step (PageUp/PageDown) as a multiple of the normal step. */
 const COARSE_STEP_MULTIPLIER = 10;
 
+function isSliderKey(key: string): boolean {
+    return (
+        key === 'ArrowUp' ||
+        key === 'ArrowDown' ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight' ||
+        key === 'PageUp' ||
+        key === 'PageDown' ||
+        key === 'Home' ||
+        key === 'End'
+    );
+}
+
 /**
  * Snap onto the step grid without the binary-float residue that bare
  * `Math.round(v / step) * step` leaves behind — at `step = 0.1` it turns 5.1
@@ -156,6 +169,10 @@ export const Fader = ({
     /** audit M-082: the id of the captured pointer, so a finalizer that has no event can still release it. */
     const activePointerIdRef = useRef<number | null>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
+    const keyboardGestureActiveRef = useRef(false);
+    const heldKeysRef = useRef<Set<string>>(new Set());
+    const keyboardHasEmittedTransientRef = useRef(false);
+    const finalizeKeyboardGestureRef = useRef<() => void>(() => {});
 
     const normalized = faderValueToPosition(value, min, max, valueScale);
 
@@ -222,27 +239,43 @@ export const Fader = ({
         }
     };
 
+    const finalizeKeyboardGesture = (): void => {
+        if (!keyboardGestureActiveRef.current) {
+            return;
+        }
+        keyboardGestureActiveRef.current = false;
+        heldKeysRef.current.clear();
+        const shouldCommit = keyboardHasEmittedTransientRef.current;
+        keyboardHasEmittedTransientRef.current = false;
+        if (shouldCommit) {
+            onChange(currentValueRef.current, false);
+        }
+    };
+
     useLayoutEffect(() => {
         finalizeDragRef.current = finalizeDrag;
+        finalizeKeyboardGestureRef.current = finalizeKeyboardGesture;
     });
 
     // Outside a gesture the control follows the prop; inside one the refs are
     // the gesture's own record and the prop may legitimately lag behind, since a
     // transient-aware caller is not writing it.
     useLayoutEffect(() => {
-        if (!draggingRef.current) {
+        if (!draggingRef.current && !keyboardGestureActiveRef.current) {
             currentValueRef.current = value;
         }
-    }, [value]);
+    });
 
-    // audit M-082: a drag interrupted by a window/tab switch never sees pointerup.
+    // audit M-082: a drag or held key interrupted by a window/tab switch never sees pointerup/keyup.
     useEffect(() => {
         const handleWindowBlur = (): void => {
             finalizeDragRef.current();
+            finalizeKeyboardGestureRef.current();
         };
         const handleVisibilityChange = (): void => {
             if (document.visibilityState === 'hidden') {
                 finalizeDragRef.current();
+                finalizeKeyboardGestureRef.current();
             }
         };
 
@@ -250,12 +283,12 @@ export const Fader = ({
         document.addEventListener('visibilitychange', handleVisibilityChange);
         return () => {
             // A panel switch (e.g. a keyboard shortcut) can unmount the fader
-            // mid-drag without ever firing blur, visibilitychange, or
-            // pointerup. Finalizing here — before the listeners come off —
+            // mid-gesture without ever firing blur, visibilitychange, pointerup,
+            // or keyup. Finalizing here — before the listeners come off —
             // settles the gesture the same way those paths do; it is a no-op
-            // when no drag is open, since `finalizeDrag` itself guards on
-            // `draggingRef.current`.
+            // when no gesture is open.
             finalizeDragRef.current();
+            finalizeKeyboardGestureRef.current();
             window.removeEventListener('blur', handleWindowBlur);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
@@ -273,6 +306,9 @@ export const Fader = ({
         // settles. The already-captured pointer keeps the gesture exclusively.
         if (draggingRef.current) {
             return;
+        }
+        if (keyboardGestureActiveRef.current) {
+            finalizeKeyboardGesture();
         }
         if (event.altKey) {
             onChange(defaultValue, false);
@@ -367,12 +403,18 @@ export const Fader = ({
     // as the window `blur`/`visibilitychange` listeners above.
     const handleForceFinalize = (): void => {
         finalizeDrag();
+        finalizeKeyboardGesture();
     };
 
     /**
      * audit M-083: the APG slider keyboard contract — arrows step, Shift for the
-     * fine step, Home/End to the bounds, PageUp/PageDown coarse. Each keypress is
-     * one committed write, not a stream — it is emitted with `isTransient` false.
+     * fine step, Home/End to the bounds, PageUp/PageDown coarse. A held key
+     * (initial press + OS auto-repeats, or multi-key switches while held) is one
+     * gesture matching pointer drag: transient samples (`isTransient: true`)
+     * stream while any slider key is held, and one settled commit
+     * (`isTransient: false`) fires when all held slider keys release or the
+     * gesture is interrupted (blur, visibility change, unmount, pointer/double-click,
+     * or a command/non-slider key such as Undo/Tab/Escape).
      * https://www.w3.org/WAI/ARIA/apg/patterns/slider/
      */
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -380,17 +422,33 @@ export const Fader = ({
             return;
         }
 
+        const sliderKey = isSliderKey(event.key);
+        const hasCommandModifier = event.metaKey || event.ctrlKey || event.altKey;
+        if (!sliderKey || hasCommandModifier) {
+            if (keyboardGestureActiveRef.current && event.key !== 'Shift') {
+                finalizeKeyboardGesture();
+            }
+            return;
+        }
+
+        if (!keyboardGestureActiveRef.current && event.repeat) {
+            event.preventDefault();
+            return;
+        }
+
+        if (keyboardGestureActiveRef.current && !event.repeat && heldKeysRef.current.has(event.key)) {
+            finalizeKeyboardGesture();
+        }
+
+        event.preventDefault();
+
+        const liveValue = currentValueRef.current;
         const isIncrement = event.key === 'ArrowUp' || event.key === 'ArrowRight';
         const isDecrement = event.key === 'ArrowDown' || event.key === 'ArrowLeft';
         const isCoarseIncrement = event.key === 'PageUp';
         const isCoarseDecrement = event.key === 'PageDown';
         const isHome = event.key === 'Home';
         const isEnd = event.key === 'End';
-        if (!isIncrement && !isDecrement && !isCoarseIncrement && !isCoarseDecrement && !isHome && !isEnd) {
-            return;
-        }
-
-        event.preventDefault();
 
         let nextValue: number;
         if (isHome) {
@@ -409,19 +467,36 @@ export const Fader = ({
             if (isDecrement || isCoarseDecrement) {
                 direction = -1;
             }
-            nextValue = clampAndSnap(snapToStep(value + direction * currentStep, currentStep));
+            nextValue = clampAndSnap(snapToStep(liveValue + direction * currentStep, currentStep));
         }
 
-        if (Object.is(nextValue, value)) {
+        keyboardGestureActiveRef.current = true;
+        heldKeysRef.current.add(event.key);
+
+        if (Object.is(nextValue, liveValue)) {
             return;
         }
-        // A keypress is a whole gesture, so it commits directly — there is no
-        // transient phase to settle.
         currentValueRef.current = nextValue;
-        onChange(nextValue, false);
+        keyboardHasEmittedTransientRef.current = true;
+        onChange(nextValue, true);
+    };
+
+    const handleKeyUp = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (!keyboardGestureActiveRef.current) {
+            return;
+        }
+        if (!heldKeysRef.current.delete(event.key)) {
+            return;
+        }
+        if (heldKeysRef.current.size === 0) {
+            finalizeKeyboardGesture();
+        }
     };
 
     const handleDoubleClick = () => {
+        if (keyboardGestureActiveRef.current) {
+            finalizeKeyboardGesture();
+        }
         onChange(defaultValue, false);
     };
 
@@ -491,6 +566,7 @@ export const Fader = ({
             onLostPointerCapture={handlePointerInterrupt}
             onBlur={handleForceFinalize}
             onKeyDown={handleKeyDown}
+            onKeyUp={handleKeyUp}
             onDoubleClick={handleDoubleClick}
         >
             {/* dB numbers, ending 2px left of the long marks however wide the root is. */}

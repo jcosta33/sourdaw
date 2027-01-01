@@ -288,6 +288,7 @@ describe('MasterChannelStrip queued typed value guard', () => {
             const slider = screen.getByRole('slider', { name: 'Master gain' });
             await act(async () => {
                 fireEvent.keyDown(slider, { key: 'ArrowUp' });
+                fireEvent.keyUp(slider, { key: 'ArrowUp' });
                 await entered.promise;
             });
             if (foreignBeforeEntry) {
@@ -328,9 +329,11 @@ describe('MasterChannelStrip queued typed value guard', () => {
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         await act(async () => {
             fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
             await entered.promise;
         });
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         await typeEntry();
         await act(async () => {
             release.resolve();
@@ -526,6 +529,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         await entered.promise;
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
@@ -559,6 +563,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         await entered.promise;
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
@@ -608,6 +613,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
 
         await act(async () => {
             fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
             await entered.promise;
         });
         expect(project.read().transport.masterGain).toBe(80);
@@ -764,6 +770,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         external.setMasterGainValue.mockClear();
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         await entered.promise;
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
@@ -803,11 +810,13 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         await entered.promise;
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
         expect(write).toHaveBeenCalledTimes(1);
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         await act(async () => {
             release.resolve();
             await release.promise;
@@ -973,6 +982,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         await act(async () => {
             read.resolve('gain:0.25');
             await read.promise;

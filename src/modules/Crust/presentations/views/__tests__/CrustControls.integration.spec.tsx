@@ -360,6 +360,7 @@ describe('Crust rendered project controls', () => {
 
         expect(release).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(release, { key: 'ArrowUp' });
+        fireEvent.keyUp(release, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(release).toHaveAttribute('aria-valuenow', '5');
             expect(getCrustState('crust-a').patch.release).toBe(5);
@@ -380,6 +381,7 @@ describe('Crust rendered project controls', () => {
         const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
         expect(lookahead).toHaveAttribute('aria-valuenow', '2');
         fireEvent.keyDown(lookahead, { key: 'ArrowUp' });
+        fireEvent.keyUp(lookahead, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(lookahead).toHaveAttribute('aria-valuenow', '2.1');
             expect(getCrustState('crust-a').patch.lookahead).toBe(2.1);
@@ -441,6 +443,7 @@ describe('Crust rendered project controls', () => {
         expect(link).toHaveAttribute('aria-valuenow', '100');
 
         fireEvent.keyDown(link, { key: 'Home' });
+        fireEvent.keyUp(link, { key: 'Home' });
         await waitFor(() => {
             expect(link).toHaveAttribute('aria-valuenow', '0');
             expect(getCrustState('crust-a').patch.channelLinkTransient).toBe(0);
@@ -457,6 +460,7 @@ describe('Crust rendered project controls', () => {
         );
 
         fireEvent.keyDown(link, { key: 'End' });
+        fireEvent.keyUp(link, { key: 'End' });
         await waitFor(() => {
             expect(link).toHaveAttribute('aria-valuenow', '100');
             expect(getCrustState('crust-a').patch.channelLinkTransient).toBe(100);
@@ -717,6 +721,7 @@ describe('Crust rendered project controls', () => {
         const drive = screen.getByRole('slider', { name: 'Drive' });
         expect(drive).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(drive, { key: 'ArrowUp' });
+        fireEvent.keyUp(drive, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(drive).toHaveAttribute('aria-valuenow', '0.1');
             expect(getCrustState('crust-a').patch.satDrive).toBe(0.1);
@@ -735,6 +740,7 @@ describe('Crust rendered project controls', () => {
         const mix = screen.getByRole('slider', { name: 'Mix' });
         expect(mix).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(mix, { key: 'ArrowUp' });
+        fireEvent.keyUp(mix, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(mix).toHaveAttribute('aria-valuenow', '1');
             expect(getCrustState('crust-a').patch.satMix).toBe(1);
@@ -794,6 +800,7 @@ describe('Crust rendered project controls', () => {
         expect(hpf).not.toHaveAttribute('aria-disabled', 'true');
         expect(hpf).toHaveAttribute('aria-valuenow', '60');
         fireEvent.keyDown(hpf, { key: 'ArrowUp' });
+        fireEvent.keyUp(hpf, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(hpf).toHaveAttribute('aria-valuenow', '61');
             expect(getCrustState('crust-a').patch.scHpfFreq).toBe(61);

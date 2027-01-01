@@ -110,12 +110,12 @@ function useMasterGainCommitQueue() {
     };
     const enqueue = (value: number, commit: (record: PendingMasterGainCommit) => Promise<void>): void => {
         const record: PendingMasterGainCommit = { targetPercent: value * 100, committed: false };
+        const idle = pending.current.length === 0;
         pending.current.push(record);
-        queue.current = queue.current
-            .then(() => commit(record))
-            .finally(() => {
-                pending.current = pending.current.filter((candidate) => candidate !== record);
-            });
+        const run = idle ? commit(record) : queue.current.then(() => commit(record));
+        queue.current = run.finally(() => {
+            pending.current = pending.current.filter((candidate) => candidate !== record);
+        });
     };
     const invalidateIntent = (): void => {
         latestIntent.current += 1;

@@ -70,7 +70,9 @@ function dragUp(element: HTMLElement, pixels: number): void {
  * landed: that one must be all there is. The engine may hear its saved value again once the write settles.
  */
 async function expectOnlyALaterWrite(): Promise<void> {
-    fireEvent.keyDown(knob('Look'), { key: 'ArrowUp' });
+    const look = knob('Look');
+    fireEvent.keyDown(look, { key: 'ArrowUp' });
+    fireEvent.keyUp(look, { key: 'ArrowUp' });
 
     await waitFor(() => expect(savedGlutenValue('lookahead')).toBe(0.5));
     const writes = updateDeviceParam.mock.calls;
@@ -168,7 +170,9 @@ describe('the Advanced knobs', () => {
     it('move VCA type a whole step on a fine key press', async () => {
         renderAdvanced({ topology: VCA, vcaType: 1 });
 
-        fireEvent.keyDown(knob('VCA type'), { key: 'ArrowUp', shiftKey: true });
+        const vcaType = knob('VCA type');
+        fireEvent.keyDown(vcaType, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(vcaType, { key: 'ArrowUp', shiftKey: true });
 
         await waitFor(() => expect(savedGlutenValue('vcaType')).toBe(2));
         expect(undoStepCount()).toBe(1);
@@ -218,6 +222,7 @@ describe('the Advanced knobs', () => {
         expect(control).toHaveAttribute('aria-valuemax', String(row.max));
 
         fireEvent.keyDown(control, { key: 'ArrowUp' });
+        fireEvent.keyUp(control, { key: 'ArrowUp' });
 
         expect(reading(control)).toBeCloseTo(row.from + row.step, 6);
 

@@ -1329,7 +1329,9 @@ describe('Inspector continuous parameter gestures through real history', () => {
         moveKnob(85);
         endKnob();
         await expectCommitted('detune', 25, 1);
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Ratio' }), { key: 'End' });
+        const ratio = screen.getByRole('slider', { name: 'Ratio' });
+        fireEvent.keyDown(ratio, { key: 'End' });
+        fireEvent.keyUp(ratio, { key: 'End' });
         const maximum = getPluginById(compressor.type)?.parameters.find((p) => p.id === 'comp-ratio')?.maxValue;
         await waitFor(() => expect(depth()).toBe(2));
         expect(values(compressor.id)['comp-ratio']).toBe(maximum);
@@ -1351,7 +1353,9 @@ describe('Inspector continuous parameter gestures through real history', () => {
         moveKnob(85);
         endKnob();
         await expectCommitted('detune', 25, 1);
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Gain' }), { key: 'End' });
+        const gain = screen.getByRole('slider', { name: 'Gain' });
+        fireEvent.keyDown(gain, { key: 'End' });
+        fireEvent.keyUp(gain, { key: 'End' });
         await expectCommitted('gain', 1, 2);
         await act(() => undo());
         expect(rawValues()?.gain).toBe(0.3);

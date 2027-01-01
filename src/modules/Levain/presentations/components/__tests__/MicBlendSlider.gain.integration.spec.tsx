@@ -47,9 +47,11 @@ describe('microphone fader gain', () => {
         expect(onSend).toHaveBeenLastCalledWith(0, 'volume', expect.closeTo(0.7, 9));
         expect(slider).toHaveAttribute('aria-valuetext', '−3.1 dB');
         fireEvent.keyDown(slider, { key: 'End' });
+        fireEvent.keyUp(slider, { key: 'End' });
         expect(onSend).toHaveBeenLastCalledWith(0, 'volume', 1);
         expect(slider).toHaveAttribute('aria-valuetext', '0.0 dB');
         fireEvent.keyDown(slider, { key: 'Home' });
+        fireEvent.keyUp(slider, { key: 'Home' });
         expect(onSend).toHaveBeenLastCalledWith(0, 'volume', 0);
         expect(slider).toHaveAttribute('aria-valuetext', '−∞ dB');
     });
@@ -73,10 +75,15 @@ describe('microphone fader gain', () => {
         );
         const slider = screen.getByRole('slider', { name: /close level/i });
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         expect(onSend.mock.lastCall?.[2]).toBeCloseTo(0.5 + 0.5 / 76, 9);
+        rerender(<MicBlendSlider micPositions={[mic]} showFull onSendMicParam={onSend} onUpdateMicPosition={onUpdate} />);
         fireEvent.keyDown(slider, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(slider, { key: 'ArrowUp', shiftKey: true });
         expect(onSend.mock.lastCall?.[2]).toBeCloseTo(0.5 + 0.1 / 76, 9);
+        rerender(<MicBlendSlider micPositions={[mic]} showFull onSendMicParam={onSend} onUpdateMicPosition={onUpdate} />);
         fireEvent.keyDown(slider, { key: 'PageUp' });
+        fireEvent.keyUp(slider, { key: 'PageUp' });
         expect(onSend.mock.lastCall?.[2]).toBeCloseTo(45 / 76, 9);
         fireEvent.doubleClick(slider);
         expect(onSend.mock.lastCall?.[2]).toBeCloseTo(64 / 76, 9);

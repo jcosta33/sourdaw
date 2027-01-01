@@ -121,6 +121,17 @@ function buildValueArc(normalized: number, { bipolar, color }: { bipolar: boolea
     return buildUnipolarArc(normalized, color);
 }
 
+function isKnobSliderKey(key: string): boolean {
+    return (
+        key === 'ArrowUp' ||
+        key === 'ArrowDown' ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight' ||
+        key === 'Home' ||
+        key === 'End'
+    );
+}
+
 /**
  * RotaryKnob
  * A domed metal cap with a copper rim, inside a ring that lights as the value arc.
@@ -181,6 +192,12 @@ export const RotaryKnob = ({
     const finalizeDragRef = useRef<(pointerId?: number) => boolean>(() => false);
     const cancelDragRef = useRef<() => void>(() => {});
     const settleGestureRef = useRef<() => void>(() => {});
+    const keyboardGestureActiveRef = useRef(false);
+    const heldKeysRef = useRef<Set<string>>(new Set());
+    const keyboardHasEmittedTransientRef = useRef(false);
+    const keyboardGestureOwnerAtStartRef = useRef<string | number | undefined>(gestureOwner);
+    const finalizeKeyboardGestureRef = useRef<() => void>(() => {});
+    const cancelKeyboardGestureRef = useRef<() => void>(() => {});
 
     const releasePointerCapture = (pointerId: number | null): void => {
         if (pointerId === null || !rootRef.current) {
@@ -213,6 +230,22 @@ export const RotaryKnob = ({
         return Object.is(token, gestureOwner);
     };
 
+    const clearKeyboardState = (): void => {
+        keyboardGestureActiveRef.current = false;
+        heldKeysRef.current.clear();
+        keyboardHasEmittedTransientRef.current = false;
+        keyboardGestureOwnerAtStartRef.current = undefined;
+    };
+
+    const ownsKeyboardGesture = (): boolean => {
+        const token = keyboardGestureOwnerAtStartRef.current;
+        const authority = gestureAuthorityRef.current;
+        if (authority) {
+            return token !== undefined && authority.isCurrent(token);
+        }
+        return Object.is(token, gestureOwner);
+    };
+
     useLayoutEffect(() => {
         onChangeRef.current = onChange;
         onGestureCancelRef.current = onGestureCancel;
@@ -233,6 +266,33 @@ export const RotaryKnob = ({
             }
         };
 
+        finalizeKeyboardGestureRef.current = () => {
+            if (!keyboardGestureActiveRef.current) {
+                return;
+            }
+            const ownsCurrent = ownsKeyboardGesture();
+            const shouldCommit = keyboardHasEmittedTransientRef.current;
+            const gestureValue = currentValueRef.current;
+            clearKeyboardState();
+            if (ownsCurrent && shouldCommit) {
+                onChangeRef.current(gestureValue, false);
+            } else if (shouldCommit) {
+                onGestureCancelRef.current?.();
+            }
+        };
+
+        cancelKeyboardGestureRef.current = () => {
+            if (!keyboardGestureActiveRef.current) {
+                return;
+            }
+            const hadTransient = keyboardHasEmittedTransientRef.current;
+            clearKeyboardState();
+            currentValueRef.current = value;
+            if (hadTransient) {
+                onGestureCancelRef.current?.();
+            }
+        };
+
         // A drag that is already in flight when `disabled` flips true has to be
         // dropped, not merely stopped from starting. `handlePointerDown` and
         // `handleKeyDown` guard the *entry* points, and `handlePointerMove`
@@ -245,9 +305,19 @@ export const RotaryKnob = ({
         if (disabled && draggingRef.current) {
             cancelDragRef.current();
         }
+        if (disabled && keyboardGestureActiveRef.current) {
+            cancelKeyboardGestureRef.current();
+        }
 
         if (draggingRef.current && !gestureAuthority && !Object.is(gestureOwnerAtStartRef.current, gestureOwner)) {
             cancelDragRef.current();
+        }
+        if (
+            keyboardGestureActiveRef.current &&
+            !gestureAuthority &&
+            !Object.is(keyboardGestureOwnerAtStartRef.current, gestureOwner)
+        ) {
+            cancelKeyboardGestureRef.current();
         }
 
         finalizeDragRef.current = (pointerId?: number): boolean => {
@@ -293,7 +363,7 @@ export const RotaryKnob = ({
     // each transient, and adopting the clamp would drag the gesture back to the
     // rail on every move.
     useLayoutEffect(() => {
-        if (!draggingRef.current) {
+        if (!draggingRef.current && !keyboardGestureActiveRef.current) {
             currentValueRef.current = value;
         }
     });
@@ -301,16 +371,19 @@ export const RotaryKnob = ({
     useEffect(() => {
         return () => {
             settleGestureRef.current();
+            finalizeKeyboardGestureRef.current();
         };
     }, []);
 
     useEffect(() => {
         const handleWindowBlur = (): void => {
             settleGestureRef.current();
+            finalizeKeyboardGestureRef.current();
         };
         const handleVisibilityChange = (): void => {
             if (document.visibilityState === 'hidden') {
                 settleGestureRef.current();
+                finalizeKeyboardGestureRef.current();
             }
         };
 
@@ -356,6 +429,9 @@ export const RotaryKnob = ({
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
         if (disabled || activePointerIdRef.current !== null || event.button !== 0) {
             return;
+        }
+        if (keyboardGestureActiveRef.current) {
+            finalizeKeyboardGestureRef.current();
         }
         if (event.altKey) {
             resetToDefault();
@@ -419,39 +495,75 @@ export const RotaryKnob = ({
             return;
         }
 
-        const isIncrement = event.key === 'ArrowUp' || event.key === 'ArrowRight';
-        const isDecrement = event.key === 'ArrowDown' || event.key === 'ArrowLeft';
-        const isHome = event.key === 'Home';
-        const isEnd = event.key === 'End';
-        if (!isIncrement && !isDecrement && !isHome && !isEnd) {
+        const sliderKey = isKnobSliderKey(event.key);
+        const hasCommandModifier = event.metaKey || event.ctrlKey || event.altKey;
+        if (!sliderKey || hasCommandModifier) {
+            if (keyboardGestureActiveRef.current && event.key !== 'Shift') {
+                finalizeKeyboardGestureRef.current();
+            }
             return;
+        }
+
+        if (!keyboardGestureActiveRef.current && event.repeat) {
+            event.preventDefault();
+            return;
+        }
+
+        if (keyboardGestureActiveRef.current && !event.repeat && heldKeysRef.current.has(event.key)) {
+            finalizeKeyboardGestureRef.current();
         }
 
         event.preventDefault();
-        const currentStep = Math.max(Number.EPSILON, event.shiftKey ? fineStep : step);
-        const liveValue = currentValueRef.current;
-        let nextValue: number;
-        if (isHome) {
-            nextValue = clamp(min);
-        } else if (isEnd) {
-            nextValue = clamp(max);
-        } else {
-            const direction = isIncrement ? 1 : -1;
-            nextValue = quantize(liveValue + direction * currentStep, currentStep);
-        }
-        if (Object.is(nextValue, liveValue)) {
+
+        if (!keyboardGestureActiveRef.current) {
+            const authority = gestureAuthorityRef.current;
+            if (authority) {
+                const token = authority.acquire(() => finalizeKeyboardGestureRef.current());
+                if (!authority.isCurrent(token)) {
+                    return;
+                }
+                keyboardGestureOwnerAtStartRef.current = token;
+            } else {
+                keyboardGestureOwnerAtStartRef.current = gestureOwner;
+            }
+        } else if (!ownsKeyboardGesture()) {
+            cancelKeyboardGestureRef.current();
             return;
         }
 
-        const authority = gestureAuthorityRef.current;
-        if (authority) {
-            const token = authority.acquire(() => finalizeDragRef.current());
-            if (!authority.isCurrent(token)) {
-                return;
-            }
+        const currentStep = Math.max(Number.EPSILON, event.shiftKey ? fineStep : step);
+        const liveValue = currentValueRef.current;
+        let nextValue: number;
+        if (event.key === 'Home') {
+            nextValue = clamp(min);
+        } else if (event.key === 'End') {
+            nextValue = clamp(max);
+        } else {
+            const direction = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : -1;
+            nextValue = quantize(liveValue + direction * currentStep, currentStep);
+        }
+
+        keyboardGestureActiveRef.current = true;
+        heldKeysRef.current.add(event.key);
+
+        if (Object.is(nextValue, liveValue)) {
+            return;
         }
         currentValueRef.current = nextValue;
-        onChangeRef.current(nextValue, false);
+        keyboardHasEmittedTransientRef.current = true;
+        onChangeRef.current(nextValue, true);
+    };
+
+    const handleKeyUp = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (!keyboardGestureActiveRef.current) {
+            return;
+        }
+        if (!heldKeysRef.current.delete(event.key)) {
+            return;
+        }
+        if (heldKeysRef.current.size === 0) {
+            finalizeKeyboardGestureRef.current();
+        }
     };
 
     const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
@@ -467,6 +579,9 @@ export const RotaryKnob = ({
     };
 
     const handleDoubleClick = () => {
+        if (keyboardGestureActiveRef.current) {
+            finalizeKeyboardGestureRef.current();
+        }
         resetToDefault();
     };
 
@@ -501,6 +616,7 @@ export const RotaryKnob = ({
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
         settleGestureRef.current();
+        finalizeKeyboardGestureRef.current();
     };
 
     return (
@@ -528,6 +644,7 @@ export const RotaryKnob = ({
             onPointerCancel={handlePointerCancel}
             onLostPointerCapture={handlePointerCancel}
             onKeyDown={handleKeyDown}
+            onKeyUp={handleKeyUp}
             onBlur={handleFocusLoss}
             onDoubleClick={handleDoubleClick}
             onContextMenu={onContextMenu}

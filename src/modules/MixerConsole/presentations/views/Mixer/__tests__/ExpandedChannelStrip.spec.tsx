@@ -806,7 +806,9 @@ describe('ExpandedChannelStrip', () => {
     it('moves pan right from center with the keyboard', async () => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), { key: 'ArrowRight' });
+        const pan = screen.getByRole('slider', { name: 'Track 1 pan' });
+        fireEvent.keyDown(pan, { key: 'ArrowRight' });
+        fireEvent.keyUp(pan, { key: 'ArrowRight' });
         await waitFor(() =>
             expect(mocks.executeAppAction).toHaveBeenCalledWith({
                 type: 'setTrackPan',
@@ -1065,6 +1067,7 @@ describe('ExpandedChannelStrip', () => {
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         await act(async () => releaseRead('gain:0.25'));
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
     });

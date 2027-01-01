@@ -104,6 +104,7 @@ describe('GlutenPanel', () => {
         expect(region).toContainElement(threshold);
         const value = Number(threshold.getAttribute('aria-valuenow'));
         fireEvent.keyDown(threshold, { key: 'ArrowUp' });
+        fireEvent.keyUp(threshold, { key: 'ArrowUp' });
         expect(setGlutenParamWithAudio).toHaveBeenCalledWith(DEVICE_ID, 'threshold', value + 0.5, false);
     });
 
@@ -205,6 +206,7 @@ describe('GlutenPanel', () => {
         const value = Number(knob.getAttribute('aria-valuenow'));
 
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
 
         expect(setGlutenParamWithAudio).toHaveBeenCalledWith(DEVICE_ID, param, value + step, false);
     });
