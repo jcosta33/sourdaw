@@ -253,10 +253,29 @@ async function admitJoiner(
 }
 
 function buildSyncPayloadFrom(baseDoc: Doc<RootDoc>, trackId: string, trackName: string): string {
-    const remoteDoc = change(clone(baseDoc), (draft) => {
+    let hostDoc = clone(baseDoc);
+    let hostState = initSyncState();
+    let remoteDoc = clone(baseDoc);
+    let remoteState = initSyncState();
+    for (;;) {
+        const [nextHostState, hostMsg] = generateSyncMessage(hostDoc, hostState);
+        hostState = nextHostState;
+        if (hostMsg) {
+            [remoteDoc, remoteState] = receiveSyncMessage(clone(remoteDoc), remoteState, hostMsg);
+        }
+        const [nextRemoteState, remoteMsg] = generateSyncMessage(remoteDoc, remoteState);
+        remoteState = nextRemoteState;
+        if (remoteMsg) {
+            [hostDoc, hostState] = receiveSyncMessage(clone(hostDoc), hostState, remoteMsg);
+        }
+        if (!hostMsg && !remoteMsg) {
+            break;
+        }
+    }
+    remoteDoc = change(clone(remoteDoc), (draft) => {
         draft.tracks!.tracks.push({ id: trackId, name: trackName });
     });
-    const [, msg] = generateSyncMessage(remoteDoc, initSyncState());
+    const [, msg] = generateSyncMessage(remoteDoc, remoteState);
     return bytesToBase64(msg!);
 }
 
@@ -275,6 +294,10 @@ describe('removePeerFromSession', () => {
     });
 
     afterEach(async () => {
+        wire.barrierHold?.resolve();
+        wire.barrierHold = null;
+        wire.barrierEntered = null;
+        wire.barrierRejectWith = null;
         await leaveSession({ announceKeptProject: false });
         removeCrdtDoc('root');
     });
