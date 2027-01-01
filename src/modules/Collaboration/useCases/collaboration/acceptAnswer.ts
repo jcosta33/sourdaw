@@ -224,9 +224,7 @@ function requireNotRevoked(
         return;
     }
     if (owner.revokedPeerIds.has(answer.peerId) || owner.revokedPendingInviteIds.has(answer.pendingPeerId)) {
-        throw createCollaborationError(
-            'This peer was removed from the session and cannot rejoin with the old invite.'
-        );
+        throw createCollaborationError('This peer was removed from the session and cannot rejoin with the old invite.');
     }
 }
 
@@ -286,9 +284,7 @@ function validateDecodedAnswer({
     answer: Extract<SignalingMessage, { type: 'answer' }>;
 }): void {
     if (!matchesOriginalPendingPeer(answer, activePendingId)) {
-        throw createCollaborationError(
-            'No pending peer connection matches this answer — the invite may have expired'
-        );
+        throw createCollaborationError('No pending peer connection matches this answer — the invite may have expired');
     }
     if (!ownsActivePeer(activePeerManager, admittedAcceptance)) {
         throw createSupersededOperationError();
