@@ -1131,6 +1131,22 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(event.defaultPrevented).toBe(false);
         });
 
+        it('forgets pointer focus when an already-focused clicked button is refocused by script', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const button = mount(document.createElement('button'));
+            button.focus();
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            button.blur();
+            button.focus();
+
+            const event = dispatchKey(button, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
         it.each(['Enter', ' '])('routes modified %s from a focused button', (key) => {
             openSessionWithCommandHandlers();
             mocks.handleKeydown.mockReturnValue(true);

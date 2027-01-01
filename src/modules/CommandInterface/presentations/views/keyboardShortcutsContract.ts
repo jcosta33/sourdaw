@@ -322,6 +322,7 @@ function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void
     // A button that already holds focus gets no focusin, so the press itself marks it as the pointer's.
     if (isFocusedButton(state.pointerPressedButton)) {
         state.pointerFocusedButton = state.pointerPressedButton;
+        state.pointerPressedButton = null;
     }
 }
 
@@ -341,10 +342,7 @@ function restoreWindowFocusSnapshot(state: PointerFocusState, snapshot: WindowFo
     state.restoredPointerOwner = snapshot.restoredPointerOwner;
 }
 
-function windowBlurHandler(state: PointerFocusState, event: FocusEvent): void {
-    if (event.target !== window) {
-        return;
-    }
+function windowBlurHandler(state: PointerFocusState): void {
     state.windowBlurred = true;
     state.pointerPressedButton = null;
     state.restoredByWindowFocus = null;
@@ -359,10 +357,7 @@ function windowBlurHandler(state: PointerFocusState, event: FocusEvent): void {
     }
 }
 
-function windowFocusHandler(state: PointerFocusState, event: FocusEvent): void {
-    if (event.target !== window) {
-        return;
-    }
+function windowFocusHandler(state: PointerFocusState): void {
     state.windowBlurred = false;
     state.pendingWindowBlur = null;
     const snapshot = state.suspendedWindowFocus;
@@ -431,11 +426,12 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         return;
     }
     if (state.popup && target === state.popup.trigger && !isPopupOpen(state.popup.trigger)) {
-        state.restoredPointerOwner = state.popup.trigger;
+        const trigger = state.popup.trigger;
+        state.restoredPointerOwner = trigger;
         state.popup = null;
         // A press on another button may be what closed this popup, so that press still awaits its own focus.
         state.pointerPressedButton = pressedButton;
-        suspendBlurredTarget(state, target);
+        suspendBlurredTarget(state, trigger);
         return;
     }
     // A popup entry can hand focus to the trigger before the trigger stops reading as open.
@@ -569,8 +565,8 @@ export const useGlobalKeyboardShortcuts = (): void => {
             claimFocusAfterDialog(state, event.target);
         };
         const onFocusout = (event: FocusEvent) => focusoutHandler(state, event);
-        const onWindowBlur = (event: FocusEvent) => windowBlurHandler(state, event);
-        const onWindowFocus = (event: FocusEvent) => windowFocusHandler(state, event);
+        const onWindowBlur = () => windowBlurHandler(state);
+        const onWindowFocus = () => windowFocusHandler(state);
         const onKeydown = (event: KeyboardEvent) => handler(state, event);
         const onKeydownCapture = (event: KeyboardEvent) => keydownCaptureHandler(state, event);
 
