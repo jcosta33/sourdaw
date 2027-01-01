@@ -42,11 +42,7 @@ export type RegisterPathChannelsInput = {
     readonly join: (...segments: string[]) => string;
 };
 
-export const registerPathChannels = ({
-    ipcMain,
-    isTrustedFrameUrl,
-    join,
-}: RegisterPathChannelsInput): void => {
+export const registerPathChannels = ({ ipcMain, isTrustedFrameUrl, join }: RegisterPathChannelsInput): void => {
     ipcMain.handle(
         PATHS_SAMPLES_BASE_CHANNEL,
         withTrustedSenderEvent('paths.samplesBase', isTrustedFrameUrl, (event) => {

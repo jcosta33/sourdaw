@@ -371,7 +371,7 @@ describe('packaged launch environment lockdown', () => {
 
         await bootMain();
 
-        expect(samplesBaseFrom(LOOPBACK_DEV_URL + 'projects/demo')).toBe('http://localhost:5173/samples');
+        expect(samplesBaseFrom(`${LOOPBACK_DEV_URL}projects/demo`)).toBe('http://localhost:5173/samples');
         expect(samplesBaseFrom(APP_ENTRY_URL)).toBe('app://sourdaw/samples');
         expect(() => samplesBaseFrom(ATTACKER_ORIGIN)).toThrow(UNTRUSTED_SENDER_RE);
     });
