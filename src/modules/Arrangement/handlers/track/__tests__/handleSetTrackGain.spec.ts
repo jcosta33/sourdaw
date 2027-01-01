@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({
     getTrackStoreState: vi.fn(),
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     setTrackVcaMultiplier: mocks.setTrackVcaMultiplier,
 }));
 
@@ -209,7 +210,7 @@ describe('handleSetTrackGain', () => {
                 type: 'setTrackGain',
                 payload: { trackId: 't1', gain: 0.5, expectedGain: 1 },
             });
-            rollback?.();
+            void rollback?.();
 
             expect(mocks.setTrackGain).toHaveBeenCalledWith('t1', 0.7, true, {
                 automationRecordingPolicy: 'suppressed',
@@ -238,7 +239,7 @@ describe('handleSetTrackGain', () => {
                 payload: { trackId: 'vca-1', gain: 0.2, expectedGain: 0.6 },
             });
             mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
-            rollback?.();
+            void rollback?.();
 
             expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledTimes(2);
             expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledWith('m1', 0.6);

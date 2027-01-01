@@ -20,6 +20,7 @@ type PendingPointDragPublication = {
     origValue: number;
     finalBeat: number;
     finalValue: number;
+    completeOrdinaryPrefix?: (() => void) | undefined;
     onPublished: () => void;
 };
 
@@ -60,11 +61,12 @@ function isEntryPublished(entry: PendingPointDragPublication): boolean {
     if (!rawLane || !Array.isArray(rawLane.points)) {
         return false;
     }
-    const candidates = rawLane.points.filter((point) => matchesTargetPoint(point, entry));
+    const rawPoints: unknown[] = rawLane.points;
+    const candidates = rawPoints.filter((point) => matchesTargetPoint(point, entry));
     if (candidates.length !== 1) {
         return false;
     }
-    const target = candidates[0];
+    const target: unknown = candidates[0];
     return isRecord(target) && target.beat === entry.finalBeat && target.value === entry.finalValue;
 }
 
@@ -86,7 +88,7 @@ function flushLaneIfPublished(
         return;
     }
     pendingByLane.delete(laneId);
-    flushPendingGainRecordingHistory(laneId);
+    flushPendingGainRecordingHistory(laneId, surviving[0]?.completeOrdinaryPrefix);
     for (const entry of surviving) {
         entry.onPublished();
     }
@@ -118,7 +120,7 @@ function ensureSubscribed(): void {
 
 export function queuePointDragPublication(entry: PendingPointDragPublication): void {
     if (getCrdtDoc(DOC_PREFIX_ROOT) === undefined && entry.laneObjectId === undefined) {
-        flushPendingGainRecordingHistory(entry.laneId);
+        flushPendingGainRecordingHistory(entry.laneId, entry.completeOrdinaryPrefix);
         entry.onPublished();
         return;
     }
@@ -127,7 +129,7 @@ export function queuePointDragPublication(entry: PendingPointDragPublication): v
     }
     const existing = pendingByLane.get(entry.laneId);
     if ((!existing || existing.length === 0) && isEntryPublished(entry)) {
-        flushPendingGainRecordingHistory(entry.laneId);
+        flushPendingGainRecordingHistory(entry.laneId, entry.completeOrdinaryPrefix);
         entry.onPublished();
         return;
     }

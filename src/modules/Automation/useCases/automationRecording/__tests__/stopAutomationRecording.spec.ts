@@ -26,6 +26,8 @@ const {
     pendingOwners,
     touchActive,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
     findLaneId,
     clearPointsInRange,
     flushPendingPoints,
@@ -38,6 +40,14 @@ const {
     const pendingOwners = new Map<string, Array<symbol | undefined>>();
     const touchActive = new Set<string>();
     const laneBaselines = new Map<string, import('../../../models/Automation').AutomationPoint[]>();
+    const ordinaryGainHistory = new Map<
+        string,
+        import('../../../models/AutomationRecordingHistory').OrdinaryGainRecordingSegment
+    >();
+    const pendingOrdinaryGainHistory = new Map<
+        string,
+        readonly import('../../../models/AutomationRecordingHistory').OrdinaryGainRecordingSegment[]
+    >();
     const trackSnapshot: { value: { tracks: TestTrack[] } | null } = { value: null };
     const automationSnapshot: { value: { lanes: TestLane[] } | null } = { value: null };
     const undoEntries: UndoEntry[] = [];
@@ -47,6 +57,8 @@ const {
         pendingOwners,
         touchActive,
         laneBaselines,
+        ordinaryGainHistory,
+        pendingOrdinaryGainHistory,
         findLaneId: vi.fn(() => null as string | null),
         clearPointsInRange: vi.fn(),
         flushPendingPoints: vi.fn(),
@@ -97,6 +109,8 @@ vi.mock('../recordingSessionState', () => ({
     pendingOwners,
     touchActive,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
 }));
 
 vi.mock('../findLaneId', () => ({
@@ -146,6 +160,8 @@ describe('stopAutomationRecording', () => {
         pendingOwners.clear();
         touchActive.clear();
         laneBaselines.clear();
+        ordinaryGainHistory.clear();
+        pendingOrdinaryGainHistory.clear();
         findLaneId.mockReturnValue(null);
         automationSnapshot.value = null;
         undoEntries.length = 0;

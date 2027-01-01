@@ -10,6 +10,7 @@ import {
     updateAutomationPoint,
     setAutomationPointTension,
     startAutomationPointDrag,
+    capturePendingGainRecordingFlush,
     flushPendingGainRecordingHistory,
     beginDrawSession,
     paintDrawPoint,
@@ -195,6 +196,7 @@ export const onTensionMouseDown = (
         return noopCancel;
     }
     const initialTension = point.tension ?? 0;
+    const flushPendingRecording = capturePendingGainRecordingFlush(lane.id);
     if (!setAutomationPointTension(lane.id, point, { expectedTension: initialTension, tension: initialTension })) {
         return noopCancel;
     }
@@ -227,7 +229,7 @@ export const onTensionMouseDown = (
                 return;
             }
             const finalTension = currentTension;
-            flushPendingGainRecordingHistory(lane.id);
+            flushPendingRecording();
             pushUndoEntry(
                 'Change automation tension',
                 () => restore(finalTension, initialTension),
@@ -470,7 +472,7 @@ export const applyCurveSelect = (laneId: string, beat: number, curve: Automation
         }
         return { ...point, curve, tension: point.tension || 0.5 };
     });
-    writePointShapes(laneId, shapes);
     flushPendingGainRecordingHistory(laneId);
+    writePointShapes(laneId, shapes);
     pushPointShapeUndo('Change automation curve', laneId, pointsBefore);
 };

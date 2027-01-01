@@ -18,12 +18,15 @@ export function deleteSelectedPoints(laneId: string, selectedBeats: number[]): v
     const selectedSet = new Set(selectedBeats);
     const deletedPoints = lane.points.filter((param) => selectedSet.has(param.beat));
     const remainingPoints = lane.points.filter((param) => !selectedSet.has(param.beat));
+    if (deletedPoints.length === 0) {
+        return;
+    }
 
+    flushPendingGainRecordingHistory(laneId);
     automationStore.set({
         lanes: state.lanes.map((length) => (length.id === laneId ? { ...length, points: remainingPoints } : length)),
     });
 
-    flushPendingGainRecordingHistory(laneId);
     pushUndoEntry(
         'Delete automation points',
         () => {

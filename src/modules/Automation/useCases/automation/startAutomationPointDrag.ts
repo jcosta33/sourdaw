@@ -3,6 +3,8 @@ import { getObjectId } from '@automerge/automerge';
 import { captureProjectRootIdentity, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 
 import { findRawAutomationLane } from '../../services/findRawAutomationLane';
+import { automationStore } from '../../stores/automationStore';
+import { captureOrdinaryGainHistoryPrefix } from '../automationRecording/captureOrdinaryGainHistoryPrefix';
 
 import { type ActiveAutomationPointDrag, activePointDrags } from './activePointDragState';
 import { queuePointDragPublication } from './queuePointDragPublication';
@@ -26,6 +28,14 @@ function readLaneObjectId(laneId: string): string | undefined {
 export function startAutomationPointDrag(laneId: string, origPoint: DragPoint): AutomationPointDragSession {
     const rootIdentity = captureProjectRootIdentity();
     const laneObjectId = readLaneObjectId(laneId);
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+    let completeOrdinaryPrefix: (() => void) | undefined;
+    if (lane) {
+        completeOrdinaryPrefix = captureOrdinaryGainHistoryPrefix(laneId, {
+            points: lane.points,
+            comp: lane.writePassComp ?? null,
+        });
+    }
     const drag: ActiveAutomationPointDrag = {
         laneId,
         pointId: origPoint.id,
@@ -54,6 +64,7 @@ export function startAutomationPointDrag(laneId: string, origPoint: DragPoint): 
                 origValue: origPoint.value,
                 finalBeat: finalPoint.beat,
                 finalValue: finalPoint.value,
+                completeOrdinaryPrefix,
                 onPublished,
             });
         },

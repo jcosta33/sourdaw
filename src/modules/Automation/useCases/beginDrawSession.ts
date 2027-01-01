@@ -1,5 +1,6 @@
 import { automationStore } from '../stores/automationStore';
 
+import { captureOrdinaryGainHistoryPrefix } from './automationRecording/captureOrdinaryGainHistoryPrefix';
 import { automationDrawModeState } from './automationDrawMode';
 
 /**
@@ -17,6 +18,11 @@ export function beginDrawSession(laneId: string, gridResolution: number, constra
         return false;
     }
 
+    const completeOrdinaryPrefix = captureOrdinaryGainHistoryPrefix(laneId, {
+        points: lane.points,
+        comp: lane.writePassComp ?? null,
+    });
+
     automationDrawModeState.activeSession = {
         laneId,
         gridResolution,
@@ -24,6 +30,7 @@ export function beginDrawSession(laneId: string, gridResolution: number, constra
         initialValue: null,
         drawnBeats: new Set(),
         previousPoints: [...lane.points],
+        completeOrdinaryPrefix: completeOrdinaryPrefix ?? null,
         pendingState: null,
         rafId: null,
     };

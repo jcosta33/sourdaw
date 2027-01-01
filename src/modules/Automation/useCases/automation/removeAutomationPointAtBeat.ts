@@ -113,10 +113,9 @@ function findPointRemovalRefusal(
 
 export async function removeAutomationPointAtBeat(
     laneId: string,
-    expectedPointsInput: AutomationPointSnapshot | readonly AutomationPointSnapshot[],
+    expectedPoints: readonly AutomationPointSnapshot[],
     onCommitted: () => void
 ): Promise<void> {
-    const expectedPoints = Array.isArray(expectedPointsInput) ? expectedPointsInput : [expectedPointsInput];
     const firstExpected = expectedPoints[0];
     if (!firstExpected) {
         return;

@@ -27,12 +27,12 @@ export function endDrawSession(): void {
     }
     flushPendingDrawState();
 
-    const { laneId, previousPoints } = activeSession;
+    const { laneId, previousPoints, completeOrdinaryPrefix } = activeSession;
     const state = automationStore.value;
     const currentLane = state?.lanes.find((lane) => lane.id === laneId);
     const currentPoints = currentLane ? [...currentLane.points] : [];
 
-    flushPendingGainRecordingHistory(laneId);
+    flushPendingGainRecordingHistory(laneId, completeOrdinaryPrefix);
     pushUndoEntry(
         'Draw automation',
         () => {
