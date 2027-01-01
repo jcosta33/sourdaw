@@ -358,6 +358,7 @@ const addActionSourceOwnersByActionType: {
     restoreCrossfadeClips: addNoOwners,
     setClipGain: addNoOwners,
     setClipColor: addNoOwners,
+    setClipFollowAction: addNoOwners,
     lockClip: addNoOwners,
     consolidateSelection: addNoOwners,
     bounceSelection: addNoOwners,

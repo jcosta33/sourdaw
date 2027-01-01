@@ -1378,3 +1378,206 @@ describe('recordingWorker SyncAccessHandle crash durability', () => {
         expect(events.some((event) => event.type === 'finalized')).toBe(false);
     });
 });
+
+describe('recordingWorker partial take preservation', () => {
+    class PartialFakeSyncAccessHandle {
+        stagedBytes = new Uint8Array(0);
+        diskBytes = new Uint8Array(0);
+        closed = false;
+        truncatedTo: number | null = null;
+
+        write(input: ArrayBuffer | ArrayBufferView, options?: { at?: number }): number {
+            if (this.closed) {
+                throw new Error('SyncAccessHandle already closed');
+            }
+            let bytes: Uint8Array;
+            if (input instanceof ArrayBuffer) {
+                bytes = new Uint8Array(input);
+            } else {
+                bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            }
+            const at = options?.at ?? 0;
+            const end = at + bytes.byteLength;
+            if (end > this.stagedBytes.byteLength) {
+                const expanded = new Uint8Array(end);
+                expanded.set(this.stagedBytes);
+                this.stagedBytes = expanded;
+            }
+            this.stagedBytes.set(bytes, at);
+            return bytes.byteLength;
+        }
+
+        truncate(newSize: number): void {
+            this.truncatedTo = newSize;
+            this.stagedBytes = this.stagedBytes.slice(0, newSize);
+        }
+
+        flush(): void {
+            this.diskBytes = this.stagedBytes.slice();
+        }
+
+        close(): void {
+            this.closed = true;
+        }
+    }
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('preserves chunks 1 and 2 as a valid WAV partial take when chunk 3 fails on FileSystemWritableFileStream', async () => {
+        await loadWorker();
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.125, -0.25]);
+        publishCount(control, 2, 10);
+
+        let pcmWrites = 0;
+        beforeWrite = async (input) => {
+            if (ArrayBuffer.isView(input)) {
+                pcmWrites += 1;
+                if (pcmWrites === 3) {
+                    throw new DOMException('Quota exceeded', 'QuotaExceededError');
+                }
+            }
+        };
+
+        sendToWorker({ type: 'init', sab, sampleRate: 48000, tempFile: 'rec-tmp-partial-writable.pcm' });
+        await waitFor('ready');
+        sendToWorker({ type: 'start' });
+        await vi.waitFor(() => expect(pcmWrites).toBe(1));
+
+        beginRecordingRingWrite(control);
+        ring[2] = 0.5;
+        ring[3] = -0.75;
+        storeRecordingSampleCount(control, 4);
+        completeRecordingRingWrite(control);
+        await vi.waitFor(() => expect(pcmWrites).toBe(2));
+
+        beginRecordingRingWrite(control);
+        ring[4] = 0.9;
+        ring[5] = -0.9;
+        storeRecordingSampleCount(control, 6);
+        completeRecordingRingWrite(control);
+
+        const partial = await waitFor('partial');
+        expect(partial).toEqual({
+            type: 'partial',
+            frameCount: 4,
+            channelCount: 1,
+            sampleZeroContextFrame: 10,
+            sampleRate: 48000,
+            reason: 'storage-write-failed',
+            message: expect.stringMatching(/Quota exceeded/i),
+            headerPatched: true,
+        });
+        expect(messages.some((m) => m.type === 'finalized' || m.type === 'error')).toBe(false);
+        const { bytes } = fakeDir.handle.store;
+        expect(bytes.byteLength).toBe(WAV_HEADER_BYTES + 4 * Float32Array.BYTES_PER_ELEMENT);
+        expect(Array.from(readFloatPcm(bytes, WAV_HEADER_BYTES, 4))).toEqual([0.125, -0.25, 0.5, -0.75]);
+    });
+
+    it('preserves earlier drained chunks without joining samples after a ring overrun', async () => {
+        await loadWorker();
+        const { sab, control, ring } = makeRing(4);
+        ring.set([0.25, -0.5]);
+        publishCount(control, 2, 12);
+
+        sendToWorker({ type: 'init', sab, sampleRate: 48000, tempFile: 'rec-tmp-overrun-partial.pcm' });
+        await waitFor('ready');
+        sendToWorker({ type: 'start' });
+        await vi.waitFor(() => expect(fakeDir.handle.store.bytes.byteLength).toBe(WAV_HEADER_BYTES + 8));
+
+        // Lap the 4-slot ring past readHead = 2 (write 8 > 2 + 4).
+        beginRecordingRingWrite(control);
+        ring.set([0.9, 0.8, 0.7, 0.6]);
+        storeRecordingSampleCount(control, 8);
+        completeRecordingRingWrite(control);
+
+        const partial = await waitFor('partial');
+        expect(partial).toEqual({
+            type: 'partial',
+            frameCount: 2,
+            channelCount: 1,
+            sampleZeroContextFrame: 12,
+            sampleRate: 48000,
+            reason: 'ring-overrun',
+            message: expect.stringMatching(/overrun/i),
+            headerPatched: true,
+        });
+        expect(messages.some((m) => m.type === 'finalized' || m.type === 'error')).toBe(false);
+        expect(Array.from(readFloatPcm(fakeDir.handle.store.bytes, WAV_HEADER_BYTES, 2))).toEqual([0.25, -0.5]);
+    });
+
+    it('closes syncHandle and emits headerPatched: false when both chunk write and header patch fail on a full disk', async () => {
+        vi.doUnmock('../../models/RecordingWavLimits');
+        vi.resetModules();
+        const events: Array<{ type: string; closedAtPost: boolean; message: Record<string, unknown> }> = [];
+        const syncHandle = new PartialFakeSyncAccessHandle();
+        const originalWrite = syncHandle.write.bind(syncHandle);
+        let writeCount = 0;
+        syncHandle.write = (input, options) => {
+            writeCount += 1;
+            // Write 1: reserved header, Write 2: chunk 1, Write 3: chunk 2 fails, Write 4: header patch fails.
+            if (writeCount >= 3) {
+                throw new Error('ENOSPC: no space left on device');
+            }
+            return originalWrite(input, options);
+        };
+        const handle = {
+            createSyncAccessHandle: vi.fn().mockResolvedValue(syncHandle),
+            createWritable: vi.fn(),
+        };
+        (navigator as unknown as { storage: unknown }).storage = {
+            getDirectory: () => Promise.resolve({ getFileHandle: vi.fn().mockResolvedValue(handle) }),
+        };
+        const onmessageHolder: { fn: ((e: MessageEvent) => void) | null } = { fn: null };
+        Object.defineProperty(globalThis, 'self', {
+            configurable: true,
+            value: {
+                set onmessage(fn: ((e: MessageEvent) => void) | null) {
+                    onmessageHolder.fn = fn;
+                },
+                get onmessage() {
+                    return onmessageHolder.fn;
+                },
+                postMessage: (message: Record<string, unknown>) => {
+                    events.push({ type: String(message.type), closedAtPost: syncHandle.closed, message });
+                },
+            },
+        });
+        await import('../recordingWorker');
+
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.25, -0.5]);
+        publishCount(control, 2, 17);
+        onmessageHolder.fn?.({
+            data: { type: 'init', sab, sampleRate: 48_000, tempFile: 'rec-tmp-full.pcm' },
+        } as MessageEvent);
+        await vi.waitFor(() => expect(events.some((e) => e.type === 'ready')).toBe(true));
+
+        onmessageHolder.fn?.({ data: { type: 'start' } } as MessageEvent);
+        await vi.waitFor(() => expect(writeCount).toBe(2));
+
+        beginRecordingRingWrite(control);
+        ring[2] = 0.75;
+        ring[3] = -0.25;
+        storeRecordingSampleCount(control, 4);
+        completeRecordingRingWrite(control);
+
+        await vi.waitFor(() => expect(events.some((e) => e.type === 'partial')).toBe(true));
+        const partialEvent = events.find((e) => e.type === 'partial')!;
+        expect(partialEvent.closedAtPost).toBe(true);
+        expect(syncHandle.truncatedTo).toBe(WAV_HEADER_BYTES + 2 * Float32Array.BYTES_PER_ELEMENT);
+        expect(partialEvent.message).toEqual({
+            type: 'partial',
+            frameCount: 2,
+            channelCount: 1,
+            sampleZeroContextFrame: 17,
+            sampleRate: 48_000,
+            reason: 'storage-write-failed',
+            message: expect.stringMatching(/ENOSPC/i),
+            headerPatched: false,
+        });
+        expect(Array.from(readFloatPcm(syncHandle.stagedBytes, WAV_HEADER_BYTES, 2))).toEqual([0.25, -0.5]);
+    });
+});

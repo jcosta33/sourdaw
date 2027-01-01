@@ -10,7 +10,7 @@ import {
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
-import { currentKeyboardLayoutMap } from '#/infra/keyboardLayout/keyboardLayoutMap';
+import { currentKeyboardLayoutMap, loadKeyboardLayoutMap } from '#/infra/keyboardLayout/keyboardLayoutMap';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import { type ActionHandler } from '#/utils/handlerContract';
@@ -1894,7 +1894,12 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
     });
 
     describe('key identity', () => {
-        afterEach(() => {
+        afterEach(async () => {
+            Object.defineProperty(navigator, 'keyboard', {
+                configurable: true,
+                value: { getLayoutMap: () => Promise.resolve(new Map()) },
+            });
+            await loadKeyboardLayoutMap();
             Reflect.deleteProperty(navigator, 'keyboard');
         });
 
@@ -1907,8 +1912,8 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             dispatchKey(timeline, { key: '!', code: 'Digit1', shiftKey: true });
 
             expect(mocks.handleKeydown.mock.calls.map(([desc]) => desc)).toMatchObject([
-                { key: 'd', alt: true, shift: false },
-                { key: '1', alt: false, shift: true },
+                { key: 'd', code: 'KeyD', alt: true, shift: false },
+                { key: '1', code: 'Digit1', alt: false, shift: true },
             ]);
         });
 
@@ -1927,7 +1932,63 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
 
             dispatchKey(timeline, { key: 'æ', code: 'KeyQ', altKey: true });
 
-            expect(mocks.handleKeydown.mock.calls.at(-1)?.[0]).toMatchObject({ key: 'a', alt: true });
+            expect(mocks.handleKeydown.mock.calls.at(-1)?.[0]).toMatchObject({ key: 'a', code: 'KeyQ', alt: true });
+        });
+
+        it('passes physical code alongside key for AZERTY Digit1 and Shift+Digit1', async () => {
+            Object.defineProperty(navigator, 'keyboard', {
+                configurable: true,
+                value: { getLayoutMap: () => Promise.resolve(new Map([['Digit1', '&']])) },
+            });
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const timeline = mount(document.createElement('div'));
+            await vi.waitFor(() => {
+                expect(currentKeyboardLayoutMap()?.get('Digit1')).toBe('&');
+            });
+
+            dispatchKey(timeline, { key: '&', code: 'Digit1' });
+            dispatchKey(timeline, { key: '1', code: 'Digit1', shiftKey: true });
+
+            expect(mocks.handleKeydown.mock.calls.map(([desc]) => desc)).toMatchObject([
+                { key: '&', code: 'Digit1', shift: false },
+                { key: '&', code: 'Digit1', shift: true },
+            ]);
+        });
+
+        it('refreshes the keyboard layout map when the window regains focus', async () => {
+            Object.defineProperty(navigator, 'keyboard', {
+                configurable: true,
+                value: { getLayoutMap: () => Promise.resolve(new Map([['KeyQ', 'a']])) },
+            });
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const timeline = mount(document.createElement('div'));
+            await vi.waitFor(() => {
+                expect(currentKeyboardLayoutMap()?.get('KeyQ')).toBe('a');
+            });
+
+            Object.defineProperty(navigator, 'keyboard', {
+                configurable: true,
+                value: {
+                    getLayoutMap: () =>
+                        Promise.resolve(
+                            new Map([
+                                ['KeyQ', 'q'],
+                                ['KeyY', 'z'],
+                            ])
+                        ),
+                },
+            });
+            window.dispatchEvent(new FocusEvent('focus'));
+
+            await vi.waitFor(() => {
+                expect(currentKeyboardLayoutMap()?.get('KeyY')).toBe('z');
+            });
+
+            dispatchKey(timeline, { key: '¥', code: 'KeyY', altKey: true });
+
+            expect(mocks.handleKeydown.mock.calls.at(-1)?.[0]).toMatchObject({ key: 'z', code: 'KeyY', alt: true });
         });
     });
 

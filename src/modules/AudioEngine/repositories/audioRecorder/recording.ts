@@ -32,9 +32,10 @@ import { audioRecordingStore } from '../../stores/audioRecordingStore';
 
 import { acquireRecordingTakeLock } from './acquireRecordingTakeLock';
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
-import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { cleanupRecordingNode } from './cleanupRecordingNode';
 import { clearRecordingStopFlushTimer } from './clearRecordingStopFlushTimer';
+import { handleRecordingProducerStoppedMessage } from './handleRecordingProducerStoppedMessage';
+import { readAndDeliverPartialFromWorker } from './readAndDeliverPartialFromWorker';
 import { readRecordingPcm } from './readRecordingPcm';
 import {
     activeSessions,
@@ -44,6 +45,7 @@ import {
     type RecordingSession,
     type RecordingTerminalCallback,
 } from './recordingSession';
+import { recoverPartialRecordingFromDisk } from './recoverPartialRecordingFromDisk';
 import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 import { settleRecordingSession } from './settleRecordingSession';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
@@ -237,13 +239,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 });
 
                 readyRecordingNode.port.onmessage = ({ data }: MessageEvent): void => {
-                    const msg = data as {
-                        type?: string;
-                        publishedSampleCount?: number;
-                        prefixEndFrame?: unknown;
-                        prefixFrameCount?: unknown;
-                        sampleZeroContextFrame?: unknown;
-                    };
+                    const msg = data as Parameters<typeof handleRecordingProducerStoppedMessage>[0]['msg'];
                     if (
                         msg.type !== 'stopped' ||
                         activeSessions.get(trackId) !== session ||
@@ -252,27 +248,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     ) {
                         return;
                     }
-                    const { publishedSampleCount } = msg;
-                    if (typeof publishedSampleCount !== 'number' || !isRecordingSampleCount(publishedSampleCount)) {
-                        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
-                        return;
-                    }
-                    const manualStop = session.manualStop;
-                    const publication = readRecordingPublication(control);
-                    if (manualStop?.requestedFrame !== undefined) {
-                        if (!recordStopPrefix(manualStop, msg, publication, publishedSampleCount)) {
-                            settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
-                            return;
-                        }
-                    }
-                    session.producerStopFrameCount = publishedSampleCount;
-                    if (publication.status === 'stable' && publication.correctedQuanta > 0) {
-                        logger.info(
-                            `Recording on track ${trackId} dated ${publication.correctedQuanta} render quanta past a stale worklet currentFrame`
-                        );
-                    }
-                    readyRecordingWorker.postMessage({ type: 'stop', expectedFinalSampleCount: publishedSampleCount });
-                    cleanupNodesForRecordingSession(session);
+                    handleRecordingProducerStoppedMessage({ session, msg, control, readyRecordingWorker });
                 };
 
                 // Wire up the PCM-complete handler before sending 'start'.
@@ -280,6 +256,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     const msg = data as
                         | { type: 'ready' }
                         | ({ type: 'finalized' } & FinalizedRecordingReceipt)
+                        | ({ type: 'partial' } & Parameters<typeof readAndDeliverPartialFromWorker>[1]['rawReceipt'])
                         | { type: 'error'; message: string };
 
                     if (msg.type === 'ready') {
@@ -293,6 +270,8 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                         audioRecordingStore.set({ ...audioRecordingStore.value!, isRecording: true });
                     } else if (msg.type === 'finalized') {
                         void readAndDeliver(session, msg, ctx);
+                    } else if (msg.type === 'partial') {
+                        void readAndDeliverPartialFromWorker(session, { rawReceipt: msg, control }, ctx);
                     } else {
                         logger.error(new Error(`Recording worker error on track ${trackId}: ${msg.message}`));
                         // Settlement owns the temp file's removal — the session
@@ -304,7 +283,11 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
 
                 recordingWorker.onerror = (event): void => {
                     logger.error(new Error(`Recording worker crashed on track ${trackId}`, { cause: event }));
-                    settleRecordingSession(session, { kind: 'failed', reason: 'worker-crash' });
+                    recoverPartialRecordingFromDisk(session, control, ctx, 'worker-crash');
+                };
+
+                session.onFlushTimeout = () => {
+                    recoverPartialRecordingFromDisk(session, control, ctx, 'flush-timeout');
                 };
 
                 recordingWorker.postMessage({ type: 'init', sab, sampleRate: ctx.sampleRate, tempFile });
@@ -382,31 +365,6 @@ async function cleanupAbortedRecoveryMetadata(takeId: string, releaseTakeLock: (
             logger.debug('Failed to release recording take lock after aborted start', releaseError);
         });
     }
-}
-
-function recordStopPrefix(
-    manualStop: NonNullable<RecordingSession['manualStop']>,
-    msg: { prefixEndFrame?: unknown; prefixFrameCount?: unknown; sampleZeroContextFrame?: unknown },
-    publication: ReturnType<typeof readRecordingPublication>,
-    publishedSampleCount: number
-): boolean {
-    const { prefixEndFrame, prefixFrameCount, sampleZeroContextFrame } = msg;
-    const requestedFrame = manualStop.requestedFrame;
-    if (
-        requestedFrame === undefined ||
-        publication.status !== 'stable' ||
-        publication.sampleCount !== publishedSampleCount ||
-        prefixEndFrame !== requestedFrame ||
-        typeof prefixFrameCount !== 'number' ||
-        !isRecordingSampleCount(prefixFrameCount) ||
-        prefixFrameCount > publishedSampleCount ||
-        sampleZeroContextFrame !== publication.sampleZeroContextFrame ||
-        prefixFrameCount > Math.max(0, requestedFrame - (publication.sampleZeroContextFrame ?? requestedFrame))
-    ) {
-        return false;
-    }
-    manualStop.prefix = { frameCount: prefixFrameCount, sampleZeroContextFrame: publication.sampleZeroContextFrame };
-    return true;
 }
 
 type FinalizedRecordingReceipt = {

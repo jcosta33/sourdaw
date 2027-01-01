@@ -196,6 +196,7 @@ export const automationReferenceByActionType: {
     restoreCrossfadeClips: automationReferenceRules.namesLaneOrContent,
     setClipGain: automationReferenceRules.namesLaneOrContent,
     setClipColor: automationReferenceRules.namesLaneOrContent,
+    setClipFollowAction: automationReferenceRules.namesLaneOrContent,
     lockClip: automationReferenceRules.namesLaneOrContent,
     consolidateSelection: automationReferenceRules.namesLaneOrContent,
     bounceSelection: automationReferenceRules.namesLaneOrContent,

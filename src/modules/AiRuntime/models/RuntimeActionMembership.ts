@@ -330,6 +330,7 @@ const runtimeActionMembershipByActionType = {
     restoreMidiClipNotes: false,
     relinkClipAudioSources: false,
     setClipDenoiseAudio: false,
+    setClipFollowAction: false,
     restoreReversedClip: false,
     restoreClipGlueState: false,
     setCompRegion: false,

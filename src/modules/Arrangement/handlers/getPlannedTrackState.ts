@@ -319,6 +319,7 @@ export const plannedTrackByActionType: {
     restoreCrossfadeClips: noPlannedTrack,
     setClipGain: noPlannedTrack,
     setClipColor: noPlannedTrack,
+    setClipFollowAction: noPlannedTrack,
     lockClip: noPlannedTrack,
     consolidateSelection: noPlannedTrack,
     bounceSelection: noPlannedTrack,

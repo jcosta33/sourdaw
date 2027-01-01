@@ -357,6 +357,7 @@ const midiSnapshotByActionType: {
     restoreCrossfadeClips: unchangedSnapshot,
     setClipGain: unchangedSnapshot,
     setClipColor: unchangedSnapshot,
+    setClipFollowAction: unchangedSnapshot,
     lockClip: unchangedSnapshot,
     consolidateSelection: unchangedSnapshot,
     bounceSelection: unchangedSnapshot,

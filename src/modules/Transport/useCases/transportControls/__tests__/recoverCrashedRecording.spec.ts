@@ -18,6 +18,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import {
     defaultRecoveredRecordingsStoreState,
     type RecoverableRecordingTakeItem,
+    recoveredRecordingsScanState,
     recoveredRecordingsStore,
 } from '../../../stores/recoveredRecordingsStore';
 import { tempoMapStore } from '../../../stores/tempoMapStore';
@@ -510,5 +511,27 @@ describe('recoverCrashedRecording and tracking', () => {
         expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('unavailable or currently in use'), 'warning');
         expect(discardRecoverableRecording).not.toHaveBeenCalled();
         expect(recoveredRecordingsStore.value?.takes).toEqual([take]);
+    });
+
+    it('refreshes recoverable recordings silently without firing the previous-session toast', async () => {
+        const take = makeTake({ takeId: 'partial-preserved', projectId: PROJECT_A });
+        setSettledProject(PROJECT_A);
+        vi.mocked(listRecoverableRecordings).mockResolvedValue([take]);
+
+        const unsubscribe = initRecoverableRecordingTracking();
+        try {
+            await vi.waitFor(() => expect(recoveredRecordingsStore.value?.takes).toEqual([take]));
+            vi.mocked(notifyUser).mockClear();
+            recoveredRecordingsStore.set({ projectId: PROJECT_A, takes: [] });
+
+            await recoveredRecordingsScanState.requestSilentScan?.();
+            expect(recoveredRecordingsStore.value).toEqual({ projectId: PROJECT_A, takes: [take] });
+            expect(notifyUser).not.toHaveBeenCalled();
+
+            await scanRecoverableRecordings(PROJECT_A, { silent: true });
+            expect(notifyUser).not.toHaveBeenCalled();
+        } finally {
+            unsubscribe();
+        }
     });
 });

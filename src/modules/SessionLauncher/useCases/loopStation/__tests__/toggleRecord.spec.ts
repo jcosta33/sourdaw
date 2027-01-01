@@ -25,6 +25,11 @@ import { undoLastLayer } from '../undoLastLayer';
 const audio = vi.hoisted(() => ({
     buffers: new Map<string, AudioBuffer>(),
     cacheAudioBuffer: vi.fn(),
+    ensureCachedAudioBuffersDurable: vi.fn(async () => ({
+        status: 'durable' as const,
+        isCurrent: () => true,
+        release: vi.fn(),
+    })),
     getAudioContext: vi.fn(),
     getCompensationDelay: vi.fn(() => 0.003),
     holdAudioBufferForSession: vi.fn(),
@@ -33,10 +38,12 @@ const audio = vi.hoisted(() => ({
     openCachedAudioBufferHold: vi.fn(),
     playLoopStationBuffer: vi.fn(),
 }));
+const scanRecoverableRecordings = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const notifyUser = vi.hoisted(() => vi.fn());
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     cacheAudioBuffer: audio.cacheAudioBuffer,
     createNativeRecordingCaptureClock: () => ({ read: audio.readNativeClock }),
+    ensureCachedAudioBuffersDurable: audio.ensureCachedAudioBuffersDurable,
     getAudioContext: audio.getAudioContext,
     getCachedAudioBuffer: ({ bufferId }: { bufferId: string }) => audio.buffers.get(bufferId) ?? null,
     getCompensationDelay: audio.getCompensationDelay,
@@ -97,6 +104,7 @@ vi.mock('#/modules/Transport/useCases', async () => {
         createMusicalPositionProjector: vi.fn(),
         beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
         getConstantMeterInRange: mockGetConstantMeterInRange,
+        scanRecoverableRecordings,
         secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
     };
 });
@@ -124,6 +132,18 @@ type Result =
           inputLatencySeconds: number;
           correctedQuanta: number;
       })
+    | {
+          kind: 'partial';
+          sampleZeroContextFrame: number | null;
+          sampleRate: number;
+          frameCount: number;
+          reason: 'storage-write-failed' | 'ring-overrun' | 'worker-crash' | 'worker-error' | 'flush-timeout';
+          detail: string;
+          buffer: AudioBuffer;
+          inputLatencySeconds: number | null;
+          correctedQuanta: number;
+          finalizeTempFile: (outcome: 'committed' | 'preserve-for-recovery') => Promise<void>;
+      }
     | { kind: 'failed'; reason: string };
 
 function capture() {
@@ -133,7 +153,27 @@ function capture() {
     const complete = (buffer = createBuffer(2, 40, SAMPLE_RATE), frame = FIRST_FRAME) => {
         terminal.resolve({ ...frame, kind: 'completed', buffer, inputLatencySeconds: 0.002, correctedQuanta: 0 });
     };
-    return { firstFrame, terminal, handle, complete };
+    const partial = (
+        buffer = createBuffer(2, 40, SAMPLE_RATE),
+        frame: typeof FIRST_FRAME | null = FIRST_FRAME,
+        reason: 'storage-write-failed' | 'ring-overrun' | 'worker-crash' = 'storage-write-failed',
+        finalizeTempFile = vi.fn().mockResolvedValue(undefined)
+    ) => {
+        terminal.resolve({
+            kind: 'partial',
+            sampleZeroContextFrame: frame?.sampleZeroContextFrame ?? null,
+            sampleRate: frame?.sampleRate ?? SAMPLE_RATE,
+            frameCount: buffer.length,
+            reason,
+            detail: 'stopped early',
+            buffer,
+            inputLatencySeconds: 0.002,
+            correctedQuanta: 0,
+            finalizeTempFile,
+        });
+        return finalizeTempFile;
+    };
+    return { firstFrame, terminal, handle, complete, partial };
 }
 
 function slot(id: string, overrides: Partial<LoopSlot> = {}): LoopSlot {
@@ -1452,5 +1492,65 @@ describe('Loop Station first-pass Record', () => {
         expect(startCapture).not.toHaveBeenCalled();
         expect(notifyUser).toHaveBeenCalledWith('Overdub feedback must be between 0 and 100%.', 'warning');
         expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+    });
+
+    it('mixes a partial overdub take, commits temp file removal, and preserves the temp file on commit failure', async () => {
+        playBase();
+        const first = capture();
+        const second = capture();
+        injectDependencies(beginLoopStationOverdub, {
+            startCapture: vi.fn().mockReturnValueOnce(first.handle).mockReturnValueOnce(second.handle),
+        });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+
+        toggleRecord('slot-a');
+        first.firstFrame.resolve(frame);
+        await first.handle.firstFrame;
+        const recorded = createBuffer(2, 40, SAMPLE_RATE);
+        recorded.getChannelData(0)[12] = 0.2;
+        const finalizeCommitted = first.partial(recorded, frame, 'ring-overrun');
+
+        await vi.waitFor(() => expect(finalizeCommitted).toHaveBeenCalledExactlyOnceWith('committed'));
+        expect(readSlot('slot-a')?.layers).toHaveLength(2);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('computer fell behind'), 'warning');
+
+        toggleRecord('slot-a');
+        second.firstFrame.resolve(frame);
+        await second.handle.firstFrame;
+        command.execute.mockRejectedValueOnce(new Error('disk full'));
+        const finalizePreserved = second.partial(recorded, frame, 'storage-write-failed');
+
+        await vi.waitFor(() => expect(finalizePreserved).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+        expect(readSlot('slot-a')?.layers).toHaveLength(2);
+        expect(scanRecoverableRecordings).toHaveBeenCalledWith(null, { silent: true });
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('temporary overdub recording was kept for recovery'),
+            'error'
+        );
+    });
+
+    it('preserves overdub temp file for recovery when durability verification fails on a full disk', async () => {
+        playBase();
+        const overdubCapture = capture();
+        injectDependencies(beginLoopStationOverdub, { startCapture: vi.fn(() => overdubCapture.handle) });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        audio.ensureCachedAudioBuffersDurable.mockResolvedValueOnce({
+            status: 'failed',
+            failedIds: ['layer-2'],
+        } as unknown as Awaited<ReturnType<typeof audio.ensureCachedAudioBuffersDurable>>);
+
+        toggleRecord('slot-a');
+        overdubCapture.firstFrame.resolve(frame);
+        await overdubCapture.handle.firstFrame;
+        const recorded = createBuffer(2, 40, SAMPLE_RATE);
+        recorded.getChannelData(0)[12] = 0.2;
+        const finalizePreserved = overdubCapture.partial(recorded, frame, 'storage-write-failed');
+
+        await vi.waitFor(() => expect(finalizePreserved).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+        expect(scanRecoverableRecordings).toHaveBeenCalledWith(null, { silent: true });
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('temporary overdub recording was kept for recovery'),
+            'error'
+        );
     });
 });

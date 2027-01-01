@@ -185,6 +185,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     restoreCrossfadeClips: true,
     setClipGain: false,
     setClipColor: false,
+    setClipFollowAction: false,
     lockClip: false,
     consolidateSelection: false,
     bounceSelection: false,

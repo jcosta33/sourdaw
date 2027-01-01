@@ -81,6 +81,7 @@ class RecorderNode {
 
 class RecorderWorker {
     onmessage: ((event: { data: unknown }) => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
     postMessage = vi.fn();
     terminate = vi.fn();
 
@@ -783,5 +784,64 @@ describe('startLoopStationCapture', () => {
                 Reflect.deleteProperty(navigator, 'locks');
             }
         }
+    });
+
+    it('delivers partial stereo PCM on worker partial or crash and releases live tracking on finalizeTempFile', async () => {
+        getUserMedia.mockResolvedValueOnce(makeStream(2).stream).mockResolvedValueOnce(makeStream(2).stream);
+        const partialHandle = startSlot('slot-partial');
+        await vi.advanceTimersByTimeAsync(0);
+        workers[0]!.emit({ type: 'ready' });
+        const tempFile = backingName(0);
+        const backing = makeBacking(4, 2);
+        writeBackingPcm(backing, [0.25, -0.25, 0.5, -0.5]);
+        backings.set(tempFile, backing);
+        nodes[0]!.port.publish(200, 4);
+
+        workers[0]!.emit({
+            type: 'partial',
+            frameCount: 2,
+            channelCount: 2,
+            sampleZeroContextFrame: 200,
+            sampleRate: 48000,
+            reason: 'storage-write-failed',
+            message: 'Quota exceeded',
+            headerPatched: true,
+        });
+
+        const partial = await partialHandle.terminal;
+        if (partial.kind !== 'partial') {
+            throw new Error(`Expected partial loop terminal, got ${partial.kind}`);
+        }
+        expect(partial.reason).toBe('storage-write-failed');
+        expect(partial.frameCount).toBe(2);
+        expect(partial.sampleZeroContextFrame).toBe(200);
+        expect(Array.from(partial.buffer.getChannelData(0))).toEqual([0.25, 0.5]);
+        expect(Array.from(partial.buffer.getChannelData(1))).toEqual([-0.25, -0.5]);
+        expect(removeEntry).not.toHaveBeenCalled();
+        expect(liveLoopRecordingTempFiles.has(tempFile)).toBe(true);
+
+        await partial.finalizeTempFile('preserve-for-recovery');
+        expect(removeEntry).not.toHaveBeenCalled();
+        expect(liveLoopRecordingTempFiles.has(tempFile)).toBe(false);
+
+        const crashHandle = startSlot('slot-crash');
+        await vi.advanceTimersByTimeAsync(0);
+        workers[1]!.emit({ type: 'ready' });
+        const crashFile = backingName(1);
+        const crashBacking = makeBacking(4, 2);
+        writeBackingPcm(crashBacking, [0.125, -0.125, 0.75, -0.75]);
+        backings.set(crashFile, crashBacking);
+        nodes[1]!.port.publish(300, 4);
+
+        workers[1]!.onerror?.({});
+        const crashPartial = await crashHandle.terminal;
+        if (crashPartial.kind !== 'partial') {
+            throw new Error(`Expected crash partial loop terminal, got ${crashPartial.kind}`);
+        }
+        expect(crashPartial.reason).toBe('worker-crash');
+        expect(crashPartial.sampleZeroContextFrame).toBe(300);
+        await crashPartial.finalizeTempFile('committed');
+        expect(removeEntry).toHaveBeenCalledWith(crashFile);
+        expect(liveLoopRecordingTempFiles.has(crashFile)).toBe(false);
     });
 });

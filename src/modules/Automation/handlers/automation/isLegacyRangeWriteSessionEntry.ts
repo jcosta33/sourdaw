@@ -209,6 +209,7 @@ export const legacyRangeRemovalByActionType: {
     restoreCrossfadeClips: notLegacyRangeWrite,
     setClipGain: notLegacyRangeWrite,
     setClipColor: notLegacyRangeWrite,
+    setClipFollowAction: notLegacyRangeWrite,
     lockClip: notLegacyRangeWrite,
     consolidateSelection: notLegacyRangeWrite,
     bounceSelection: notLegacyRangeWrite,

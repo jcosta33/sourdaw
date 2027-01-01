@@ -182,6 +182,7 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     restoreCrossfadeClips: false,
     setClipGain: false,
     setClipColor: false,
+    setClipFollowAction: false,
     lockClip: false,
     consolidateSelection: false,
     bounceSelection: false,

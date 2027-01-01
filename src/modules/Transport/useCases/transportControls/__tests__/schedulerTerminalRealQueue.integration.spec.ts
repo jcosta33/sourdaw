@@ -40,6 +40,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
+import { recoveredRecordingsScanState } from '../../../stores/recoveredRecordingsStore';
 import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../../../stores/transportStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
@@ -58,15 +59,34 @@ beforeEach(() => {
 
 const TRACK_ID = 'track-recording';
 const SESSION_KEY = 'sourdaw-undo-session';
-type RecordingTerminal = (result: { kind: 'completed'; buffer: { duration: number } } | { kind: 'failed' }) => void;
+type RecordingTerminal = (
+    result:
+        | { kind: 'completed'; buffer: { duration: number } }
+        | {
+              kind: 'partial';
+              buffer: { duration: number };
+              sampleZeroContextFrame: number | null;
+              sampleRate: number;
+              frameCount: number;
+              reason: 'storage-write-failed' | 'ring-overrun' | 'worker-crash' | 'worker-error' | 'flush-timeout';
+              finalizeTempFile: (outcome: 'committed' | 'preserve-for-recovery') => Promise<void>;
+          }
+        | { kind: 'failed' }
+) => void;
 const mocks = vi.hoisted(() => {
     const audioClock = { currentTime: 0, baseLatency: 0, outputLatency: 0 };
     let terminals: RecordingTerminal[] = [];
+    const ensureCachedAudioBuffersDurable = vi.fn(async () => ({
+        status: 'durable' as const,
+        isCurrent: () => true,
+        release: vi.fn(),
+    }));
     return {
         audioClock,
         getAudioContext: vi.fn(() => audioClock),
         getCompensationDelay: vi.fn(() => 0),
         cacheAudioBuffer: vi.fn(),
+        ensureCachedAudioBuffersDurable,
         notifyUser: vi.fn<(message: string, level: string) => void>(),
         startAudioRecording: vi.fn<(trackId: string, callback: RecordingTerminal) => Promise<boolean>>(
             (_trackId, callback) => {
@@ -92,6 +112,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getAudioContext: mocks.getAudioContext,
     getCompensationDelay: mocks.getCompensationDelay,
     cacheAudioBuffer: mocks.cacheAudioBuffer,
+    ensureCachedAudioBuffersDurable: mocks.ensureCachedAudioBuffersDurable,
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
     readNativeEnginePlayheadSeconds: () => null,
@@ -549,5 +570,107 @@ describe('scheduler terminal through the real snapshot queue', () => {
         expect(afterClips.find((clip) => clip.id === newClipId)?.audioBufferId).toMatch(/^rec-/);
         expect(mocks.cacheAudioBuffer).toHaveBeenCalledTimes(1);
         expect(actionHistoryStore.value?.entries).toHaveLength(1);
+    });
+
+    it('commits a partial punch-in take ending at the last good frame and keeps temp file until durable', async () => {
+        await startGesture();
+        const finalizeTempFile = vi.fn().mockResolvedValue(undefined);
+        mocks.ensureCachedAudioBuffersDurable.mockResolvedValueOnce({
+            status: 'durable',
+            isCurrent: () => true,
+            release: vi.fn(),
+        });
+
+        mocks.releaseTerminal({
+            kind: 'partial',
+            buffer: { duration: 1 },
+            sampleZeroContextFrame: 0,
+            sampleRate: 48000,
+            frameCount: 48000,
+            reason: 'ring-overrun',
+            finalizeTempFile,
+        });
+
+        await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('committed'));
+        await settle();
+        expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({ startBeat: 4, endBeat: 6 });
+        expect(mocks.ensureCachedAudioBuffersDurable).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('computer fell behind'), 'warning');
+    });
+
+    it('preserves punch-in OPFS temp file for recovery when durability fails on full disk', async () => {
+        await startGesture();
+        const finalizeTempFile = vi.fn().mockResolvedValue(undefined);
+        const requestSilentScan = vi.fn().mockResolvedValue([]);
+        recoveredRecordingsScanState.requestSilentScan = requestSilentScan;
+        mocks.ensureCachedAudioBuffersDurable.mockResolvedValueOnce({
+            status: 'failed',
+            failedIds: ['rec-punch'],
+        } as unknown as Awaited<ReturnType<typeof mocks.ensureCachedAudioBuffersDurable>>);
+
+        try {
+            mocks.releaseTerminal({
+                kind: 'partial',
+                buffer: { duration: 1 },
+                sampleZeroContextFrame: 0,
+                sampleRate: 48000,
+                frameCount: 48000,
+                reason: 'storage-write-failed',
+                finalizeTempFile,
+            });
+
+            await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+            await settle();
+            expect(requestSilentScan).toHaveBeenCalledOnce();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('temporary recording was kept for recovery'),
+                'error'
+            );
+        } finally {
+            recoveredRecordingsScanState.requestSilentScan = null;
+        }
+    });
+
+    it('returns refused without incrementing settledCommitCount when a partial punch is refused on root move', async () => {
+        await startGesture();
+        const entered = deferred();
+        const held = deferred();
+        const realWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        const spy = vi.spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction').mockImplementation((tx) => {
+            entered.resolve();
+            return realWait(tx);
+        });
+        const snapshotTransaction = transactSnapshot(async () => {
+            await held.promise;
+        });
+        const settledBefore = recordingLifecycle.settledCommitCount;
+        const finalizeTempFile = vi.fn().mockResolvedValue(undefined);
+
+        try {
+            mocks.releaseTerminal({
+                kind: 'partial',
+                buffer: { duration: 1 },
+                sampleZeroContextFrame: 0,
+                sampleRate: 48000,
+                frameCount: 48000,
+                reason: 'ring-overrun',
+                finalizeTempFile,
+            });
+            await entered.promise;
+            replaceRoot();
+            const before = state();
+            held.resolve();
+            await snapshotTransaction;
+            await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+            await settle();
+
+            expectSuccessorUnchanged(before);
+            expect(recordingLifecycle.settledCommitCount).toBe(settledBefore);
+            expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('not kept'), 'warning');
+        } finally {
+            held.resolve();
+            await snapshotTransaction;
+            spy.mockRestore();
+        }
     });
 });

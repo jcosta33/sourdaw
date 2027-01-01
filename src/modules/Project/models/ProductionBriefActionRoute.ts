@@ -187,6 +187,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     restoreCrossfadeClips: 'content',
     setClipGain: 'content',
     setClipColor: 'content',
+    setClipFollowAction: 'content',
     lockClip: 'content',
     consolidateSelection: 'content',
     bounceSelection: 'content',
