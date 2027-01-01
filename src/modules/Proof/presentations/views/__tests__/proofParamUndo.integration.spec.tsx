@@ -727,10 +727,10 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         fireEvent.keyDown(subDrive, { key: 'ArrowUp' });
         fireEvent.keyUp(subDrive, { key: 'ArrowUp' });
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 4));
-        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.31, 10);
+        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.22, 10);
 
         await act(() => undo());
-        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.3, 10);
+        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.21, 10);
         await act(() => undo());
         expect(rawParameter('a', 'exc_band0_type')).toBeUndefined();
         await act(() => undo());

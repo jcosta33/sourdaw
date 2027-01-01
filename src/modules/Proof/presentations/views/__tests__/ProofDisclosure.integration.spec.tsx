@@ -1341,11 +1341,14 @@ describe('Proof cumulative disclosure in project truth', () => {
         await act(() => undo());
         expect(documentParameter('a', 'lim_ceiling')).toBeUndefined();
         expect(projectParameter('a', 'lim_ceiling')).toBeUndefined();
-        expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
+        expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute('aria-valuenow', '-1');
         await act(() => redo());
         expect(documentParameter('a', 'lim_ceiling')).toBe(preview);
         expect(projectParameter('a', 'lim_ceiling')).toBe(preview);
-        expect(Number(ceiling.getAttribute('aria-valuenow'))).toBe(preview);
+        expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute(
+            'aria-valuenow',
+            String(preview)
+        );
     });
 
     it('retires an old ceiling drag when a registered Proof bridge is replaced', async () => {
