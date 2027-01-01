@@ -1,6 +1,8 @@
 import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
 import { ADSREnvelope } from '../ADSREnvelope';
 
 type GetContext2d = (contextId: '2d', options?: CanvasRenderingContext2DSettings) => CanvasRenderingContext2D | null;
@@ -72,6 +74,27 @@ describe('ADSREnvelope', () => {
     it('should render canvas', () => {
         const { container } = render(<ADSREnvelope {...defaultProps} />);
         expect(container.querySelector('canvas')).toBeInTheDocument();
+    });
+
+    it('strokes the envelope using the declared accent-cyan token when color is omitted', () => {
+        resetResolvedTokenCache();
+        document.documentElement.style.setProperty('--color-accent-cyan', '#12ab34');
+
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const strokeStyles: Array<string | CanvasGradient | CanvasPattern> = [];
+        vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            strokeStyles.push(ctx.strokeStyle);
+        });
+        spyOnGetContext(ctx);
+
+        try {
+            render(<ADSREnvelope {...defaultProps} />);
+            expect(strokeStyles).toContain('#12ab34');
+        } finally {
+            document.documentElement.style.removeProperty('--color-accent-cyan');
+            resetResolvedTokenCache();
+            vi.restoreAllMocks();
+        }
     });
 
     it('paints the drag hint only when interactive and not dragging', () => {

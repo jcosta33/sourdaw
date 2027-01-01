@@ -232,12 +232,12 @@ export function describeUnseenMarks(track: Track, width: ChannelStripWidth): str
 export const ChannelStripMarks = ({ track, width }: MarksProps): ReactElement => {
     const visible = visibleStripMarks(track, width);
     const markClassName = (mark: StripMark): string =>
-        visible.includes(mark) ? 'size-[11px] shrink-0 text-state-active' : 'sr-only';
-    // The shield is drawn in the number's tone. Alone it is what stands beside the number, and its drawing
-    // sits far enough inside its box to need a pixel closer.
+        visible.includes(mark) ? 'size-[11px] shrink-0 text-text-secondary' : 'sr-only';
+    // Alone, the shield stands beside the number, and its drawing sits far enough inside its box to need a
+    // pixel closer.
     let shieldClassName = markClassName('soloSafe');
-    if (visible.includes('soloSafe')) {
-        shieldClassName = cn(shieldClassName, 'text-text-secondary', visible.length === 1 && 'translate-x-px');
+    if (visible.includes('soloSafe') && visible.length === 1) {
+        shieldClassName = cn(shieldClassName, 'translate-x-px');
     }
 
     return (

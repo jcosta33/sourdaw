@@ -163,9 +163,9 @@ export const ADSREnvelope = ({
         const bottomY = pad + plotH;
         const sustainY = bottomY - sustain * (plotH - 4);
 
-        const rawColor = color ?? resolveToken('--color-accent-teal', '#4CB8B8');
+        const rawColor = color ?? resolveToken('--color-accent-cyan', '#7fb8c4');
         // Resolve CSS variable references (e.g. 'var(--color-accent-mint)') to hex for canvas
-        const accent = rawColor.startsWith('var(') ? resolveToken(rawColor.slice(4, -1), '#4CB8B8') : rawColor;
+        const accent = rawColor.startsWith('var(') ? resolveToken(rawColor.slice(4, -1), '#7fb8c4') : rawColor;
 
         // Store breakpoint positions for hit testing
         breakpointsRef.current = [
