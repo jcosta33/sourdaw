@@ -69,10 +69,10 @@ export class ErrorBoundary extends Component<Props, State> {
                     titleStrip={this.props.titleStrip}
                     actions={
                         <>
-                            <Button variant="primary" type="button" onClick={this.tryAgain}>
+                            <Button variant="primary" size="lg" type="button" onClick={this.tryAgain}>
                                 Try Again
                             </Button>
-                            <Button type="button" onClick={this.reloadApp}>
+                            <Button size="lg" type="button" onClick={this.reloadApp}>
                                 Reload App
                             </Button>
                         </>

@@ -222,5 +222,7 @@ describe('MobileGate — mobile view content', () => {
             screen.getByRole('link', { name: /Report a bug/ }),
             'https://github.com/jcosta33/sourdaw/discussions/categories/bugs'
         );
+        expect(screen.getByRole('link', { name: /Discussions/ })).toHaveAttribute('data-size', 'xl');
+        expect(screen.getByRole('link', { name: /Report a bug/ })).toHaveAttribute('data-size', 'xl');
     });
 });

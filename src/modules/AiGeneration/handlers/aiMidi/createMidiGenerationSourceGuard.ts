@@ -4,6 +4,8 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 type MidiNote = ReturnType<typeof getNotesForClip>[number];
 
+type MidiSourceMatchOptions = { matchMidiOffset: boolean };
+
 type MidiGenerationSourceGuard = {
     clip: {
         id: string;
@@ -16,8 +18,20 @@ type MidiGenerationSourceGuard = {
     };
     trackId: string;
     notes: MidiNote[];
-    isCurrent: () => boolean;
+    isCurrent: (options?: MidiSourceMatchOptions) => boolean;
 };
+
+function matchesMidiOffset(
+    currentClip: MidiGenerationSourceGuard['clip'],
+    clipSnapshot: MidiGenerationSourceGuard['clip'],
+    options?: MidiSourceMatchOptions
+): boolean {
+    if (!options?.matchMidiOffset) {
+        return true;
+    }
+
+    return (currentClip.midiOffsetBeats ?? 0) === (clipSnapshot.midiOffsetBeats ?? 0);
+}
 
 function areMidiNotesEqual(alpha: MidiNote, beta: MidiNote): boolean {
     return (
@@ -59,7 +73,7 @@ export function createMidiGenerationSourceGuard(clipId: string): MidiGenerationS
         clip: clipSnapshot,
         trackId: track.id,
         notes: noteSnapshot,
-        isCurrent: () => {
+        isCurrent: (options) => {
             const currentState = getTrackStoreState();
             const currentTrack = currentState?.tracks.find((candidate) => candidate.id === track.id);
             const currentClip = currentTrack?.clips.find((candidate) => candidate.id === clipId);
@@ -70,6 +84,10 @@ export function createMidiGenerationSourceGuard(clipId: string): MidiGenerationS
                 currentClip.endBeat !== clipSnapshot.endBeat ||
                 currentClip.type !== clipSnapshot.type
             ) {
+                return false;
+            }
+
+            if (!matchesMidiOffset(currentClip, clipSnapshot, options)) {
                 return false;
             }
 

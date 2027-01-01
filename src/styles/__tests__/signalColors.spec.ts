@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
 import { readStylesheet } from '../testing/readStylesheet';
+import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import {
     colorDistance,
     contrastRatio,
@@ -46,6 +50,13 @@ describe.each(THEMES)('%s signal colours', (theme) => {
         expect(contrastRatio(token(signal), token('--surface-default'))).toBeGreaterThanOrEqual(4.5);
     });
 
+    it('keeps warning text readable on the deep backdrop and apart from recording', () => {
+        const warning = token('--color-state-warning');
+
+        expect(contrastRatio(warning, token('--surface-deep'))).toBeGreaterThanOrEqual(4.5);
+        expect(colorDistance(warning, token('--color-state-record'))).toBeGreaterThanOrEqual(8);
+    });
+
     it('keeps primary-foreground at 4.5:1 or better on --color-primary', () => {
         expect(contrastRatio(token('--color-primary-foreground'), token('--color-primary'))).toBeGreaterThanOrEqual(
             4.5
@@ -59,6 +70,25 @@ describe.each(THEMES)('%s signal colours', (theme) => {
     it.each(surfaces)('keeps lit text at 4.5:1 or better on its own tint over %s', (surface) => {
         const tint = mix(token('--color-lit'), token(surface), LIT_TINT_ALPHA);
         expect(contrastRatio(token('--color-lit'), tint)).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+const FIXED_PALETTE_TOKENS = [
+    'red-400',
+    'blue-400',
+    'amber-500',
+    'cyan-500',
+    'emerald-400',
+    'emerald-500',
+    'indigo-400',
+    'purple-400',
+].map((hue) => `--color-${hue}`);
+
+describe('light fixed palette colours', () => {
+    it.each(FIXED_PALETTE_TOKENS)('keeps %s at 3:1 or better on a well', (token) => {
+        const well = readThemeToken('light', '--color-surface-well');
+
+        expect(contrastRatio(readThemeToken('light', token), well)).toBeGreaterThanOrEqual(3);
     });
 });
 
@@ -119,8 +149,21 @@ const padGrounds = [
     '--surface-raised',
 ];
 
-// The strength of the wash a struck Crumbs pad draws in its line colour.
-const CRUMBS_FLASH_ALPHA = 0.4;
+const readSource = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
+
+const TOASTER_PAD_KNOBS = readSource('src/modules/Toaster/presentations/views/toaster/padKnobs.tsx');
+
+/** The strength of the wash a struck Crumbs pad draws in its line colour. */
+function crumbsFlashAlpha(): number {
+    const source = readSource('src/modules/Crumbs/presentations/components/PadGrid.tsx');
+    const percent = /\bopacity-(\d+)\b[^"]*"\s+style=\{\{ backgroundColor: 'var\(--pad-line\)' \}\}/u.exec(source)?.[1];
+    if (percent === undefined) {
+        throw new Error('PadGrid.tsx declares no flash opacity');
+    }
+    return Number(percent) / 100;
+}
+
+const CRUMBS_FLASH_ALPHA = crumbsFlashAlpha();
 
 describe.each(THEMES)('%s pad colours', (theme) => {
     it.each(padGrounds)('keeps the line of every pad colour at 3:1 or better on %s', (ground) => {
@@ -145,11 +188,18 @@ describe.each(THEMES)('%s pad colours', (theme) => {
         }
     });
 
-    it('keeps the text of a flashing pad at 4.5:1 or better on its line colour', () => {
-        const text = readThemeToken(theme, '--color-surface-overlay');
+    it("keeps the selected pad's name at 4.5:1 or better on the device window's sheet", () => {
+        const nameClass = /<h2\s+className="([^"]*)"/u.exec(TOASTER_PAD_KNOBS)?.[1];
+        expect(nameClass?.split(' ').filter((name) => name.startsWith('text-'))).toEqual([
+            'text-xs',
+            'text-(--pad-text)',
+        ]);
+
         for (const pad of PAD_COLORS) {
-            const ratio = contrastRatio(text, padLine(theme, pad));
-            expect(ratio, `${pad} line`).toBeGreaterThanOrEqual(4.5);
+            const text = padTintColour(theme, pad, '--pad-text');
+            for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
+                expect(contrastRatio(text, sheet), `${pad} on ${sheet}`).toBeGreaterThanOrEqual(4.5);
+            }
         }
     });
 

@@ -74,13 +74,13 @@ describe('setAiBackendPreference', () => {
         expect(llmStatusStore.value).toEqual({ state: 'idle' });
     });
 
-    it('migrates a retired saved preference to automatic mode without breaking compatible readiness', () => {
-        llmStatusStore.set({ state: 'ready', backend: 'cloud', modelId: 'hosted-model' });
+    it('migrates a retired saved preference to automatic mode and keeps a ready browser engine', () => {
+        llmStatusStore.set({ state: 'ready', backend: 'webllm', modelId: 'browser-model' });
 
         setAiBackendPreference('retired-local-provider');
 
         expect(aiBackendPreferenceStore.value).toBe('auto');
-        expect(llmStatusStore.value).toEqual({ state: 'ready', backend: 'cloud', modelId: 'hosted-model' });
+        expect(llmStatusStore.value).toEqual({ state: 'ready', backend: 'webllm', modelId: 'browser-model' });
     });
 
     it('persists the selected browser backend from idle', () => {
@@ -109,16 +109,44 @@ describe('setAiBackendPreference', () => {
         expect(llmStatusStore.value).toEqual({ state: 'idle' });
     });
 
-    it('preserves the active backend when returning to automatic mode', () => {
+    it('clears a ready hosted engine when the hosted preference returns to automatic mode', () => {
+        aiBackendPreferenceStore.set('cloud');
         llmStatusStore.set({ state: 'ready', backend: 'cloud', modelId: 'hosted-model' });
 
         setAiBackendPreference('auto');
 
-        expect(llmStatusStore.value).toEqual({
-            state: 'ready',
-            backend: 'cloud',
-            modelId: 'hosted-model',
-        });
+        expect(llmStatusStore.value).toEqual({ state: 'idle' });
+    });
+
+    it.each(['auto', 'webllm'] as const)(
+        'does not let a hosted turn that finishes after the switch to %s leave the hosted engine ready',
+        (preference) => {
+            aiBackendPreferenceStore.set('cloud');
+            const turn = answeringStatus.openTurn();
+            answeringStatus.publish(turn, {
+                state: 'generating',
+                backend: 'cloud',
+                provider: 'anthropic',
+                modelId: 'hosted-model',
+            });
+
+            setAiBackendPreference(preference);
+            answeringStatus.settle(turn, { state: 'ready', backend: 'cloud', modelId: 'hosted-model' });
+
+            expect(llmStatusStore.value).toEqual({ state: 'idle' });
+        }
+    );
+
+    it('lets a browser turn that finishes after the switch to automatic mode leave its engine ready', () => {
+        aiBackendPreferenceStore.set('webllm');
+        const ready: LlmEngineStatus = { state: 'ready', backend: 'webllm', modelId: 'local-model' };
+        const turn = answeringStatus.openTurn();
+        answeringStatus.publish(turn, { state: 'generating', backend: 'webllm', modelId: 'local-model' });
+
+        setAiBackendPreference('auto');
+        answeringStatus.settle(turn, ready);
+
+        expect(llmStatusStore.value).toEqual(ready);
     });
 
     it('aborts in-flight generation before switching backend', () => {

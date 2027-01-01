@@ -162,8 +162,13 @@ pub trait HostedPluginRuntime: AudioPlugin {
         false
     }
 
+    /// Whether scheduling a main-thread callback visit would have work to do.
+    fn has_pending_main_thread_callback(&self) -> bool {
+        false
+    }
+
     /// Answer the plugin's request that the host call `on_main_thread` on it,
-    /// making that call if one is pending. Control path only.
+    /// making that call if one is pending. Host UI thread under exclusive access.
     ///
     /// One method rather than a take and a call, because the ask and the call
     /// belong together: the plugin raised the request precisely so this call

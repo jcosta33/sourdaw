@@ -70,7 +70,7 @@ export const ProjectLoadFailureOverlay = ({
                 note="Your saved projects were not modified. Reload to get back to them."
                 titleStrip={titleStrip}
                 actions={
-                    <Button variant="primary" ref={reloadRef} type="button" onClick={onReload}>
+                    <Button variant="primary" size="lg" ref={reloadRef} type="button" onClick={onReload}>
                         Reload
                     </Button>
                 }

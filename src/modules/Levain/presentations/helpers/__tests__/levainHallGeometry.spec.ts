@@ -56,7 +56,7 @@ const violin = [
 
 function hall(recordings: LevainBankRecording[], overrides: Partial<LevainHallInput> = {}): LevainHallPicture {
     return buildLevainHall({
-        bank: { instrumentId: 'violin-1', recordings },
+        bank: { instrumentId: 'violin-1', recordings, recordedSlurs: false },
         articulations: createDefaultPatch('violin-1').articulations,
         currentArticulation: 'sustain',
         dynamics: 0.5,

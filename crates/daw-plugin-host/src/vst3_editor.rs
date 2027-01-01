@@ -62,6 +62,7 @@ pub use error::EditorError;
 pub use frame::{EditorFrameState, HostEditorFrame};
 pub use session::{EditorSession, EditorSize};
 
+#[cfg(unix)]
 pub(crate) use frame::com_identity;
 #[cfg(test)]
 pub(crate) use session::platform_states_content_scale;

@@ -4,6 +4,7 @@ import { Row, Stack } from '#/components/layout';
 import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { getPendingAudioClipPreviewSource } from '#/modules/AiRuntime/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { transportStore, playheadPositionRef, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
@@ -42,6 +43,7 @@ import { TimelineEmptyMenu } from './TimelineEmptyMenu';
 import { TimelineVScrollbar } from './TimelineVScrollbar';
 
 const GPU_LOSS_FALLBACK_WINDOW_MS = 10_000;
+const pendingAudioClipSource = getPendingAudioClipPreviewSource();
 
 const DIRTY_STORES: readonly { subscribe: (listener: () => void) => () => void }[] = [
     transportStore,
@@ -291,6 +293,7 @@ export const TimelineSurface = (): ReactElement => {
         markDirtyRef.current = markDirty;
 
         const unsubs = DIRTY_STORES.map((store) => store.subscribe(markDirty));
+        unsubs.push(pendingAudioClipSource.subscribeReact(markDirty));
         unsubs.push(
             automationStore.subscribe(() => {
                 if (timelineEditingStore.value?.automationVisibility === 'overlay') {
@@ -411,7 +414,7 @@ export const TimelineSurface = (): ReactElement => {
                     lastPlayheadBeat = playheadBeat;
                     lastFrameWasPlaying = isPlaying;
 
-                    const model = buildTimelineRenderModel();
+                    const model = buildTimelineRenderModel(undefined, undefined, pendingAudioClipSource.getSnapshot());
                     renderer.render(model);
                 }
             };
@@ -438,7 +441,7 @@ export const TimelineSurface = (): ReactElement => {
             // flag would only trigger a redraw on the NEXT animation frame,
             // leaving the canvas blank for one frame.
             if (rendererRef.current) {
-                const model = buildTimelineRenderModel();
+                const model = buildTimelineRenderModel(undefined, undefined, pendingAudioClipSource.getSnapshot());
                 rendererRef.current.render(model);
                 dirty = false;
             }

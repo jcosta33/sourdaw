@@ -182,6 +182,7 @@ vi.mock('#/modules/AiRuntime/useCases', () => {
         }),
         injectPromptDraft: vi.fn(),
         getPendingMidiClipPreviewSource: () => emptyPreviewSource,
+        getPendingAudioClipPreviewSource: () => emptyPreviewSource,
         getPendingGainAutomationPreviewSource: () => emptyPreviewSource,
     };
 });

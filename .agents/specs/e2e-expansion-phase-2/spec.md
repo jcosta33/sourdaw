@@ -4,8 +4,6 @@ id: SPEC-e2e-expansion-phase-2
 title: E2E test suite expansion phase 2
 status: draft
 owner: The Sourdaw team
-sources:
-  - ../e2e-expansion/spec.md
 ---
 
 # E2E test suite expansion phase 2

@@ -21,7 +21,7 @@ Model output is structured actions, or a plan of actions — never ad-hoc store 
 
 **Why:** unconstrained model writes bypass undo, ownership, and every domain invariant.
 
-**Enforced by:** `src/modules/Command/useCases/__tests__/agentControlBoundary.spec.ts` (voice route only; does not cover other AI callers).
+**Enforced by:** the Command use-case spec for the agent control boundary (voice route only; does not cover other AI callers).
 
 ### 2. The action registry is explicit
 
@@ -29,7 +29,7 @@ Every executable AI action is a named, typed entry with a known payload shape an
 
 **Why:** an open-ended tool surface is an open-ended corruption surface.
 
-**Enforced by:** `src/modules/Command/useCases/__tests__/executableAppActionRegistry.spec.ts` and `src/modules/Command/useCases/__tests__/commandRegistryCompleteness.spec.ts`.
+**Enforced by:** the Command use-case specs for the executable app action registry and for registry completeness.
 
 ### 3. Separate planning from execution
 
@@ -43,7 +43,7 @@ Check structure, bounds, ID existence, and capability before any write. A reject
 
 **Why:** models emit confident nonsense; validation is the last line before truth mutates.
 
-**Enforced by:** `src/modules/Command/useCases/__tests__/commandBatchPreflight.spec.ts` (rejection before the first handler effect).
+**Enforced by:** the Command use-case spec for batch preflight (rejection before the first handler effect).
 
 ### 5. Inference placement is free; execution placement is fixed
 
@@ -53,11 +53,11 @@ Where the model runs — cloud, local, browser — can vary. Where actions execu
 
 ### 6. Actions are specific, undoable, and cheap to validate
 
-Each registry entry names one bounded effect: declared typed arguments, the target capabilities each argument must satisfy, and a risk level (`ExecutableAppActionRisk` in `executableAppActionRegistry.ts`). Prefer several small actions over one broad action, and give each a replay (undo) path through the command boundary.
+Each registry entry names one bounded effect: declared typed arguments, the target capabilities each argument must satisfy, and a risk level (`ExecutableAppActionRisk` in the executable app action registry). Prefer several small actions over one broad action, and give each a replay (undo) path through the command boundary.
 
 **Why:** vague mega-actions cannot be validated, undone, or explained.
 
-**Enforced by:** `src/modules/Command/useCases/__tests__/executableAppActionRegistry.spec.ts` (valid risk level and unique action type; does not verify specificity or undoability).
+**Enforced by:** the Command use-case spec for the executable app action registry (valid risk level and unique action type; does not verify specificity or undoability).
 
 ### 7. Gate risky operations behind confirmation
 
@@ -67,7 +67,7 @@ The shape is: AI proposes → validation → confirm if required → execute →
 
 **Why:** bulk delete from a bad parse is worse than a refused action.
 
-**Enforced by:** `src/modules/Command/useCases/__tests__/commandRegistryCompleteness.spec.ts` (confirmation required whenever risk is not `bounded-reversible` for every registered command; does not verify confirmation reason text; `src/modules/Command/useCases/__tests__/appActionExecutionPolicy.spec.ts` and `src/modules/Command/useCases/__tests__/commandApprovalBoundary.spec.ts` cover execution policy and approval binding, not the registration map).
+**Enforced by:** the Command use-case spec for registry completeness (confirmation required whenever risk is not `bounded-reversible` for every registered command; does not verify confirmation reason text; the Command use-case specs for execution policy and for approval boundaries cover execution policy and approval binding, not the registration map).
 
 ### 8. Make AI execution observable
 
@@ -77,18 +77,18 @@ For any prompt, answer: what the model proposed, what validation accepted, what 
 
 ### 9. Validate structured execution contracts, not English prose
 
-Admit tool calls and batches through typed `Command` schema, bounds, ID existence, capability, and `$binding` validation (plus creation budgets and selective MIDI guards). Do not add hand-rolled English prose parsers or regex grounding gates to re-check model intent against request wording. See [ADR 0076](../../decisions/0076-retire-prose-parsing-and-unlock-hosted-vibe-mixing.md).
+Admit tool calls and batches through typed `Command` schema, bounds, ID existence, capability, and `$binding` validation (plus creation budgets and selective MIDI guards). Do not add hand-rolled English prose parsers or regex grounding gates to re-check model intent against request wording.
 
 **Why:** brittle regexes over phrasing misread valid musical requests without strengthening the real execution boundary, which is typed validation before any write.
 
 ### 10. Enforce locks from explicit ID-typed records
 
-Enforce edit protections from explicit ID-typed `ProductionBrief.locks` and persisted `protectionFacts` on confirmation snapshots. Never infer lock or exclusion authority by parsing English prose with regexes. See [ADR 0076](../../decisions/0076-retire-prose-parsing-and-unlock-hosted-vibe-mixing.md).
+Enforce edit protections from explicit ID-typed `ProductionBrief.locks` and persisted `protectionFacts` on confirmation snapshots. Never infer lock or exclusion authority by parsing English prose with regexes.
 
 **Why:** explicit ID-typed locks remain exact, inspectable, and enforceable across confirmation and approval without fragile wording heuristics.
 
 ### 11. Surface structured constraints, diffs, and audition before atomic undo
 
-Carry optional structured proposal `constraints` and `protectedTargetIds` through acoustic verification (`MetricGoal` and invariant checks), and surface changes transparently on confirmation cards with diffs, preview proof bindings, and A/B audio audition, backed by atomic CRDT undo and `revertVibeRun`. See [ADR 0076](../../decisions/0076-retire-prose-parsing-and-unlock-hosted-vibe-mixing.md).
+Carry optional structured proposal `constraints` and `protectedTargetIds` through acoustic verification (`MetricGoal` and invariant checks), and surface changes transparently on confirmation cards with diffs, preview proof bindings, and A/B audio audition, backed by atomic CRDT undo and `revertVibeRun`.
 
 **Why:** letting the musician inspect the concrete diff and hear the preview — with guaranteed atomic reversal — protects the project more reliably than brittle text gates.
