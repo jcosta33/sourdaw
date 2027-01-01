@@ -104,7 +104,11 @@ describe('branchLineageLayout', () => {
 
             expect(graph.litPaths).toEqual(['M12 28H146']);
             expect(graph.dimPaths).toEqual(['M64 28V74Q64 84 74 84H146']);
-            expect(graph.litDots).toEqual([{ cx: 12, cy: 28 }, { cx: 64, cy: 28 }, { cx: 146, cy: 28 }]);
+            expect(graph.litDots).toEqual([
+                { cx: 12, cy: 28 },
+                { cx: 64, cy: 28 },
+                { cx: 146, cy: 28 },
+            ]);
         });
     });
 
