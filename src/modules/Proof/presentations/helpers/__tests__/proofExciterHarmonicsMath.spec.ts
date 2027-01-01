@@ -13,10 +13,7 @@ describe('proofExciterHarmonicsMath', () => {
         const tapeAmount = 1 + tapeDrive * 3;
         const tapeBias = 0.15 * tapeDrive;
         const expectedTape = Math.tanh(tapeAmount * (0.4 + tapeBias)) - Math.tanh(tapeAmount * tapeBias);
-        expect(saturateProofExciterSample({ satType: 0, sample: 0.4, drive: tapeDrive })).toBeCloseTo(
-            expectedTape,
-            12
-        );
+        expect(saturateProofExciterSample({ satType: 0, sample: 0.4, drive: tapeDrive })).toBeCloseTo(expectedTape, 12);
 
         const tubeDrive = 0.5;
         const tubeAmount = 1 + tubeDrive * 3;
@@ -46,10 +43,7 @@ describe('proofExciterHarmonicsMath', () => {
         const warmDrive = 0.4;
         const warmAmount = 1 + warmDrive * 3;
         const expectedWarm = Math.tanh(warmAmount * 0.5 * (0.5 + 0.05)) - Math.tanh(warmAmount * 0.5 * 0.05);
-        expect(saturateProofExciterSample({ satType: 3, sample: 0.5, drive: warmDrive })).toBeCloseTo(
-            expectedWarm,
-            12
-        );
+        expect(saturateProofExciterSample({ satType: 3, sample: 0.5, drive: warmDrive })).toBeCloseTo(expectedWarm, 12);
     });
 
     it('produces only odd harmonics for Transistor saturation and none for quiet signals', () => {

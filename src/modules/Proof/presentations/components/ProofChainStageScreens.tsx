@@ -116,12 +116,7 @@ export const ProofDynMiniScreen = ({ dynGr, crossoverFreqs, bypassed }: ProofDyn
                         <path d={`M${x} 91h21v1.5h-21z`} fill={color} />
                         <path d={`M${x} 1.5h21v${height}h-21z`} fill="var(--proof-over)" opacity="0.34" />
                         <path d={`M${x} ${height}h21v1.5h-21z`} fill="var(--proof-over)" />
-                        <text
-                            x={x + 10.5}
-                            y={labelY}
-                            textAnchor="middle"
-                            style={{ fill: 'var(--color-text-primary)' }}
-                        >
+                        <text x={x + 10.5} y={labelY} textAnchor="middle" style={{ fill: 'var(--color-text-primary)' }}>
                             {formatSignedDb(gr)}
                         </text>
                     </g>

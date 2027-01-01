@@ -143,10 +143,7 @@ export function computeEqMiniCurve(eqBands: ProofPatch['eqBands']): EqMiniCurveD
     };
 }
 
-export function resolveDynGrForDisplay(
-    dynGr: readonly number[],
-    bypassed: boolean
-): [number, number, number, number] {
+export function resolveDynGrForDisplay(dynGr: readonly number[], bypassed: boolean): [number, number, number, number] {
     if (bypassed) {
         return [0, 0, 0, 0];
     }
