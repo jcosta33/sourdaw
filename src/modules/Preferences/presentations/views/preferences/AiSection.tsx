@@ -204,19 +204,21 @@ function useHostedProviderSession(configuredProvider: HostedProviderStatus) {
     };
 }
 
+type HostedProviderSession = ReturnType<typeof useHostedProviderSession>;
+
 type HostedProviderSectionProps = {
     hostedProvidersAvailable: boolean;
     backendPreference: BackendSelection;
     configuredProvider: HostedProviderStatus;
+    session: HostedProviderSession;
 };
 
 const HostedProviderSection = ({
     hostedProvidersAvailable,
     backendPreference,
     configuredProvider,
+    session,
 }: HostedProviderSectionProps): ReactElement => {
-    const session = useHostedProviderSession(configuredProvider);
-
     if (!hostedProvidersAvailable) {
         return (
             <SettingGroup>
@@ -251,6 +253,7 @@ export const AiSection = (): ReactElement => {
     const backendPreference = useStore(aiBackendPreferenceStore, 'auto');
     const configuredProvider = useStore(hostedLlmProviderStatusStore, null);
     const llmStatus = useStore(llmStatusStore, { state: 'idle' });
+    const session = useHostedProviderSession(configuredProvider);
     const hostedProvidersAvailable = getPlatformCapabilities().isDesktopApp;
     let backend: 'webllm' | 'cloud' | 'none';
     if (llmStatus.state === 'ready') {
@@ -283,6 +286,7 @@ export const AiSection = (): ReactElement => {
                     hostedProvidersAvailable={hostedProvidersAvailable}
                     backendPreference={backendPreference}
                     configuredProvider={configuredProvider}
+                    session={session}
                 />
                 <AiLocalToolsGroups />
             </div>

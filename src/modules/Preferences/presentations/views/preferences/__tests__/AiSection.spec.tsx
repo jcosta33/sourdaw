@@ -89,7 +89,9 @@ describe('AiSection', () => {
         expect(screen.getByRole('option', { name: 'Automatic' })).toBeInTheDocument();
         expect(screen.getByRole('option', { name: 'Browser WebLLM' })).toBeInTheDocument();
         expect(screen.getByRole('option', { name: 'Hosted provider' })).toBeInTheDocument();
-        expect(screen.getByText(/Automatic uses WebLLM in this browser only/)).toBeInTheDocument();
+        expect(screen.getByLabelText('AI execution backend')).toHaveAccessibleDescription(
+            /Automatic uses WebLLM in this browser only/
+        );
         expect(screen.queryByText(/No local language model is admitted in this release/)).not.toBeInTheDocument();
 
         fireEvent.change(screen.getByLabelText('AI execution backend'), { target: { value: 'webllm' } });
@@ -442,7 +444,7 @@ describe('AiSection', () => {
     });
 
     it('shows the active backend as plain text for WebLLM and Cloud', () => {
-        mocks.resolveBackend.mockReturnValueOnce('webllm');
+        mocks.resolveBackend.mockReturnValue('webllm');
         const view = render(<AiSection />);
         expect(screen.getByText('Browser (WebLLM)')).toBeInTheDocument();
 
@@ -454,7 +456,7 @@ describe('AiSection', () => {
             reasoningEffort: null,
             thinking: null,
         };
-        mocks.resolveBackend.mockReturnValueOnce('cloud');
+        mocks.resolveBackend.mockReturnValue('cloud');
         view.rerender(<AiSection />);
         expect(screen.getByText('Cloud (Anthropic)')).toBeInTheDocument();
     });
