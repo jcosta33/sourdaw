@@ -157,12 +157,18 @@ function buildLiveStripTopologyNode(
     return {
         id: trackId,
         kind,
-        devices: strip.deviceNodes.map((device) => ({
-            id: device.deviceId,
-            type: device.type,
-            ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
-            parameterIds: Array.isArray(device.parameterIds) ? [...device.parameterIds] : [],
-        })),
+        devices: strip.deviceNodes.map((device) => {
+            const parameterIds = Array.isArray(device.parameterIds) ? [...device.parameterIds] : [];
+            if (device.externalInstanceId !== undefined) {
+                return {
+                    id: device.deviceId,
+                    type: device.type,
+                    externalInstanceId: device.externalInstanceId,
+                    parameterIds,
+                };
+            }
+            return { id: device.deviceId, type: device.type, parameterIds };
+        }),
     };
 }
 
@@ -221,12 +227,17 @@ function restoreIncomingRoutesAfterDeactivation(rebuiltTrack: Track): void {
     }
 }
 
-function buildCompiledReplaceDelta(
-    liveBefore: RuntimeGraphTopologyNode | undefined,
-    authoritativeAfter: RuntimeGraphTopologyNode,
-    liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>,
-    authoritativeTrack: Track
-) {
+function buildCompiledReplaceDelta({
+    liveBefore,
+    authoritativeAfter,
+    liveStrip,
+    authoritativeTrack,
+}: Readonly<{
+    liveBefore: RuntimeGraphTopologyNode | undefined;
+    authoritativeAfter: RuntimeGraphTopologyNode;
+    liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>;
+    authoritativeTrack: Track;
+}>) {
     if (liveBefore === undefined) {
         return undefined;
     }
@@ -254,14 +265,24 @@ function buildCompiledReplaceDelta(
     return compileRuntimeGraphDelta(candidateDelta).status === 'compiled' ? candidateDelta : undefined;
 }
 
-function reconcileStoppedMismatchedStrip(
-    before: Track,
-    authoritativeTrack: Track,
-    authoritativeAfter: RuntimeGraphTopologyNode,
-    liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>
-): ApplyDeviceChainRuntimeDeltaResult {
+function reconcileStoppedMismatchedStrip({
+    before,
+    authoritativeTrack,
+    authoritativeAfter,
+    liveStrip,
+}: Readonly<{
+    before: Track;
+    authoritativeTrack: Track;
+    authoritativeAfter: RuntimeGraphTopologyNode;
+    liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>;
+}>): ApplyDeviceChainRuntimeDeltaResult {
     const liveBefore = buildLiveStripTopologyNode(authoritativeTrack.id, authoritativeAfter.kind, liveStrip);
-    const replaceDelta = buildCompiledReplaceDelta(liveBefore, authoritativeAfter, liveStrip, authoritativeTrack);
+    const replaceDelta = buildCompiledReplaceDelta({
+        liveBefore,
+        authoritativeAfter,
+        liveStrip,
+        authoritativeTrack,
+    });
     if (replaceDelta !== undefined) {
         const replaceResult = applyRuntimeGraphDelta(replaceDelta);
         if (replaceResult.acceptance !== 'accepted' || replaceResult.application !== 'applied') {
@@ -282,26 +303,43 @@ function reconcileStoppedMismatchedStrip(
     return initialized;
 }
 
-function handleLiveSourceStripMismatch(
-    before: Track,
-    authoritativeTrack: Track,
-    authoritativeAfter: RuntimeGraphTopologyNode,
-    liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>
-): ApplyDeviceChainRuntimeDeltaResult {
+function handleLiveSourceStripMismatch({
+    before,
+    authoritativeTrack,
+    authoritativeAfter,
+    liveStrip,
+}: Readonly<{
+    before: Track;
+    authoritativeTrack: Track;
+    authoritativeAfter: RuntimeGraphTopologyNode;
+    liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>;
+}>): ApplyDeviceChainRuntimeDeltaResult {
     if (isTransportActive()) {
         return rejectLiveSourceMismatchDuringPlayback();
     }
-    return reconcileStoppedMismatchedStrip(before, authoritativeTrack, authoritativeAfter, liveStrip);
+    return reconcileStoppedMismatchedStrip({
+        before,
+        authoritativeTrack,
+        authoritativeAfter,
+        liveStrip,
+    });
 }
 
-function handleUnchangedProjectedChain(
-    before: Track,
-    trackId: string,
-    authoritativeTrack: Track | undefined,
-    authoritativeAfter: RuntimeGraphTopologyNode,
-    liveStrip: ReturnType<typeof getTrackStrip>,
-    liveMatches: boolean
-): ApplyDeviceChainRuntimeDeltaResult {
+function handleUnchangedProjectedChain({
+    before,
+    trackId,
+    authoritativeTrack,
+    authoritativeAfter,
+    liveStrip,
+    liveMatches,
+}: Readonly<{
+    before: Track;
+    trackId: string;
+    authoritativeTrack: Track | undefined;
+    authoritativeAfter: RuntimeGraphTopologyNode;
+    liveStrip: ReturnType<typeof getTrackStrip>;
+    liveMatches: boolean;
+}>): ApplyDeviceChainRuntimeDeltaResult {
     if (authoritativeTrack === undefined) {
         return Object.freeze({
             acceptance: 'rejected' as const,
@@ -313,7 +351,12 @@ function handleUnchangedProjectedChain(
         if (liveStrip === undefined) {
             return rejectLiveSourceMismatchDuringPlayback();
         }
-        return handleLiveSourceStripMismatch(before, authoritativeTrack, authoritativeAfter, liveStrip);
+        return handleLiveSourceStripMismatch({
+            before,
+            authoritativeTrack,
+            authoritativeAfter,
+            liveStrip,
+        });
     }
     mirrorNativeDeviceChain(before, authoritativeTrack);
     return Object.freeze({
@@ -323,15 +366,23 @@ function handleUnchangedProjectedChain(
     });
 }
 
-function submitDeviceChainRuntimeDelta(
-    before: Track,
-    operation: ApplyDeviceChainRuntimeDeltaInput['operation'],
-    compiledBefore: RuntimeGraphTopologyNode,
-    authoritativeAfter: RuntimeGraphTopologyNode,
-    authoritativeTrack: Track | undefined,
-    liveStrip: ReturnType<typeof getTrackStrip>,
-    mayComposeGroupedFinal: boolean
-): ApplyDeviceChainRuntimeDeltaResult {
+function submitDeviceChainRuntimeDelta({
+    before,
+    operation,
+    compiledBefore,
+    authoritativeAfter,
+    authoritativeTrack,
+    liveStrip,
+    mayComposeGroupedFinal,
+}: Readonly<{
+    before: Track;
+    operation: ApplyDeviceChainRuntimeDeltaInput['operation'];
+    compiledBefore: RuntimeGraphTopologyNode;
+    authoritativeAfter: RuntimeGraphTopologyNode;
+    authoritativeTrack: Track | undefined;
+    liveStrip: ReturnType<typeof getTrackStrip>;
+    mayComposeGroupedFinal: boolean;
+}>): ApplyDeviceChainRuntimeDeltaResult {
     const result = applyRuntimeGraphDelta({
         schemaVersion: 1,
         command: 'replace-track-device-chain',
@@ -350,7 +401,12 @@ function submitDeviceChainRuntimeDelta(
         authoritativeTrack !== undefined &&
         liveStrip !== undefined
     ) {
-        return handleLiveSourceStripMismatch(before, authoritativeTrack, authoritativeAfter, liveStrip);
+        return handleLiveSourceStripMismatch({
+            before,
+            authoritativeTrack,
+            authoritativeAfter,
+            liveStrip,
+        });
     }
     // Only a delta Web Audio actually applied: a rejected or half-applied one
     // leaves the two carriers to be reconciled by the repair the result already
@@ -390,14 +446,14 @@ function applyProjectedDeviceChainRuntimeDelta({
     // exists, but a divergent strip must still reject during playback or
     // reconcile while stopped.
     if (projectedChainUnchanged) {
-        return handleUnchangedProjectedChain(
+        return handleUnchangedProjectedChain({
             before,
-            after.id,
+            trackId: after.id,
             authoritativeTrack,
             authoritativeAfter,
             liveStrip,
-            liveMatches
-        );
+            liveMatches,
+        });
     }
 
     if (liveMatches && authoritativeTrack !== undefined) {
@@ -409,13 +465,13 @@ function applyProjectedDeviceChainRuntimeDelta({
         });
     }
 
-    return submitDeviceChainRuntimeDelta(
+    return submitDeviceChainRuntimeDelta({
         before,
         operation,
         compiledBefore,
         authoritativeAfter,
         authoritativeTrack,
         liveStrip,
-        mayComposeGroupedFinal
-    );
+        mayComposeGroupedFinal,
+    });
 }
