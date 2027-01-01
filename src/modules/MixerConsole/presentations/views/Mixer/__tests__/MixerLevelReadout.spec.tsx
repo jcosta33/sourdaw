@@ -143,7 +143,7 @@ const parseHeightPx = (element: Element): number => {
 const parseGapPx = (element: Element): number => {
     let gap: number | null = null;
     for (const token of getTokens(element)) {
-        if (!/^gap-/.test(token)) {
+        if (!token.startsWith('gap-')) {
             continue;
         }
         if (token === 'gap-0') {
@@ -629,7 +629,7 @@ describe('MixerLevelReadout', () => {
             trackId: null,
             narrow: false,
             wide: false,
-            stripMainHalfWidth: 47.5,
+            stripMainHalfWidth: 47,
             expectedWidth: 24,
         },
         {
@@ -637,7 +637,7 @@ describe('MixerLevelReadout', () => {
             trackId: null,
             narrow: true,
             wide: false,
-            stripMainHalfWidth: 47.5,
+            stripMainHalfWidth: 47,
             expectedWidth: 24,
         },
     ])(
