@@ -1285,8 +1285,8 @@ describe('recordingWorker SyncAccessHandle crash durability', () => {
     it('flushes reserved WAV header and periodic PCM writes to disk even without stop', async () => {
         const syncHandle = new FakeSyncAccessHandle();
         const { send, events, createWritable, createSyncAccessHandle } = await loadSyncWorker(syncHandle);
-        let nowMs = 10_000;
-        vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
+        let currentMs = 10_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => currentMs);
 
         const { sab, control, ring } = makeRing(64);
         ring.set([0.25, -0.5]);
@@ -1303,7 +1303,7 @@ describe('recordingWorker SyncAccessHandle crash durability', () => {
         expect(syncHandle.flushCount).toBe(1);
         expect(syncHandle.diskBytes.byteLength).toBe(WAV_HEADER_BYTES);
 
-        nowMs = 11_050;
+        currentMs = 11_050;
         beginRecordingRingWrite(control);
         ring[2] = 0.75;
         ring[3] = -0.125;

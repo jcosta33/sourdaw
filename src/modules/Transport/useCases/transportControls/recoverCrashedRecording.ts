@@ -22,7 +22,7 @@ import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
 
 const RECOVERED_CLIP_NAME = 'Recovered recording — align before playback';
 
-async function retainNewTrackAudioDurability(bufferId: string): Promise<void> {
+async function retainNewTrackAudioDurability(bufferId: string): Promise<boolean> {
     try {
         const receipt = await ensureCachedAudioBuffersDurable([bufferId]);
         if (receipt.status !== 'durable') {
@@ -32,6 +32,7 @@ async function retainNewTrackAudioDurability(bufferId: string): Promise<void> {
             if (!receipt.isCurrent()) {
                 throw new Error('Recovered audio persistence was superseded');
             }
+            return true;
         } finally {
             receipt.release();
         }
@@ -41,7 +42,35 @@ async function retainNewTrackAudioDurability(bufferId: string): Promise<void> {
             'The muted recording is still in this project, but its audio could not be saved. Keep the project open and try saving again.',
             'error'
         );
+        return false;
     }
+}
+
+function buildRecoveredClip(input: {
+    trackId: string;
+    color: string;
+    bufferId: string;
+    startBeat: number;
+    endBeat: number;
+}): Parameters<typeof commitRecoveredAudioRecording>[0] {
+    return {
+        id: `clip-${crypto.randomUUID()}`,
+        trackId: input.trackId,
+        name: RECOVERED_CLIP_NAME,
+        startBeat: input.startBeat,
+        endBeat: input.endBeat,
+        type: 'audio',
+        audioBufferId: input.bufferId,
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: input.color,
+        locked: false,
+        muted: true,
+        audioOffsetBeats: 0,
+        loopEnabled: false,
+        stretchMode: 'off',
+    };
 }
 
 async function commitOnNewAudioTrack(input: {
@@ -52,10 +81,7 @@ async function commitOnNewAudioTrack(input: {
     stillOwnsRoot: () => boolean;
 }): Promise<boolean> {
     const { take, bufferId, startBeat, endBeat, stillOwnsRoot } = input;
-    const newTrack = createTrack({
-        name: take.trackName || 'Recovered Audio',
-        kind: 'audio',
-    });
+    const newTrack = createTrack({ name: take.trackName || 'Recovered Audio', kind: 'audio' });
     try {
         const result = await executeAppActionBatch(
             [
@@ -90,13 +116,19 @@ async function commitOnNewAudioTrack(input: {
                 shouldExecute: stillOwnsRoot,
             }
         );
-        const committed = result.status === 'committed' || result.status === 'committed-with-warning';
-        if (!committed) {
-            return false;
+        if (result.status === 'committed' || result.status === 'committed-with-warning') {
+            notifyUser('Audio kept as a muted recording. Align it before playback, then save your project.', 'warning');
+            return await retainNewTrackAudioDurability(bufferId);
         }
-        notifyUser('Audio kept as a muted recording. Align it before playback, then save your project.', 'warning');
-        await retainNewTrackAudioDurability(bufferId);
-        return true;
+        if (result.status === 'ambiguous') {
+            notifyUser('Recovery outcome was uncertain; checking whether the audio could be saved.', 'warning');
+            return await retainNewTrackAudioDurability(bufferId);
+        }
+        notifyUser(
+            'The recovered audio could not be added to this project. Keep the project open and try saving again.',
+            'error'
+        );
+        return false;
     } catch (error: unknown) {
         logger.error(new Error('Recovered recording could not be added to a new track', { cause: error }));
         notifyUser(
@@ -105,6 +137,42 @@ async function commitOnNewAudioTrack(input: {
         );
         return false;
     }
+}
+
+async function commitToExistingAudioTrack(input: {
+    take: RecoverableRecordingTakeItem;
+    trackId: string;
+    trackColor: string;
+    bufferId: string;
+    startBeat: number;
+    endBeat: number;
+    stillOwnsRoot: () => boolean;
+}): Promise<boolean> {
+    const recoveredClip = buildRecoveredClip(input);
+    const outcome = await commitRecoveredAudioRecording(recoveredClip, input.endBeat, input.stillOwnsRoot, {
+        crashedTake: true,
+    });
+    if (outcome !== 'committed') {
+        return false;
+    }
+    const landed =
+        getTrackStoreState()
+            ?.tracks.find((track) => track.id === input.trackId)
+            ?.clips.some((clip) => clip.id === recoveredClip.id) === true;
+    if (landed) {
+        return true;
+    }
+    if (!input.stillOwnsRoot()) {
+        return false;
+    }
+    notifyUser('The original track was removed during recovery; creating a new track instead.', 'warning');
+    return commitOnNewAudioTrack({
+        take: input.take,
+        bufferId: input.bufferId,
+        startBeat: input.startBeat,
+        endBeat: input.endBeat,
+        stillOwnsRoot: input.stillOwnsRoot,
+    });
 }
 
 function removeTakeFromStore(takeId: string): void {
@@ -116,15 +184,11 @@ function removeTakeFromStore(takeId: string): void {
 /**
  * Decode a crash-recovered OPFS take, commit it as a muted clip (creating a
  * new audio track when its original track is absent), and discard the OPFS
- * temp artifacts only once the project commit succeeds.
+ * temp artifacts only once both the project commit and durability succeed.
  */
 export async function recoverCrashedRecording(takeId: string): Promise<boolean> {
     const take = recoveredRecordingsStore.value?.takes.find((item) => item.takeId === takeId);
-    if (!take) {
-        return false;
-    }
-    const settledProjectId = getSettledProjectId() ?? null;
-    if (settledProjectId !== take.projectId || projectStore.value?.loading) {
+    if (!take || (getSettledProjectId() ?? null) !== take.projectId || projectStore.value?.loading) {
         return false;
     }
     const rootIdentity = captureProjectRootIdentity();
@@ -137,16 +201,24 @@ export async function recoverCrashedRecording(takeId: string): Promise<boolean> 
     }
 
     const decoded = await readRecoveredRecordingPcm(take);
-    if (!decoded || !stillOwnsRoot()) {
+    if (!decoded) {
+        notifyUser('This unfinished recording is unavailable or currently in use in another tab.', 'warning');
+        return false;
+    }
+    if (!stillOwnsRoot()) {
+        notifyUser('The project changed while loading the unfinished recording; it was kept for later recovery.', 'warning');
         return false;
     }
 
     const startBeat = Math.max(0, Number.isFinite(take.startBeat) ? take.startBeat : 0);
-    const tempoChanges = tempoMapStore.value?.changes ?? [];
-    const defaultTempo = getTransportState()?.tempo ?? DEFAULT_TEMPO_BPM;
     const endBeat = Math.max(
         startBeat + 1,
-        beatAtSecondsFromAnchor(tempoChanges, startBeat, decoded.buffer.duration, defaultTempo)
+        beatAtSecondsFromAnchor(
+            tempoMapStore.value?.changes ?? [],
+            startBeat,
+            decoded.buffer.duration,
+            getTransportState()?.tempo ?? DEFAULT_TEMPO_BPM
+        )
     );
 
     const bufferId = `rec-${crypto.randomUUID()}`;
@@ -154,42 +226,23 @@ export async function recoverCrashedRecording(takeId: string): Promise<boolean> 
     takeHold.retain(bufferId);
     cacheAudioBuffer({ buffer: decoded.buffer, bufferId });
 
-    let committed = false;
     try {
         const existingTrack = getTrackStoreState()?.tracks.find(
             (track) => track.id === take.trackId && track.kind === 'audio'
         );
+        let committed: boolean;
         if (existingTrack) {
-            const recoveredClip: Parameters<typeof commitRecoveredAudioRecording>[0] = {
-                id: `clip-${crypto.randomUUID()}`,
-                trackId: existingTrack.id,
-                name: RECOVERED_CLIP_NAME,
-                startBeat,
-                endBeat,
-                type: 'audio',
-                audioBufferId: bufferId,
-                fadeInBeats: 0,
-                fadeOutBeats: 0,
-                gain: 1,
-                color: existingTrack.color,
-                locked: false,
-                muted: true,
-                audioOffsetBeats: 0,
-                loopEnabled: false,
-                stretchMode: 'off',
-            };
-            const outcome = await commitRecoveredAudioRecording(recoveredClip, endBeat, stillOwnsRoot, {
-                crashedTake: true,
-            });
-            committed = outcome === undefined;
-        } else {
-            committed = await commitOnNewAudioTrack({
+            committed = await commitToExistingAudioTrack({
                 take,
+                trackId: existingTrack.id,
+                trackColor: existingTrack.color,
                 bufferId,
                 startBeat,
                 endBeat,
                 stillOwnsRoot,
             });
+        } else {
+            committed = await commitOnNewAudioTrack({ take, bufferId, startBeat, endBeat, stillOwnsRoot });
         }
         if (committed) {
             await discardRecoverableRecording(take.takeId);

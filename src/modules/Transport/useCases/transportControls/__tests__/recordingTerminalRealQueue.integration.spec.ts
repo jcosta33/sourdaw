@@ -211,11 +211,7 @@ async function startGesture() {
             TRACK_ID,
             expect.any(Function),
             null,
-            expect.any(Function),
-            expect.objectContaining({
-                startBeat: expect.any(Number),
-                latencySeconds: expect.any(Number),
-            })
+            expect.any(Function)
         );
         expect(mocks.readCaptureStart).toHaveBeenCalled();
     });

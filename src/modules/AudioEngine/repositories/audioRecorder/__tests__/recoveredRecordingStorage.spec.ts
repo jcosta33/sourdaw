@@ -336,6 +336,14 @@ describe('recoveredRecordingStorage', () => {
 
         // Missing entries still return true without throwing NotFoundError.
         await expect(discardRecoverableRecording('missing-take')).resolves.toBe(true);
+
+        // Non-NotFoundError removal failures return false so callers retain store state.
+        const failMeta = makeMeta('take-discard-fail');
+        await writeRecordingTakeMetadata(failMeta);
+        root.files.set(failMeta.tempFile, makePcmBytes([0.25]));
+        root.removeErrors.set(failMeta.tempFile, [new DOMException('locked by OS', 'NoModificationAllowedError')]);
+        await expect(discardRecoverableRecording(failMeta.takeId)).resolves.toBe(false);
+        expect(root.files.has(failMeta.tempFile)).toBe(true);
     });
 
     it('retries transient NoModificationAllowedError on removeRecordingTempFile and releases take lock after removal settles', async () => {

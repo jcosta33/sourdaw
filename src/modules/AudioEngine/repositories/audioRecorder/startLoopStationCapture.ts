@@ -442,7 +442,9 @@ async function prepareLoopTakeRecovery(input: {
     const tempFile = recordingPcmFileName(takeId);
     const releaseTakeLock = await acquireRecordingTakeLock(takeId);
     if (!isOpening()) {
-        await releaseTakeLock().catch(() => undefined);
+        await releaseTakeLock().catch((error: unknown) => {
+            logger.debug('Failed to release Loop Station take lock after cancelled open', error);
+        });
         return null;
     }
     session.resources.releaseTakeLock = releaseTakeLock;
@@ -471,12 +473,50 @@ async function prepareLoopTakeRecovery(input: {
                 await storage
                     .getDirectory()
                     .then((root) => root.removeEntry(recordingMetaFileName(takeId)))
-                    .catch(() => undefined);
+                    .catch((error: unknown) => {
+                        logger.debug('Failed to remove Loop Station metadata after cancelled open', error);
+                    });
             }
             return null;
         }
     }
     return tempFile;
+}
+
+function createCapturePipeline(
+    session: CaptureSession,
+    context: AudioContext,
+    stream: MediaStream
+): {
+    node: AudioWorkletNode;
+    sab: SharedArrayBuffer;
+    control: Int32Array;
+    channelCount: 1 | 2;
+    inputLatencySeconds: number | null;
+} {
+    const inputTrack = stream.getAudioTracks().at(0);
+    session.inputTrack = inputTrack;
+    if (!inputTrack || inputTrack.readyState !== 'live') {
+        throw new Error('The selected input did not offer a live audio track.');
+    }
+    const settings = inputTrack.getSettings();
+    const channelCount = settings.channelCount === 1 ? 1 : 2;
+    inputTrack.addEventListener('ended', session.inputEnded);
+    const sab = new SharedArrayBuffer(SAB_BYTES);
+    const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
+    const source = context.createMediaStreamSource(stream);
+    session.resources.sourceNode = source;
+    const node = new AudioWorkletNode(context, 'recording-processor', {
+        numberOfInputs: 1,
+        numberOfOutputs: 0,
+        channelCount,
+        channelCountMode: 'clamped-max',
+        channelInterpretation: 'discrete',
+    });
+    session.resources.recordingNode = node;
+    node.port.postMessage({ type: 'init', sab, channelCount });
+    source.connect(node);
+    return { node, sab, control, channelCount, inputLatencySeconds: readInputLatency(settings) };
 }
 
 async function openCapture(
@@ -501,29 +541,7 @@ async function openCapture(
         return;
     }
     resources.mediaStream = stream;
-    const inputTrack = stream.getAudioTracks().at(0);
-    session.inputTrack = inputTrack;
-    if (!inputTrack || inputTrack.readyState !== 'live') {
-        throw new Error('The selected input did not offer a live audio track.');
-    }
-    const settings = inputTrack.getSettings();
-    const channelCount = settings.channelCount === 1 ? 1 : 2;
-    inputTrack.addEventListener('ended', session.inputEnded);
-    const sab = new SharedArrayBuffer(SAB_BYTES);
-    const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
-    const source = context.createMediaStreamSource(stream);
-    resources.sourceNode = source;
-    const node = new AudioWorkletNode(context, 'recording-processor', {
-        numberOfInputs: 1,
-        numberOfOutputs: 0,
-        channelCount,
-        channelCountMode: 'clamped-max',
-        channelInterpretation: 'discrete',
-    });
-    resources.recordingNode = node;
-    node.port.postMessage({ type: 'init', sab, channelCount });
-    source.connect(node);
-    const inputLatencySeconds = readInputLatency(settings);
+    const { node, sab, control, channelCount, inputLatencySeconds } = createCapturePipeline(session, context, stream);
     if (prepareLivePreview) {
         await prepareLivePreview({ sab, channelCount, inputLatencySeconds });
         if (!isOpening()) {

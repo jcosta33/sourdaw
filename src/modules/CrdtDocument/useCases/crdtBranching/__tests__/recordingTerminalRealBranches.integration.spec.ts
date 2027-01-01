@@ -338,11 +338,7 @@ async function openRecording(): Promise<string> {
             TRACK_ID,
             expect.any(Function),
             null,
-            expect.any(Function),
-            expect.objectContaining({
-                startBeat: expect.any(Number),
-                latencySeconds: expect.any(Number),
-            })
+            expect.any(Function)
         );
         expect(clips()).toHaveLength(1);
         expect(takeLaneStore.value?.lanes.flatMap((lane) => lane.takes)).toHaveLength(1);

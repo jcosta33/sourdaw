@@ -33,3 +33,7 @@ export const defaultRecoveredRecordingsStoreState: RecoveredRecordingsStoreState
 export const recoveredRecordingsStore = createStore<RecoveredRecordingsStoreState>({
     initialData: defaultRecoveredRecordingsStoreState,
 });
+
+export const recoveredRecordingsScanState = {
+    generation: 0,
+};

@@ -218,6 +218,18 @@ describe('recoverCrashedRecording and tracking', () => {
 
         const buffer = makeDecodedBuffer(2); // 4 beats at 120 BPM
         vi.mocked(readRecoveredRecordingPcm).mockResolvedValue({ buffer, frameCount: 96_000 });
+        vi.mocked(commitRecording).mockImplementationOnce(async (clip) => {
+            trackStore.update((current) =>
+                current
+                    ? {
+                          ...current,
+                          tracks: current.tracks.map((track) =>
+                              track.id === clip.trackId ? { ...track, clips: [...track.clips, clip] } : track
+                          ),
+                      }
+                    : current
+            );
+        });
 
         const ok = await recoverCrashedRecording(take.takeId);
         expect(ok).toBe(true);
@@ -329,5 +341,116 @@ describe('recoverCrashedRecording and tracking', () => {
         await expect(discardRecoveredRecordingTake(take.takeId)).resolves.toBe(true);
         expect(discardRecoverableRecording).toHaveBeenCalledWith(take.takeId);
         expect(recoveredRecordingsStore.value?.takes).toEqual([]);
+    });
+
+    it('keeps OPFS backup and store entry intact when durability fails on existing-track or new-track recovery', async () => {
+        const take = makeTake({ projectId: PROJECT_A, trackId: 'track-vocal' });
+        setSettledProject(PROJECT_A);
+        trackStore.set({ ...defaultTrackState, tracks: [makeAudioTrack('track-vocal')] });
+        recoveredRecordingsStore.set({ projectId: PROJECT_A, takes: [take] });
+        vi.mocked(readRecoveredRecordingPcm).mockResolvedValue({
+            buffer: makeDecodedBuffer(2),
+            frameCount: 96_000,
+        });
+        vi.mocked(commitRecording).mockImplementationOnce(async (clip) => {
+            trackStore.update((current) =>
+                current
+                    ? {
+                          ...current,
+                          tracks: current.tracks.map((track) =>
+                              track.id === clip.trackId ? { ...track, clips: [...track.clips, clip] } : track
+                          ),
+                      }
+                    : current
+            );
+        });
+        vi.mocked(ensureCachedAudioBuffersDurable).mockRejectedValueOnce(new Error('disk full'));
+
+        await expect(recoverCrashedRecording(take.takeId)).resolves.toBe(false);
+        expect(discardRecoverableRecording).not.toHaveBeenCalled();
+        expect(recoveredRecordingsStore.value?.takes).toEqual([take]);
+
+        // New-track path when durability receipt is superseded (isCurrent returns false).
+        trackStore.set({ ...defaultTrackState, tracks: [] });
+        vi.mocked(ensureCachedAudioBuffersDurable).mockResolvedValueOnce({
+            status: 'durable',
+            isCurrent: () => false,
+            release: releaseDurabilityMock,
+        });
+
+        await expect(recoverCrashedRecording(take.takeId)).resolves.toBe(false);
+        expect(releaseDurabilityMock).toHaveBeenCalledOnce();
+        expect(discardRecoverableRecording).not.toHaveBeenCalled();
+        expect(recoveredRecordingsStore.value?.takes).toEqual([take]);
+    });
+
+    it('falls back to a new track when the target track vanishes before commit lands and preserves OPFS if fallback fails', async () => {
+        const take = makeTake({ projectId: PROJECT_A, trackId: 'track-vanished', trackName: 'Vanished Vocal' });
+        setSettledProject(PROJECT_A);
+        trackStore.set({ ...defaultTrackState, tracks: [makeAudioTrack('track-vanished', 'Vanished Vocal')] });
+        recoveredRecordingsStore.set({ projectId: PROJECT_A, takes: [take] });
+        vi.mocked(readRecoveredRecordingPcm).mockResolvedValue({
+            buffer: makeDecodedBuffer(2),
+            frameCount: 96_000,
+        });
+        // Simulate commitRecording swallowing missing-track conflict without adding the clip.
+        vi.mocked(commitRecording).mockResolvedValueOnce(undefined);
+        vi.mocked(executeAppActionBatch).mockResolvedValueOnce({ status: 'rejected' } as Awaited<
+            ReturnType<typeof executeAppActionBatch>
+        >);
+
+        await expect(recoverCrashedRecording(take.takeId)).resolves.toBe(false);
+        expect(executeAppActionBatch).toHaveBeenCalledOnce();
+        expect(discardRecoverableRecording).not.toHaveBeenCalled();
+        expect(recoveredRecordingsStore.value?.takes).toEqual([take]);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('could not be added'), 'error');
+    });
+
+    it('discards stale scan result across rapid A -> B -> A project switches', async () => {
+        const firstScanA = Promise.withResolvers<RecoverableRecordingTakeItem[]>();
+        const scanB = Promise.withResolvers<RecoverableRecordingTakeItem[]>();
+        const secondScanA = Promise.withResolvers<RecoverableRecordingTakeItem[]>();
+        vi.mocked(listRecoverableRecordings)
+            .mockReturnValueOnce(firstScanA.promise)
+            .mockReturnValueOnce(scanB.promise)
+            .mockReturnValueOnce(secondScanA.promise);
+
+        const unsubscribe = initRecoverableRecordingTracking();
+        try {
+            setSettledProject(PROJECT_A);
+            setSettledProject(PROJECT_B);
+            setSettledProject(PROJECT_A);
+
+            const staleTake = makeTake({ takeId: 'stale-take-a', projectId: PROJECT_A });
+            const freshTake = makeTake({ takeId: 'fresh-take-a', projectId: PROJECT_A });
+
+            firstScanA.resolve([staleTake]);
+            scanB.resolve([]);
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(recoveredRecordingsStore.value?.takes).toEqual([]);
+
+            secondScanA.resolve([freshTake]);
+            await vi.waitFor(() => {
+                expect(recoveredRecordingsStore.value).toEqual({
+                    projectId: PROJECT_A,
+                    takes: [freshTake],
+                });
+            });
+        } finally {
+            unsubscribe();
+        }
+    });
+
+    it('notifies the user and preserves OPFS backup when PCM decoding returns null', async () => {
+        const take = makeTake({ projectId: PROJECT_A });
+        setSettledProject(PROJECT_A);
+        recoveredRecordingsStore.set({ projectId: PROJECT_A, takes: [take] });
+        vi.mocked(readRecoveredRecordingPcm).mockResolvedValueOnce(null);
+
+        await expect(recoverCrashedRecording(take.takeId)).resolves.toBe(false);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('unavailable or currently in use'), 'warning');
+        expect(discardRecoverableRecording).not.toHaveBeenCalled();
+        expect(recoveredRecordingsStore.value?.takes).toEqual([take]);
     });
 });

@@ -94,6 +94,42 @@ const RecoveredRecordingRow = ({
     );
 };
 
+type RecoveredRecordingsListProps = {
+    takes: RecoverableRecordingTakeItem[];
+    tracks: typeof defaultTrackState.tracks;
+    meter: Parameters<typeof formatMusicalPosition>[0] extends infer T ? Omit<T, 'beat'> : never;
+    busyTakeId: string | null;
+    onRecover: (takeId: string) => Promise<void>;
+    onDiscard: (takeId: string) => Promise<void>;
+};
+
+const RecoveredRecordingsList = ({
+    takes,
+    tracks,
+    meter,
+    busyTakeId,
+    onRecover,
+    onDiscard,
+}: RecoveredRecordingsListProps): ReactElement => (
+    <ul className="-mx-1 mt-3 flex max-h-64 flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-0.5">
+        {takes.map((take) => (
+            <RecoveredRecordingRow
+                key={take.takeId}
+                take={take}
+                trackLabel={describeTrackLabel(take, tracks)}
+                positionLabel={formatMusicalPosition({
+                    ...meter,
+                    beat: Math.max(0, Number.isFinite(take.startBeat) ? take.startBeat : 0),
+                })}
+                durationLabel={formatDuration(take.durationSeconds)}
+                busyTakeId={busyTakeId}
+                onRecover={onRecover}
+                onDiscard={onDiscard}
+            />
+        ))}
+    </ul>
+);
+
 export const RecoveredRecordingsPanel = (): ReactElement | null => {
     const recoveredState = useStore(recoveredRecordingsStore, defaultRecoveredRecordingsStoreState);
     const hasTakes = recoveredState.takes.length > 0;
@@ -130,8 +166,11 @@ const RecoveredRecordingsPanelContent = ({ takes }: { takes: RecoverableRecordin
         setBusyTakeId(takeId);
         try {
             await recoverCrashedRecording(takeId);
-        } catch {
-            notifyUser('Could not recover the unfinished recording.', 'error');
+        } catch (error: unknown) {
+            notifyUser(
+                `Could not recover the unfinished recording: ${error instanceof Error ? error.message : String(error)}`,
+                'error'
+            );
         } finally {
             setBusyTakeId(null);
         }
@@ -144,8 +183,11 @@ const RecoveredRecordingsPanelContent = ({ takes }: { takes: RecoverableRecordin
             if (!discarded) {
                 notifyUser('This recording is currently in use by another tab and cannot be discarded.', 'warning');
             }
-        } catch {
-            notifyUser('Could not discard the unfinished recording.', 'error');
+        } catch (error: unknown) {
+            notifyUser(
+                `Could not discard the unfinished recording: ${error instanceof Error ? error.message : String(error)}`,
+                'error'
+            );
         } finally {
             setBusyTakeId(null);
         }
@@ -177,23 +219,14 @@ const RecoveredRecordingsPanelContent = ({ takes }: { takes: RecoverableRecordin
                     <p className="text-dense leading-4 text-text-secondary">
                         Captured before the last session closed. Recover as a muted clip or discard.
                     </p>
-                    <ul className="-mx-1 mt-3 flex max-h-64 flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-0.5">
-                        {takes.map((take) => (
-                            <RecoveredRecordingRow
-                                key={take.takeId}
-                                take={take}
-                                trackLabel={describeTrackLabel(take, tracksState.tracks)}
-                                positionLabel={formatMusicalPosition({
-                                    ...meter,
-                                    beat: Math.max(0, Number.isFinite(take.startBeat) ? take.startBeat : 0),
-                                })}
-                                durationLabel={formatDuration(take.durationSeconds)}
-                                busyTakeId={busyTakeId}
-                                onRecover={handleRecover}
-                                onDiscard={handleDiscard}
-                            />
-                        ))}
-                    </ul>
+                    <RecoveredRecordingsList
+                        takes={takes}
+                        tracks={tracksState.tracks}
+                        meter={meter}
+                        busyTakeId={busyTakeId}
+                        onRecover={handleRecover}
+                        onDiscard={handleDiscard}
+                    />
                 </PopoverContent>
             </Popover>
         </div>

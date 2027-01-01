@@ -449,18 +449,24 @@ function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession,
     if (tick.initial && tick.browserCapture && admission.captureAnchor) {
         emission.initialRecordingAnchors.push(admission.captureAnchor);
     }
+    const captureClockObserver = Object.assign(
+        (readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0]) =>
+            admission.captureClock.setReader(readStart),
+        {
+            recoveryMetadata: {
+                projectId: getSettledProjectId() ?? null,
+                trackName: track.name,
+                startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
+                latencySeconds: admission.latencySeconds,
+            },
+        }
+    );
     const admissionPromise = Promise.resolve(
         startAudioRecording(
             admission.trackId,
             (result) => handleAudioCaptureTerminal(phase, punchSession, admission, result),
             admission.inputId,
-            admission.captureClock.setReader,
-            {
-                projectId: getSettledProjectId() ?? null,
-                trackName: track.name,
-                startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
-                latencySeconds: admission.latencySeconds,
-            }
+            captureClockObserver
         )
     )
         .then((started) => {

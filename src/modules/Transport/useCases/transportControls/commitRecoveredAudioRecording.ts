@@ -5,7 +5,9 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { recordingLifecycle } from './recordingLifecycle';
 
-async function retainRecoveredPcm(bufferId: string): Promise<void> {
+export type CrashedRecordingCommitOutcome = 'committed' | 'not-durable' | 'refused' | 'failed';
+
+async function retainRecoveredPcm(bufferId: string): Promise<boolean> {
     try {
         const receipt = await ensureCachedAudioBuffersDurable([bufferId]);
         if (receipt.status !== 'durable') {
@@ -15,6 +17,7 @@ async function retainRecoveredPcm(bufferId: string): Promise<void> {
             if (!receipt.isCurrent()) {
                 throw new Error('Recovered audio persistence was superseded');
             }
+            return true;
         } finally {
             receipt.release();
         }
@@ -26,37 +29,62 @@ async function retainRecoveredPcm(bufferId: string): Promise<void> {
             'The muted recording is still in this project, but its audio could not be saved. Keep the project open and try saving again.',
             'error'
         );
+        return false;
     }
 }
 
-function dispatchRecoveredCommit(
+function classifyCommitError(error: unknown): 'refused' | 'failed' {
+    if (error instanceof Error && error.name === 'RecordingCommitOwnershipRefusal') {
+        notifyUser('Recording changed while it was finishing; your current edit was kept.', 'warning');
+        return 'refused';
+    }
+    if (error instanceof Error && error.name === 'RecordingRootMovedRefusal') {
+        notifyUser(
+            'Recording stopped — the project switched branches while the take was landing, so it was not kept.',
+            'warning'
+        );
+        return 'refused';
+    }
+    logger.error(new Error('Recovered recording could not be committed', { cause: error }));
+    notifyUser(
+        'The recovered audio could not be added to this project. Keep the project open and try saving again.',
+        'error'
+    );
+    return 'failed';
+}
+
+async function commitCrashedTake(
+    clip: Parameters<typeof commitRecording>[0],
+    shouldExecute?: () => boolean
+): Promise<CrashedRecordingCommitOutcome> {
+    if (!clip.audioBufferId) {
+        return 'failed';
+    }
+    const bufferId = clip.audioBufferId;
+    try {
+        await commitRecording(clip, undefined, { shouldExecute });
+    } catch (error: unknown) {
+        return classifyCommitError(error);
+    }
+    notifyUser('Audio kept as a muted recording. Align it before playback, then save your project.', 'warning');
+    const durable = await retainRecoveredPcm(bufferId);
+    return durable ? 'committed' : 'not-durable';
+}
+
+function commitProvisionalTake(
     recovered: Parameters<typeof commitRecording>[0],
     bufferId: string,
     shouldExecute?: () => boolean
-): Promise<void | 'refused' | 'failed'> {
-    const closing = commitRecording(recovered, undefined, { shouldExecute })
-        .then(() => {
+): Promise<void | 'refused'> {
+    const closing: Promise<void | 'refused'> = commitRecording(recovered, undefined, { shouldExecute })
+        .then(async () => {
             notifyUser('Audio kept as a muted recording. Align it before playback, then save your project.', 'warning');
-            return retainRecoveredPcm(bufferId);
+            await retainRecoveredPcm(bufferId);
+            return undefined;
         })
         .catch((error: unknown) => {
-            if (error instanceof Error && error.name === 'RecordingCommitOwnershipRefusal') {
-                notifyUser('Recording changed while it was finishing; your current edit was kept.', 'warning');
-                return 'refused' as const;
-            }
-            if (error instanceof Error && error.name === 'RecordingRootMovedRefusal') {
-                notifyUser(
-                    'Recording stopped — the project switched branches while the take was landing, so it was not kept.',
-                    'warning'
-                );
-                return 'refused' as const;
-            }
-            logger.error(new Error('Recovered recording could not be committed', { cause: error }));
-            notifyUser(
-                'The recovered audio could not be added to this project. Keep the project open and try saving again.',
-                'error'
-            );
-            return 'failed' as const;
+            const outcome = classifyCommitError(error);
+            return outcome === 'refused' ? ('refused' as const) : undefined;
         });
     recordingLifecycle.trackCommit(closing);
     return closing;
@@ -66,21 +94,29 @@ function dispatchRecoveredCommit(
 export function commitRecoveredAudioRecording(
     clip: Parameters<typeof prepareRecoveredRecording>[0],
     endBeat: number,
+    shouldExecute?: () => boolean
+): Promise<void | 'refused'>;
+export function commitRecoveredAudioRecording(
+    clip: Parameters<typeof prepareRecoveredRecording>[0],
+    endBeat: number,
+    shouldExecute: (() => boolean) | undefined,
+    options: { crashedTake: true }
+): Promise<CrashedRecordingCommitOutcome>;
+export function commitRecoveredAudioRecording(
+    clip: Parameters<typeof prepareRecoveredRecording>[0],
+    endBeat: number,
     shouldExecute?: () => boolean,
     options?: { crashedTake?: boolean }
-): Promise<void | 'refused' | 'failed'> {
+): Promise<void | 'refused' | CrashedRecordingCommitOutcome> {
     if (shouldExecute?.() === false) {
         return Promise.resolve('refused');
     }
     if (options?.crashedTake) {
-        if (!clip.audioBufferId) {
-            return Promise.resolve('failed');
-        }
-        return dispatchRecoveredCommit(clip, clip.audioBufferId, shouldExecute);
+        return commitCrashedTake(clip, shouldExecute);
     }
     const recovered = prepareRecoveredRecording(clip, endBeat);
     if (!recovered || !recovered.audioBufferId) {
         return Promise.resolve();
     }
-    return dispatchRecoveredCommit(recovered, recovered.audioBufferId, shouldExecute);
+    return commitProvisionalTake(recovered, recovered.audioBufferId, shouldExecute);
 }

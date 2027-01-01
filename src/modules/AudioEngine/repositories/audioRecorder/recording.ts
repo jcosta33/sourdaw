@@ -57,14 +57,16 @@ type CaptureClockObserver = ((
     readStart: () =>
         | { status: 'pending' | 'retry' | 'unavailable' }
         | { status: 'captured'; contextSeconds: number; capturedThroughContextSeconds: number }
-) => void) & { readonly hasBrowserStopClock?: () => boolean };
+) => void) & {
+    readonly hasBrowserStopClock?: () => boolean;
+    readonly recoveryMetadata?: RecordingStartRecoveryMetadata;
+};
 
 type StartAudioRecording = (
     trackId: string,
     onTerminal: RecordingTerminalCallback,
     inputId?: string | null,
-    onCaptureClock?: CaptureClockObserver,
-    recoveryMetadata?: RecordingStartRecoveryMetadata
+    onCaptureClock?: CaptureClockObserver
 ) => Promise<boolean>;
 
 export const startAudioRecording: StartAudioRecording = inject({ audioEngine: AudioEngineToken, logger })(
@@ -73,8 +75,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
             trackId: string,
             onTerminal: RecordingTerminalCallback,
             inputId: string | null = null,
-            onCaptureClock?: CaptureClockObserver,
-            recoveryMetadata?: RecordingStartRecoveryMetadata
+            onCaptureClock?: CaptureClockObserver
         ): Promise<boolean> {
             // One-time maintenance on the repository's first use: temp files a
             // crashed previous run left behind have no session to settle them.
@@ -86,6 +87,8 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
             let recordingWorker: Worker | null = null;
             let registeredSession: RecordingSession | null = null;
             let releaseTakeLock: (() => Promise<void>) | null = null;
+            let takeId: string | null = null;
+            let metadataWritten = false;
             try {
                 const currentSession = activeSessions.get(trackId);
                 if (currentSession?.status === 'stopping') {
@@ -143,7 +146,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 // The main thread mints the take id and temp file name: settlement
                 // must be able to remove the entry on every path, including a
                 // worker crash that arrives before the worker has said anything.
-                const takeId = crypto.randomUUID();
+                takeId = crypto.randomUUID();
                 const tempFile = recordingPcmFileName(takeId);
                 releaseTakeLock = await acquireRecordingTakeLock(takeId);
                 if (startGeneration !== recordingLifecycleState.startGeneration || activeSessions.has(trackId)) {
@@ -155,6 +158,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     mediaStream = null;
                     return false;
                 }
+                const recoveryMetadata = onCaptureClock?.recoveryMetadata;
                 if (recoveryMetadata) {
                     await writeRecordingTakeMetadata({
                         version: 1,
@@ -170,8 +174,10 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                         startedAtMs: recoveryMetadata.startedAtMs ?? Date.now(),
                         source: 'arrangement',
                     });
+                    metadataWritten = true;
                     if (startGeneration !== recordingLifecycleState.startGeneration || activeSessions.has(trackId)) {
                         await cleanupAbortedRecoveryMetadata(takeId, releaseTakeLock);
+                        metadataWritten = false;
                         releaseTakeLock = null;
                         recordingNode.disconnect();
                         sourceNode.disconnect();
@@ -317,10 +323,8 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     sourceNode?.disconnect();
                     releaseSharedMediaStream(mediaStream);
                 }
-                if (!sessionWasRegistered && releaseTakeLock) {
-                    await releaseTakeLock().catch((releaseError: unknown) =>
-                        logger.debug('Failed to release recording take lock after start failure', releaseError)
-                    );
+                if (!sessionWasRegistered) {
+                    await cleanupFailedStart({ takeId, metadataWritten, releaseTakeLock });
                 }
                 // Every genuine start failure rejects, even one a stop raced:
                 // the start generation also moves on a punch-out, a seek or a
@@ -333,6 +337,34 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+function isNotFoundError(error: unknown): boolean {
+    if (error instanceof Error) {
+        return error.name === 'NotFoundError';
+    }
+    if (typeof error === 'object' && error !== null) {
+        return Reflect.get(error, 'name') === 'NotFoundError';
+    }
+    return false;
+}
+
+async function cleanupFailedStart(input: {
+    takeId: string | null;
+    metadataWritten: boolean;
+    releaseTakeLock: (() => Promise<void>) | null;
+}): Promise<void> {
+    const { takeId, metadataWritten, releaseTakeLock } = input;
+    if (!releaseTakeLock) {
+        return;
+    }
+    if (metadataWritten && takeId !== null) {
+        await cleanupAbortedRecoveryMetadata(takeId, releaseTakeLock);
+        return;
+    }
+    await releaseTakeLock().catch((releaseError: unknown) => {
+        logger.debug('Failed to release recording take lock after start failure', releaseError);
+    });
+}
+
 async function cleanupAbortedRecoveryMetadata(takeId: string, releaseTakeLock: () => Promise<void>): Promise<void> {
     const storage: Partial<StorageManager> | undefined = typeof navigator === 'undefined' ? undefined : navigator.storage;
     try {
@@ -340,10 +372,14 @@ async function cleanupAbortedRecoveryMetadata(takeId: string, releaseTakeLock: (
             const root = await storage.getDirectory();
             await root.removeEntry(recordingMetaFileName(takeId));
         }
-    } catch {
-        /* ignore missing metadata file */
+    } catch (error: unknown) {
+        if (!isNotFoundError(error)) {
+            logger.debug(`Aborted recording metadata for ${takeId} could not be removed`, error);
+        }
     } finally {
-        await releaseTakeLock().catch(() => undefined);
+        await releaseTakeLock().catch((releaseError: unknown) => {
+            logger.debug('Failed to release recording take lock after aborted start', releaseError);
+        });
     }
 }
 

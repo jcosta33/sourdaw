@@ -1,3 +1,5 @@
+import { logger } from '#/infra/logger/appLogger';
+
 import { recordingLockName } from '../../models/RecordingRecovery';
 
 /**
@@ -19,6 +21,8 @@ export async function acquireRecordingTakeLock(takeId: string): Promise<() => Pr
     await granted.promise;
     return async () => {
         released.resolve();
-        await request.catch(() => undefined);
+        await request.catch((error: unknown) => {
+            logger.debug('Recording take lock release failed', error);
+        });
     };
 }

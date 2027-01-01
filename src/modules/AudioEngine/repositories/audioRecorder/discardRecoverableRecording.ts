@@ -14,19 +14,22 @@ function isNotFoundError(error: unknown): boolean {
     return false;
 }
 
-async function removeEntryIgnoringNotFound(root: FileSystemDirectoryHandle, name: string): Promise<void> {
+async function removeEntryIgnoringNotFound(root: FileSystemDirectoryHandle, name: string): Promise<boolean> {
     try {
         await root.removeEntry(name);
+        return true;
     } catch (error) {
-        if (!isNotFoundError(error)) {
-            logger.debug(`Recoverable recording entry ${name} could not be discarded`, error);
+        if (isNotFoundError(error)) {
+            return true;
         }
+        logger.debug(`Recoverable recording entry ${name} could not be discarded`, error);
+        return false;
     }
 }
 
 /**
  * Remove a crashed take's `.pcm` and `.meta.json` files under its Web Lock.
- * Returns `false` if another active session holds the lock.
+ * Returns `false` if another active session holds the lock or deletion failed.
  */
 export async function discardRecoverableRecording(takeId: string): Promise<boolean> {
     const result = await withRecordingTakeLockIfAvailable(takeId, async () => {
@@ -36,9 +39,9 @@ export async function discardRecoverableRecording(takeId: string): Promise<boole
             return true;
         }
         const root = await storage.getDirectory();
-        await removeEntryIgnoringNotFound(root, recordingPcmFileName(takeId));
-        await removeEntryIgnoringNotFound(root, recordingMetaFileName(takeId));
-        return true;
+        const pcmRemoved = await removeEntryIgnoringNotFound(root, recordingPcmFileName(takeId));
+        const metaRemoved = await removeEntryIgnoringNotFound(root, recordingMetaFileName(takeId));
+        return pcmRemoved && metaRemoved;
     });
     return result.acquired && result.value;
 }

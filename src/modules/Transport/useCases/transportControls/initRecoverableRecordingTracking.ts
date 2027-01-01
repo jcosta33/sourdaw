@@ -1,6 +1,10 @@
 import { getSettledProjectId, projectStore } from '#/modules/Project/stores';
 
-import { defaultRecoveredRecordingsStoreState, recoveredRecordingsStore } from '../../stores/recoveredRecordingsStore';
+import {
+    defaultRecoveredRecordingsStoreState,
+    recoveredRecordingsScanState,
+    recoveredRecordingsStore,
+} from '../../stores/recoveredRecordingsStore';
 
 import { scanRecoverableRecordings } from './scanRecoverableRecordings';
 
@@ -16,6 +20,7 @@ export function initRecoverableRecordingTracking(): () => void {
         const settledId = getSettledProjectId();
         if (!state || state.loading || settledId === undefined) {
             lastScannedProjectId = null;
+            recoveredRecordingsScanState.generation += 1;
             const current = recoveredRecordingsStore.value;
             if (current && (current.projectId !== null || current.takes.length > 0)) {
                 recoveredRecordingsStore.set(defaultRecoveredRecordingsStoreState);

@@ -110,53 +110,55 @@ function isRecordingTakeSource(value: unknown): value is RecordingTakeSource {
     return value === 'arrangement' || value === 'loopStation';
 }
 
-/** Validate untrusted JSON metadata read from OPFS before admitting a take for recovery. */
-export function parseRecordingTakeMetadata(raw: unknown): RecordingTakeMetadata | null {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-        return null;
-    }
-    const record = raw as Record<string, unknown>;
-    const version = record.version;
-    const takeId = record.takeId;
-    const tempFile = record.tempFile;
-    const projectId = record.projectId;
-    const trackId = record.trackId;
-    const trackName = record.trackName;
-    const startBeat = record.startBeat;
-    const sampleRate = record.sampleRate;
-    const channelCount = record.channelCount;
-    const latencySeconds = record.latencySeconds;
-    const startedAtMs = record.startedAtMs;
-    const source = record.source;
-
+function parseTakeIdentity(record: Record<string, unknown>) {
+    const { version, takeId, tempFile, projectId, trackId, trackName } = record;
     if (version !== 1 || !isNonEmptyString(takeId) || tempFile !== recordingPcmFileName(takeId)) {
         return null;
     }
     if (!isNullableNonEmptyString(projectId) || !isNonEmptyString(trackId) || !isNullableString(trackName)) {
         return null;
     }
-    if (!isFiniteNumber(startBeat) || !isFiniteNumber(sampleRate) || !Number.isInteger(sampleRate) || sampleRate <= 0) {
+    return { version: 1 as const, takeId, tempFile, projectId, trackId, trackName };
+}
+
+function parseTakeAudioFormat(record: Record<string, unknown>) {
+    const { sampleRate, channelCount } = record;
+    if (!isFiniteNumber(sampleRate) || !Number.isInteger(sampleRate) || sampleRate <= 0) {
         return null;
     }
-    if (!isChannelCount(channelCount) || !isFiniteNumber(latencySeconds) || latencySeconds < 0) {
+    if (!isChannelCount(channelCount)) {
+        return null;
+    }
+    return { sampleRate, channelCount };
+}
+
+function parseTakeTiming(record: Record<string, unknown>) {
+    const { startBeat, latencySeconds, startedAtMs, source } = record;
+    if (!isFiniteNumber(startBeat) || !isFiniteNumber(latencySeconds) || latencySeconds < 0) {
         return null;
     }
     if (!isFiniteNumber(startedAtMs) || startedAtMs < 0 || !isRecordingTakeSource(source)) {
         return null;
     }
+    return { startBeat, latencySeconds, startedAtMs, source };
+}
+
+/** Validate untrusted JSON metadata read from OPFS before admitting a take for recovery. */
+export function parseRecordingTakeMetadata(raw: unknown): RecordingTakeMetadata | null {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        return null;
+    }
+    const record = raw as Record<string, unknown>;
+    const identity = parseTakeIdentity(record);
+    const format = parseTakeAudioFormat(record);
+    const timing = parseTakeTiming(record);
+    if (!identity || !format || !timing) {
+        return null;
+    }
 
     return {
-        version: 1,
-        takeId,
-        tempFile,
-        projectId,
-        trackId,
-        trackName,
-        startBeat,
-        sampleRate,
-        channelCount,
-        latencySeconds,
-        startedAtMs,
-        source,
+        ...identity,
+        ...format,
+        ...timing,
     };
 }

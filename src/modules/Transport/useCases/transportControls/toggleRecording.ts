@@ -371,7 +371,8 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
 function createCaptureClockObserver(
     captureClock: CaptureClock,
     startToken: number,
-    hasBrowserStopClock: () => boolean
+    hasBrowserStopClock: () => boolean,
+    recoveryMetadata?: NonNullable<Parameters<typeof startAudioRecording>[3]>['recoveryMetadata']
 ): NonNullable<Parameters<typeof startAudioRecording>[3]> {
     return Object.assign(
         (readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0]) => {
@@ -379,7 +380,7 @@ function createCaptureClockObserver(
                 captureClock.setReader(readStart);
             }
         },
-        { hasBrowserStopClock }
+        recoveryMetadata ? { hasBrowserStopClock, recoveryMetadata } : { hasBrowserStopClock }
     );
 }
 
@@ -409,6 +410,12 @@ async function beginActualRecording(
         createCaptureOwner(track, captureClocks, transportHold, totalHardwareLatencySec)
     );
     captureClocks.register();
+    const transport = getTransportState();
+    const projectId = getSettledProjectId() ?? null;
+    let recoveryStartBeat = anchorBeat ?? transport?.playheadPosition ?? 0;
+    if (transport && !transport.isPlaying && anchorBeat === undefined) {
+        recoveryStartBeat = resolveRollStartBeat(transport, timeSignatureMapStore.value?.changes ?? []);
+    }
     const recordingStarts = captureOwners.map(({ track, captureClock, totalLatencySec }) => {
         return startAudioRecording(
             track.id,
@@ -434,14 +441,14 @@ async function beginActualRecording(
                 () =>
                     stillOwnsCaptureRoot() &&
                     !captureClock.nativeOwned &&
-                    captureClocks.nativeClock.read(ctx).carrier === 'browser'
-            ),
-            {
-                projectId: getSettledProjectId() ?? null,
-                trackName: track.name,
-                startBeat: anchorBeat ?? getTransportState()?.playheadPosition ?? 0,
-                latencySeconds: totalLatencySec,
-            }
+                    captureClocks.nativeClock.read(ctx).carrier === 'browser',
+                {
+                    projectId,
+                    trackName: track.name,
+                    startBeat: recoveryStartBeat,
+                    latencySeconds: totalLatencySec,
+                }
+            )
         );
     });
 

@@ -422,13 +422,16 @@ describe('startAudioRecording', () => {
         );
 
         try {
-            const started = await startAudioRecording('track-meta', vi.fn(), null, undefined, {
-                projectId: 'proj-42',
-                trackName: 'Bass',
-                startBeat: 16,
-                latencySeconds: 0.008,
-                startedAtMs: 1_700_000_000_000,
+            const captureClockObserver = Object.assign(vi.fn(), {
+                recoveryMetadata: {
+                    projectId: 'proj-42',
+                    trackName: 'Bass',
+                    startBeat: 16,
+                    latencySeconds: 0.008,
+                    startedAtMs: 1_700_000_000_000,
+                },
             });
+            const started = await startAudioRecording('track-meta', vi.fn(), null, captureClockObserver);
             expect(started).toBe(true);
             if (!workerInitTempFile) {
                 throw new Error('Expected worker init tempFile');

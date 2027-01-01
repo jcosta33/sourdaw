@@ -216,6 +216,14 @@ function acquireWorkerRing(
     return acquired;
 }
 
+function nowMs(): number {
+    const perf: Partial<Performance> | undefined = typeof performance === 'undefined' ? undefined : performance;
+    if (perf && typeof perf.now === 'function') {
+        return perf.now();
+    }
+    return Date.now();
+}
+
 async function reserveWavHeaderSlot(): Promise<void> {
     if (syncHandle) {
         const reservedHeader = buildWavHeader(0, workerSampleRate, workerChannelCount);
@@ -227,7 +235,7 @@ async function reserveWavHeaderSlot(): Promise<void> {
         }
         syncHandle.flush();
         writeOffset = WAV_HEADER_BYTES;
-        lastFlushAtMs = Date.now();
+        lastFlushAtMs = nowMs();
         return;
     }
     if (opfsWritable) {
@@ -244,10 +252,10 @@ async function writePcmChunk(chunk: Uint8Array<ArrayBuffer>): Promise<void> {
             );
         }
         writeOffset += written;
-        const nowMs = Date.now();
-        if (nowMs - lastFlushAtMs >= SYNC_FLUSH_INTERVAL_MS) {
+        const currentMs = nowMs();
+        if (currentMs - lastFlushAtMs >= SYNC_FLUSH_INTERVAL_MS) {
             syncHandle.flush();
-            lastFlushAtMs = nowMs;
+            lastFlushAtMs = currentMs;
         }
         return;
     }
@@ -349,8 +357,8 @@ function abandonTake(message: string, ringReceipt?: object): void {
     if (syncHandle) {
         try {
             syncHandle.close();
-        } catch {
-            /* ignore close failure while abandoning take */
+        } catch (error: unknown) {
+            console.debug('Recording sync handle close failed during abandon', error);
         }
         syncHandle = null;
     }
@@ -382,6 +390,48 @@ function startPolling(): void {
     void tick();
 }
 
+function validateStoppedCapture(expectedFinalSampleCount: number, finalDrain: DrainResult): boolean {
+    if (finalDrain === 'retry') {
+        abandonTake('Recording ring publication was unstable after the producer stopped; take abandoned');
+        return false;
+    }
+    if (!isRecordingSampleCount(expectedFinalSampleCount) || localReadHead !== expectedFinalSampleCount) {
+        abandonTake(
+            `Recording stopped at ${String(expectedFinalSampleCount)} published samples but drained ${String(localReadHead)}; take abandoned`
+        );
+        return false;
+    }
+    if (totalSamplesWritten > 0 && sampleZeroContextFrame === null) {
+        abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
+        return false;
+    }
+    return !takeAbandoned;
+}
+
+async function finalizeWavHandle(
+    activeSyncHandle: SyncAccessHandle | null,
+    activeWritable: FileSystemWritableFileStream | null,
+    header: ArrayBuffer
+): Promise<void> {
+    if (activeSyncHandle) {
+        const written = activeSyncHandle.write(header, { at: 0 });
+        if (written !== WAV_HEADER_BYTES) {
+            throw new Error(
+                `Recording storage short header write: wrote ${String(written)} of ${String(WAV_HEADER_BYTES)} bytes`
+            );
+        }
+        activeSyncHandle.flush();
+        activeSyncHandle.close();
+        syncHandle = null;
+        return;
+    }
+    if (activeWritable) {
+        await activeWritable.write({ type: 'write', position: 0, data: header });
+        await activeWritable.close();
+        opfsWritable = null;
+    }
+}
+
 async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
     if (stopRequested) {
         return;
@@ -395,24 +445,11 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
     }
 
     await initializationPromise;
-    const pendingDrain = drainInFlight;
-    if (pendingDrain) {
-        await pendingDrain;
+    if (drainInFlight) {
+        await drainInFlight;
     }
     const finalDrain = await runDrain('final');
-    if (finalDrain === 'retry') {
-        abandonTake('Recording ring publication was unstable after the producer stopped; take abandoned');
-    }
-    if (!isRecordingSampleCount(expectedFinalSampleCount) || localReadHead !== expectedFinalSampleCount) {
-        abandonTake(
-            `Recording stopped at ${String(expectedFinalSampleCount)} published samples but drained ${String(localReadHead)}; take abandoned`
-        );
-    }
-
-    if (totalSamplesWritten > 0 && sampleZeroContextFrame === null) {
-        abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
-    }
-    if (takeAbandoned) {
+    if (!validateStoppedCapture(expectedFinalSampleCount, finalDrain)) {
         return;
     }
 
@@ -426,21 +463,7 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
     // Patch the reserved header in the original handle/stream. Opening a preserving
     // writer would copy all existing PCM into a second file.
     const header = buildWavHeader(totalSamplesWritten, workerSampleRate);
-    if (activeSyncHandle) {
-        const written = activeSyncHandle.write(header, { at: 0 });
-        if (written !== WAV_HEADER_BYTES) {
-            throw new Error(
-                `Recording storage short header write: wrote ${String(written)} of ${String(WAV_HEADER_BYTES)} bytes`
-            );
-        }
-        activeSyncHandle.flush();
-        activeSyncHandle.close();
-        syncHandle = null;
-    } else if (activeWritable) {
-        await activeWritable.write({ type: 'write', position: 0, data: header });
-        await activeWritable.close();
-        opfsWritable = null;
-    }
+    await finalizeWavHandle(activeSyncHandle, activeWritable, header);
 
     self.postMessage({
         type: 'finalized',
