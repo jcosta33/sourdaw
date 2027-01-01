@@ -120,18 +120,28 @@ describe('native live send-audition solo wiring', () => {
     });
 
     it('emits ungated feeder strip with directOutputMuted and gates sibling sends on prepareNativeSessionStart', () => {
-        const source = createTrack({
-            id: 'source',
-            name: 'Source',
-            kind: 'audio',
+        const source = {
+            ...createTrack({ id: 'source', name: 'Source', kind: 'audio', withoutDefaultDevice: true }),
             sends: [
                 { busId: 'verb', level: 0.6, preFader: false },
                 { busId: 'delay', level: 0.4, preFader: false },
             ],
+        };
+        const unrelated = createTrack({
+            id: 'unrelated',
+            name: 'Unrelated',
+            kind: 'audio',
+            withoutDefaultDevice: true,
         });
-        const unrelated = createTrack({ id: 'unrelated', name: 'Unrelated', kind: 'audio' });
-        const verb = createTrack({ id: 'verb', name: 'Verb', kind: 'bus', soloed: true });
-        const delay = createTrack({ id: 'delay', name: 'Delay', kind: 'bus' });
+        const verb = {
+            ...createTrack({ id: 'verb', name: 'Verb', kind: 'bus', withoutDefaultDevice: true }),
+            soloed: true,
+            soloSafe: false,
+        };
+        const delay = {
+            ...createTrack({ id: 'delay', name: 'Delay', kind: 'bus', withoutDefaultDevice: true }),
+            soloSafe: false,
+        };
 
         trackStore.set({ tracks: [source, unrelated, verb, delay], selectedTrackId: null });
 
@@ -174,27 +184,36 @@ describe('native live send-audition solo wiring', () => {
     });
 
     it('preserves startup send-audition state without clobbering and updates gates on mid-playback solo toggles', async () => {
-        const source = createTrack({
-            id: 'source',
-            name: 'Source',
-            kind: 'audio',
+        const source = {
+            ...createTrack({ id: 'source', name: 'Source', kind: 'audio', withoutDefaultDevice: true }),
             sends: [
                 { busId: 'delay', level: 0.5, preFader: false },
                 { busId: 'room', level: 0.3, preFader: false },
             ],
-        });
-        const delay = createTrack({
-            id: 'delay',
-            name: 'Delay',
-            kind: 'bus',
+        };
+        const delay = {
+            ...createTrack({ id: 'delay', name: 'Delay', kind: 'bus', withoutDefaultDevice: true }),
+            soloSafe: false,
             sends: [
                 { busId: 'verb', level: 0.7, preFader: false },
                 { busId: 'room', level: 0.2, preFader: false },
             ],
+        };
+        const verb = {
+            ...createTrack({ id: 'verb', name: 'Verb', kind: 'bus', withoutDefaultDevice: true }),
+            soloed: true,
+            soloSafe: false,
+        };
+        const room = {
+            ...createTrack({ id: 'room', name: 'Room', kind: 'bus', withoutDefaultDevice: true }),
+            soloSafe: false,
+        };
+        const unrelated = createTrack({
+            id: 'unrelated',
+            name: 'Unrelated',
+            kind: 'audio',
+            withoutDefaultDevice: true,
         });
-        const verb = createTrack({ id: 'verb', name: 'Verb', kind: 'bus', soloed: true });
-        const room = createTrack({ id: 'room', name: 'Room', kind: 'bus' });
-        const unrelated = createTrack({ id: 'unrelated', name: 'Unrelated', kind: 'audio' });
 
         const tracks = [source, delay, verb, room, unrelated];
         trackStore.set({ tracks, selectedTrackId: null });
@@ -330,17 +349,21 @@ describe('native live send-audition solo wiring', () => {
     });
 
     it('re-emits send solo gates and direct output gates if project truth reverts during an in-flight re-arm', async () => {
-        const source = createTrack({
-            id: 'source',
-            name: 'Source',
-            kind: 'audio',
+        const source = {
+            ...createTrack({ id: 'source', name: 'Source', kind: 'audio', withoutDefaultDevice: true }),
             sends: [
                 { busId: 'verb', level: 0.5, preFader: false },
                 { busId: 'room', level: 0.3, preFader: false },
             ],
-        });
-        const verb = createTrack({ id: 'verb', name: 'Verb', kind: 'bus' });
-        const room = createTrack({ id: 'room', name: 'Room', kind: 'bus' });
+        };
+        const verb = {
+            ...createTrack({ id: 'verb', name: 'Verb', kind: 'bus', withoutDefaultDevice: true }),
+            soloSafe: false,
+        };
+        const room = {
+            ...createTrack({ id: 'room', name: 'Room', kind: 'bus', withoutDefaultDevice: true }),
+            soloSafe: false,
+        };
         const tracks = [source, verb, room];
         const installedSends: AudioGraphAddSendCommand[] = [
             { kind: 'add-send', trackId: 'source', busId: 'verb', tap: 'post-fader', level: 0.5 },

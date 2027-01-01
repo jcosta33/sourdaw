@@ -662,7 +662,10 @@ fn mid_playback_direct_output_mute_and_send_solo_gate_glide_and_settle() {
     left.fill(0.0);
     right.fill(0.0);
     graph.render(512, 512, true, &mut NoDevices, &mut left, &mut right);
-    assert_eq!(left[0], 1.5, "closing direct output and send gates must not step");
+    assert_eq!(
+        left[0], 1.5,
+        "closing direct output and send gates must not step"
+    );
     for (index, sample) in left.iter().take(16).enumerate() {
         let expected = 1.5 * gate_closed_after(index);
         assert!(
@@ -681,7 +684,10 @@ fn mid_playback_direct_output_mute_and_send_solo_gate_glide_and_settle() {
     left.fill(0.0);
     right.fill(0.0);
     graph.render(9_216, 512, true, &mut NoDevices, &mut left, &mut right);
-    assert_eq!(left[0], 0.0, "reopening direct output and send gates must not step");
+    assert_eq!(
+        left[0], 0.0,
+        "reopening direct output and send gates must not step"
+    );
     for (index, sample) in left.iter().take(16).enumerate() {
         let expected = 1.5 * (1.0 - gate_closed_after(index));
         assert!(
@@ -794,7 +800,11 @@ fn transitioning_from_send_audition_to_full_solo_gate_produces_zero_dry_or_sibli
     let mut left = vec![0.0; 512];
     let mut right = vec![0.0; 512];
     graph.render(0, 512, true, &mut NoDevices, &mut left, &mut right);
-    assert_eq!(left, vec![0.5; 512], "track starts settled in send-audition");
+    assert_eq!(
+        left,
+        vec![0.5; 512],
+        "track starts settled in send-audition"
+    );
 
     // Transition in one block from send-audition to full solo-gate:
     // solo gate closes while direct output and sibling send un-mute/un-gate.
@@ -807,7 +817,14 @@ fn transitioning_from_send_audition_to_full_solo_gate_produces_zero_dry_or_sibli
         left.fill(0.0);
         right.fill(0.0);
         let block_start = 512 + block as u64 * 512;
-        graph.render(block_start, 512, true, &mut NoDevices, &mut left, &mut right);
+        graph.render(
+            block_start,
+            512,
+            true,
+            &mut NoDevices,
+            &mut left,
+            &mut right,
+        );
         for (index, sample) in left.iter().enumerate() {
             let expected = 0.5 * gate_closed_after(block * 512 + index);
             assert!(
@@ -823,8 +840,8 @@ fn transitioning_from_send_audition_to_full_solo_gate_produces_zero_dry_or_sibli
 }
 
 #[test]
-fn bus_feeder_transitioning_from_full_solo_gate_to_send_audition_produces_zero_dry_or_sibling_burst()
-{
+fn bus_feeder_transitioning_from_full_solo_gate_to_send_audition_produces_zero_dry_or_sibling_burst(
+) {
     let mut graph = graph_with_constant_clip(1, 1.0, GATE_PROBE_FRAMES);
     assert!(graph
         .add_bus(TimelineBus::new_with_initial_gates(
