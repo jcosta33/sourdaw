@@ -103,9 +103,12 @@ function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | unde
     if (!directory && !loadingSet && !projectStore.value?.loading) {
         return;
     }
+    const projectId =
+        directory?.projectId ?? (projectStore.value?.initialized ? projectStore.value.projectId : undefined);
     reportProjectLoadFailure({
         message: 'Your previous session was closed to open this project, and the project failed to open.',
         projectName: directory?.projectName ?? projectStore.value?.name ?? 'Untitled Project',
+        ...(projectId ? { projectId } : {}),
     });
 }
 
@@ -139,8 +142,8 @@ async function hydrateLoadedProject({
     onLoadingSet,
 }: HydrateLoadedProjectInput): Promise<boolean> {
     try {
-        // A shared project's cache was cleared before its audio was read from storage.
-        if (directory && !directory.audioArrivesFromSession) {
+        // A shared project or backup copy clears its cache before reading stored audio.
+        if (directory && !directory.audioArrivesFromSession && !directory.audioFromBrowserStorage) {
             await clearRuntimeCachedAudioBuffers({
                 retainedIds: new Set([
                     ...Object.keys(directory.decodedAudioBuffers),
@@ -206,7 +209,7 @@ async function prepareStoredProjectAudio(
     bufferIds: string[],
     shouldContinue: () => boolean
 ) {
-    if (directory?.audioArrivesFromSession) {
+    if (directory?.audioArrivesFromSession || directory?.audioFromBrowserStorage) {
         await clearRuntimeCachedAudioBuffers({ retainedIds: bufferIds });
     }
     return prepareCachedAudioBuffersFromIdb({ audioContext: getAudioContext(), bufferIds, shouldContinue });

@@ -34,6 +34,8 @@ vi.mock('../../../stores/projectStore', async (importOriginal) => ({
         get value() {
             return mocks.projectStoreValue.value;
         },
+        getSnapshot: () => mocks.projectStoreValue.value,
+        subscribeReact: vi.fn(() => () => undefined),
         set: vi.fn(),
     },
 }));
@@ -134,6 +136,15 @@ vi.mock('#/components/ui/tooltip', () => ({
 vi.mock('../TemplateChooser', () => ({
     TemplateChooser: ({ open }: { open: boolean }) =>
         open ? <div data-testid="template-chooser">Template Chooser</div> : null,
+}));
+
+vi.mock('../ProjectBackupsDialog', () => ({
+    ProjectBackupsDialog: ({ open }: { open: boolean }) =>
+        open ? (
+            <div role="dialog" aria-label="Automatic Backups">
+                Automatic Backups
+            </div>
+        ) : null,
 }));
 
 const projectMenu = (
@@ -891,6 +902,7 @@ describe('RecentProjectsMenu', () => {
                 'Rename…',
                 'Project Settings…',
                 'Branch Manager…',
+                'Automatic Backups…',
                 'Export Audio…⌘ ⇧ E',
                 'Export Project File…',
                 'Import Project File…',
@@ -914,5 +926,14 @@ describe('RecentProjectsMenu', () => {
         fireEvent.click(screen.getByRole('menuitem', { name: entry }));
 
         expect(useCase).toHaveBeenCalledOnce();
+    });
+
+    it('opens the Automatic Backups dialog from the menu', () => {
+        render(projectMenu);
+        openProjectMenu();
+
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Automatic Backups…' }));
+
+        expect(screen.getByRole('dialog', { name: 'Automatic Backups' })).toBeInTheDocument();
     });
 });

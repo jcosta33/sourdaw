@@ -105,5 +105,7 @@ export { isYeastCommandScalarValue } from './isYeastCommandScalarValue';
 export { isSameYeastCommandSnapshot } from './isSameYeastCommandSnapshot';
 
 export { createProjectBackup } from './projectBackups/createProjectBackup';
+export { findNewestValidProjectBackup } from './projectBackups/findNewestValidProjectBackup';
 export { listProjectBackups } from './projectBackups/listProjectBackups';
+export { openProjectBackupAsCopy } from './projectBackups/openProjectBackupAsCopy';
 export { readProjectBackup } from './projectBackups/readProjectBackup';

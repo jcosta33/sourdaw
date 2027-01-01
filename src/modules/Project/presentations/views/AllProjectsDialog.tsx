@@ -8,7 +8,9 @@ import { useStore } from '#/infra/store/useStore';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
+import { offerBackupRecoveryForFailedOpen } from '../../useCases/projectBackups/offerBackupRecoveryForFailedOpen';
 import { getProjectSnapshotKey } from '../../useCases/projectPersistence/getProjectSnapshotKey';
 import {
     listStoredProjects,
@@ -110,6 +112,23 @@ async function runOpenStoredProject({
             return;
         }
         if (outcome === 'failed') {
+            if (projectLoadFailureStore.value === null && entry.projectId) {
+                const recovery = await offerBackupRecoveryForFailedOpen({
+                    projectId: entry.projectId,
+                    projectName: entry.name,
+                });
+                if (!isCurrent()) {
+                    return;
+                }
+                if (recovery === 'recovered') {
+                    onClose();
+                    notifyUser(`Opened a backup copy of "${entry.name}".`, 'info');
+                    return;
+                }
+                if (recovery === 'cancelled') {
+                    return;
+                }
+            }
             notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
         }
     } catch {

@@ -16,6 +16,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip
 import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
+import { offerBackupRecoveryForFailedOpen } from '../../useCases/projectBackups/offerBackupRecoveryForFailedOpen';
 import { getRecentProjects, type RecentProjectEntry } from '../../useCases/recentProjects/helpers';
 import { openStoredProject } from '../../useCases/recentProjects/openStoredProject';
 import { removeFromRecentProjects } from '../../useCases/recentProjects/removeFromRecentProjects';
@@ -67,6 +69,19 @@ const RecentProjectEntries = (): ReactElement => {
                 removeFromRecentProjects(entry.key);
                 setEntries(getRecentProjects());
             } else if (outcome === 'failed') {
+                if (projectLoadFailureStore.value === null && entry.projectId) {
+                    const recovery = await offerBackupRecoveryForFailedOpen({
+                        projectId: entry.projectId,
+                        projectName: entry.name,
+                    });
+                    if (recovery === 'recovered') {
+                        notifyUser(`Opened a backup copy of "${entry.name}".`, 'info');
+                        return;
+                    }
+                    if (recovery === 'cancelled') {
+                        return;
+                    }
+                }
                 notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
             }
         })();

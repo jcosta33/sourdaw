@@ -414,6 +414,7 @@ export async function replaceProjectData({
             projectLoadFailureStore.set({
                 message: 'Your previous session was closed to open this project, and the project failed to open.',
                 projectName: data.meta.name,
+                ...(data.meta.projectId ? { projectId: data.meta.projectId } : {}),
             });
         } catch (error) {
             logger.error(new Error(`[${context}] Failed to publish the load failure`, { cause: error }));

@@ -217,6 +217,7 @@ async function handleDirectorySwitchError(
         reportProjectLoadFailure({
             message: 'Your previous session was closed to open this project, and the project failed to open.',
             projectName: directory.projectName,
+            ...(directory.projectId ? { projectId: directory.projectId } : {}),
         });
         logger.error(
             new Error('[loadProject] CRDT directory replacement failed after authority switch', { cause: error })

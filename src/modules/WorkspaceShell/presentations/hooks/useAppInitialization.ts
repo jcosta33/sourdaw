@@ -17,6 +17,7 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { projectStore } from '#/modules/Project/stores';
 import {
     createProjectBackup,
+    getRecentProjects,
     loadProject,
     reportProjectLoadFailure,
     saveProject,
@@ -116,9 +117,13 @@ export const useAppInitialization = (): void => {
                 logger.error(new Error('App initialization failed', { cause: error }));
                 const message = 'App failed to load — please reload the page.';
                 notifyUser(message, 'error');
+                const failedProjectId = projectStore.value?.initialized
+                    ? projectStore.value.projectId
+                    : getRecentProjects()[0]?.projectId;
                 reportProjectLoadFailure({
                     message,
                     projectName: projectStore.value?.name ?? 'Untitled Project',
+                    ...(failedProjectId ? { projectId: failedProjectId } : {}),
                 });
             }
         })();
