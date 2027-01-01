@@ -1,3 +1,5 @@
+import { type Track } from '#/modules/Arrangement/stores';
+
 import { resampleAudioBuffer } from '../../repositories/audioDecoding/resampleAudioBuffer';
 import { type ScheduleCall } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
 import { panLawState } from '../engineAccess/panLawState';
@@ -15,7 +17,7 @@ import { scheduleDynamicsWarmupRestore } from './scheduleDynamicsWarmupRestore';
 import { scheduleOfflineTracksVcaAutomation } from './scheduleOfflineTracksVcaAutomation';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
 import { scheduleTrackClips } from './scheduleTrackClips';
-import { type OfflineRenderOptions, type PendingWorkletEvent } from './types';
+import { type OfflineRenderOptions, type OfflineTrackStrip, type PendingWorkletEvent } from './types';
 import { yieldToMain } from './yieldToMain';
 
 type ScheduleInput = {
@@ -95,6 +97,13 @@ function buildScheduleProjections(renderContext: ReturnType<typeof resolveOfflin
     };
 }
 
+function resolveTrackPanLawGain(track: Track, strip: OfflineTrackStrip): GainNode | undefined {
+    if (track.kind === 'master') {
+        return undefined;
+    }
+    return strip.panLawGain;
+}
+
 export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuffer> {
     const { input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks } = args;
     const { onWarning, onProgress, abortSignal } = callbacks;
@@ -135,7 +144,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             trackGainNode: strip.faderNode,
             trackPreFaderTap: strip.preFaderTap,
             trackPanNode: strip.panNode,
-            trackPanLawGain: track.kind === 'master' ? undefined : strip.panLawGain,
+            trackPanLawGain: resolveTrackPanLawGain(track, strip),
             panLawDb: panLawState.panLawDb,
             sendAutomationParams: sendAutomationParamsByTrack.get(track.id),
             destination: masterGain,

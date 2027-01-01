@@ -17,7 +17,10 @@ vi.mock('../../../engine/TrackNode', async (importActual) => {
         readonly setMute = vi.fn();
         readonly setSoloGate = vi.fn();
         readonly setPanLaw = vi.fn();
-        constructor(readonly trackId: string, deps?: { initialPanLawDb?: PanLawDb }) {
+        constructor(
+            readonly trackId: string,
+            deps?: { initialPanLawDb?: PanLawDb }
+        ) {
             this.initialPanLawDb = deps?.initialPanLawDb;
             this.strip = { outputId: undefined, deviceNodes: [], gainNode: { trackId } };
         }
