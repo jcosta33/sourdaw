@@ -1,7 +1,6 @@
 import {
     type ReactElement,
     type PointerEvent,
-    type KeyboardEvent,
     type Ref,
     useState,
     useRef,
@@ -24,6 +23,7 @@ import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
 import { type Tone, TONE_CLASS_NAMES } from './faderTones';
+import { type SliderKeyStepInput, useSliderKeyboardGesture } from './useSliderKeyboardGesture';
 
 type FaderProps = ClosedProps<{
     value: number;
@@ -81,17 +81,21 @@ const DB_MARKS = [6, 0, -6, -12, -24, -48] as const;
 /** Keyboard coarse step (PageUp/PageDown) as a multiple of the normal step. */
 const COARSE_STEP_MULTIPLIER = 10;
 
-function isSliderKey(key: string): boolean {
-    return (
-        key === 'ArrowUp' ||
-        key === 'ArrowDown' ||
-        key === 'ArrowLeft' ||
-        key === 'ArrowRight' ||
-        key === 'PageUp' ||
-        key === 'PageDown' ||
-        key === 'Home' ||
-        key === 'End'
-    );
+type FaderKeyComputation = SliderKeyStepInput & {
+    min: number;
+    max: number;
+    step: number;
+    fineStep: number;
+    defaultValue: number;
+    bipolar: boolean;
+};
+
+function clampAndSnapFaderValue(value: number, min: number, max: number, defaultValue: number, bipolar: boolean): number {
+    let clamped = Number.isNaN(value) ? min : Math.max(min, Math.min(max, value));
+    if (bipolar && Math.abs(clamped - defaultValue) < (max - min) * 0.05) {
+        clamped = defaultValue;
+    }
+    return clamped;
 }
 
 /**
@@ -105,6 +109,37 @@ function snapToStep(value: number, stepSize: number): number {
         return value;
     }
     return Number((Math.round(value / stepSize) * stepSize).toPrecision(12));
+}
+
+function computeFaderKeyValue({
+    key,
+    shiftKey,
+    liveValue,
+    min,
+    max,
+    step,
+    fineStep,
+    defaultValue,
+    bipolar,
+}: FaderKeyComputation): number {
+    if (key === 'Home') {
+        return clampAndSnapFaderValue(min, min, max, defaultValue, bipolar);
+    }
+    if (key === 'End') {
+        return clampAndSnapFaderValue(max, min, max, defaultValue, bipolar);
+    }
+    let currentStep = shiftKey ? fineStep : step;
+    if (key === 'PageUp' || key === 'PageDown') {
+        currentStep = step * COARSE_STEP_MULTIPLIER;
+    }
+    const direction = key === 'ArrowDown' || key === 'ArrowLeft' || key === 'PageDown' ? -1 : 1;
+    return clampAndSnapFaderValue(
+        snapToStep(liveValue + direction * currentStep, currentStep),
+        min,
+        max,
+        defaultValue,
+        bipolar
+    );
 }
 
 /** The cap's travel in px, or `null` when there is none to divide by. A filled fader reads its track as it is now. */
@@ -169,10 +204,6 @@ export const Fader = ({
     /** audit M-082: the id of the captured pointer, so a finalizer that has no event can still release it. */
     const activePointerIdRef = useRef<number | null>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
-    const keyboardGestureActiveRef = useRef(false);
-    const heldKeysRef = useRef<Set<string>>(new Set());
-    const keyboardHasEmittedTransientRef = useRef(false);
-    const finalizeKeyboardGestureRef = useRef<() => void>(() => {});
 
     const normalized = faderValueToPosition(value, min, max, valueScale);
 
@@ -193,13 +224,24 @@ export const Fader = ({
         [min, max, valueScale]
     );
 
-    const clampAndSnap = (value1: number) => {
-        let clamped = Number.isNaN(value1) ? min : Math.max(min, Math.min(max, value1));
-        if (bipolar && Math.abs(clamped - defaultValue) < (max - min) * 0.05) {
-            clamped = defaultValue;
-        }
-        return clamped;
-    };
+    const clampAndSnap = (value1: number) => clampAndSnapFaderValue(value1, min, max, defaultValue, bipolar);
+
+    /**
+     * audit M-083: the APG slider keyboard contract — arrows step, Shift for the
+     * fine step, Home/End to the bounds, PageUp/PageDown coarse. Held keys and
+     * overlapping direction switches coalesce into one transient-then-settled
+     * gesture matching pointer drag.
+     * https://www.w3.org/WAI/ARIA/apg/patterns/slider/
+     */
+    const keyboardGesture = useSliderKeyboardGesture({
+        value,
+        isDraggingRef: draggingRef,
+        currentValueRef,
+        includePageKeys: true,
+        onChange,
+        computeNextValue: (input) =>
+            computeFaderKeyValue({ ...input, min, max, step, fineStep, defaultValue, bipolar }),
+    });
 
     /**
      * audit M-082: the single exit from a drag. Previously only `pointerup` on
@@ -239,43 +281,27 @@ export const Fader = ({
         }
     };
 
-    const finalizeKeyboardGesture = (): void => {
-        if (!keyboardGestureActiveRef.current) {
-            return;
-        }
-        keyboardGestureActiveRef.current = false;
-        heldKeysRef.current.clear();
-        const shouldCommit = keyboardHasEmittedTransientRef.current;
-        keyboardHasEmittedTransientRef.current = false;
-        if (shouldCommit) {
-            onChange(currentValueRef.current, false);
-        }
-    };
-
     useLayoutEffect(() => {
         finalizeDragRef.current = finalizeDrag;
-        finalizeKeyboardGestureRef.current = finalizeKeyboardGesture;
     });
 
     // Outside a gesture the control follows the prop; inside one the refs are
     // the gesture's own record and the prop may legitimately lag behind, since a
     // transient-aware caller is not writing it.
     useLayoutEffect(() => {
-        if (!draggingRef.current && !keyboardGestureActiveRef.current) {
+        if (!draggingRef.current && !keyboardGesture.isActive()) {
             currentValueRef.current = value;
         }
     });
 
-    // audit M-082: a drag or held key interrupted by a window/tab switch never sees pointerup/keyup.
+    // audit M-082: a drag interrupted by a window/tab switch never sees pointerup.
     useEffect(() => {
         const handleWindowBlur = (): void => {
             finalizeDragRef.current();
-            finalizeKeyboardGestureRef.current();
         };
         const handleVisibilityChange = (): void => {
             if (document.visibilityState === 'hidden') {
                 finalizeDragRef.current();
-                finalizeKeyboardGestureRef.current();
             }
         };
 
@@ -283,12 +309,12 @@ export const Fader = ({
         document.addEventListener('visibilitychange', handleVisibilityChange);
         return () => {
             // A panel switch (e.g. a keyboard shortcut) can unmount the fader
-            // mid-gesture without ever firing blur, visibilitychange, pointerup,
-            // or keyup. Finalizing here — before the listeners come off —
+            // mid-drag without ever firing blur, visibilitychange, or
+            // pointerup. Finalizing here — before the listeners come off —
             // settles the gesture the same way those paths do; it is a no-op
-            // when no gesture is open.
+            // when no drag is open, since `finalizeDrag` itself guards on
+            // `draggingRef.current`.
             finalizeDragRef.current();
-            finalizeKeyboardGestureRef.current();
             window.removeEventListener('blur', handleWindowBlur);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
@@ -307,9 +333,7 @@ export const Fader = ({
         if (draggingRef.current) {
             return;
         }
-        if (keyboardGestureActiveRef.current) {
-            finalizeKeyboardGesture();
-        }
+        keyboardGesture.finalize();
         if (event.altKey) {
             onChange(defaultValue, false);
             return;
@@ -403,100 +427,11 @@ export const Fader = ({
     // as the window `blur`/`visibilitychange` listeners above.
     const handleForceFinalize = (): void => {
         finalizeDrag();
-        finalizeKeyboardGesture();
-    };
-
-    /**
-     * audit M-083: the APG slider keyboard contract — arrows step, Shift for the
-     * fine step, Home/End to the bounds, PageUp/PageDown coarse. A held key
-     * (initial press + OS auto-repeats, or multi-key switches while held) is one
-     * gesture matching pointer drag: transient samples (`isTransient: true`)
-     * stream while any slider key is held, and one settled commit
-     * (`isTransient: false`) fires when all held slider keys release or the
-     * gesture is interrupted (blur, visibility change, unmount, pointer/double-click,
-     * or a command/non-slider key such as Undo/Tab/Escape).
-     * https://www.w3.org/WAI/ARIA/apg/patterns/slider/
-     */
-    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-        if (draggingRef.current) {
-            return;
-        }
-
-        const sliderKey = isSliderKey(event.key);
-        const hasCommandModifier = event.metaKey || event.ctrlKey || event.altKey;
-        if (!sliderKey || hasCommandModifier) {
-            if (keyboardGestureActiveRef.current && event.key !== 'Shift') {
-                finalizeKeyboardGesture();
-            }
-            return;
-        }
-
-        if (!keyboardGestureActiveRef.current && event.repeat) {
-            event.preventDefault();
-            return;
-        }
-
-        if (keyboardGestureActiveRef.current && !event.repeat && heldKeysRef.current.has(event.key)) {
-            finalizeKeyboardGesture();
-        }
-
-        event.preventDefault();
-
-        const liveValue = currentValueRef.current;
-        const isIncrement = event.key === 'ArrowUp' || event.key === 'ArrowRight';
-        const isDecrement = event.key === 'ArrowDown' || event.key === 'ArrowLeft';
-        const isCoarseIncrement = event.key === 'PageUp';
-        const isCoarseDecrement = event.key === 'PageDown';
-        const isHome = event.key === 'Home';
-        const isEnd = event.key === 'End';
-
-        let nextValue: number;
-        if (isHome) {
-            nextValue = clampAndSnap(min);
-        } else if (isEnd) {
-            nextValue = clampAndSnap(max);
-        } else {
-            let currentStep = step;
-            if (event.shiftKey) {
-                currentStep = fineStep;
-            }
-            if (isCoarseIncrement || isCoarseDecrement) {
-                currentStep = step * COARSE_STEP_MULTIPLIER;
-            }
-            let direction = 1;
-            if (isDecrement || isCoarseDecrement) {
-                direction = -1;
-            }
-            nextValue = clampAndSnap(snapToStep(liveValue + direction * currentStep, currentStep));
-        }
-
-        keyboardGestureActiveRef.current = true;
-        heldKeysRef.current.add(event.key);
-
-        if (Object.is(nextValue, liveValue)) {
-            return;
-        }
-        currentValueRef.current = nextValue;
-        keyboardHasEmittedTransientRef.current = true;
-        onChange(nextValue, true);
-    };
-
-    const handleKeyUp = (event: KeyboardEvent<HTMLDivElement>): void => {
-        if (!keyboardGestureActiveRef.current) {
-            return;
-        }
-        if (!heldKeysRef.current.delete(event.key)) {
-            return;
-        }
-        if (heldKeysRef.current.size === 0) {
-            finalizeKeyboardGesture();
-        }
+        keyboardGesture.finalize();
     };
 
     const handleDoubleClick = () => {
-        if (keyboardGestureActiveRef.current) {
-            finalizeKeyboardGesture();
-        }
+        keyboardGesture.finalize();
         onChange(defaultValue, false);
     };
 
@@ -565,8 +500,8 @@ export const Fader = ({
             onPointerCancel={handlePointerInterrupt}
             onLostPointerCapture={handlePointerInterrupt}
             onBlur={handleForceFinalize}
-            onKeyDown={handleKeyDown}
-            onKeyUp={handleKeyUp}
+            onKeyDown={keyboardGesture.handleKeyDown}
+            onKeyUp={keyboardGesture.handleKeyUp}
             onDoubleClick={handleDoubleClick}
         >
             {/* dB numbers, ending 2px left of the long marks however wide the root is. */}
