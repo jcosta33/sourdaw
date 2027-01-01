@@ -92,7 +92,7 @@
     "src/modules/AiRuntime/useCases/sendChatMessage.ts": 600,
     "src/modules/AiRuntime/useCases/streamHostedModelText.ts": 600,
     "src/modules/AiRuntime/useCases/submitAdmittedPromptRequest.ts": 600,
-    "src/modules/AiRuntime/useCases/validateActionPayload.ts": 1321,
+    "src/modules/AiRuntime/useCases/validateActionPayload.ts": 600,
     "src/modules/AiRuntime/useCases/validateArbitraryCommandListEvidence.ts": 600,
     "src/modules/Arrangement/handlers/device/handleAddDevice.ts": 600,
     "src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts": 600,
