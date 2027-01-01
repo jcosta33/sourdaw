@@ -48,11 +48,17 @@ function classifyAutoSaveFailureReason(error: unknown): AutoSaveFailureReason {
 }
 
 function extractFailureMessage(error: unknown): string {
-    if (error instanceof Error && error.message.trim().length > 0) {
-        return error.message.trim();
+    if (error !== null && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+        const trimmed = error.message.trim();
+        if (trimmed.length > 0) {
+            return trimmed;
+        }
     }
-    if (typeof error === 'string' && error.trim().length > 0) {
-        return error.trim();
+    if (typeof error === 'string') {
+        const trimmed = error.trim();
+        if (trimmed.length > 0) {
+            return trimmed;
+        }
     }
     return 'Background save failed';
 }
