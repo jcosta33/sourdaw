@@ -54,24 +54,33 @@ pub(in crate::commands::graph) fn map_release_live_holds(
     Ok((channels, holds))
 }
 
-pub(in crate::commands::graph) fn send_midi_note(
+pub(super) struct LiveMidiNote {
+    pub note: u8,
+    pub velocity: u8,
+    pub channel: i16,
+    pub is_note_on: bool,
+    pub voice_id: Option<u32>,
+}
+
+pub(super) fn send_midi_note(
     ctx: MappingContext<'_>,
     track_id: &str,
     device_id: &str,
-    note: &u8,
-    velocity: &u8,
-    channel: &i16,
-    is_note_on: &bool,
-    voice_id: &Option<u32>,
+    live_note: LiveMidiNote,
 ) -> Result<(), GraphRefusal> {
+    let LiveMidiNote {
+        note,
+        velocity,
+        channel,
+        is_note_on,
+        voice_id,
+    } = live_note;
     let MappingContext { registry, ops, .. } = ctx;
     let plugin_id = midi_device_plugin_id(registry, track_id, device_id, "send-midi-note")?;
-    if *velocity > MAX_MIDI_VELOCITY {
-        return Err(GraphRefusal::VelocityOutOfRange {
-            velocity: *velocity,
-        });
+    if velocity > MAX_MIDI_VELOCITY {
+        return Err(GraphRefusal::VelocityOutOfRange { velocity });
     }
-    check_note_address(*note, *channel, "send-midi-note")?;
+    check_note_address(note, channel, "send-midi-note")?;
     // No budget charge: budgets bound the parameter stamps a queue
     // holds, and a live note waits in no queue. Its only capacity is
     // the block-local MIDI buffer the engine drains every callback,
@@ -79,10 +88,10 @@ pub(in crate::commands::graph) fn send_midi_note(
     ops.push(GraphCommand::SendMidiNote(
         plugin_id,
         MidiNoteEvent {
-            note: *note,
-            velocity: *velocity,
-            channel: *channel,
-            is_note_on: *is_note_on,
+            note,
+            velocity,
+            channel,
+            is_note_on,
             // The head of the next block: a live note names no frame to
             // be stamped against.
             frame_offset: 0,
@@ -95,7 +104,7 @@ pub(in crate::commands::graph) fn send_midi_note(
             absolute_occurrence_index: 0,
             articulation_id: None,
             message: MidiChannelMessage::Note,
-            voice_id: *voice_id,
+            voice_id,
         },
     ));
     Ok(())
