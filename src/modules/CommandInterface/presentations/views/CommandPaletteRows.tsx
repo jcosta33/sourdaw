@@ -67,19 +67,7 @@ function ReturnIcon(): ReactElement {
     );
 }
 
-type OptionToneInput = {
-    isDisabled: boolean;
-    isSelected: boolean;
-};
-
-function getOptionToneClass({ isDisabled, isSelected }: OptionToneInput): string {
-    if (isDisabled) {
-        return 'text-choice-idle';
-    }
-    return isSelected ? 'text-text-primary' : 'text-text-secondary';
-}
-
-function getShortcutToneClass({ isDisabled, isSelected }: OptionToneInput): string {
+function getOptionToneClass({ isDisabled, isSelected }: { isDisabled: boolean; isSelected: boolean }): string {
     if (isDisabled) {
         return 'text-choice-idle';
     }
@@ -94,6 +82,39 @@ function formatFooterSummary({ hasQuery, commandCount }: { hasQuery: boolean; co
         return '';
     }
     return commandCount === 1 ? '1 command' : `${commandCount} commands`;
+}
+
+type ResolvedOptionDisplay = {
+    label: string;
+    description: string;
+    shortcut: string;
+    inapplicabilityReason: string | null;
+    ariaLabel: string | undefined;
+    ariaDescribedBy: string | undefined;
+    descriptionId: string | undefined;
+};
+
+function resolveOptionDisplay(item: CommandPaletteItem): ResolvedOptionDisplay {
+    if (item.kind === 'command') {
+        return {
+            label: item.command.label,
+            description: item.command.description,
+            shortcut: item.command.shortcut ?? '',
+            inapplicabilityReason: item.inapplicabilityReason,
+            ariaLabel: undefined,
+            ariaDescribedBy: undefined,
+            descriptionId: undefined,
+        };
+    }
+    return {
+        label: 'Ask the agent',
+        description: `Sends “${item.query}” as a request`,
+        shortcut: '',
+        inapplicabilityReason: null,
+        ariaLabel: 'Ask the agent',
+        ariaDescribedBy: ASK_AGENT_DESCRIPTION_ID,
+        descriptionId: ASK_AGENT_DESCRIPTION_ID,
+    };
 }
 
 type CommandSearchFieldProps = {
@@ -159,6 +180,49 @@ type CommandOptionRowProps = {
     onHover: (index: number) => void;
 };
 
+function CommandOptionColumns({
+    display,
+    toneClass,
+    showReturnIcon,
+}: {
+    display: ResolvedOptionDisplay;
+    toneClass: string;
+    showReturnIcon: boolean;
+}): ReactElement {
+    return (
+        <>
+            <span className="min-w-0 truncate">{display.label}</span>
+            {display.inapplicabilityReason === null ? (
+                <span
+                    id={display.descriptionId}
+                    className="min-w-0 truncate text-xs leading-4 text-text-tertiary max-[639px]:hidden"
+                >
+                    {display.description}
+                </span>
+            ) : (
+                <span className="min-w-0 text-xs leading-4 text-text-tertiary max-[639px]:col-start-1 max-[639px]:row-start-2">
+                    {display.inapplicabilityReason}
+                </span>
+            )}
+            <span
+                className={cn(
+                    'shrink-0 tracking-[0.04em] whitespace-nowrap max-[639px]:col-start-2 max-[639px]:row-start-1',
+                    toneClass
+                )}
+            >
+                {display.shortcut}
+            </span>
+            {showReturnIcon ? (
+                <span className="max-[639px]:col-start-3 max-[639px]:row-start-1">
+                    <ReturnIcon />
+                </span>
+            ) : (
+                <span aria-hidden="true" />
+            )}
+        </>
+    );
+}
+
 function CommandOptionRow({
     item,
     groupLabel,
@@ -170,12 +234,9 @@ function CommandOptionRow({
     onHover,
 }: CommandOptionRowProps): ReactElement {
     const isSelected = index === activeIndex;
-    const isCommand = item.kind === 'command';
-    const inapplicabilityReason = isCommand ? item.inapplicabilityReason : null;
-    const isDisabled = inapplicabilityReason !== null;
-    const label = isCommand ? item.command.label : 'Ask the agent';
-    const description = isCommand ? item.command.description : `Sends “${item.query}” as a request`;
-    const shortcut = isCommand ? (item.command.shortcut ?? '') : '';
+    const display = resolveOptionDisplay(item);
+    const isDisabled = display.inapplicabilityReason !== null;
+    const toneClass = getOptionToneClass({ isDisabled, isSelected });
 
     return (
         <div
@@ -197,45 +258,22 @@ function CommandOptionRow({
                 role="option"
                 aria-selected={isSelected}
                 aria-disabled={isDisabled}
-                aria-label={isCommand ? undefined : 'Ask the agent'}
-                aria-describedby={isCommand ? undefined : ASK_AGENT_DESCRIPTION_ID}
+                aria-label={display.ariaLabel}
+                aria-describedby={display.ariaDescribedBy}
                 onClick={() => onSelect(item)}
                 // Real pointer motion may select an option; filtering-induced
                 // mouseenter events must not clobber the keyboard's active index.
                 onPointerMove={() => onHover(index)}
                 className={cn(
                     'grid min-h-7 w-full grid-cols-[200px_1fr_auto_18px] items-center gap-x-3 rounded-sm pr-2 pl-2.5 text-left text-xs leading-4 whitespace-normal outline-none max-[639px]:grid-cols-[1fr_auto_18px]',
-                    getOptionToneClass({ isDisabled, isSelected })
+                    toneClass
                 )}
             >
-                <span className="min-w-0 truncate">{label}</span>
-                {inapplicabilityReason === null ? (
-                    <span
-                        id={isCommand ? undefined : ASK_AGENT_DESCRIPTION_ID}
-                        className="min-w-0 truncate text-xs leading-4 text-text-tertiary max-[639px]:hidden"
-                    >
-                        {description}
-                    </span>
-                ) : (
-                    <span className="min-w-0 text-xs leading-4 text-text-tertiary max-[639px]:col-start-1 max-[639px]:row-start-2">
-                        {inapplicabilityReason}
-                    </span>
-                )}
-                <span
-                    className={cn(
-                        'shrink-0 tracking-[0.04em] whitespace-nowrap max-[639px]:col-start-2 max-[639px]:row-start-1',
-                        getShortcutToneClass({ isDisabled, isSelected })
-                    )}
-                >
-                    {shortcut}
-                </span>
-                {isSelected && !isDisabled ? (
-                    <span className="max-[639px]:col-start-3 max-[639px]:row-start-1">
-                        <ReturnIcon />
-                    </span>
-                ) : (
-                    <span aria-hidden="true" />
-                )}
+                <CommandOptionColumns
+                    display={display}
+                    toneClass={toneClass}
+                    showReturnIcon={isSelected && !isDisabled}
+                />
             </button>
         </div>
     );

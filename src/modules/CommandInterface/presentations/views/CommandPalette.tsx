@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, type RefObject, useRef, useState } from 'react';
 
 import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
 import { useModalSurface } from '#/components/ui/useModalSurface';
@@ -42,6 +42,74 @@ const keepCommandFocus = (event: Event): void => {
     }
 };
 
+function resolveActiveIndex(selectedIndex: number, itemCount: number): number {
+    if (itemCount === 0) {
+        return -1;
+    }
+    return Math.min(selectedIndex, itemCount - 1);
+}
+
+function handleDialogKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.stopPropagation();
+    }
+}
+
+function executePaletteItem({
+    item,
+    onCommitted,
+}: {
+    item: CommandPaletteItem;
+    onCommitted: (commandId: string) => void;
+}): void {
+    if (item.kind === 'ask-agent') {
+        closeCommandPalette();
+        void submitAdmittedPromptRequest({ prompt: item.query, source: 'prompt-bar' }).catch((error) => {
+            logger.error(new Error('Agent request from command search failed', { cause: error }));
+        });
+        return;
+    }
+    const entry = item.command;
+    if (getCommandInapplicabilityReason(entry) !== null) {
+        return;
+    }
+    const handleCommitted = () => onCommitted(entry.id);
+    closeCommandPalette();
+    if (typeof entry.action === 'function') {
+        entry.action(handleCommitted);
+    } else {
+        void executeUserAppAction(entry.action, { onCommitted: handleCommitted });
+    }
+}
+
+function handlePaletteInputKeyDown({
+    event,
+    activeItem,
+    itemCount,
+    setSelectedIndex,
+    onExecute,
+}: {
+    event: KeyboardEvent<HTMLInputElement>;
+    activeItem: CommandPaletteItem | undefined;
+    itemCount: number;
+    setSelectedIndex: (updater: (index: number) => number) => void;
+    onExecute: (item: CommandPaletteItem) => void;
+}): void {
+    if (event.nativeEvent.isComposing) {
+        return;
+    }
+    if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setSelectedIndex((index) => Math.min(index + 1, itemCount - 1));
+    } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setSelectedIndex((index) => Math.max(index - 1, 0));
+    } else if (event.key === 'Enter' && activeItem) {
+        event.preventDefault();
+        onExecute(activeItem);
+    }
+}
+
 function buildPaletteGroups({
     query,
     recentCommandIds,
@@ -53,9 +121,12 @@ function buildPaletteGroups({
 }): { groups: CommandPaletteGroup[]; commandCount: number } {
     const trimmedQuery = query.trim();
     const results = searchCommands(query);
-    const sourceGroups = trimmedQuery
-        ? groupSearchResults(results)
-        : discoverCommands(results, recentCommandIds, context);
+    let sourceGroups: ReturnType<typeof groupSearchResults>;
+    if (trimmedQuery) {
+        sourceGroups = groupSearchResults(results);
+    } else {
+        sourceGroups = discoverCommands(results, recentCommandIds, context);
+    }
 
     const groups: CommandPaletteGroup[] = sourceGroups.map((group) => ({
         id: group.id,
@@ -77,6 +148,75 @@ function buildPaletteGroups({
     }
 
     return { groups, commandCount: results.length };
+}
+
+type CommandPaletteDialogProps = {
+    open: boolean;
+    inputRef: RefObject<HTMLInputElement | null>;
+    query: string;
+    groups: CommandPaletteGroup[];
+    commandCount: number;
+    activeIndex: number;
+    activeOptionId: string | undefined;
+    onQueryChange: (query: string) => void;
+    onInputKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+    onSelect: (item: CommandPaletteItem) => void;
+    onHover: (index: number) => void;
+};
+
+function CommandPaletteDialog({
+    open,
+    inputRef,
+    query,
+    groups,
+    commandCount,
+    activeIndex,
+    activeOptionId,
+    onQueryChange,
+    onInputKeyDown,
+    onSelect,
+    onHover,
+}: CommandPaletteDialogProps): ReactElement {
+    return (
+        <Dialog open={open} onOpenChange={handlePaletteOpenChange}>
+            <DialogContent
+                frame="none"
+                showCloseButton={false}
+                aria-modal="true"
+                aria-describedby={undefined}
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    inputRef.current?.focus();
+                }}
+                onCloseAutoFocus={keepCommandFocus}
+                onKeyDown={handleDialogKeyDown}
+                className={cn(
+                    'top-[6px] left-1/2 flex w-[700px] max-w-[calc(100vw-48px)] -translate-x-1/2 translate-y-0 flex-col gap-0 overflow-hidden p-0 tabular-nums select-none sm:max-w-[calc(100vw-48px)]',
+                    LIFTED_SURFACE_CLASS_NAME
+                )}
+            >
+                <DialogTitle className="sr-only">{COMMAND_PALETTE_LABELS.title}</DialogTitle>
+                <CommandSearchField
+                    inputRef={inputRef}
+                    open={open}
+                    listboxId={LISTBOX_ID}
+                    activeOptionId={activeOptionId}
+                    query={query}
+                    onQueryChange={onQueryChange}
+                    onKeyDown={onInputKeyDown}
+                    onVoiceClick={(event) => toggleVoiceInput(event.nativeEvent)}
+                />
+                <CommandListbox
+                    id={LISTBOX_ID}
+                    groups={groups}
+                    activeIndex={activeIndex}
+                    onSelect={onSelect}
+                    onHover={onHover}
+                />
+                <CommandPaletteFooter hasQuery={query.trim().length > 0} commandCount={commandCount} />
+            </DialogContent>
+        </Dialog>
+    );
 }
 
 export const CommandPalette = (): ReactElement => {
@@ -108,94 +248,41 @@ export const CommandPalette = (): ReactElement => {
     const flattenedItems = groups.flatMap((group) => group.items);
     // Every keyboard and active-descendant lookup uses the same visual order
     // as the grouped list, including when recents reorder empty-query results.
-    const activeIndex = flattenedItems.length > 0 ? Math.min(selectedIndex, flattenedItems.length - 1) : -1;
+    const activeIndex = resolveActiveIndex(selectedIndex, flattenedItems.length);
     const activeItem = flattenedItems[activeIndex];
-    const activeOptionId = activeItem?.id;
 
-    const executeItem = (item: CommandPaletteItem): void => {
-        if (item.kind === 'ask-agent') {
-            closeCommandPalette();
-            void submitAdmittedPromptRequest({ prompt: item.query, source: 'prompt-bar' }).catch((error) => {
-                logger.error(new Error('Agent request from command search failed', { cause: error }));
-            });
-            return;
-        }
-        const entry = item.command;
-        if (getCommandInapplicabilityReason(entry) !== null) {
-            return;
-        }
-        const onCommitted = () => {
-            setRecentCommandIds((recentIds) => updateRecentCommandIds(recentIds, entry.id));
-        };
-        closeCommandPalette();
-        if (typeof entry.action === 'function') {
-            entry.action(onCommitted);
-        } else {
-            void executeUserAppAction(entry.action, { onCommitted });
-        }
-    };
-
-    const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-        if (event.nativeEvent.isComposing) {
-            return;
-        }
-        if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            setSelectedIndex((index) => Math.min(index + 1, flattenedItems.length - 1));
-        } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            setSelectedIndex((index) => Math.max(index - 1, 0));
-        } else if (event.key === 'Enter' && activeItem) {
-            event.preventDefault();
-            executeItem(activeItem);
-        }
-    };
+    const handleSelect = (item: CommandPaletteItem): void =>
+        executePaletteItem({
+            item,
+            onCommitted: (commandId) => {
+                setRecentCommandIds((recentIds) => updateRecentCommandIds(recentIds, commandId));
+            },
+        });
 
     return (
-        <Dialog open={commandPaletteOpen} onOpenChange={handlePaletteOpenChange}>
-            <DialogContent
-                frame="none"
-                showCloseButton={false}
-                aria-modal="true"
-                aria-describedby={undefined}
-                onOpenAutoFocus={(event) => {
-                    event.preventDefault();
-                    inputRef.current?.focus();
-                }}
-                onCloseAutoFocus={keepCommandFocus}
-                onKeyDown={(event) => {
-                    if (event.key === 'Delete' || event.key === 'Backspace') {
-                        event.stopPropagation();
-                    }
-                }}
-                className={cn(
-                    'top-[6px] left-1/2 flex w-[700px] max-w-[calc(100vw-48px)] -translate-x-1/2 translate-y-0 flex-col gap-0 overflow-hidden p-0 tabular-nums select-none sm:max-w-[calc(100vw-48px)]',
-                    LIFTED_SURFACE_CLASS_NAME
-                )}
-            >
-                <DialogTitle className="sr-only">{COMMAND_PALETTE_LABELS.title}</DialogTitle>
-                <CommandSearchField
-                    inputRef={inputRef}
-                    open={commandPaletteOpen}
-                    listboxId={LISTBOX_ID}
-                    activeOptionId={activeOptionId}
-                    query={query}
-                    onQueryChange={(nextQuery) => {
-                        setQuery(nextQuery);
-                        setSelectedIndex(0);
-                    }}
-                    onKeyDown={handleInputKeyDown}
-                    onVoiceClick={(event) => toggleVoiceInput(event.nativeEvent)}
-                />
-                <CommandListbox
-                    id={LISTBOX_ID}
-                    groups={groups}
-                    activeIndex={activeIndex}
-                    onSelect={executeItem}
-                    onHover={setSelectedIndex}
-                />
-                <CommandPaletteFooter hasQuery={query.trim().length > 0} commandCount={commandCount} />
-            </DialogContent>
-        </Dialog>
+        <CommandPaletteDialog
+            open={commandPaletteOpen}
+            inputRef={inputRef}
+            query={query}
+            groups={groups}
+            commandCount={commandCount}
+            activeIndex={activeIndex}
+            activeOptionId={activeItem?.id}
+            onQueryChange={(nextQuery) => {
+                setQuery(nextQuery);
+                setSelectedIndex(0);
+            }}
+            onInputKeyDown={(event) =>
+                handlePaletteInputKeyDown({
+                    event,
+                    activeItem,
+                    itemCount: flattenedItems.length,
+                    setSelectedIndex,
+                    onExecute: handleSelect,
+                })
+            }
+            onSelect={handleSelect}
+            onHover={setSelectedIndex}
+        />
     );
 };
