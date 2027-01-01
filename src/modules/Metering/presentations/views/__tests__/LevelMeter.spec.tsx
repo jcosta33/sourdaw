@@ -367,7 +367,7 @@ describe('LevelMeter', () => {
             mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
             tick(1500, frameMs);
             expect(hold).toBeVisible();
-            expect(hold.style.top).toBe('0.0%');
+            expect(Number.parseFloat(hold.style.top)).toBe(0);
 
             for (let frame = 1; frame <= frames; frame += 1) {
                 mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
