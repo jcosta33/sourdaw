@@ -25,9 +25,7 @@ export const PLATE_RIGHT_TAPS = [
     [4, 335, -0.6],
     [5, 121, -0.6],
 ] as const;
-export const FDN_SWAY_RATES = [
-    0.7, 1.1, 1.7, 2.3, 0.5, 1.3, 1.9, 2.9, 0.6, 1.4, 2.1, 0.8, 1.6, 2.7, 0.9, 1.2,
-] as const;
+export const FDN_SWAY_RATES = [0.7, 1.1, 1.7, 2.3, 0.5, 1.3, 1.9, 2.9, 0.6, 1.4, 2.1, 0.8, 1.6, 2.7, 0.9, 1.2] as const;
 export const SPRING_DISPERSION_STAGES = 80;
 export const REVERSE_EXAMPLE_HITS = [0.9, 0.28, 0.5, 0.2, 0.7, 0.36] as const;
 
@@ -48,6 +46,7 @@ const DECAY_EQ_SPECS = [
 const PROBE_FREQUENCIES = Array.from({ length: 60 }, (_, index) => 20 * 1150 ** (index / 59));
 
 export type BiquadCoeffs = readonly [number, number, number, number, number, number];
+export type BiquadChain = (input: number) => number;
 export type SignalFlowLossFn = (hz: number) => number;
 
 export type SignalFlowReadoutItem = {
@@ -62,6 +61,35 @@ export type SignalFlowReadout = {
 };
 
 export type SignalFlowEngineKind = 'plate' | 'fdn' | 'spring' | 'reverse';
+
+export function createBiquadChain(sections: readonly BiquadCoeffs[]): BiquadChain {
+    const states = sections.map(([b0, b1, b2, a0, a1, a2]) => ({
+        b0: b0 / a0,
+        b1: b1 / a0,
+        b2: b2 / a0,
+        a1: a1 / a0,
+        a2: a2 / a0,
+        z1: 0,
+        z2: 0,
+    }));
+    return (input) => {
+        let value = input;
+        for (const state of states) {
+            const output = state.b0 * value + state.z1;
+            state.z1 = state.b1 * value - state.a1 * output + state.z2;
+            state.z2 = state.b2 * value - state.a2 * output;
+            value = output;
+        }
+        return value;
+    };
+}
+
+export function lowpassCoeffs(hz: number, q: number): BiquadCoeffs {
+    const w = (SIGNAL_FLOW_TAU * hz) / SIGNAL_FLOW_SAMPLE_RATE;
+    const alpha = Math.sin(w) / (2 * q);
+    const cos = Math.cos(w);
+    return [(1 - cos) / 2, 1 - cos, (1 - cos) / 2, 1 + alpha, -2 * cos, 1 - alpha];
+}
 
 export function engineKindOf(algorithm: ProofChamberAlgorithm): SignalFlowEngineKind {
     if (algorithm === 'fdn-8' || algorithm === 'fdn-16') {

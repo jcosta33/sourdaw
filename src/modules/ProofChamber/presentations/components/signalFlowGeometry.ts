@@ -74,6 +74,72 @@ type FdnLineParams = {
     readonly params: ProofChamberEngineState;
 };
 
+type FdnPassRenderInput = {
+    readonly count: 8 | 16;
+    readonly index: number;
+    readonly y: number;
+    readonly firstLineY: number;
+    readonly lastLineY: number;
+    readonly halfH: number;
+    readonly startMs: number;
+    readonly lenMs: number;
+    readonly lo: number;
+    readonly hi: number;
+};
+
+function addFdnPass(acc: SceneAccumulator, pass: FdnPassRenderInput): void {
+    const x0 = acc.xOf(pass.startMs) + 1;
+    const x1 = Math.min(acc.metrics.r, acc.xOf(pass.startMs + pass.lenMs) - 1);
+    if (x1 > x0) {
+        const wStr = (x1 - x0).toFixed(1);
+        const x0Str = x0.toFixed(1);
+        const x1Str = x1.toFixed(1);
+        const coreTop = (pass.y - pass.halfH * pass.hi).toFixed(2);
+        const coreH = (2 * pass.halfH * pass.hi).toFixed(2);
+        const bandTop = (pass.y - pass.halfH * pass.lo).toFixed(2);
+        const bandH = (2 * pass.halfH * pass.lo).toFixed(2);
+        acc.bandPaths.push(
+            {
+                d: `M${x0Str} ${bandTop}H${x1Str}v${bandH}H${x0Str}Z`,
+                fill: BAND_FILL,
+                stroke: BAND_RIM,
+                strokeWidth: 0.7,
+            },
+            {
+                d: `M${x0Str} ${coreTop}h${wStr}v${coreH}h-${wStr}Z`,
+                fill: coreShade(pass.hi),
+                stroke: 'none',
+            }
+        );
+    }
+    if (pass.startMs + pass.lenMs < acc.maxMs) {
+        const xEnd = Number(acc.xOf(pass.startMs + pass.lenMs).toFixed(1));
+        acc.overPaths.push({
+            d: `M${xEnd} ${pass.firstLineY}V${pass.lastLineY}`,
+            fill: 'none',
+            stroke: 'var(--color-text-primary)',
+            opacity: Number((0.16 * pass.lo).toFixed(2)),
+        });
+        acc.dots.push({
+            cx: xEnd,
+            cy: pass.y,
+            r: pass.count > 8 ? 2 : 2.6,
+            fill: 'var(--color-part-ivory)',
+            opacity: Number(pass.lo.toFixed(2)),
+        });
+        if (pass.index < 2) {
+            const topTap = `M${xEnd} ${pass.y}V${acc.metrics.top + 1}`;
+            const botTap = `M${xEnd} ${pass.lastLineY}V${acc.metrics.bot - acc.metrics.rail}`;
+            acc.overPaths.push({
+                d: `${topTap}${botTap}`,
+                fill: 'none',
+                stroke: 'var(--color-part-lavender)',
+                opacity: Number(pass.lo.toFixed(2)),
+            });
+        }
+    }
+}
+
 function addFdnLine(acc: SceneAccumulator, line: FdnLineParams): void {
     const pitch = (acc.metrics.b - acc.metrics.a) / line.count;
     const halfH = pitch * 0.31;
@@ -87,58 +153,23 @@ function addFdnLine(acc: SceneAccumulator, line: FdnLineParams): void {
     const stepLo = 10 ** (-(computeFdnLineLossDb(gl, gh, SIGNAL_FLOW_LOW_HZ) - eq(SIGNAL_FLOW_LOW_HZ)) / 20);
     const stepHi = 10 ** (-(computeFdnLineLossDb(gl, gh, SIGNAL_FLOW_HIGH_HZ) - eq(SIGNAL_FLOW_HIGH_HZ)) / 20);
     const y = yOf(line.index);
+    const firstLineY = yOf(0);
+    const lastLineY = yOf(line.count - 1);
     let lo = line.index < line.count / 2 ? 1 : 0.8;
     let hi = lo;
     for (let t = line.predelay; t < acc.maxMs; t += lenMs) {
-        const x0 = acc.xOf(t) + 1;
-        const x1 = Math.min(acc.metrics.r, acc.xOf(t + lenMs) - 1);
-        if (x1 > x0) {
-            const w = x1 - x0;
-            const x0Str = x0.toFixed(1);
-            const x1Str = x1.toFixed(1);
-            const wStr = w.toFixed(1);
-            const coreTop = (y - halfH * hi).toFixed(2);
-            const coreH = (2 * halfH * hi).toFixed(2);
-            acc.bandPaths.push(
-                {
-                    d: `M${x0Str} ${(y - halfH * lo).toFixed(2)}H${x1Str}v${(2 * halfH * lo).toFixed(2)}H${x0Str}Z`,
-                    fill: BAND_FILL,
-                    stroke: BAND_RIM,
-                    strokeWidth: 0.7,
-                },
-                {
-                    d: `M${x0Str} ${coreTop}h${wStr}v${coreH}h-${wStr}Z`,
-                    fill: coreShade(hi),
-                    stroke: 'none',
-                }
-            );
-        }
-        if (t + lenMs < acc.maxMs) {
-            const xEnd = Number(acc.xOf(t + lenMs).toFixed(1));
-            acc.overPaths.push({
-                d: `M${xEnd} ${yOf(0)}V${yOf(line.count - 1)}`,
-                fill: 'none',
-                stroke: 'var(--color-text-primary)',
-                opacity: Number((0.16 * lo).toFixed(2)),
-            });
-            acc.dots.push({
-                cx: xEnd,
-                cy: y,
-                r: line.count > 8 ? 2 : 2.6,
-                fill: 'var(--color-part-ivory)',
-                opacity: Number(lo.toFixed(2)),
-            });
-            if (line.index < 2) {
-                const topTap = `M${xEnd} ${y}V${acc.metrics.top + 1}`;
-                const botTap = `M${xEnd} ${yOf(line.count - 1)}V${acc.metrics.bot - acc.metrics.rail}`;
-                acc.overPaths.push({
-                    d: `${topTap}${botTap}`,
-                    fill: 'none',
-                    stroke: 'var(--color-part-lavender)',
-                    opacity: Number(lo.toFixed(2)),
-                });
-            }
-        }
+        addFdnPass(acc, {
+            count: line.count,
+            index: line.index,
+            y,
+            firstLineY,
+            lastLineY,
+            halfH,
+            startMs: t,
+            lenMs,
+            lo,
+            hi,
+        });
         lo *= stepLo;
         hi *= stepHi;
     }
@@ -188,6 +219,67 @@ function buildFdnScene(acc: SceneAccumulator, params: ProofChamberEngineState): 
     });
 }
 
+type SpringGeometryConfig = {
+    readonly nyquist: number;
+    readonly freqs: readonly number[];
+    readonly yFreq: (hz: number) => number;
+    readonly front: (k: number, hz: number) => number;
+    readonly level: (k: number, hz: number) => number;
+};
+
+function addSpringPass(acc: SceneAccumulator, k: number, cfg: SpringGeometryConfig): void {
+    const xTap = acc.xOf(cfg.front(k, 40));
+    const lv = cfg.level(k, 1000);
+    for (let hz = 1000; hz < cfg.nyquist; hz += 1000) {
+        const x0 = acc.xOf(cfg.front(k, hz));
+        const x1 = Math.min(acc.metrics.r, acc.xOf(cfg.front(k + 1, hz)));
+        if (x0 < x1) {
+            const fLv = cfg.level(k, hz);
+            acc.underPaths.push({
+                d: `M${x0.toFixed(1)} ${cfg.yFreq(hz).toFixed(1)}H${x1.toFixed(1)}`,
+                fill: 'none',
+                stroke: 'var(--color-part-orange)',
+                strokeWidth: Number((0.4 + 1.6 * fLv).toFixed(2)),
+                opacity: Number((0.15 + 0.45 * fLv).toFixed(2)),
+            });
+        }
+    }
+    const gradId = `lv${acc.gradients.length}`;
+    acc.gradients.push({
+        id: gradId,
+        x1: 0,
+        y1: 1,
+        x2: 0,
+        y2: 0,
+        gradientUnits: 'objectBoundingBox',
+        stops: [0, 0.25, 0.5, 0.75, 1].map((q) => ({
+            offset: String(q),
+            color: coreShade(cfg.level(k, Math.max(40, q * cfg.nyquist))),
+        })),
+    });
+    const edge = cfg.freqs.map((hz) => `${acc.xOf(cfg.front(k, hz)).toFixed(1)} ${cfg.yFreq(hz).toFixed(1)}`);
+    const back = [...cfg.freqs]
+        .reverse()
+        .map((hz) => `${(acc.xOf(cfg.front(k, hz)) + 15 * cfg.level(k, hz)).toFixed(1)} ${cfg.yFreq(hz).toFixed(1)}`);
+    acc.bandPaths.push(
+        { d: `M${edge.join('L')}L${back.join('L')}Z`, fill: `url(#${gradId})`, stroke: BAND_RIM },
+        {
+            d: `M${edge.join('L')}`,
+            fill: 'none',
+            stroke: 'var(--color-part-orange)',
+            strokeWidth: 1.4,
+            opacity: Number((0.3 + 0.7 * lv).toFixed(2)),
+        }
+    );
+    const rightTap = k > 0 ? `M${xTap} ${acc.metrics.b}V${acc.metrics.bot - acc.metrics.rail}` : '';
+    acc.overPaths.push({
+        d: `M${xTap} ${acc.metrics.a}V${acc.metrics.top + 1}${rightTap}`,
+        fill: 'none',
+        stroke: 'var(--color-part-lavender)',
+        opacity: Number((0.3 + 0.7 * lv).toFixed(2)),
+    });
+}
+
 function buildSpringScene(acc: SceneAccumulator, params: ProofChamberEngineState): void {
     const loopInfo = computeLoopModel(params);
     const eq = buildDecayEq(loopInfo.lossAt, params).at;
@@ -210,58 +302,9 @@ function buildSpringScene(acc: SceneAccumulator, params: ProofChamberEngineState
         stroke: 'var(--color-part-steel)',
         strokeWidth: 2,
     });
-
+    const cfg: SpringGeometryConfig = { nyquist, freqs, yFreq, front, level };
     for (let k = 0; front(k, 40) < acc.maxMs; k += 1) {
-        const xTap = acc.xOf(front(k, 40));
-        const lv = level(k, 1000);
-        for (let hz = 1000; hz < nyquist; hz += 1000) {
-            const x0 = acc.xOf(front(k, hz));
-            const x1 = Math.min(acc.metrics.r, acc.xOf(front(k + 1, hz)));
-            if (x0 < x1) {
-                const fLv = level(k, hz);
-                acc.underPaths.push({
-                    d: `M${x0.toFixed(1)} ${yFreq(hz).toFixed(1)}H${x1.toFixed(1)}`,
-                    fill: 'none',
-                    stroke: 'var(--color-part-orange)',
-                    strokeWidth: Number((0.4 + 1.6 * fLv).toFixed(2)),
-                    opacity: Number((0.15 + 0.45 * fLv).toFixed(2)),
-                });
-            }
-        }
-        const gradId = `lv${acc.gradients.length}`;
-        acc.gradients.push({
-            id: gradId,
-            x1: 0,
-            y1: 1,
-            x2: 0,
-            y2: 0,
-            gradientUnits: 'objectBoundingBox',
-            stops: [0, 0.25, 0.5, 0.75, 1].map((q) => ({
-                offset: String(q),
-                color: coreShade(level(k, Math.max(40, q * nyquist))),
-            })),
-        });
-        const edge = freqs.map((hz) => `${acc.xOf(front(k, hz)).toFixed(1)} ${yFreq(hz).toFixed(1)}`);
-        const back = [...freqs]
-            .reverse()
-            .map((hz) => `${(acc.xOf(front(k, hz)) + 15 * level(k, hz)).toFixed(1)} ${yFreq(hz).toFixed(1)}`);
-        acc.bandPaths.push(
-            { d: `M${edge.join('L')}L${back.join('L')}Z`, fill: `url(#${gradId})`, stroke: BAND_RIM },
-            {
-                d: `M${edge.join('L')}`,
-                fill: 'none',
-                stroke: 'var(--color-part-orange)',
-                strokeWidth: 1.4,
-                opacity: Number((0.3 + 0.7 * lv).toFixed(2)),
-            }
-        );
-        const rightTap = k > 0 ? `M${xTap} ${acc.metrics.b}V${acc.metrics.bot - acc.metrics.rail}` : '';
-        acc.overPaths.push({
-            d: `M${xTap} ${acc.metrics.a}V${acc.metrics.top + 1}${rightTap}`,
-            fill: 'none',
-            stroke: 'var(--color-part-lavender)',
-            opacity: Number((0.3 + 0.7 * lv).toFixed(2)),
-        });
+        addSpringPass(acc, k, cfg);
     }
     for (const [hz, label] of [
         [5000, '5 kHz'],
@@ -401,11 +444,7 @@ type ChannelPaintInput = {
     readonly reflColor: string;
 };
 
-function paintChannelBars(
-    ctx: CanvasRenderingContext2D,
-    scene: SignalFlowScene,
-    channel: ChannelPaintInput
-): void {
+function paintChannelBars(ctx: CanvasRenderingContext2D, scene: SignalFlowScene, channel: ChannelPaintInput): void {
     const { l, r, rail } = scene.metrics;
     const barCount = Math.round((r - l) * 2);
     for (let i = 0; i < barCount; i += 1) {
@@ -421,6 +460,32 @@ function paintChannelBars(
         ctx.globalAlpha = isRefl ? 1 : 0.78;
         ctx.fillRect(l + i / 2, channel.baseY - barH, 0.5, barH);
     }
+}
+
+function buildEarlyReflectionBins(
+    earlyTaps: readonly { readonly sample: number }[],
+    predelayMs: number,
+    sampleCount: number,
+    barCount: number
+): Set<number> {
+    const seen = new Set<number>();
+    for (const tap of earlyTaps) {
+        seen.add(Math.floor(((predelayMs * SAMPLES_PER_MS + tap.sample) / sampleCount) * barCount));
+    }
+    return seen;
+}
+
+function computeLateOnsetMs(
+    params: ProofChamberEngineState,
+    kind: SignalFlowEngineKind,
+    channelIndex: number,
+    firstLineMs: number
+): number {
+    const plateOffset = ((channelIndex === 1 ? 353 : 266) / PLATE_REF_RATE) * 1000;
+    if (kind === 'fdn') {
+        return params.predelay + firstLineMs;
+    }
+    return params.predelay + plateOffset;
 }
 
 export function paintSignalFlowCanvas(
@@ -446,15 +511,8 @@ export function paintSignalFlowCanvas(
         if (!samples || samples.length === 0) {
             continue;
         }
-        const seen = new Set<number>();
-        for (const tap of earlyTaps) {
-            seen.add(Math.floor(((params.predelay * SAMPLES_PER_MS + tap.sample) / samples.length) * barCount));
-        }
-        let lateStartMs = 0;
-        if (hasEarly) {
-            const plateOffset = ((ch === 1 ? 353 : 266) / PLATE_REF_RATE) * 1000;
-            lateStartMs = params.predelay + (scene.kind === 'fdn' ? firstLineMs : plateOffset);
-        }
+        const seen = buildEarlyReflectionBins(earlyTaps, params.predelay, samples.length, barCount);
+        const lateStartMs = hasEarly ? computeLateOnsetMs(params, scene.kind, ch, firstLineMs) : 0;
         const mainColor = scene.kind === 'reverse' && ch === 0 ? quietColor : outColor;
         paintChannelBars(ctx, scene, {
             samples,

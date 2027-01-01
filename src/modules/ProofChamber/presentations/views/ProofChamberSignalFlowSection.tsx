@@ -31,10 +31,7 @@ function Swatch({ kind }: { kind: SignalFlowReadoutItem['swatch'] }): ReactEleme
     }
     if (kind === 'core') {
         return (
-            <span
-                aria-hidden="true"
-                className="mr-1.5 inline-block size-2 self-center rounded-[1px] bg-part-orange"
-            />
+            <span aria-hidden="true" className="mr-1.5 inline-block size-2 self-center rounded-[1px] bg-part-orange" />
         );
     }
     return null;

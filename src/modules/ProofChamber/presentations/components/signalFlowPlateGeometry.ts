@@ -32,6 +32,12 @@ type PlatePassInfo = {
     readonly apGain: number;
 };
 
+type PlatePassContext = {
+    readonly pass: PlatePass;
+    readonly at: readonly number[];
+    readonly info: PlatePassInfo;
+};
+
 function findLastPassIndex(
     passes: readonly { readonly t: number }[],
     xOf: (ms: number) => number,
@@ -116,13 +122,8 @@ function buildPlateStrandPoints(
     return pts;
 }
 
-function addPlatePassArcsAndCuts(
-    acc: SceneAccumulator,
-    params: ProofChamberEngineState,
-    pass: PlatePass,
-    at: readonly number[],
-    info: PlatePassInfo
-): void {
+function addPlatePassArcsAndCuts(acc: SceneAccumulator, params: ProofChamberEngineState, ctx: PlatePassContext): void {
+    const { pass, at, info } = ctx;
     const y = PLATE_LANES[pass.side];
     const startOffset = info.passIndex > 0 ? 8 : 5;
     const [at0 = 0, at1 = 0, at2 = 0, at3 = 0] = at;
@@ -146,13 +147,8 @@ function addPlatePassArcsAndCuts(
     }
 }
 
-function addPlatePassShimmer(
-    acc: SceneAccumulator,
-    params: ProofChamberEngineState,
-    pass: PlatePass,
-    at: readonly number[],
-    info: PlatePassInfo
-): void {
+function addPlatePassShimmer(acc: SceneAccumulator, params: ProofChamberEngineState, ctx: PlatePassContext): void {
+    const { pass, at, info } = ctx;
     const at3 = at[3] ?? 0;
     const at4 = at[4] ?? acc.maxMs;
     if (!isPlateShimmerActive(params) || at3 > acc.maxMs) {
@@ -183,12 +179,8 @@ function addPlatePassShimmer(
     }
 }
 
-function addPlatePassTaps(
-    acc: SceneAccumulator,
-    pass: PlatePass,
-    at: readonly number[],
-    info: PlatePassInfo
-): void {
+function addPlatePassTaps(acc: SceneAccumulator, ctx: PlatePassContext): void {
+    const { pass, at, info } = ctx;
     const y = PLATE_LANES[pass.side];
     const tapGroups = [
         { taps: PLATE_LEFT_TAPS, up: true },
@@ -228,10 +220,9 @@ function addPlatePassTaps(
 function addFirstPassSegmentLabels(
     acc: SceneAccumulator,
     params: ProofChamberEngineState,
-    pass: PlatePass,
-    at: readonly number[],
-    info: PlatePassInfo
+    ctx: PlatePassContext
 ): void {
+    const { pass, at, info } = ctx;
     const y = PLATE_LANES[pass.side];
     const ty = pass.side === 1 ? y + PLATE_HALF_HEIGHT + 34 : y - PLATE_HALF_HEIGHT - 27;
     let sway = '';
@@ -260,15 +251,10 @@ function addFirstPassSegmentLabels(
     }
 }
 
-function addPlatePassLabels(
-    acc: SceneAccumulator,
-    params: ProofChamberEngineState,
-    pass: PlatePass,
-    at: readonly number[],
-    info: PlatePassInfo
-): void {
+function addPlatePassLabels(acc: SceneAccumulator, params: ProofChamberEngineState, ctx: PlatePassContext): void {
+    const { pass, info } = ctx;
     if (info.passIndex === 0 && info.strandIndex === pass.side) {
-        addFirstPassSegmentLabels(acc, params, pass, at, info);
+        addFirstPassSegmentLabels(acc, params, ctx);
     }
     if (info.passIndex > 0 && acc.xOf(pass.t) + 90 < acc.metrics.r && info.strandIndex === 0) {
         const gain = isPlateFrozen(params) ? 1 : params.decay;
@@ -370,10 +356,11 @@ export function buildPlateScene(acc: SceneAccumulator, params: ProofChamberEngin
             const [b0 = 0, b1 = 0, b2 = 0] = len[pass.side];
             const at = [pass.t, pass.t + b0, pass.t + b0 + b1, pass.t + b0 + b1 + b2, pass.t + whole[pass.side]];
             const info: PlatePassInfo = { strandIndex: k, passIndex: i, t0, len, whole, damp, shimmerScale, apGain };
-            addPlatePassArcsAndCuts(acc, params, pass, at, info);
-            addPlatePassShimmer(acc, params, pass, at, info);
-            addPlatePassTaps(acc, pass, at, info);
-            addPlatePassLabels(acc, params, pass, at, info);
+            const ctx: PlatePassContext = { pass, at, info };
+            addPlatePassArcsAndCuts(acc, params, ctx);
+            addPlatePassShimmer(acc, params, ctx);
+            addPlatePassTaps(acc, ctx);
+            addPlatePassLabels(acc, params, ctx);
         }
     }
     acc.labels.push(

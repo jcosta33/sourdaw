@@ -1,4 +1,4 @@
-import { type DragEvent, type ReactElement, useId, useRef, useState } from 'react';
+import { type DragEvent, type ReactElement, type RefObject, useId, useRef, useState } from 'react';
 
 import { Button } from '#/components/ui/button';
 import { logger } from '#/infra/logger/appLogger';
@@ -78,6 +78,109 @@ function statusMessage(status: IrLoadStatus): string {
     return 'Drop a WAV, AIFF or FLAC file here';
 }
 
+type IrDropScreenProps = {
+    status: IrLoadStatus;
+    waveformPath: string;
+    isDragging: boolean;
+    onDragOver: (event: DragEvent<HTMLDivElement>) => void;
+    onDragLeave: () => void;
+    onDrop: (event: DragEvent<HTMLDivElement>) => void;
+};
+
+const IrDropScreen = ({
+    status,
+    waveformPath,
+    isDragging,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+}: IrDropScreenProps): ReactElement => (
+    <div
+        className={cn(
+            'daw-screen relative mt-2.5 h-[56px] min-w-0 overflow-hidden rounded-[4px] [--color-screen:var(--color-card-floor)]',
+            FORCED_EDGE_CLASS_NAME
+        )}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+    >
+        {status === 'none' ? (
+            <div
+                aria-hidden="true"
+                className={cn(
+                    'pointer-events-none absolute inset-[5px] rounded-[2px] border border-dashed transition-colors',
+                    isDragging ? 'border-part-steel' : 'border-text-primary/20'
+                )}
+            />
+        ) : null}
+        <svg
+            viewBox={`0 0 ${DROP_ZONE_WIDTH} ${DROP_ZONE_HEIGHT}`}
+            role="img"
+            aria-label="Waveform of the impulse response file"
+            className="pointer-events-none block h-full w-full fill-text-tertiary forced-colors:fill-[CanvasText] text-[11px] font-medium"
+        >
+            {waveformPath ? (
+                <path d={waveformPath} />
+            ) : (
+                <>
+                    <path
+                        d={`M10 ${DROP_ZONE_HEIGHT / 2}H${DROP_ZONE_WIDTH - 10}`}
+                        className="stroke-text-primary/6 forced-colors:stroke-[CanvasText]"
+                    />
+                    <text
+                        x={DROP_ZONE_WIDTH / 2}
+                        y={DROP_ZONE_HEIGHT / 2 + 4}
+                        textAnchor="middle"
+                        stroke="var(--color-card-floor)"
+                        strokeWidth={10}
+                        paintOrder="stroke"
+                        className="forced-colors:stroke-[Canvas]"
+                    >
+                        {statusMessage(status)}
+                    </text>
+                </>
+            )}
+        </svg>
+    </div>
+);
+
+type IrFileFooterProps = {
+    fileInputRef: RefObject<HTMLInputElement | null>;
+    irName: string | null;
+    metadata: string | null;
+    onFileSelect: (file: File | undefined) => void;
+};
+
+const IrFileFooter = ({ fileInputRef, irName, metadata, onFileSelect }: IrFileFooterProps): ReactElement => (
+    <div className="mt-[7px] flex h-7 items-center gap-3">
+        <Button
+            type="button"
+            size="panel"
+            lamp={false}
+            title="WAV, AIFF or FLAC"
+            onClick={() => fileInputRef.current?.click()}
+        >
+            Choose file
+        </Button>
+        <input
+            ref={fileInputRef}
+            type="file"
+            hidden
+            accept=".wav,.aiff,.aif,.flac,audio/wav,audio/wave,audio/x-wav,audio/aiff,audio/x-aiff,audio/flac"
+            onChange={(event) => {
+                const input = event.currentTarget;
+                const file = input.files?.[0];
+                input.value = '';
+                onFileSelect(file);
+            }}
+        />
+        <span className="min-w-0 truncate text-xs leading-4 text-text-primary">{irName ?? 'No file'}</span>
+        {metadata ? (
+            <span className="ml-auto shrink-0 text-[11px] leading-4 text-text-tertiary tabular-nums">{metadata}</span>
+        ) : null}
+    </div>
+);
+
 export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElement => {
     const headingId = useId();
     const [status, setStatus] = useState<IrLoadStatus>('none');
@@ -136,85 +239,23 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
                 </h3>
                 <span className="text-[11px] leading-4 text-text-tertiary">Preview only, not in the sound</span>
             </div>
-            <div
-                className={cn(
-                    'daw-screen relative mt-2.5 h-[56px] min-w-0 overflow-hidden rounded-[4px] [--color-screen:var(--color-card-floor)]',
-                    FORCED_EDGE_CLASS_NAME
-                )}
+            <IrDropScreen
+                status={status}
+                waveformPath={waveformPath}
+                isDragging={isDragging}
                 onDragOver={(event) => {
                     event.preventDefault();
                     setIsDragging(true);
                 }}
                 onDragLeave={() => setIsDragging(false)}
                 onDrop={handleDrop}
-            >
-                {status === 'none' ? (
-                    <div
-                        aria-hidden="true"
-                        className={cn(
-                            'pointer-events-none absolute inset-[5px] rounded-[2px] border border-dashed transition-colors',
-                            isDragging ? 'border-part-steel' : 'border-text-primary/20'
-                        )}
-                    />
-                ) : null}
-                <svg
-                    viewBox={`0 0 ${DROP_ZONE_WIDTH} ${DROP_ZONE_HEIGHT}`}
-                    role="img"
-                    aria-label="Waveform of the impulse response file"
-                    className="pointer-events-none block h-full w-full fill-text-tertiary forced-colors:fill-[CanvasText] text-[11px] font-medium"
-                >
-                    {waveformPath ? (
-                        <path d={waveformPath} />
-                    ) : (
-                        <>
-                            <path
-                                d={`M10 ${DROP_ZONE_HEIGHT / 2}H${DROP_ZONE_WIDTH - 10}`}
-                                className="stroke-text-primary/6 forced-colors:stroke-[CanvasText]"
-                            />
-                            <text
-                                x={DROP_ZONE_WIDTH / 2}
-                                y={DROP_ZONE_HEIGHT / 2 + 4}
-                                textAnchor="middle"
-                                stroke="var(--color-card-floor)"
-                                strokeWidth={10}
-                                paintOrder="stroke"
-                                className="forced-colors:stroke-[Canvas]"
-                            >
-                                {statusMessage(status)}
-                            </text>
-                        </>
-                    )}
-                </svg>
-            </div>
-            <div className="mt-[7px] flex h-7 items-center gap-3">
-                <Button
-                    type="button"
-                    size="panel"
-                    lamp={false}
-                    title="WAV, AIFF or FLAC"
-                    onClick={() => fileInputRef.current?.click()}
-                >
-                    Choose file
-                </Button>
-                <input
-                    ref={fileInputRef}
-                    type="file"
-                    hidden
-                    accept=".wav,.aiff,.aif,.flac,audio/wav,audio/wave,audio/x-wav,audio/aiff,audio/x-aiff,audio/flac"
-                    onChange={(event) => {
-                        const input = event.currentTarget;
-                        const file = input.files?.[0];
-                        input.value = '';
-                        void loadFile(file);
-                    }}
-                />
-                <span className="min-w-0 truncate text-xs leading-4 text-text-primary">{irName ?? 'No file'}</span>
-                {metadata ? (
-                    <span className="ml-auto shrink-0 text-[11px] leading-4 text-text-tertiary tabular-nums">
-                        {metadata}
-                    </span>
-                ) : null}
-            </div>
+            />
+            <IrFileFooter
+                fileInputRef={fileInputRef}
+                irName={irName}
+                metadata={metadata}
+                onFileSelect={(file) => void loadFile(file)}
+            />
         </section>
     );
 };

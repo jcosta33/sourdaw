@@ -1,6 +1,7 @@
 import { type ProofChamberEngineState } from '../../models/ProofChamberState';
 
 import {
+    type BiquadChain,
     type BiquadCoeffs,
     FDN_SWAY_RATES,
     PLATE_HALF_DELAYS,
@@ -20,9 +21,11 @@ import {
     computeLoopModel,
     computePlateTankGain,
     computeSpringDispersion,
+    createBiquadChain,
     engineKindOf,
     isPlateFrozen,
     isPlateShimmerActive,
+    lowpassCoeffs,
     poleCoeff,
 } from './signalFlowModel';
 
@@ -56,37 +59,6 @@ export {
 } from './signalFlowModel';
 
 const PLATE_INPUT_GAINS = [0.75, 0.75, 0.625, 0.625] as const;
-
-type BiquadChain = (input: number) => number;
-
-function createBiquadChain(sections: readonly BiquadCoeffs[]): BiquadChain {
-    const states = sections.map(([b0, b1, b2, a0, a1, a2]) => ({
-        b0: b0 / a0,
-        b1: b1 / a0,
-        b2: b2 / a0,
-        a1: a1 / a0,
-        a2: a2 / a0,
-        z1: 0,
-        z2: 0,
-    }));
-    return (input) => {
-        let value = input;
-        for (const state of states) {
-            const output = state.b0 * value + state.z1;
-            state.z1 = state.b1 * value - state.a1 * output + state.z2;
-            state.z2 = state.b2 * value - state.a2 * output;
-            value = output;
-        }
-        return value;
-    };
-}
-
-function lowpassCoeffs(hz: number, q: number): BiquadCoeffs {
-    const w = (SIGNAL_FLOW_TAU * hz) / SIGNAL_FLOW_SAMPLE_RATE;
-    const alpha = Math.sin(w) / (2 * q);
-    const cos = Math.cos(w);
-    return [(1 - cos) / 2, 1 - cos, (1 - cos) / 2, 1 + alpha, -2 * cos, 1 - alpha];
-}
 
 function createGranularShifter(params: ProofChamberEngineState, seed: number): (input: number) => number {
     const grainSize = Math.floor(0.03 * SIGNAL_FLOW_SAMPLE_RATE);
@@ -133,51 +105,95 @@ function createGranularShifter(params: ProofChamberEngineState, seed: number): (
     };
 }
 
+type OutputStageState = {
+    hiLeft: number;
+    hiRight: number;
+    loLeft: number;
+    loRight: number;
+    holdLeft: number;
+    holdRight: number;
+    vintLeft: number;
+    vintRight: number;
+};
+
+function resolveVintageCutoff(vintage: number): number {
+    if (vintage === 1) {
+        return 15_000;
+    }
+    if (vintage === 2) {
+        return 10_000;
+    }
+    return 0;
+}
+
+function stepOutputFilters(
+    state: OutputStageState,
+    sample: { readonly left: number; readonly right: number },
+    coeffs: { readonly hi: number; readonly lo: number; readonly width: number }
+): { left: number; right: number } {
+    state.hiLeft += (1 - coeffs.hi) * (sample.left - state.hiLeft);
+    state.hiRight += (1 - coeffs.hi) * (sample.right - state.hiRight);
+    const hpLeft = state.hiLeft - state.loLeft;
+    const hpRight = state.hiRight - state.loRight;
+    state.loLeft += (1 - coeffs.lo) * hpLeft;
+    state.loRight += (1 - coeffs.lo) * hpRight;
+    return {
+        left: (hpLeft + hpRight) / 2 + ((hpLeft - hpRight) / 2) * coeffs.width,
+        right: (hpLeft + hpRight) / 2 - ((hpLeft - hpRight) / 2) * coeffs.width,
+    };
+}
+
+function applyVintageSample(
+    state: OutputStageState,
+    pair: { left: number; right: number },
+    index: number,
+    vintage: { readonly mode: number; readonly coeff: number }
+): void {
+    if (vintage.mode === 2) {
+        if (index % 2 === 1) {
+            state.holdLeft = pair.left;
+            state.holdRight = pair.right;
+        }
+        pair.left = state.holdLeft + (pair.left - state.holdLeft) * 0.3;
+        pair.right = state.holdRight + (pair.right - state.holdRight) * 0.3;
+    }
+    if (vintage.coeff > 0) {
+        state.vintLeft = pair.left * (1 - vintage.coeff) + state.vintLeft * vintage.coeff;
+        state.vintRight = pair.right * (1 - vintage.coeff) + state.vintRight * vintage.coeff;
+        pair.left = state.vintLeft;
+        pair.right = state.vintRight;
+    }
+}
+
 function applyOutputStage(
     params: ProofChamberEngineState,
     left: Float32Array,
     right: Float32Array
 ): [Float32Array, Float32Array] {
-    const hiCoeff = poleCoeff(params.highCut);
-    const loCoeff = poleCoeff(params.lowCut);
-    const vintageIndex = Math.round(params.vintage);
-    let vintageCut = 0;
-    if (vintageIndex === 1) {
-        vintageCut = 15_000;
-    } else if (vintageIndex === 2) {
-        vintageCut = 10_000;
-    }
-    const vintageCoeff = vintageCut > 0 ? poleCoeff(vintageCut) : 0;
-    const width = params.algorithm === 'reverse' ? 1 : params.width;
-    const state = new Float64Array(6);
-    let holdLeft = 0;
-    let holdRight = 0;
+    const coeffs = {
+        hi: poleCoeff(params.highCut),
+        lo: poleCoeff(params.lowCut),
+        width: params.algorithm === 'reverse' ? 1 : params.width,
+    };
+    const mode = Math.round(params.vintage);
+    const vintageCut = resolveVintageCutoff(mode);
+    const vintage = { mode, coeff: vintageCut > 0 ? poleCoeff(vintageCut) : 0 };
+    const state: OutputStageState = {
+        hiLeft: 0,
+        hiRight: 0,
+        loLeft: 0,
+        loRight: 0,
+        holdLeft: 0,
+        holdRight: 0,
+        vintLeft: 0,
+        vintRight: 0,
+    };
 
     for (let i = 0; i < left.length; i += 1) {
-        state[0] = (state[0] ?? 0) + (1 - hiCoeff) * ((left[i] ?? 0) - (state[0] ?? 0));
-        state[1] = (state[1] ?? 0) + (1 - hiCoeff) * ((right[i] ?? 0) - (state[1] ?? 0));
-        const hpLeft = (state[0] ?? 0) - (state[2] ?? 0);
-        const hpRight = (state[1] ?? 0) - (state[3] ?? 0);
-        state[2] = (state[2] ?? 0) + (1 - loCoeff) * hpLeft;
-        state[3] = (state[3] ?? 0) + (1 - loCoeff) * hpRight;
-        let outLeft = (hpLeft + hpRight) / 2 + ((hpLeft - hpRight) / 2) * width;
-        let outRight = (hpLeft + hpRight) / 2 - ((hpLeft - hpRight) / 2) * width;
-        if (vintageIndex === 2) {
-            if (i % 2 === 1) {
-                holdLeft = outLeft;
-                holdRight = outRight;
-            }
-            outLeft = holdLeft + (outLeft - holdLeft) * 0.3;
-            outRight = holdRight + (outRight - holdRight) * 0.3;
-        }
-        if (vintageCoeff > 0) {
-            state[4] = outLeft * (1 - vintageCoeff) + (state[4] ?? 0) * vintageCoeff;
-            state[5] = outRight * (1 - vintageCoeff) + (state[5] ?? 0) * vintageCoeff;
-            outLeft = state[4] ?? 0;
-            outRight = state[5] ?? 0;
-        }
-        left[i] = outLeft;
-        right[i] = outRight;
+        const pair = stepOutputFilters(state, { left: left[i] ?? 0, right: right[i] ?? 0 }, coeffs);
+        applyVintageSample(state, pair, i, vintage);
+        left[i] = pair.left;
+        right[i] = pair.right;
     }
     return [left, right];
 }
@@ -253,10 +269,9 @@ function stepPlateTankHalf(
     half.out = readBufAt(delay2Buf, index - delay2Len + 1);
 }
 
-function sumTaps(
-    taps: readonly { readonly buffer: Float32Array; readonly offset: number; readonly gain: number }[],
-    index: number
-): number {
+type PlateTapReader = { readonly buffer: Float32Array; readonly offset: number; readonly gain: number };
+
+function sumTaps(taps: readonly PlateTapReader[], index: number): number {
     let sum = 0;
     for (const tap of taps) {
         if (index >= tap.offset) {
@@ -284,6 +299,54 @@ function buildPlateHalf(
     };
 }
 
+function buildPlateTapReaders(
+    halves: readonly [PlateHalfState, PlateHalfState],
+    table: readonly (readonly [number, number, number])[]
+): PlateTapReader[] {
+    return table.map(([lineId, pos, gain]) => {
+        const half = halves[Math.floor(lineId / 3)];
+        const stageIndex = (lineId % 3) + 1;
+        const buffer = half?.buffers[stageIndex] ?? new Float32Array(0);
+        const maxPos = (half?.lengths[stageIndex] ?? 1) - 1;
+        return { buffer, offset: Math.min(scaleRefSamples(pos), maxPos), gain };
+    });
+}
+
+function computeEarlySum(
+    taps: readonly { readonly sample: number; readonly gain: number }[],
+    preSample: number,
+    index: number
+): number {
+    let sum = 0;
+    for (const tap of taps) {
+        if (index === preSample + tap.sample) {
+            sum += tap.gain;
+        }
+    }
+    return sum;
+}
+
+function diffusePlateInput(
+    inBuffers: readonly Float32Array[],
+    inLengths: readonly number[],
+    inGains: readonly number[],
+    input: { readonly signal: number; readonly index: number }
+): number {
+    let diffused = input.signal;
+    for (let k = 0; k < 4; k += 1) {
+        const buf = inBuffers[k];
+        if (!buf) {
+            continue;
+        }
+        const z = readBufAt(buf, input.index - (inLengths[k] ?? 0));
+        const gain = inGains[k] ?? 0;
+        const v = diffused - gain * z;
+        buf[input.index] = v;
+        diffused = z + gain * v;
+    }
+    return diffused;
+}
+
 function simulatePlateResponse(params: ProofChamberEngineState, sampleCount: number): [Float32Array, Float32Array] {
     const frozen = isPlateFrozen(params);
     const eqSections = frozen ? [] : buildDecayEq(computeLoopModel(params).lossAt, params).sections;
@@ -296,7 +359,7 @@ function simulatePlateResponse(params: ProofChamberEngineState, sampleCount: num
     }
     const leftHalf = buildPlateHalf(0, sampleCount, eqSections, shimmerLeft);
     const rightHalf = buildPlateHalf(1, sampleCount, eqSections, shimmerRight);
-    const halves = [leftHalf, rightHalf] as const;
+    const halves: readonly [PlateHalfState, PlateHalfState] = [leftHalf, rightHalf];
     const left = new Float32Array(sampleCount);
     const right = new Float32Array(sampleCount);
     const preSample = Math.floor(params.predelay * SAMPLES_PER_MS);
@@ -311,39 +374,16 @@ function simulatePlateResponse(params: ProofChamberEngineState, sampleCount: num
     const inGains = PLATE_INPUT_GAINS.map((g) => g * params.diffusion);
     const inLengths = PLATE_INPUT_DIFFUSER_DELAYS.map(scaleRefSamples);
     const inBuffers = PLATE_INPUT_DIFFUSER_DELAYS.map(() => new Float32Array(sampleCount));
-    const earlyTaps = computeEarlyTapOffsets(params.size);
-    const mapTap = ([lineId, pos, gain]: readonly [number, number, number]) => {
-        const half = halves[Math.floor(lineId / 3)];
-        const stageIndex = (lineId % 3) + 1;
-        const buffer = half?.buffers[stageIndex] ?? new Float32Array(0);
-        const maxPos = (half?.lengths[stageIndex] ?? 1) - 1;
-        return { buffer, offset: Math.min(scaleRefSamples(pos), maxPos), gain };
-    };
-    const leftTaps = PLATE_LEFT_TAPS.map(mapTap);
-    const rightTaps = PLATE_RIGHT_TAPS.map(mapTap);
+    const earlyTaps = frozen ? [] : computeEarlyTapOffsets(params.size);
+    const leftTaps = buildPlateTapReaders(halves, PLATE_LEFT_TAPS);
+    const rightTaps = buildPlateTapReaders(halves, PLATE_RIGHT_TAPS);
     let bandwidth = 0;
 
     for (let i = 0; i < sampleCount; i += 1) {
         const impulse = i === preSample ? 1 : 0;
-        let earlySum = 0;
-        if (!frozen) {
-            for (const tap of earlyTaps) {
-                if (i === preSample + tap.sample) {
-                    earlySum += tap.gain;
-                }
-            }
-        }
+        const earlySum = computeEarlySum(earlyTaps, preSample, i);
         bandwidth += 0.9995 * (impulse - bandwidth);
-        let diffused = bandwidth;
-        for (let k = 0; k < 4; k += 1) {
-            const buf = inBuffers[k];
-            if (buf) {
-                const z = readBufAt(buf, i - (inLengths[k] ?? 0));
-                const v = diffused - (inGains[k] ?? 0) * z;
-                buf[i] = v;
-                diffused = z + (inGains[k] ?? 0) * v;
-            }
-        }
+        const diffused = diffusePlateInput(inBuffers, inLengths, inGains, { signal: bandwidth, index: i });
         const rightOutBefore = rightHalf.out;
         stepPlateTankHalf(leftHalf, diffused + rightOutBefore * config.decay, i, { ...config, rateScale: 1 });
         stepPlateTankHalf(rightHalf, diffused + leftHalf.out * config.decay, i, { ...config, rateScale: 0.707 });
@@ -354,7 +394,7 @@ function simulatePlateResponse(params: ProofChamberEngineState, sampleCount: num
     return applyOutputStage(params, left, right);
 }
 
-function hadamardInPlace(mix: Float64Array, count: number): void {
+function applyHadamardInPlace(mix: Float64Array, count: number): void {
     for (let h = 1; h < count; h *= 2) {
         for (let a = 0; a < count; a += h * 2) {
             for (let j = a; j < a + h; j += 1) {
@@ -367,6 +407,55 @@ function hadamardInPlace(mix: Float64Array, count: number): void {
     }
 }
 
+type FdnSimState = {
+    readonly count: 8 | 16;
+    readonly lengths: readonly number[];
+    readonly buffers: readonly Float32Array[];
+    readonly dampState: Float64Array;
+    readonly mix: Float64Array;
+    readonly gl: readonly number[];
+    readonly gh: readonly number[];
+    readonly eqs: readonly BiquadChain[];
+    readonly coeff: number;
+    readonly modDepth: number;
+};
+
+function stepFdnLines(fdn: FdnSimState, sampleIndex: number): void {
+    for (let k = 0; k < fdn.count; k += 1) {
+        const swayRate = FDN_SWAY_RATES[k] ?? 1;
+        const sway = Math.sin((k / fdn.count + (sampleIndex * swayRate) / SIGNAL_FLOW_SAMPLE_RATE) * SIGNAL_FLOW_TAU);
+        const delay = (fdn.lengths[k] ?? 1) + Math.trunc(sway * fdn.modDepth * 8);
+        const lineBuf = fdn.buffers[k];
+        const sample = lineBuf ? readBufAt(lineBuf, sampleIndex - delay) : 0;
+        const nextDamp = sample * (1 - fdn.coeff) + (fdn.dampState[k] ?? 0) * fdn.coeff;
+        fdn.dampState[k] = nextDamp;
+        const filtered = nextDamp * (fdn.gl[k] ?? 0) + (sample - nextDamp) * (fdn.gh[k] ?? 0);
+        const eq = fdn.eqs[k];
+        fdn.mix[k] = eq ? eq(filtered) : filtered;
+    }
+}
+
+function writeFdnLinesAndSum(fdn: FdnSimState, impulse: number, sampleIndex: number): { lateL: number; lateR: number } {
+    const norm = 1 / Math.sqrt(fdn.count);
+    let lateL = 0;
+    let lateR = 0;
+    for (let k = 0; k < fdn.count; k += 1) {
+        const mixed = (fdn.mix[k] ?? 0) * norm;
+        const lineBuf = fdn.buffers[k];
+        if (lineBuf) {
+            lineBuf[sampleIndex] = impulse * (k < fdn.count / 2 ? 1 : 0.8) + mixed;
+        }
+        if (k % 2 === 1) {
+            lateR += mixed;
+            lateL += 0.3 * mixed;
+        } else {
+            lateL += mixed;
+            lateR += 0.3 * mixed;
+        }
+    }
+    return { lateL: lateL * norm, lateR: lateR * norm };
+}
+
 function simulateFdnResponse(params: ProofChamberEngineState, sampleCount: number): [Float32Array, Float32Array] {
     const count: 8 | 16 = params.algorithm === 'fdn-8' ? 8 : 16;
     const lengths = computeFdnLineLengths(count, params.size);
@@ -375,59 +464,33 @@ function simulateFdnResponse(params: ProofChamberEngineState, sampleCount: numbe
     const preSample = Math.floor(params.predelay * SAMPLES_PER_MS);
     const t60 = 0.1 * 300 ** params.decay;
     const th = t60 * 2 ** (-params.damping / 0.3);
-    const coeff = poleCoeff(2000);
     const gl = lengths.map((len) => 10 ** ((-3 * len) / SIGNAL_FLOW_SAMPLE_RATE / t60));
     const gh = lengths.map((len) => 10 ** ((-3 * len) / SIGNAL_FLOW_SAMPLE_RATE / th));
-    const eqs = lengths.map((_, k) =>
-        createBiquadChain(buildDecayEq((hz) => computeFdnLineLossDb(gl[k] ?? 1, gh[k] ?? 1, hz), params).sections)
-    );
-    const dampState = new Float64Array(count);
-    const mix = new Float64Array(count);
-    const buffers = lengths.map(() => new Float32Array(sampleCount));
+    const fdn: FdnSimState = {
+        count,
+        lengths,
+        buffers: lengths.map(() => new Float32Array(sampleCount)),
+        dampState: new Float64Array(count),
+        mix: new Float64Array(count),
+        gl,
+        gh,
+        eqs: lengths.map((_, k) =>
+            createBiquadChain(buildDecayEq((hz) => computeFdnLineLossDb(gl[k] ?? 1, gh[k] ?? 1, hz), params).sections)
+        ),
+        coeff: poleCoeff(2000),
+        modDepth: params.modDepth,
+    };
     const earlyTaps = computeEarlyTapOffsets(params.size);
-    const norm = 1 / Math.sqrt(count);
     const el = params.earlyLateBalance;
 
     for (let i = 0; i < sampleCount; i += 1) {
         const impulse = i === preSample ? 1 : 0;
-        let earlySum = 0;
-        for (const tap of earlyTaps) {
-            if (i === preSample + tap.sample) {
-                earlySum += tap.gain;
-            }
-        }
-        for (let k = 0; k < count; k += 1) {
-            const sway = Math.sin(
-                (k / count + (i * (FDN_SWAY_RATES[k] ?? 1)) / SIGNAL_FLOW_SAMPLE_RATE) * SIGNAL_FLOW_TAU
-            );
-            const delay = (lengths[k] ?? 1) + Math.trunc(sway * params.modDepth * 8);
-            const lineBuf = buffers[k];
-            const sample = lineBuf ? readBufAt(lineBuf, i - delay) : 0;
-            const nextDamp = sample * (1 - coeff) + (dampState[k] ?? 0) * coeff;
-            dampState[k] = nextDamp;
-            const eq = eqs[k];
-            const filtered = nextDamp * (gl[k] ?? 0) + (sample - nextDamp) * (gh[k] ?? 0);
-            mix[k] = eq ? eq(filtered) : filtered;
-        }
-        hadamardInPlace(mix, count);
-        let lateL = 0;
-        let lateR = 0;
-        for (let k = 0; k < count; k += 1) {
-            const mixed = (mix[k] ?? 0) * norm;
-            const lineBuf = buffers[k];
-            if (lineBuf) {
-                lineBuf[i] = impulse * (k < count / 2 ? 1 : 0.8) + mixed;
-            }
-            if (k % 2 === 1) {
-                lateR += mixed;
-                lateL += 0.3 * mixed;
-            } else {
-                lateL += mixed;
-                lateR += 0.3 * mixed;
-            }
-        }
-        left[i] = earlySum * (1 - el) + lateL * norm * el;
-        right[i] = earlySum * (1 - el) + lateR * norm * el;
+        const earlySum = computeEarlySum(earlyTaps, preSample, i);
+        stepFdnLines(fdn, i);
+        applyHadamardInPlace(fdn.mix, count);
+        const { lateL, lateR } = writeFdnLinesAndSum(fdn, impulse, i);
+        left[i] = earlySum * (1 - el) + lateL * el;
+        right[i] = earlySum * (1 - el) + lateR * el;
     }
     return applyOutputStage(params, left, right);
 }

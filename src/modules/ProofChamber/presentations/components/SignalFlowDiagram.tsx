@@ -43,6 +43,46 @@ function useScreenWidth(): [RefObject<HTMLDivElement | null>, number] {
     return [ref, width];
 }
 
+function useSignalFlowCanvas({
+    canvasRef,
+    params,
+    scene,
+    isActive,
+}: {
+    canvasRef: RefObject<HTMLCanvasElement | null>;
+    params: ProofChamberEngineState;
+    scene: SignalFlowScene;
+    isActive: boolean;
+}): void {
+    const simCacheRef = useRef<{ key: string; response: [Float32Array, Float32Array] } | null>(null);
+
+    useEffect(() => {
+        if (!isActive || !canvasRef.current) {
+            return undefined;
+        }
+        const canvas = canvasRef.current;
+        const simKey = JSON.stringify([params, scene.windowMs]);
+        let cached = simCacheRef.current;
+        if (!cached || cached.key !== simKey) {
+            cached = { key: simKey, response: simulateSignalFlowResponse(params, scene.windowMs) };
+            simCacheRef.current = cached;
+        }
+        const activeResponse = cached.response;
+        function paint(): void {
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+                paintSignalFlowCanvas(ctx, params, scene, activeResponse);
+            }
+        }
+        paint();
+        const observer = new MutationObserver(() => {
+            queueMicrotask(paint);
+        });
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+        return () => observer.disconnect();
+    }, [canvasRef, isActive, params, scene]);
+}
+
 function renderGradient(grad: SignalFlowGradient, idPrefix: string): ReactElement {
     return (
         <linearGradient
@@ -64,7 +104,7 @@ function renderGradient(grad: SignalFlowGradient, idPrefix: string): ReactElemen
 function renderPath(path: SignalFlowPath, idPrefix: string): ReactElement {
     let fill = path.fill;
     if (path.fill.startsWith('url(#')) {
-        fill = path.fill.replace('url(#', `url(#${idPrefix}-`);
+        fill = path.fill.replaceAll('url(#', `url(#${idPrefix}-`);
     }
     return (
         <path
@@ -136,35 +176,10 @@ function SignalFlowBody({ scene, idPrefix }: { scene: SignalFlowScene; idPrefix:
 export const SignalFlowDiagram = ({ params, isActive = true }: SignalFlowDiagramProps): ReactElement => {
     const [screenRef, width] = useScreenWidth();
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const simCacheRef = useRef<{ key: string; response: [Float32Array, Float32Array] } | null>(null);
     const idPrefix = useId().replaceAll(':', '');
     const scene = computeSignalFlowScene(params, width);
 
-    useEffect(() => {
-        if (!isActive || !canvasRef.current) {
-            return undefined;
-        }
-        const canvas = canvasRef.current;
-        const simKey = JSON.stringify([params, scene.windowMs]);
-        let cached = simCacheRef.current;
-        if (!cached || cached.key !== simKey) {
-            cached = { key: simKey, response: simulateSignalFlowResponse(params, scene.windowMs) };
-            simCacheRef.current = cached;
-        }
-        const activeResponse = cached.response;
-        function paint(): void {
-            const ctx = canvas.getContext('2d');
-            if (ctx) {
-                paintSignalFlowCanvas(ctx, params, scene, activeResponse);
-            }
-        }
-        paint();
-        const observer = new MutationObserver(() => {
-            queueMicrotask(paint);
-        });
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
-        return () => observer.disconnect();
-    }, [isActive, params, scene]);
+    useSignalFlowCanvas({ canvasRef, params, scene, isActive });
 
     return (
         <div
@@ -186,7 +201,7 @@ export const SignalFlowDiagram = ({ params, isActive = true }: SignalFlowDiagram
                 width={scene.width}
                 height={scene.height}
                 viewBox={`0 0 ${scene.width} ${scene.height}`}
-                className="pointer-events-none absolute top-0 left-0 block fill-text-tertiary forced-colors:fill-[CanvasText] text-[11px] font-medium tabular-nums"
+                className="absolute top-0 left-0 block fill-text-tertiary forced-colors:fill-[CanvasText] text-[11px] font-medium tabular-nums"
             >
                 <defs>
                     {scene.clipRect ? (
