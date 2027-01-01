@@ -13,6 +13,7 @@ import { parseCssColor } from '#/utils/UI/signalInk';
 
 import { loopStationStore, type LoopSlot, type LoopStationState } from '../../stores/loopStationStore';
 import { getLoopStationTracks } from '../../useCases/getLoopStationTracks';
+import { type CaptureAvailability } from '../helpers/describeLoopSlotCell';
 
 import { LoopSlotCell } from './LoopSlotCell';
 import { LoopStationToolbar } from './LoopStationToolbar';
@@ -35,8 +36,15 @@ type ColumnTrack = {
     name: string;
     color: string;
     takesNewSlot: boolean;
-    canStartCapture: boolean;
+    captureAvailability: CaptureAvailability;
 };
+
+function trackCaptureAvailability(track: { kind: string; armed?: boolean }): CaptureAvailability {
+    if (track.kind !== 'audio') {
+        return 'notAudio';
+    }
+    return track.armed ? 'ready' : 'unarmed';
+}
 
 type LoopStationColumnProps = {
     track: ColumnTrack;
@@ -138,7 +146,7 @@ function LoopStationColumn({
                     trackId={track.id}
                     trackName={track.name}
                     takesNewSlot={track.takesNewSlot}
-                    canStartCapture={track.canStartCapture}
+                    captureAvailability={track.captureAvailability}
                     row={row}
                     slot={slots.find((slot) => slot.trackId === track.id && slot.row === row)}
                     padKey={padShortcuts && describeLoopStationPadKey({ shortcuts: padShortcuts, row, column })}
@@ -180,7 +188,7 @@ export const LoopStationPanel = (): ReactElement => {
         name: track.name,
         color: track.color,
         takesNewSlot: track.kind === 'audio',
-        canStartCapture: track.kind === 'audio' && track.armed,
+        captureAvailability: trackCaptureAvailability(track),
     }));
     const rowCount = Math.max(8, loopState.sceneCount);
     const beatsPerBar = transport.timeSignatureNumerator * (4 / transport.timeSignatureDenominator);
