@@ -10,7 +10,8 @@ import { Button } from '#/components/ui/button';
 import { getAppliedGrinderSnapshotIndex } from '../../../models/GrinderAppliedSnapshot';
 import { type GrinderPatch } from '../../../models/GrinderPatch';
 import { type GrinderState } from '../../../stores/grinderStore';
-import { recallGrinderSnapshotWithAudio } from '../../../useCases/grinderParamBridge/recallGrinderSnapshotWithAudio';
+import { commitGrinderPresetBatch } from '../../../useCases/grinderParamBridge/commitGrinderPresetBatch';
+import { commitGrinderSnapshotRecall } from '../../../useCases/grinderParamBridge/commitGrinderSnapshotRecall';
 import { GRINDER_PRESETS } from '../../../useCases/grinderPresets';
 import { selectRectifierHeavyPreset } from '../../../useCases/selectRectifierHeavyPreset';
 
@@ -69,7 +70,9 @@ function BrowserSnapshots({
                         pressed={appliedSnapshot === index}
                         tone="cyan"
                         size="sm"
-                        onClick={() => recallGrinderSnapshotWithAudio(deviceId, index)}
+                        onClick={() => {
+                            void commitGrinderSnapshotRecall(deviceId, index);
+                        }}
                     >
                         {snapshot.name}
                     </DawPluginToggle>
@@ -83,12 +86,10 @@ function BrowserPresetCard({
     deviceId,
     patch,
     preset,
-    replacePatch,
 }: {
     deviceId: string;
     patch: GrinderPatch;
     preset: GrinderPreset;
-    replacePatch: (next: GrinderPatch) => void;
 }): ReactElement {
     const selected = patch.name === preset.patch.name;
     return (
@@ -105,7 +106,7 @@ function BrowserPresetCard({
                     void selectRectifierHeavyPreset(deviceId);
                     return;
                 }
-                replacePatch({ ...preset.patch, uiSection: patch.uiSection });
+                void commitGrinderPresetBatch(deviceId, { ...preset.patch, uiSection: patch.uiSection }, preset.name);
             }}
         >
             <Row justify="start" wrap gap={1} className="w-full">
@@ -126,24 +127,16 @@ function BrowserPresetGrid({
     deviceId,
     patch,
     filteredPresets,
-    replacePatch,
 }: {
     deviceId: string;
     patch: GrinderPatch;
     filteredPresets: GrinderPreset[];
-    replacePatch: (next: GrinderPatch) => void;
 }): ReactElement {
     return (
         <Grid gap={1.5} className="grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
             {filteredPresets.length > 0 ? (
                 filteredPresets.map((preset) => (
-                    <BrowserPresetCard
-                        key={preset.id}
-                        deviceId={deviceId}
-                        patch={patch}
-                        preset={preset}
-                        replacePatch={replacePatch}
-                    />
+                    <BrowserPresetCard key={preset.id} deviceId={deviceId} patch={patch} preset={preset} />
                 ))
             ) : (
                 <div className="col-span-full rounded-[18px] border border-dashed border-white/10 bg-black/18 px-4 py-4 text-[13px] text-text-primary">
@@ -157,14 +150,12 @@ function BrowserPresetGrid({
 export function GrinderBrowserSection({
     deviceId,
     state: { patch, basePatch },
-    replacePatch,
     query,
     category,
     setCategory,
 }: {
     deviceId: string;
     state: GrinderState;
-    replacePatch: (next: GrinderPatch) => void;
     query: string;
     category: string;
     setCategory: (category: string) => void;
@@ -195,12 +186,7 @@ export function GrinderBrowserSection({
                 </Row>
                 <BrowserCategoryChips categories={categories} category={category} setCategory={setCategory} />
                 <BrowserSnapshots deviceId={deviceId} patch={patch} appliedSnapshot={appliedSnapshot} />
-                <BrowserPresetGrid
-                    deviceId={deviceId}
-                    patch={patch}
-                    filteredPresets={filteredPresets}
-                    replacePatch={replacePatch}
-                />
+                <BrowserPresetGrid deviceId={deviceId} patch={patch} filteredPresets={filteredPresets} />
             </Grid>
         </Grid>
     );

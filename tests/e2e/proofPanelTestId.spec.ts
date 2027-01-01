@@ -41,42 +41,34 @@ test.describe('Proof device — add to chain', () => {
         await expect(inspector.getByRole('button', { name: /^Bypass Proof$/i })).toBeVisible();
         await inspector.getByText('Proof', { exact: false }).first().click();
 
-        const selector = page.getByRole('group', { name: 'Proof editor sections' });
+        const selector = page.getByRole('tablist', { name: 'Proof editor sections' });
         const ceiling = page.getByRole('slider', { name: 'Master limiter ceiling', exact: true });
         await expect(ceiling).toBeVisible();
         const before = await ceiling.getAttribute('aria-valuenow');
         if (before === null) {
             throw new Error('Proof ceiling has no current value');
         }
-        for (const section of [
-            'Macros',
-            'EQ',
-            'Dynamics',
-            'Imager',
-            'Exciter',
-            'Limiter',
-            'Signal Chain',
-            'Metering',
-        ]) {
-            const button = selector.getByRole('button', { name: section, exact: true });
-            await button.click();
-            await expect(button).toHaveAttribute('aria-pressed', 'true');
+        for (const section of ['Chain', 'EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter', 'Metering']) {
+            const tab = selector.getByRole('tab', { name: section, exact: true });
+            await tab.click();
+            await expect(tab).toHaveAttribute('aria-selected', 'true');
             await expect(page.getByRole('region', { name: `${section} controls`, exact: true })).toBeVisible();
             await expect(ceiling).toHaveAttribute('aria-valuenow', before);
         }
-        await expect(page.getByRole('region', { name: 'Macros controls', exact: true })).toHaveCount(0);
-        const stages = selector.getByRole('group', { name: 'Processing stages in signal order' });
-        await expect(stages.getByRole('button')).toHaveText(['EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter']);
-        await selector.getByRole('button', { name: 'Signal Chain', exact: true }).click();
-        await page.getByRole('button', { name: 'Move Dynamics later in the chain' }).click();
+        await expect(page.getByRole('region', { name: 'Chain controls', exact: true })).toHaveCount(0);
+        await selector.getByRole('tab', { name: 'Chain', exact: true }).click();
+        const chainControls = page.getByRole('region', { name: 'Chain controls', exact: true });
+        const stages = chainControls.getByRole('button', { name: / module$/ });
+        await expect(stages).toHaveText(['EQ On', 'Dynamics On', 'Imager On', 'Exciter Off', 'Limiter On']);
+        await chainControls.getByRole('button', { name: 'Move Dynamics later in the chain' }).click();
         await expect(page.getByRole('status').filter({ hasText: 'Signal chain order:' })).toHaveText(
             'Signal chain order: EQ, Imager, Dynamics, Exciter, Limiter'
         );
-        await expect(stages.getByRole('button')).toHaveText(['EQ', 'Imager', 'Dynamics', 'Exciter', 'Limiter']);
-        const dynamics = stages.getByRole('button', { name: 'Dynamics', exact: true });
+        await expect(stages).toHaveText(['EQ On', 'Imager On', 'Dynamics On', 'Exciter Off', 'Limiter On']);
+        const dynamics = selector.getByRole('tab', { name: 'Dynamics', exact: true });
         await dynamics.click();
-        await expect(dynamics).toHaveAttribute('aria-pressed', 'true');
-        await expect(stages.getByRole('button', { pressed: true })).toHaveCount(1);
+        await expect(dynamics).toHaveAttribute('aria-selected', 'true');
+        await expect(selector.getByRole('tab', { selected: true })).toHaveCount(1);
         await expect(page.getByRole('region', { name: 'Dynamics controls', exact: true })).toBeVisible();
         await expect(ceiling).toHaveAttribute('aria-valuenow', before);
     });
@@ -101,8 +93,8 @@ test.describe('Proof device — add to chain', () => {
         await expect(inspector.getByRole('button', { name: /^Bypass Proof$/i })).toBeVisible();
         await inspector.getByText('Proof', { exact: false }).first().click();
 
-        const selector = page.getByRole('group', { name: 'Proof editor sections' });
-        await selector.getByRole('button', { name: 'Metering', exact: true }).click();
+        const selector = page.getByRole('tablist', { name: 'Proof editor sections' });
+        await selector.getByRole('tab', { name: 'Metering', exact: true }).click();
         await expect(page.getByRole('region', { name: 'Metering controls', exact: true })).toBeVisible();
         const ceiling = page.getByRole('slider', { name: 'Master limiter ceiling', exact: true });
         const prior = await ceiling.getAttribute('aria-valuenow');
@@ -224,13 +216,13 @@ test.describe('Proof device — add to chain', () => {
             const restoredProof = restoredInspector.getByText('Proof', { exact: false }).first();
             await expect(restoredProof).toBeVisible({ timeout: 15_000 });
             await restoredProof.click();
-            const restoredSelector = reopened.getByRole('group', { name: 'Proof editor sections' });
-            await expect(restoredSelector.getByRole('button', { name: 'Macros', exact: true })).toHaveAttribute(
-                'aria-pressed',
+            const restoredSelector = reopened.getByRole('tablist', { name: 'Proof editor sections' });
+            await expect(restoredSelector.getByRole('tab', { name: 'Chain', exact: true })).toHaveAttribute(
+                'aria-selected',
                 'true'
             );
-            await expect(reopened.getByRole('region', { name: 'Macros controls', exact: true })).toBeVisible();
-            await restoredSelector.getByRole('button', { name: 'Metering', exact: true }).click();
+            await expect(reopened.getByRole('region', { name: 'Chain controls', exact: true })).toBeVisible();
+            await restoredSelector.getByRole('tab', { name: 'Metering', exact: true }).click();
             await expect(reopened.getByRole('region', { name: 'Metering controls', exact: true })).toBeVisible();
             await expect(reopened.getByRole('slider', { name: 'Master limiter ceiling', exact: true })).toHaveAttribute(
                 'aria-valuenow',

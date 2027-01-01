@@ -5,6 +5,7 @@ import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingL
 import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
+import { parseRecordingTempId, recordingMetaFileName } from '../../../models/RecordingRecovery';
 import { storeRecordingSampleCount, storeRecordingSampleZeroContextFrame } from '../../../models/RecordingRingProtocol';
 import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
@@ -169,6 +170,14 @@ function mock_recording_storage(pcm = Float32Array.of(0.25, -0.5)) {
 
 function finalized(frameCount: number, sampleZeroContextFrame: number | null = 23) {
     return { type: 'finalized', channelCount: 1, frameCount, sampleZeroContextFrame, sampleRate: 48000 };
+}
+
+function paired_meta_file(tempFile: string): string {
+    const takeId = parseRecordingTempId(tempFile);
+    if (takeId === null) {
+        throw new Error(`Expected rec-tmp-*.pcm temp file, got ${tempFile}`);
+    }
+    return recordingMetaFileName(takeId);
 }
 
 describe('stopAudioRecording', () => {
@@ -373,7 +382,10 @@ describe('stopAudioRecording', () => {
         expect(new Uint8Array(result.buffer.getChannelData(0).buffer)).toEqual(new Uint8Array(pcm.buffer));
         expect(activeSessions.get('track-flush')).toBeUndefined();
         expect(worker.terminate).toHaveBeenCalledOnce();
-        await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[session_temp_file(worker)]]));
+        const flushTempFile = session_temp_file(worker);
+        await vi.waitFor(() =>
+            expect(removeEntry.mock.calls).toEqual([[flushTempFile], [paired_meta_file(flushTempFile)]])
+        );
     });
 
     it('ignores finalized receipts before both Stop and the producer acknowledgment', async () => {
@@ -616,7 +628,10 @@ describe('stopAudioRecording', () => {
             expect(worker.terminate).toHaveBeenCalledOnce();
             expect(activeSessions.get('track-read-failed')).toBeUndefined();
             expect(audioRecordingStore.value?.isRecording).toBe(false);
-            await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[session_temp_file(worker)]]));
+            const failedTempFile = session_temp_file(worker);
+            await vi.waitFor(() =>
+                expect(removeEntry.mock.calls).toEqual([[failedTempFile], [paired_meta_file(failedTempFile)]])
+            );
         }
     );
 
@@ -696,7 +711,7 @@ describe('stopAudioRecording', () => {
         expect(session_temp_file(successor.worker)).not.toBe(tempFile);
         original.worker.emit(finalized(pcm.length));
         firstRead.resolve(pcm.slice(0, FRAMES_PER_READ).buffer);
-        await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[tempFile]]));
+        await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[tempFile], [paired_meta_file(tempFile)]]));
 
         expect(getFileHandle.mock.calls).toEqual([[tempFile]]);
         expect(read.mock.calls.filter(([start]) => start >= WAV_HEADER_BYTES)).toHaveLength(1);

@@ -46,6 +46,8 @@ export type RecordingSession = {
      * settlement can remove it whatever the outcome; null once removal has
      * been claimed. */
     tempFile: string | null;
+    /** Releases the exclusive Web Lock guarding this take once temp-file removal settles. */
+    releaseTakeLock?: (() => Promise<void>) | null;
 };
 
 export type RecordingStopWaiter = {

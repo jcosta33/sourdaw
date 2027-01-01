@@ -20,6 +20,7 @@ import { ControlHeader } from '../../components/Inspector/ControlHeader';
 import { InsetPanel } from '../../components/Inspector/InsetPanel';
 import { InspectorBody } from '../../components/Inspector/InspectorBody';
 import { InspectorDetailHeader } from '../../components/Inspector/InspectorDetailHeader';
+import { gripRange } from '../../helpers/waveformGrips';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
 import { ClipAudioAiSection } from './ClipAudioAiSection';
@@ -42,6 +43,23 @@ function parseGainDbText(text: string): number | null {
     }
     const parsed = Number.parseFloat(trimmed);
     return Number.isFinite(parsed) ? parsed : null;
+}
+
+type TrimDrag = { value: number; min: number; max: number };
+type TrimBounds = { min: number; max: number };
+
+function nextTrimDrag(current: TrimDrag | null, value: number, bounds: TrimBounds): TrimDrag {
+    if (current !== null) {
+        return { ...current, value };
+    }
+    return { value, min: bounds.min, max: bounds.max };
+}
+
+function activeTrimSliderState(drag: TrimDrag | null, value: number, bounds: TrimBounds): TrimDrag {
+    if (drag !== null) {
+        return drag;
+    }
+    return { value, min: bounds.min, max: bounds.max };
 }
 
 /** An uncommitted fade drag, with the stored fade it moved away from. */
@@ -73,8 +91,12 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
     // dispatches the registered trim action once with the committed value.
     // A commit landing on the clip's current bound (an unchanged numeric
     // edit) dispatches nothing, so it consumes no undo step.
-    const [trimStartDrag, setTrimStartDrag] = useState<number | null>(null);
-    const [trimEndDrag, setTrimEndDrag] = useState<number | null>(null);
+    const [trimStartDrag, setTrimStartDrag] = useState<TrimDrag | null>(null);
+    const [trimEndDrag, setTrimEndDrag] = useState<TrimDrag | null>(null);
+    const trimStartBounds = gripRange('start', clip, null);
+    const trimEndBounds = gripRange('end', clip, getClipEndLimit(clip.id));
+    const trimStartSlider = activeTrimSliderState(trimStartDrag, clip.startBeat, trimStartBounds);
+    const trimEndSlider = activeTrimSliderState(trimEndDrag, clip.endBeat, trimEndBounds);
 
     const commitTrimStart = (beat: number): void => {
         setTrimStartDrag(null);
@@ -86,8 +108,6 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
             payload: { clipId: clip.id, newStartBeat: beat },
         });
     };
-
-    const trimEndMaxBeat = Math.min(clip.startBeat + 256, getClipEndLimit(clip.id) ?? Number.POSITIVE_INFINITY);
 
     const commitTrimEnd = (beat: number): void => {
         setTrimEndDrag(null);
@@ -226,10 +246,10 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                     <div>
                         <ControlHeader className="mb-1" label="Trim Start" />
                         <Slider
-                            value={[trimStartDrag ?? clip.startBeat]}
+                            value={[trimStartSlider.value]}
                             onValueChange={([value]) => {
                                 if (value !== undefined) {
-                                    setTrimStartDrag(value);
+                                    setTrimStartDrag((current) => nextTrimDrag(current, value, trimStartBounds));
                                 }
                             }}
                             onValueCommit={([value]) => {
@@ -237,7 +257,8 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                                     commitTrimStart(value);
                                 }
                             }}
-                            max={clip.endBeat - 1}
+                            min={trimStartSlider.min}
+                            max={trimStartSlider.max}
                             step={0.25}
                             aria-label="Trim clip start"
                         />
@@ -245,10 +266,10 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                     <div>
                         <ControlHeader className="mb-1" label="Trim End" />
                         <Slider
-                            value={[trimEndDrag ?? clip.endBeat]}
+                            value={[trimEndSlider.value]}
                             onValueChange={([value]) => {
                                 if (value !== undefined) {
-                                    setTrimEndDrag(value);
+                                    setTrimEndDrag((current) => nextTrimDrag(current, value, trimEndBounds));
                                 }
                             }}
                             onValueCommit={([value]) => {
@@ -256,8 +277,8 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                                     commitTrimEnd(value);
                                 }
                             }}
-                            min={Math.min(clip.startBeat + 1, trimEndMaxBeat)}
-                            max={trimEndMaxBeat}
+                            min={trimEndSlider.min}
+                            max={trimEndSlider.max}
                             step={0.25}
                             aria-label="Trim clip end"
                         />

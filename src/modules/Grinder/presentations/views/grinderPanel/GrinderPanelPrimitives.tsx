@@ -10,22 +10,17 @@ import {
     type GrinderTelemetry,
     grinderTelemetryStore,
 } from '../../../stores/grinderTelemetryStore';
-import { setGrinderParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderParamWithAudio';
+import { useGrinderParameterControl } from '../useGrinderParameterControl';
 
 import { formatValue } from './grinderPanelModel';
 
-export function GrinderKnob({
-    deviceId,
-    value,
-    param,
-    label,
-    min,
-    max,
-    step,
-    defaultValue,
-    unit,
-    control,
-}: {
+type GrinderKnobControl = {
+    change: RotaryKnobProps['onChange'];
+    gestureAuthority: RotaryKnobProps['gestureAuthority'];
+    cancel: () => void;
+};
+
+type GrinderKnobProps = {
     deviceId: string;
     value: number;
     param: keyof GrinderPatch;
@@ -35,24 +30,41 @@ export function GrinderKnob({
     step: number;
     defaultValue: number;
     unit?: string;
-    control?: {
-        change: RotaryKnobProps['onChange'];
-        gestureAuthority: RotaryKnobProps['gestureAuthority'];
-        cancel: () => void;
-    };
+    control?: GrinderKnobControl;
+};
+
+function GrinderKnobFrame({
+    value,
+    label,
+    min,
+    max,
+    step,
+    defaultValue,
+    unit,
+    control,
+}: {
+    value: number;
+    label: string;
+    min: number;
+    max: number;
+    step: number;
+    defaultValue: number;
+    unit?: string;
+    control: GrinderKnobControl;
 }): ReactElement {
     return (
         <Stack
             align="center"
-            onPointerCancelCapture={control?.cancel}
-            onLostPointerCaptureCapture={control?.cancel}
+            onPointerCancelCapture={control.cancel}
+            onLostPointerCaptureCapture={control.cancel}
             gap={1}
             className="min-w-[72px] rounded-[18px] border border-white/8 bg-[var(--color-bg-panelInset)] px-3 py-3 shadow-[var(--shadow-elevation-inset)]"
         >
             <RotaryKnob
                 value={value}
-                onChange={control?.change ?? ((next) => setGrinderParamWithAudio(deviceId, param, next))}
-                gestureAuthority={control?.gestureAuthority}
+                onChange={control.change}
+                gestureAuthority={control.gestureAuthority}
+                onGestureCancel={control.cancel}
                 min={min}
                 max={max}
                 step={step}
@@ -64,6 +76,54 @@ export function GrinderKnob({
             <span className="font-mono text-dense text-text-primary">{formatValue(value, unit)}</span>
         </Stack>
     );
+}
+
+function ManagedGrinderKnob({
+    deviceId,
+    value,
+    param,
+    label,
+    min,
+    max,
+    step,
+    defaultValue,
+    unit,
+}: Omit<GrinderKnobProps, 'control'>): ReactElement {
+    const { preview, control } = useGrinderParameterControl(deviceId, {
+        id: param,
+        defaultValue,
+        name: label,
+    });
+    return (
+        <GrinderKnobFrame
+            value={preview ?? value}
+            label={label}
+            min={min}
+            max={max}
+            step={step}
+            defaultValue={defaultValue}
+            unit={unit}
+            control={control}
+        />
+    );
+}
+
+export function GrinderKnob({ control, ...props }: GrinderKnobProps): ReactElement {
+    if (control) {
+        return (
+            <GrinderKnobFrame
+                value={props.value}
+                label={props.label}
+                min={props.min}
+                max={props.max}
+                step={props.step}
+                defaultValue={props.defaultValue}
+                unit={props.unit}
+                control={control}
+            />
+        );
+    }
+    return <ManagedGrinderKnob key={`${props.deviceId}:${props.param}`} {...props} />;
 }
 
 export function StatusMeter({ label, value, accent }: { label: string; value: number; accent: string }): ReactElement {

@@ -694,6 +694,122 @@ describe('ClipInspector', () => {
         expect(slider.max).toBe('0.5');
     });
 
+    it('keeps the Trim End slider range around a 480-beat audio clip when source allows', () => {
+        arrangementMocks.getClipEndLimit.mockReturnValue(500);
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 480 }} />);
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+
+        expect(slider.min).toBe('1');
+        expect(slider.max).toBe('480');
+        expect(slider.value).toBe('480');
+    });
+
+    it('keeps the Trim End slider range around a 480-beat audio clip starting at beat 16 when unlimited', () => {
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 16, endBeat: 496 }} />);
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+
+        expect(slider.min).toBe('17');
+        expect(slider.max).toBe('496');
+    });
+
+    it('keeps the Trim End slider max at endBeat when source limit is shorter than the clip', () => {
+        arrangementMocks.getClipEndLimit.mockReturnValue(400);
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 480 }} />);
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+
+        expect(slider.max).toBe('480');
+    });
+
+    it('keeps the Trim End slider range around a 480-beat MIDI clip', () => {
+        render(
+            <ClipInspector
+                {...defaultProps}
+                clip={{ ...defaultProps.clip, type: 'midi', startBeat: 0, endBeat: 480 }}
+            />
+        );
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+
+        expect(slider.min).toBe('1');
+        expect(slider.max).toBe('480');
+    });
+
+    it.each([
+        { endLimit: null, expectedMax: '256' },
+        { endLimit: 10, expectedMax: '10' },
+    ])(
+        'keeps Trim End min at endBeat ($expectedMax max) for a clip shorter than 1 beat (limit=$endLimit)',
+        ({ endLimit, expectedMax }) => {
+            arrangementMocks.getClipEndLimit.mockReturnValue(endLimit);
+            render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 0.5 }} />);
+            const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+
+            expect(slider.min).toBe('0.5');
+            expect(slider.max).toBe(expectedMax);
+        }
+    );
+
+    it.each([
+        { startBeat: 0, endBeat: 0.5, expectedMax: '0' },
+        { startBeat: 4, endBeat: 4.5, expectedMax: '4' },
+    ])(
+        'keeps Trim Start min at 0 and max at startBeat for a clip shorter than 1 beat ($startBeat..$endBeat)',
+        ({ startBeat, endBeat, expectedMax }) => {
+            render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat, endBeat }} />);
+            const slider = screen.getByLabelText<HTMLInputElement>('Trim clip start');
+
+            expect(slider.min).toBe('0');
+            expect(slider.max).toBe(expectedMax);
+        }
+    );
+
+    it('freezes Trim End bounds across rerenders while dragging and restores live bounds on commit', () => {
+        arrangementMocks.getClipEndLimit.mockReturnValue(500);
+        const { rerender } = render(
+            <ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 480 }} />
+        );
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
+
+        expect(slider.min).toBe('1');
+        expect(slider.max).toBe('480');
+
+        fireEvent.change(slider, { target: { value: '470' } });
+
+        arrangementMocks.getClipEndLimit.mockReturnValue(120);
+        rerender(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 0, endBeat: 100 }} />);
+
+        expect(slider.min).toBe('1');
+        expect(slider.max).toBe('480');
+        expect(slider.value).toBe('470');
+
+        fireEvent.blur(slider, { target: { value: '470' } });
+
+        expect(slider.min).toBe('1');
+        expect(slider.max).toBe('120');
+    });
+
+    it('freezes Trim Start bounds across rerenders while dragging and restores live bounds on commit', () => {
+        const { rerender } = render(
+            <ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 2, endBeat: 10 }} />
+        );
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip start');
+
+        expect(slider.min).toBe('0');
+        expect(slider.max).toBe('9');
+
+        fireEvent.change(slider, { target: { value: '4' } });
+
+        rerender(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 2, endBeat: 20 }} />);
+
+        expect(slider.min).toBe('0');
+        expect(slider.max).toBe('9');
+        expect(slider.value).toBe('4');
+
+        fireEvent.blur(slider, { target: { value: '4' } });
+
+        expect(slider.min).toBe('0');
+        expect(slider.max).toBe('19');
+    });
+
     it('dispatches no trimClipStart action when the commit lands on the current start bound', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 2 }} />);
         const slider = screen.getByLabelText<HTMLInputElement>('Trim clip start');

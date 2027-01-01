@@ -36,7 +36,6 @@ type DragState = {
     bandIndex: number | null;
     startBand: EqBand | null;
     dragValue: DragValue | null;
-    hasEmittedTransient: boolean;
     gestureOwnerAtStart: string | number | null;
 };
 
@@ -92,7 +91,6 @@ function clearDragState(context: DragContext): void {
     context.state.bandIndex = null;
     context.state.startBand = null;
     context.state.dragValue = null;
-    context.state.hasEmittedTransient = false;
     context.state.gestureOwnerAtStart = null;
     releasePointerCapture(context, pointerId);
 }
@@ -119,17 +117,15 @@ function replaceBand(patch: ProofPatch, bandIndex: number, update: { freq: numbe
     });
 }
 
-function finalizeEdit(input: {
-    context: DragContext;
-    bandIndex: number;
-    startBand: EqBand;
-    dragValue: DragValue;
-    hasEmittedTransient: boolean;
-}): ProofPatchEdit | null {
-    const { context, bandIndex, startBand, dragValue, hasEmittedTransient } = input;
+function finalizeEdit(
+    context: DragContext,
+    bandIndex: number,
+    startBand: EqBand,
+    dragValue: DragValue
+): ProofPatchEdit | null {
     const usesGain = bandUsesGain(startBand.type);
     const changed = startBand.freq !== dragValue.freq || (usesGain && startBand.gain !== dragValue.gain);
-    if (!changed && !hasEmittedTransient) {
+    if (!changed) {
         return null;
     }
     const value = replaceBand(context.latest.patch, bandIndex, {
@@ -151,12 +147,12 @@ function finalizeDrag(context: DragContext, pointerId?: number): boolean {
         return false;
     }
 
-    const { bandIndex, startBand, dragValue, hasEmittedTransient } = context.state;
+    const { bandIndex, startBand, dragValue } = context.state;
     const ownsCurrentGesture = ownsGesture(context);
     clearDragState(context);
 
     if (ownsCurrentGesture && bandIndex !== null && startBand !== null && dragValue !== null) {
-        const edit = finalizeEdit({ context, bandIndex, startBand, dragValue, hasEmittedTransient });
+        const edit = finalizeEdit(context, bandIndex, startBand, dragValue);
         if (edit !== null) {
             context.latest.onPatchChange(edit);
         }
@@ -214,7 +210,6 @@ function beginDrag(context: DragContext, event: ReactPointerEvent<HTMLCanvasElem
         return;
     }
     state.dragValue = { freq: startBand.freq, gain: startBand.gain };
-    state.hasEmittedTransient = false;
     state.gestureOwnerAtStart = gestureToken;
 }
 
@@ -293,7 +288,6 @@ function moveDrag(context: DragContext, event: ReactPointerEvent<HTMLCanvasEleme
         return;
     }
     state.dragValue = step.value;
-    state.hasEmittedTransient = true;
     latest.onPatchChange(step.edit);
 }
 
@@ -368,7 +362,6 @@ function createDragContext(options: ProofEqCurveDragOptions): DragContext {
             bandIndex: null,
             startBand: null,
             dragValue: null,
-            hasEmittedTransient: false,
             gestureOwnerAtStart: null,
         },
         latest: {

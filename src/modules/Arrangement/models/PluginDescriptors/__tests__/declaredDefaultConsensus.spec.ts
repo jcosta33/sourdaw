@@ -1255,7 +1255,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/GrandBoule/presentations/views/GrandBoulePanelSections.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/views/GrandBouleSectionPrimitives.tsx', readable: 0 },
     { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderAmpSection.tsx', declared: 2, readable: 2 },
-    { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderCabSection.tsx', declared: 9, readable: 6 },
+    { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderCabSection.tsx', declared: 10, readable: 6 },
     { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderDriveSection.tsx', readable: 0 },
     { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderLabSection.tsx', declared: 10, readable: 10 },
     { file: 'src/modules/Grinder/presentations/views/grinderPanel/GrinderNeuralSection.tsx', declared: 2, readable: 2 },

@@ -1,6 +1,6 @@
 import { type ReactElement, useEffect, useRef } from 'react';
 
-import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createStore } from '#/infra/store/createStore';
@@ -9,6 +9,12 @@ import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/
 
 import { CommandPalette } from '../CommandPalette';
 import { searchCommands } from '../commandRegistry';
+
+vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AiRuntime/useCases')>()),
+    submitAdmittedPromptRequest: vi.fn(),
+    toggleVoiceInput: vi.fn(),
+}));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
@@ -22,6 +28,7 @@ vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
     closeCommandPalette: () => closeHook.onClose(),
 }));
 
+const { submitAdmittedPromptRequest, toggleVoiceInput } = await import('#/modules/AiRuntime/useCases');
 const { executeUserAppAction } = await import('#/modules/Command/useCases');
 
 describe('CommandPalette', () => {
@@ -32,6 +39,7 @@ describe('CommandPalette', () => {
         vi.mocked(executeUserAppAction).mockImplementation(async (_action, options) => {
             options?.onCommitted?.();
         });
+        vi.mocked(submitAdmittedPromptRequest).mockResolvedValue({ status: 'no-op', runId: 'run-1' });
     });
 
     afterEach(() => {
@@ -260,15 +268,127 @@ describe('CommandPalette', () => {
         expect(option0).toHaveAttribute('aria-selected', 'false');
     });
 
-    it('clears aria-activedescendant and shows no commands message when query has no matching results', () => {
+    it('shows No match with Ask the agent when query has no matching commands and submits on Enter', () => {
+        const closePalette = vi.fn();
+        closeHook.onClose = closePalette;
         render(<CommandPalette />);
         const input = screen.getByRole('combobox');
 
         fireEvent.change(input, { target: { value: 'nonexistent-query-that-matches-nothing' } });
 
-        expect(input).not.toHaveAttribute('aria-activedescendant');
-        expect(screen.getByText('No commands found')).toBeInTheDocument();
-        expect(screen.queryByRole('option')).not.toBeInTheDocument();
+        const noMatchGroup = screen.getByRole('group', { name: 'No match' });
+        const askAgent = within(noMatchGroup).getByRole('option', { name: 'Ask the agent' });
+        expect(askAgent).toHaveTextContent('Sends “nonexistent-query-that-matches-nothing” as a request');
+        expect(input).toHaveAttribute('aria-activedescendant', 'command-palette-ask-agent');
+        expect(screen.queryByText('No commands found')).not.toBeInTheDocument();
+
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        expect(closePalette).toHaveBeenCalledTimes(1);
+        expect(submitAdmittedPromptRequest).toHaveBeenCalledWith({
+            prompt: 'nonexistent-query-that-matches-nothing',
+            source: 'prompt-bar',
+        });
+    });
+
+    it('groups search results by category and excludes Ask the agent from the count', () => {
+        const closePalette = vi.fn();
+        closeHook.onClose = closePalette;
+        render(<CommandPalette />);
+        const input = screen.getByRole('combobox');
+        expect(screen.getByText('Suggestions')).toBeInTheDocument();
+
+        fireEvent.change(input, { target: { value: 'autom' } });
+
+        const groups = screen.getAllByRole('group');
+        expect(groups.map((group) => group.getAttribute('aria-labelledby'))).toEqual([
+            'command-palette-listbox-group-0',
+            'command-palette-listbox-group-1',
+            'command-palette-listbox-group-2',
+            'command-palette-listbox-group-3',
+            'command-palette-listbox-group-4',
+        ]);
+        expect(screen.getByRole('group', { name: 'Tools' })).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Automation' })).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'View' })).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'AI' })).toBeInTheDocument();
+        expect(screen.getByText('6 commands')).toBeInTheDocument();
+
+        const orGroup = screen.getByRole('group', { name: 'Or' });
+        const askAgent = within(orGroup).getByRole('option', { name: 'Ask the agent' });
+        expect(askAgent).toHaveTextContent('Sends “autom” as a request');
+
+        fireEvent.click(askAgent);
+
+        expect(closePalette).toHaveBeenCalledTimes(1);
+        expect(submitAdmittedPromptRequest).toHaveBeenCalledWith({
+            prompt: 'autom',
+            source: 'prompt-bar',
+        });
+    });
+
+    it('uses whitespace-free aria-labelledby ids for multi-word category names', () => {
+        render(<CommandPalette />);
+
+        fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Search Sample Library' } });
+
+        const soundLibraryGroup = screen.getByRole('group', { name: 'Sound Library' });
+        expect(soundLibraryGroup.getAttribute('aria-labelledby')).toMatch(/^\S+$/);
+    });
+
+    it('admits voice clicks and calls toggleVoiceInput before closing the palette', () => {
+        const callOrder: string[] = [];
+        vi.mocked(toggleVoiceInput).mockImplementation(() => {
+            callOrder.push('toggleVoiceInput');
+        });
+        closeHook.onClose = () => {
+            callOrder.push('closeCommandPalette');
+        };
+        render(<CommandPalette />);
+
+        const voiceButton = screen.getByRole('button', { name: 'Voice command (hold V)' });
+        expect(voiceButton).toHaveAttribute('data-voice-command-control', 'true');
+
+        fireEvent.click(voiceButton);
+
+        expect(toggleVoiceInput).toHaveBeenCalledTimes(1);
+        expect(toggleVoiceInput).toHaveBeenCalledWith(expect.any(Event));
+        expect(callOrder).toEqual(['toggleVoiceInput', 'closeCommandPalette']);
+    });
+
+    it('stops Delete and Backspace keydown propagation while open', () => {
+        const windowKeyDown = vi.fn();
+        window.addEventListener('keydown', windowKeyDown);
+        try {
+            render(<CommandPalette />);
+            const input = screen.getByRole('combobox');
+
+            fireEvent.keyDown(input, { key: 'Delete' });
+            fireEvent.keyDown(input, { key: 'Backspace' });
+
+            expect(windowKeyDown).not.toHaveBeenCalled();
+        } finally {
+            window.removeEventListener('keydown', windowKeyDown);
+        }
+    });
+
+    it('replaces description with inapplicability reason and omits the Return icon when selected', () => {
+        render(<CommandPalette />);
+        const input = screen.getByRole('combobox');
+
+        fireEvent.change(input, { target: { value: 'Quantize Notes' } });
+        const disabledOption = screen.getByRole('option', { name: /Quantize Notes/ });
+        expect(disabledOption).toHaveAttribute('aria-selected', 'true');
+        expect(disabledOption).toHaveAttribute('aria-disabled', 'true');
+        expect(disabledOption).toHaveTextContent('Select a MIDI clip first.');
+        expect(disabledOption).not.toHaveTextContent('Quantize MIDI notes in the selected clip to the grid');
+        expect(disabledOption.querySelector('svg')).toBeNull();
+
+        fireEvent.change(input, { target: { value: 'Toggle Metronome' } });
+        const enabledOption = screen.getByRole('option', { name: /Toggle Metronome/ });
+        expect(enabledOption).toHaveAttribute('aria-selected', 'true');
+        expect(enabledOption).toHaveAttribute('aria-disabled', 'false');
+        expect(enabledOption.querySelector('svg')).not.toBeNull();
     });
 
     it('dispatches an activated entry with a committed-outcome observer on click', () => {

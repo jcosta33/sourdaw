@@ -1,12 +1,9 @@
 import { type ReactElement } from 'react';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { Row, Stack } from '#/components/layout';
 
 import { type ProofPatch } from '../../models/ProofPatch';
 import { getProofLoudnessAlert } from '../../stores/proofLoudnessAlert';
-import { setProofAbBypass } from '../../stores/proofStore';
-import { setProofAbCompare } from '../../useCases/proofParamBridge/setProofAbCompare';
 import { useProofMeter } from '../hooks/useProofMeter';
 
 // ── Meter leaves ─────────────────────────────────────────────────────────────
@@ -39,27 +36,6 @@ export const ProofTapMeter = ({
     );
 
     return <MiniMeter peakL={peaks.peakL} peakR={peaks.peakR} label={label} meterName={meterName} />;
-};
-
-export const ProofAbCompareChip = ({ deviceId }: { deviceId: string }): ReactElement => {
-    const abBypass = useProofMeter(deviceId, (state) => state.abBypass);
-
-    return (
-        <DawPluginChip
-            active={abBypass}
-            aria-label="A/B compare"
-            aria-pressed={abBypass}
-            tone="mint"
-            size="sm"
-            onClick={() => {
-                const next = !abBypass;
-                setProofAbCompare(deviceId, next);
-                setProofAbBypass({ deviceId, abBypass: next });
-            }}
-        >
-            {abBypass ? 'A / dry' : 'B / wet'}
-        </DawPluginChip>
-    );
 };
 
 export const ProofNormalizationAlert = ({

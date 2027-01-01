@@ -2,6 +2,7 @@ export { createSession } from './collaboration/createSession';
 export { generateInvite } from './collaboration/generateInvite';
 export { joinSession } from './collaboration/joinSession';
 export { acceptAnswer } from './collaboration/acceptAnswer';
+export { removePeerFromSession } from './collaboration/removePeerFromSession';
 export { leaveSession } from './collaboration/leaveSession';
 export { leaveSessionForProjectSwitch } from './collaboration/leaveSessionForProjectSwitch';
 export { broadcastPresence } from './collaboration/broadcastPresence';

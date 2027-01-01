@@ -79,8 +79,10 @@ test.describe('Command palette deep interactions', () => {
         await expect(options.first()).toHaveAttribute('aria-selected', 'true');
 
         await input.fill('no-command-matches-this-query');
-        await expect(options).toHaveCount(0);
-        await expect(palette.getByText('No commands found')).toBeVisible();
+        await expect(options).toHaveCount(1);
+        await expect(palette.getByRole('group', { name: 'No match', exact: true })).toBeVisible();
+        await expect(palette.getByRole('option', { name: 'Ask the agent', exact: true })).toBeVisible();
+        await expect(palette.getByText('Sends “no-command-matches-this-query” as a request')).toBeVisible();
     });
 
     test('Escape closes the command palette', async ({ page }) => {

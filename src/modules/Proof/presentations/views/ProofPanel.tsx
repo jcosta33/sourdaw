@@ -1,7 +1,8 @@
-import { type ReactElement, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { type ReactElement, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
+import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { RotaryKnob, type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { Stack } from '#/components/layout';
 
@@ -9,21 +10,15 @@ import { getProofPatchSnapshot, TARGET_LABELS, type ProofPatch, type ProofTarget
 import { getProofState } from '../../stores/proofStore';
 import { prepareProofPatchSelection } from '../../useCases/prepareProofPatchSelection';
 import { proofLimiterCeiling, proofLimiterLookahead } from '../../useCases/proofParamBridge/proofLimiterCeiling';
-import { proofParamCommit } from '../../useCases/proofParamBridge/proofParamCommit';
-import {
-    proofLimiterCeilingProjection,
-    proofLimiterLookaheadProjection,
-} from '../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
-import { proofPatchProjection } from '../../useCases/proofParamBridge/reconcileProofPatch';
 import { reorderChain } from '../../useCases/proofParamBridge/reorderChain';
 import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetIntegratedMeters';
 import { setProofParamWithPatch } from '../../useCases/proofParamBridge/setProofParamWithPatch';
-import { PROOF_PRESETS } from '../../useCases/proofPresets';
 import { useProofCeilingSettlement } from '../hooks/useProofCeilingSettlement';
 
 import { formatLufs, ProofDeskMetrics, ProofQuickReadMeters } from './ProofComparisonMeters';
-import { ProofAbCompareChip, ProofNormalizationAlert } from './ProofMeterLeaves';
-import { MODULE_LABELS, TRAILING_SECTIONS, type ProofPatchChange, type ProofSection } from './proofPanelModel';
+import { ProofNormalizationAlert } from './ProofMeterLeaves';
+import { ProofPanelHeader } from './ProofPanelHeader';
+import { type ProofPatchChange, type ProofSection } from './proofPanelModel';
 import { ProofSectionContent } from './ProofPanelSections';
 import { useProofPanelPatch } from './useProofPanelPatch';
 
@@ -34,60 +29,6 @@ import { useProofPanelPatch } from './useProofPanelPatch';
 const TARGET_OPTIONS: { value: ProofTarget; label: string }[] = (
     ['streaming', 'cd', 'club', 'broadcast', 'podcast'] as const
 ).map((value) => ({ value, label: TARGET_LABELS[value] }));
-
-function matchesOrReconciled(next: number, prev: number, reconciledAndUnheld: boolean): boolean {
-    return Object.is(next, prev) || reconciledAndUnheld;
-}
-
-function shouldPreserveActivePreview(input: {
-    hasPreview: boolean;
-    reconciledPatch: boolean;
-    reconciledCeiling: boolean;
-    reconciledLookahead: boolean;
-    ceilingHeld: boolean;
-    lookaheadHeld: boolean;
-    patch: ProofPatch;
-    previousPatch: { patch: ProofPatch; snapshot: string };
-}): boolean {
-    if (!input.hasPreview) {
-        return false;
-    }
-    const {
-        patch,
-        previousPatch,
-        reconciledPatch,
-        reconciledCeiling,
-        reconciledLookahead,
-        ceilingHeld,
-        lookaheadHeld,
-    } = input;
-    const onlyTargetChanged =
-        getProofPatchSnapshot({
-            ...patch,
-            name: previousPatch.patch.name,
-            presetId: previousPatch.patch.presetId,
-            target: previousPatch.patch.target,
-            targetLufs: previousPatch.patch.targetLufs,
-        }) === previousPatch.snapshot;
-    if (onlyTargetChanged) {
-        return true;
-    }
-    const ceilingOk = matchesOrReconciled(
-        patch.limCeiling,
-        previousPatch.patch.limCeiling,
-        reconciledCeiling && !ceilingHeld
-    );
-    const lookaheadOk = matchesOrReconciled(
-        patch.limLookahead,
-        previousPatch.patch.limLookahead,
-        reconciledLookahead && !lookaheadHeld
-    );
-    const hasReconciledUpdate = [reconciledPatch, reconciledCeiling, reconciledLookahead].some(Boolean);
-    const identityStable =
-        patch.name === previousPatch.patch.name &&
-        (patch.presetId === undefined || patch.presetId === previousPatch.patch.presetId);
-    return hasReconciledUpdate && identityStable && ceilingOk && lookaheadOk;
-}
 
 // ── Component ────────────────────────────────────────────────────────────────
 
@@ -113,7 +54,6 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const invalidateGesture = (): void => {
         proofLimiterCeiling.cancelHeld(deviceId);
         proofLimiterLookahead.cancelHeld(deviceId);
-        proofParamCommit.cancelHeld(deviceId);
         acceptedPatchSnapshotRef.current = null;
         activeGestureFinalizerRef.current = null;
         advanceGestureOwner();
@@ -154,7 +94,6 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         if (previousDeviceId !== deviceId) {
             proofLimiterCeiling.cancelHeld(previousDeviceId);
             proofLimiterLookahead.cancelHeld(previousDeviceId);
-            proofParamCommit.cancelHeld(previousDeviceId);
             limiterPreviewTokenRef.current = null;
             acceptedPatchSnapshotRef.current = null;
             activeGestureFinalizerRef.current = null;
@@ -163,28 +102,17 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         }
         const acceptedPatch = acceptedPatchSnapshotRef.current === patchSnapshot;
         acceptedPatchSnapshotRef.current = null;
-        if (previousPatch.snapshot !== patchSnapshot) {
-            const reconciledPatch = proofPatchProjection.consumeReconciledFlag(deviceId);
-            const reconciledCeiling = proofLimiterCeilingProjection.consumeReconciledFlag(deviceId);
-            const reconciledLookahead = proofLimiterLookaheadProjection.consumeReconciledFlag(deviceId);
-            if (acceptedPatch) {
-                return;
-            }
-            const hasPreview =
-                limiterPreviewTokenRef.current === activeGestureTokenRef.current ||
-                proofPatchProjection.hasHeldPreview(deviceId);
-            // Target-only replays and unrelated parameter reconciliations leave active previews intact.
+        if (previousPatch.snapshot !== patchSnapshot && !acceptedPatch) {
+            // A target-only history replay leaves a held ceiling's processing state intact.
             if (
-                shouldPreserveActivePreview({
-                    hasPreview,
-                    reconciledPatch,
-                    reconciledCeiling,
-                    reconciledLookahead,
-                    ceilingHeld: proofLimiterCeiling.isHeld(deviceId),
-                    lookaheadHeld: proofLimiterLookahead.isHeld(deviceId),
-                    patch,
-                    previousPatch,
-                })
+                limiterPreviewTokenRef.current === activeGestureTokenRef.current &&
+                getProofPatchSnapshot({
+                    ...patch,
+                    name: previousPatch.patch.name,
+                    presetId: previousPatch.patch.presetId,
+                    target: previousPatch.patch.target,
+                    targetLufs: previousPatch.patch.targetLufs,
+                }) === previousPatch.snapshot
             ) {
                 return;
             }
@@ -193,9 +121,6 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             }
             if (!proofLimiterLookahead.settlement(deviceId)) {
                 proofLimiterLookahead.discard(deviceId);
-            }
-            if (!proofParamCommit.settlement(deviceId)) {
-                proofParamCommit.discardHeld(deviceId);
             }
             activeGestureFinalizerRef.current = null;
             advanceGestureOwner();
@@ -232,7 +157,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     onCommitted: acceptPatch,
                 });
             } else {
-                setProofParamWithPatch({ deviceId, ...edit, onCommitted: acceptPatch });
+                setProofParamWithPatch({ deviceId, ...edit });
             }
             if (edit.isTransient === true) {
                 acceptPatch();
@@ -259,30 +184,16 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         });
     };
 
+    const tabsId = useId();
+    const panelId = useId();
     const [selection, setSelection] = useState<{ deviceId: string; section: ProofSection }>({
         deviceId,
-        section: 'Macros',
+        section: 'Chain',
     });
     if (selection.deviceId !== deviceId) {
-        setSelection({ deviceId, section: 'Macros' });
+        setSelection({ deviceId, section: 'Chain' });
     }
-    const section = selection.deviceId === deviceId ? selection.section : 'Macros';
-    const presetValue = PROOF_PRESETS.some((preset) => preset.id === patch.presetId) ? patch.presetId : '';
-
-    const renderSectionChip = (name: ProofSection): ReactElement => (
-        <DawPluginChip
-            key={name}
-            type="button"
-            active={section === name}
-            aria-pressed={section === name}
-            className={section === name ? 'underline' : ''}
-            tone="mint"
-            size="sm"
-            onClick={() => setSelection({ deviceId, section: name })}
-        >
-            {name}
-        </DawPluginChip>
-    );
+    const section = selection.deviceId === deviceId ? selection.section : 'Chain';
 
     return (
         <Stack
@@ -290,31 +201,20 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             role="region"
             aria-label="Proof mastering panel"
             tabIndex={0}
-            className="proof-faceplate @container h-full min-h-0 overflow-y-auto rounded-[26px] p-3 [&>*]:shrink-0"
+            className="@container h-full min-h-0 overflow-y-auto [&>*]:shrink-0"
         >
-            <Stack gap={3} className="min-w-0">
-                <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-mint)]/(--label-soft-share)">
-                    Mastering desk
-                </div>
+            <ProofPanelHeader
+                deviceId={deviceId}
+                patch={patch}
+                section={section}
+                tabsId={tabsId}
+                panelId={panelId}
+                onSelectPreset={handlePresetSelection}
+                onSelectSection={(nextSection) => setSelection({ deviceId, section: nextSection })}
+                onPatchChange={handlePatchChange}
+            />
+            <Stack gap={3} className="device-window-content min-w-0 py-3">
                 <div className="flex min-w-0 flex-wrap items-end gap-2">
-                    <label className="flex min-w-0 flex-col gap-1 text-xs">
-                        Preset
-                        <DawCompactSelect
-                            className="max-w-full"
-                            aria-label="Preset"
-                            value={presetValue}
-                            onChange={(event) => handlePresetSelection(event.target.value)}
-                        >
-                            {!presetValue && (
-                                <option value="">{patch.name === 'Init' ? 'Init' : `Custom · ${patch.name}`}</option>
-                            )}
-                            {PROOF_PRESETS.map((preset) => (
-                                <option key={preset.id} value={preset.id}>
-                                    {preset.name}
-                                </option>
-                            ))}
-                        </DawCompactSelect>
-                    </label>
                     <label className="flex min-w-0 flex-col gap-1 text-xs">
                         Target
                         <DawCompactSelect
@@ -328,11 +228,11 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                 }
                             }}
                         >
-                            {patch.target === 'custom' && (
+                            {patch.target === 'custom' ? (
                                 <option value="custom" disabled>
                                     Custom
                                 </option>
-                            )}
+                            ) : null}
                             {TARGET_OPTIONS.map((option) => (
                                 <option key={option.value} value={option.value}>
                                     {option.label}
@@ -347,46 +247,14 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         type="button"
                         tone="mint"
                         size="sm"
-                        disabled={!presetValue}
-                        onClick={() => {
-                            if (presetValue) {
-                                handlePresetSelection(presetValue);
-                            }
-                        }}
-                    >
-                        Apply preset
-                    </DawPluginChip>
-                    <DawPluginChip
-                        type="button"
-                        tone="mint"
-                        size="sm"
                         disabled={patch.target === 'custom'}
                         onClick={() => handleTargetSelection(patch.target)}
                     >
                         Apply target
                     </DawPluginChip>
                 </div>
-                <div role="group" aria-label="Proof editor sections" className="flex flex-wrap items-center gap-1">
-                    {renderSectionChip('Macros')}
-                    <div
-                        role="group"
-                        aria-label="Processing stages in signal order"
-                        className="flex min-w-0 flex-wrap items-center gap-1"
-                    >
-                        <span className="text-xs text-muted-foreground">Signal order</span>
-                        {patch.chainOrder.map((moduleId) => {
-                            const name = MODULE_LABELS[moduleId];
-                            if (name === undefined) {
-                                throw new Error(`Invalid Proof module index: ${moduleId}`);
-                            }
-                            return renderSectionChip(name);
-                        })}
-                    </div>
-                    {TRAILING_SECTIONS.map(renderSectionChip)}
-                </div>
                 <section aria-label="Listening comparison" className="proof-window min-w-0 space-y-1 p-2">
                     <div className="flex flex-wrap items-center gap-2">
-                        <ProofAbCompareChip deviceId={deviceId} />
                         <span className="text-xs">
                             With Proof enabled: A dry at chain input, input and output gain bypassed · B wet
                         </span>
@@ -427,16 +295,18 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     </div>
                 </section>
                 <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
-                <ProofSectionContent
-                    section={section}
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={handlePatchChange}
-                    onLookaheadCancel={invalidateGesture}
-                    onChainReorder={handleChainReorder}
-                />
+                <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
+                    <ProofSectionContent
+                        section={section}
+                        patch={patch}
+                        deviceId={deviceId}
+                        gestureOwner={gestureOwner}
+                        gestureAuthority={gestureAuthority}
+                        onPatchChange={handlePatchChange}
+                        onLookaheadCancel={invalidateGesture}
+                        onChainReorder={handleChainReorder}
+                    />
+                </div>
             </Stack>
         </Stack>
     );

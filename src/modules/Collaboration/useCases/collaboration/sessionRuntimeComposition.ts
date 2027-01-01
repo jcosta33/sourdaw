@@ -35,7 +35,7 @@ function installSessionPeerManager(
     const peerManager = new PeerConnectionManager({
         onMessage: (input) => {
             if (liveness.canWrite(owner)) {
-                sessionPeerRoster.handlePeerMessage(owner, state, input);
+                sessionPeerRoster.handlePeerMessage(owner, state, input, context.lifecycle.onRemovedByHost);
             }
         },
         onConnected: (peerId) => {
@@ -50,7 +50,7 @@ function installSessionPeerManager(
         },
         onSendError: ({ peerId, error }) => {
             logger.warn('[Collaboration] Failed to broadcast to a peer:', error);
-            if (liveness.canWrite(owner) && !owner.refusedPeerIds.has(peerId)) {
+            if (liveness.canWrite(owner) && !owner.refusedPeerIds.has(peerId) && !owner.revokedPeerIds.has(peerId)) {
                 sessionSyncHooks.setCollaborationError(
                     'Could not send project changes to a peer — they may be out of date.'
                 );
@@ -161,6 +161,9 @@ function createSessionOwner(context: SessionRuntimeCompositionContext): Installe
         resolvingAssetAliasKeys: new Set(),
         synchronizeAssetOwner: null,
         refusedPeerIds: new Set(),
+        revokedPeerIds: new Set(),
+        revokedPendingInviteIds: new Set(),
+        peerInviteIds: new Map(),
         receiver: null,
     };
     context.lifecycle.install(owner);
