@@ -51,10 +51,14 @@ describe('ProofLimiterTab', () => {
         expect(limitingSvg).toHaveAttribute('height', '336');
 
         const ditherGroup = screen.getByRole('radiogroup', { name: 'Dither' });
-        const ditherLabels = within(ditherGroup).getAllByRole('radio').map((r) => r.textContent);
+        const ditherLabels = within(ditherGroup)
+            .getAllByRole('radio')
+            .map((r) => r.textContent);
         expect(ditherLabels).toEqual(['Off', 'TPDF', 'Noise shaped']);
         const bitsGroup = screen.getByRole('radiogroup', { name: 'Bits' });
-        const bitsLabels = within(bitsGroup).getAllByRole('radio').map((r) => r.textContent);
+        const bitsLabels = within(bitsGroup)
+            .getAllByRole('radio')
+            .map((r) => r.textContent);
         expect(bitsLabels).toEqual(['16', '24']);
         expect(bitsGroup.parentElement).toHaveAttribute('title', DITHER_BITS_OFF_TOOLTIP);
 
