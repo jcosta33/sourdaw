@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { branchStore } from '#/modules/CrdtDocument/stores';
 
-import { createProjectId } from '../../../models/ProjectData';
+import { createProjectId, CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
 import { recentProjectsStorage } from '../../recentProjects/helpers';
@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
     confirmBranchLoss: vi.fn<() => Promise<'leave' | 'stay'>>(),
     loadProject: vi.fn<(input: { shouldProceed?: () => boolean }) => Promise<boolean>>(),
     packageRootDocument: vi.fn(),
+    prepareExternalProjectDocument: vi.fn(),
+    isNewerDocumentVersionError: vi.fn(() => false),
     keepOwnSavedVersion: vi.fn<() => Promise<KeptOwnVersion>>(),
     saveProjectBeforeReplacement:
         vi.fn<
@@ -40,8 +42,9 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureDurableDocumentWitness: () => 'content',
     capturePendingProjectWriteWitness: () => mocks.pendingWriteWitness,
+    isNewerDocumentVersionError: mocks.isNewerDocumentVersionError,
     packageRootDocument: mocks.packageRootDocument,
-    prepareExternalProjectDocument: () => Promise.resolve({ commit: () => undefined }),
+    prepareExternalProjectDocument: mocks.prepareExternalProjectDocument,
 }));
 vi.mock('#/modules/Transport/useCases', () => ({
     countSettledTakes: () => 0,
@@ -130,6 +133,8 @@ beforeEach(() => {
         initialized: true,
     });
     recentProjectsStorage.set([{ name: 'Own', key: getProjectSnapshotKey(OWN_CREATED_AT), updatedAt: 1 }]);
+    mocks.isNewerDocumentVersionError.mockReset().mockReturnValue(false);
+    mocks.prepareExternalProjectDocument.mockReset().mockResolvedValue({ commit: () => undefined });
     mocks.packageRootDocument.mockReturnValue({
         projectMeta: { projectId: createProjectId(), name: 'Host', createdAt: 1 },
         sdaw: new Uint8Array(),
@@ -155,6 +160,43 @@ describe('openSharedProject when the load does not happen', () => {
         expect(await join()).toBe('failed');
 
         expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('refuses a shared project with a newer root version without switching and shows the newer-version notice', async () => {
+        mocks.packageRootDocument.mockReturnValueOnce({
+            projectMeta: undefined,
+            sdaw: new Uint8Array(),
+            version: CURRENT_PROJECT_VERSION + 1,
+        });
+
+        expect(await join()).toBe('failed');
+
+        expect(mocks.confirmBranchLoss).not.toHaveBeenCalled();
+        expect(mocks.saveProjectBeforeReplacement).not.toHaveBeenCalled();
+        expect(mocks.loadProject).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+            'error'
+        );
+    });
+
+    it('notifies with the newer-version notice when prepareExternalProjectDocument throws NewerDocumentVersionError', async () => {
+        const newerDocError = Object.assign(new Error('Project document version 99 requires a newer version of Sourdaw'), {
+            _tag: 'NewerDocumentVersion',
+        });
+        mocks.isNewerDocumentVersionError.mockImplementation((err: unknown) => err === newerDocError);
+        mocks.prepareExternalProjectDocument.mockRejectedValueOnce(newerDocError);
+
+        expect(await join()).toBe('failed');
+
+        expect(mocks.confirmBranchLoss).not.toHaveBeenCalled();
+        expect(mocks.loadProject).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+            'error'
+        );
     });
 });
 

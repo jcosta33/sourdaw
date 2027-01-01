@@ -7,6 +7,7 @@ import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 import type {
+    NewerVersionStoredProjectEntry,
     ReadableStoredProjectEntry,
     StoredProjectEntry,
     UnreadableStoredProjectEntry,
@@ -59,14 +60,18 @@ const isActiveEntry = (
     return true;
 };
 
-const UnreadableStoredProjectRow = ({ entry }: { entry: UnreadableStoredProjectEntry }): ReactElement => (
+const NoticeStoredProjectRow = ({
+    entry,
+}: {
+    entry: NewerVersionStoredProjectEntry | UnreadableStoredProjectEntry;
+}): ReactElement => (
     <li className="flex items-start gap-4 px-2">
         <span className="min-w-0 flex-1 py-[7px] text-[13px] leading-[18px] break-words text-text-secondary">
             {entry.label}
         </span>
         <Row as="span" gap={1.5} shrink={false} className="h-8 text-caption text-state-warning">
             <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-            Unreadable
+            {entry.status === 'newer-version' ? 'Requires newer Sourdaw' : 'Unreadable'}
         </Row>
     </li>
 );
@@ -195,9 +200,7 @@ export const StoredProjectsList = ({
             className="-mx-2 flex max-h-[60vh] min-h-0 flex-col overflow-y-auto overscroll-contain"
         >
             {entries.map((entry) =>
-                entry.status === 'unreadable' ? (
-                    <UnreadableStoredProjectRow key={entry.key} entry={entry} />
-                ) : (
+                entry.status === 'readable' ? (
                     <ReadableStoredProjectRow
                         key={entry.key}
                         entry={entry}
@@ -205,6 +208,8 @@ export const StoredProjectsList = ({
                         openingKey={openingKey}
                         onSelect={onSelect}
                     />
+                ) : (
+                    <NoticeStoredProjectRow key={entry.key} entry={entry} />
                 )
             )}
         </ul>

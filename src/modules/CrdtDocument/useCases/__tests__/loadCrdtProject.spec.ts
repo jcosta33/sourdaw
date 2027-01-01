@@ -1,4 +1,4 @@
-import { change, init } from '@automerge/automerge';
+import { change, init, save } from '@automerge/automerge';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
@@ -6,6 +6,7 @@ import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { holdBranchStateLock, settleBranchStateLocks } from '../../repositories/__tests__/branchStateHarness';
+import { isNewerDocumentVersionError } from '../isNewerDocumentVersionError';
 import { loadCrdtProject } from '../loadCrdtProject';
 
 type TestPersistenceSnapshot = {
@@ -330,5 +331,27 @@ describe('loadCrdtProject', () => {
             ]);
             expect(mocks.replaceDoc).not.toHaveBeenCalled();
         });
+    });
+
+    it('rejects a stored root document above maxSupportedDocumentVersion before loading into the repository', async () => {
+        const futureRoot = change(init<Record<string, unknown>>(), (document) => {
+            document.version = 4;
+        });
+        const bundle = new Map<string, Uint8Array>([[DOC_PREFIX_ROOT, save(futureRoot)]]);
+        mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
+            authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
+            bundle,
+        });
+
+        let thrown: unknown;
+        try {
+            await loadCrdtProject({ maxSupportedDocumentVersion: 3 });
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(isNewerDocumentVersionError(thrown)).toBe(true);
+        expect(mocks.loadAll).not.toHaveBeenCalled();
+        expect(mocks.adoptInstalledSnapshot).not.toHaveBeenCalled();
     });
 });

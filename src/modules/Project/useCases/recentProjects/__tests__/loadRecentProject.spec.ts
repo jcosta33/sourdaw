@@ -13,6 +13,7 @@ import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
+import { createProjectVersionTooNewError } from '../../../models/ProjectVersionError';
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
 import { writeProjectJson } from '../../../repositories/project/writeProjectJson';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
@@ -745,6 +746,52 @@ describe('loadRecentProject', () => {
         expect(resetAudioGraph).not.toHaveBeenCalled();
         expect(resetModuleStoresToDefault).not.toHaveBeenCalled();
         expect(hydrateModuleStoresFromProjectData).not.toHaveBeenCalled();
+    });
+
+    it('refuses a higher-version browser-stored project without writing or replacing and notifies the user', async () => {
+        vi.mocked(readNamedProjectJson).mockResolvedValueOnce(
+            JSON.stringify({ version: CURRENT_PROJECT_VERSION + 1, futureSchema: {} })
+        );
+
+        await expect(loadRecentProject('future-recent')).resolves.toBe('newer-version');
+
+        expect(writeProjectJson).not.toHaveBeenCalled();
+        expect(resetAudioGraph).not.toHaveBeenCalled();
+        expect(resetModuleStoresToDefault).not.toHaveBeenCalled();
+        expect(hydrateModuleStoresFromProjectData).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith(
+            'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+            'error'
+        );
+    });
+
+    it('returns newer-version and notifies when a recent directory was made with a newer Sourdaw', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-newer-version',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockRejectedValueOnce(
+            createProjectVersionTooNewError('Project version 99 requires a newer version of Sourdaw')
+        );
+        try {
+            await expect(loadRecentProject('dir-newer-version')).resolves.toBe('newer-version');
+            expect(loadProject).not.toHaveBeenCalled();
+            expect(notifyUser).toHaveBeenCalledWith(
+                'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                'error'
+            );
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
     });
 
     it('supersedes an older overlapping load with the latest request', async () => {

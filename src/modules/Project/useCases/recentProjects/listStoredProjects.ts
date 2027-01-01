@@ -1,4 +1,4 @@
-import { isCanonicalProjectId, NAMED_PROJECT_KEY_PREFIX } from '../../models/ProjectData';
+import { checkProjectDataVersion, isCanonicalProjectId, NAMED_PROJECT_KEY_PREFIX } from '../../models/ProjectData';
 import { listRawNamedProjectRecords } from '../../repositories/project/listRawNamedProjectRecords';
 import { isHydratableProjectData } from '../projectPersistence/helpers/isHydratableProjectData';
 import { normalizeLegacyProjectData } from '../projectPersistence/helpers/normalizeLegacyProjectData';
@@ -12,13 +12,22 @@ export type ReadableStoredProjectEntry = {
     readonly projectId?: string;
 };
 
+export type NewerVersionStoredProjectEntry = {
+    readonly status: 'newer-version';
+    readonly key: string;
+    readonly label: string;
+};
+
 export type UnreadableStoredProjectEntry = {
     readonly status: 'unreadable';
     readonly key: string;
     readonly label: string;
 };
 
-export type StoredProjectEntry = ReadableStoredProjectEntry | UnreadableStoredProjectEntry;
+export type StoredProjectEntry =
+    | ReadableStoredProjectEntry
+    | NewerVersionStoredProjectEntry
+    | UnreadableStoredProjectEntry;
 
 function buildUnreadableLabel(key: string): string {
     const suffix = key.slice(NAMED_PROJECT_KEY_PREFIX.length);
@@ -51,7 +60,16 @@ function compareReadableProjects(a: ReadableStoredProjectEntry, b: ReadableStore
     return compareDesc(a.key, b.key);
 }
 
-function compareUnreadableProjects(a: UnreadableStoredProjectEntry, b: UnreadableStoredProjectEntry): number {
+const ENTRY_STATUS_ORDER: Record<StoredProjectEntry['status'], number> = {
+    readable: 0,
+    'newer-version': 1,
+    unreadable: 2,
+};
+
+function compareKeyedFallbackEntries(
+    a: NewerVersionStoredProjectEntry | UnreadableStoredProjectEntry,
+    b: NewerVersionStoredProjectEntry | UnreadableStoredProjectEntry
+): number {
     const aNum = parseNumericSuffix(a.key);
     const bNum = parseNumericSuffix(b.key);
     if (aNum !== null && bNum !== null && aNum !== bNum) {
@@ -67,13 +85,29 @@ function compareUnreadableProjects(a: UnreadableStoredProjectEntry, b: Unreadabl
 }
 
 function compareStoredProjects(a: StoredProjectEntry, b: StoredProjectEntry): number {
+    if (a.status !== b.status) {
+        return ENTRY_STATUS_ORDER[a.status] - ENTRY_STATUS_ORDER[b.status];
+    }
     if (a.status === 'readable' && b.status === 'readable') {
         return compareReadableProjects(a, b);
     }
-    if (a.status === 'unreadable' && b.status === 'unreadable') {
-        return compareUnreadableProjects(a, b);
+    if (a.status !== 'readable' && b.status !== 'readable') {
+        return compareKeyedFallbackEntries(a, b);
     }
-    return a.status === 'readable' ? -1 : 1;
+    return 0;
+}
+
+function readNewerVersionLabel(parsed: unknown, key: string): string {
+    if (typeof parsed === 'object' && parsed !== null && 'meta' in parsed) {
+        const meta = parsed.meta;
+        if (typeof meta === 'object' && meta !== null && 'name' in meta && typeof meta.name === 'string') {
+            const trimmed = meta.name.trim();
+            if (trimmed.length > 0) {
+                return trimmed;
+            }
+        }
+    }
+    return buildUnreadableLabel(key);
 }
 
 function readRawProjectId(parsed: unknown): string | undefined {
@@ -92,10 +126,20 @@ function toStoredProjectEntry(key: string, value: unknown): StoredProjectEntry {
         return { status: 'unreadable', key, label: buildUnreadableLabel(key) };
     }
 
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(value);
+    } catch {
+        return { status: 'unreadable', key, label: buildUnreadableLabel(key) };
+    }
+
+    if (checkProjectDataVersion(parsed).status === 'too-new') {
+        return { status: 'newer-version', key, label: readNewerVersionLabel(parsed, key) };
+    }
+
     let rawProjectId: string | undefined;
     let data: unknown;
     try {
-        const parsed: unknown = JSON.parse(value);
         // Read projectId before migration so legacy v1 records never receive a fresh random UUID on every list read.
         rawProjectId = readRawProjectId(parsed);
         data = normalizeLegacyProjectData(parsed);

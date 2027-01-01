@@ -1,8 +1,9 @@
-import { type Doc } from '@automerge/automerge';
+import { load, type Doc } from '@automerge/automerge';
 
 import { logger } from '#/infra/logger/appLogger';
 import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
+import { createNewerDocumentVersionError } from '../errors/NewerDocumentVersionError';
 import { DOC_PREFIX_ROOT } from '../models/CrdtDocumentTypes';
 import { automergeRepository } from '../repositories/automergeRepository';
 import { branchStateAuthority } from '../repositories/branchStateAuthority';
@@ -80,13 +81,47 @@ async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boo
     return { bundle, authority, unreadableRecords, unreadableDocuments };
 }
 
+function assertStoredRootDocumentVersion(
+    stored: StoredProject,
+    maxSupportedDocumentVersion: number | undefined
+): void {
+    if (maxSupportedDocumentVersion === undefined || !stored.bundle.has(DOC_PREFIX_ROOT)) {
+        return;
+    }
+    const rootBytes = stored.bundle.get(DOC_PREFIX_ROOT);
+    if (!rootBytes) {
+        return;
+    }
+    let root: unknown;
+    try {
+        root = load(rootBytes);
+    } catch {
+        return;
+    }
+    if (
+        typeof root === 'object' &&
+        root !== null &&
+        !Array.isArray(root) &&
+        'version' in root &&
+        typeof root.version === 'number' &&
+        Number.isInteger(root.version) &&
+        root.version > maxSupportedDocumentVersion
+    ) {
+        throw createNewerDocumentVersionError(
+            `Project document version ${root.version} requires a newer version of Sourdaw`
+        );
+    }
+}
+
 /** `null` when the load lost the right to commit. */
 async function installStoredProject(
     stored: StoredProject,
     canCommit: () => boolean,
     adoptInstalledSnapshot: AdoptInstalledSnapshot,
-    continuity: PlaybackContinuity | undefined
+    continuity: PlaybackContinuity | undefined,
+    maxSupportedDocumentVersion: number | undefined
 ): Promise<InstalledProject | null> {
+    assertStoredRootDocumentVersion(stored, maxSupportedDocumentVersion);
     const active = await sanitizeStoredProject(stored, canCommit);
     if (!active || !canCommit()) {
         return null;
@@ -210,7 +245,8 @@ async function resolveRootOwner(
 function readSettledProject(
     canCommit: () => boolean,
     adoptInstalledSnapshot: AdoptInstalledSnapshot,
-    continuity: PlaybackContinuity | undefined
+    continuity: PlaybackContinuity | undefined,
+    maxSupportedDocumentVersion: number | undefined
 ): ReadProject {
     return async () => {
         const snapshot = await loadPersistenceSnapshotFromIdb();
@@ -222,7 +258,7 @@ function readSettledProject(
             return null;
         }
         branchStateAuthority.hydrateFromDurableState();
-        return installStoredProject(stored, canCommit, adoptInstalledSnapshot, continuity);
+        return installStoredProject(stored, canCommit, adoptInstalledSnapshot, continuity, maxSupportedDocumentVersion);
     };
 }
 
@@ -231,11 +267,18 @@ function readOverListInMemory(
     installed: InstalledProject,
     canCommit: () => boolean,
     adoptInstalledSnapshot: AdoptInstalledSnapshot,
-    continuity: PlaybackContinuity | undefined
+    continuity: PlaybackContinuity | undefined,
+    maxSupportedDocumentVersion: number | undefined
 ): ReadProject {
     return (conflicted) => {
         if (conflicted) {
-            return installStoredProject(conflicted, canCommit, adoptInstalledSnapshot, continuity);
+            return installStoredProject(
+                conflicted,
+                canCommit,
+                adoptInstalledSnapshot,
+                continuity,
+                maxSupportedDocumentVersion
+            );
         }
         return Promise.resolve<InstalledProject>(installed);
     };
@@ -247,6 +290,7 @@ type ResolveInstalledOwnerInput = {
     rollbackRootOwnerId: string | undefined;
     adoptInstalledSnapshot: AdoptInstalledSnapshot;
     continuity: PlaybackContinuity | undefined;
+    maxSupportedDocumentVersion: number | undefined;
 };
 
 /**
@@ -259,11 +303,12 @@ function resolveInstalledOwner({
     rollbackRootOwnerId,
     adoptInstalledSnapshot,
     continuity,
+    maxSupportedDocumentVersion,
 }: ResolveInstalledOwnerInput): Promise<OwnedProject | null> {
     if (rollbackRootOwnerId === undefined && isRootOwnerDisputed(installed.authority.rootLineage)) {
         return runInBranchTransitionLock(() =>
             resolveRootOwner(
-                readSettledProject(canCommit, adoptInstalledSnapshot, continuity),
+                readSettledProject(canCommit, adoptInstalledSnapshot, continuity, maxSupportedDocumentVersion),
                 canCommit,
                 rollbackRootOwnerId,
                 adoptInstalledSnapshot
@@ -271,7 +316,7 @@ function resolveInstalledOwner({
         );
     }
     return resolveRootOwner(
-        readOverListInMemory(installed, canCommit, adoptInstalledSnapshot, continuity),
+        readOverListInMemory(installed, canCommit, adoptInstalledSnapshot, continuity, maxSupportedDocumentVersion),
         canCommit,
         rollbackRootOwnerId,
         adoptInstalledSnapshot
@@ -298,6 +343,8 @@ type LoadCrdtProjectInput = {
     rollbackLocalRoot?: RollbackLocalRoot;
     /** A rollback may restore content that was live when a fork began. */
     preservesLivePlayback?: boolean;
+    /** Refuse loading a stored root document whose `version` exceeds this ceiling. */
+    maxSupportedDocumentVersion?: number;
 };
 
 export function loadCrdtProject({
@@ -305,6 +352,7 @@ export function loadCrdtProject({
     rollbackRootOwnerId,
     rollbackLocalRoot,
     preservesLivePlayback = false,
+    maxSupportedDocumentVersion,
 }: LoadCrdtProjectInput = {}): Promise<boolean> {
     const isRollback = rollbackRootOwnerId !== undefined || rollbackLocalRoot !== undefined;
     // A landed list commit already attributes the reload to the captured branch,
@@ -334,7 +382,13 @@ export function loadCrdtProject({
             return { loaded: false, snapshot };
         }
 
-        const installed = await installStoredProject(stored, canCommit, adoptInstalledSnapshot, playbackContinuity);
+        const installed = await installStoredProject(
+            stored,
+            canCommit,
+            adoptInstalledSnapshot,
+            playbackContinuity,
+            maxSupportedDocumentVersion
+        );
         if (!installed) {
             return superseded;
         }
@@ -350,6 +404,7 @@ export function loadCrdtProject({
             rollbackRootOwnerId: effectiveRollbackRootOwnerId,
             adoptInstalledSnapshot,
             continuity: playbackContinuity,
+            maxSupportedDocumentVersion,
         });
         if (!owned) {
             return superseded;

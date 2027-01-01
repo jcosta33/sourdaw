@@ -3,6 +3,8 @@ import { prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases'
 import { bytesToBase64 } from '#/utils/base64';
 import { readCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
+import { checkProjectDataVersion, CURRENT_PROJECT_VERSION } from '../../models/ProjectData';
+import { createProjectVersionTooNewError } from '../../models/ProjectVersionError';
 import { type ProjectPcmDurabilitySource } from '../../repositories/project/prepareRegularProjectPcm';
 import { projectDirectory } from '../../repositories/project/projectDirectory';
 import {
@@ -265,6 +267,12 @@ export async function prepareProjectDirectoryRead(
         throw new Error('Project directory read was superseded');
     }
     const data: unknown = JSON.parse(content.snapshot);
+    const versionCheck = checkProjectDataVersion(data);
+    if (versionCheck.status === 'too-new') {
+        throw createProjectVersionTooNewError(
+            `Project version ${versionCheck.version} requires a newer version of Sourdaw`
+        );
+    }
     if (!isHydratableProjectData(data) || data.meta.projectId !== binding.projectId) {
         throw new Error('Project directory snapshot does not match its document identity');
     }
@@ -291,7 +299,9 @@ export async function prepareProjectDirectoryRead(
             freezeProjectId: entry.freezeProjectId,
         };
     }
-    const preparedDocument = await prepareExternalProjectDocument(content.document, binding.projectId);
+    const preparedDocument = await prepareExternalProjectDocument(content.document, binding.projectId, {
+        maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+    });
     if (!shouldContinue()) {
         throw new Error('Project directory document validation was superseded');
     }

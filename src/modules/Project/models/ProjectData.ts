@@ -24,22 +24,16 @@ type MidiTakeSourceSnapshot = NonNullable<
     >['payload']['before']['lanes'][number]['takes'][number]['midiSource']
 >;
 
-/** Version 2 adds the canonical project identity and supports zero or one CLAP return. */
-export const CANONICAL_PROJECT_ID_VERSION = 2;
-
-/** A file with two CLAP returns requires this version so earlier builds refuse it. */
-export const PAIRED_CLAP_RETURNS_PROJECT_VERSION = 3;
-
-/** Latest supported schema. Writers use the lowest schema that represents the snapshot. */
-export const CURRENT_PROJECT_VERSION = PAIRED_CLAP_RETURNS_PROJECT_VERSION;
-
-/**
- * The oldest schema version this build is still able to load. Files at a
- * version below this (or above {@link CURRENT_PROJECT_VERSION}) are rejected by
- * the import validators rather than silently misread. Version 1 remains the
- * floor while the forward migration adds the canonical project identity.
- */
-export const MIN_SUPPORTED_PROJECT_VERSION = 1;
+export {
+    CANONICAL_PROJECT_ID_VERSION,
+    PAIRED_CLAP_RETURNS_PROJECT_VERSION,
+    CURRENT_PROJECT_VERSION,
+    MIN_SUPPORTED_PROJECT_VERSION,
+    classifyProjectVersion,
+    checkProjectDataVersion,
+    isSupportedProjectVersion,
+} from './ProjectVersion';
+export type { ProjectVersionCheckResult } from './ProjectVersion';
 
 const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -93,20 +87,7 @@ export function deriveDeterministicProjectId(legacyProjectId: string, stableEntr
     ).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-/**
- * True when `version` is one this build can load — i.e. within the inclusive
- * range [{@link MIN_SUPPORTED_PROJECT_VERSION}, {@link CURRENT_PROJECT_VERSION}].
- * The import validators gate on this instead of comparing against a bare literal
- * so the supported range lives in one place.
- */
-export function isSupportedProjectVersion(version: unknown): version is number {
-    return (
-        typeof version === 'number' &&
-        Number.isInteger(version) &&
-        version >= MIN_SUPPORTED_PROJECT_VERSION &&
-        version <= CURRENT_PROJECT_VERSION
-    );
-}
+
 
 type ProjectMixerSnapshot = {
     id: string;
