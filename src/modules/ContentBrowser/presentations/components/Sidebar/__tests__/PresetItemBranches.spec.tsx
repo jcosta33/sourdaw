@@ -97,7 +97,7 @@ describe('PresetItem — category', () => {
     it('shows the category as title-case meta text, with no tag, when hideCategory is false', () => {
         renderItem();
         const shown = screen.getByText('Synth');
-        const described = screen.getByText('synth', { hidden: true });
+        const described = screen.getByText('synth');
         expect(shown).toBeVisible();
         expect(shown).toHaveClass('text-[11px]', 'text-[var(--color-browser-row-meta)]');
         expect(shown).not.toHaveClass('capitalize');
