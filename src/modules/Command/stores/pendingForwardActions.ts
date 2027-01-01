@@ -1,13 +1,24 @@
 const pendingForwardActions = new Set<Promise<void>>();
 
+/** Registers an in-flight forward commit token and returns an idempotent releaser. */
+export function beginPendingForwardAction(): () => void {
+    const { promise: token, resolve } = Promise.withResolvers<void>();
+    pendingForwardActions.add(token);
+    let released = false;
+    return () => {
+        if (released) {
+            return;
+        }
+        released = true;
+        pendingForwardActions.delete(token);
+        resolve();
+    };
+}
+
 /** Tracks an in-flight forward action until settlement without retaining unhandled rejections. */
 export function trackForwardAction<TResult>(promise: Promise<TResult>): Promise<TResult> {
-    function clear(): undefined {
-        pendingForwardActions.delete(tracked);
-        return undefined;
-    }
-    const tracked = promise.then(clear, clear);
-    pendingForwardActions.add(tracked);
+    const release = beginPendingForwardAction();
+    void promise.then(release, release);
     return promise;
 }
 
