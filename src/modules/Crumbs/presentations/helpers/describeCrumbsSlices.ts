@@ -38,6 +38,10 @@ function sliceStart(frameCount: number, slice: number): number {
 
 /** Seconds a voice has sounded when it reaches `framesIn` of its slice. */
 function sounded({ sampleRate, tune }: CrumbsSliceSample, framesIn: number): number {
+    if (sampleRate <= 0) {
+        return 0;
+    }
+
     return framesIn / sampleRate / 2 ** (tune / 12);
 }
 
@@ -129,7 +133,7 @@ export function describeCrumbsPlayhead(frame: number, frameCount: number): { sli
         return null;
     }
 
-    const slice = Math.floor((frame * CRUMBS_SLICE_COUNT) / frameCount);
+    const slice = Math.min(CRUMBS_SLICE_COUNT - 1, Math.floor((frame * CRUMBS_SLICE_COUNT) / frameCount));
     const start = sliceStart(frameCount, slice);
     const length = sliceStart(frameCount, slice + 1) - start;
     let within = 0;
@@ -145,6 +149,10 @@ export function describeCrumbsPlayhead(frame: number, frameCount: number): { sli
 export function describeCrumbsSlice(slice: number, frameCount: number, sampleRate: number): string {
     const note = FIRST_SLICE_NOTE + slice;
     const name = `${NOTE_NAMES[note % 12] ?? ''}${Math.floor(note / 12) - 1}`;
+    if (sampleRate <= 0) {
+        return `Slice ${slice + 1}, ${name}`;
+    }
+
     const from = (sliceStart(frameCount, slice) / sampleRate).toFixed(2);
     const to = (sliceStart(frameCount, slice + 1) / sampleRate).toFixed(2);
     return `Slice ${slice + 1}, ${name}, ${from} to ${to} s`;

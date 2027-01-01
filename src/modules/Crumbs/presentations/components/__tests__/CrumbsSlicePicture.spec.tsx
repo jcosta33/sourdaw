@@ -29,7 +29,7 @@ function renderPicture() {
     const litKeys = () =>
         Array.from(view.container.querySelectorAll('[data-lit]'), (key) => key.getAttribute('data-key'));
     const part = (slot: string) => view.container.querySelector<HTMLElement>(`[data-slot="${slot}"]`);
-    return { play, litKeys, part };
+    return { play, litKeys, part, container: view.container };
 }
 
 describe('CrumbsSlicePicture', () => {
@@ -66,5 +66,22 @@ describe('CrumbsSlicePicture', () => {
         play(0);
         expect(litKeys()).toEqual([]);
         expect(part('playhead')).not.toBeVisible();
+    });
+
+    it('keeps waveform, lane, envelope, and playhead distinct in forced-colors mode', () => {
+        const { play, part, container } = renderPicture();
+
+        play(650);
+
+        const paths = container.querySelectorAll('svg path');
+        expect(paths[0]).toHaveClass('forced-colors:fill-[GrayText]');
+        expect(paths[1]).toHaveClass('forced-colors:fill-[CanvasText]');
+        expect(paths[2]).toHaveClass('forced-colors:fill-[CanvasText]', 'forced-colors:opacity-80');
+        expect(part('playing-lane')).toHaveClass('forced-colors:fill-none', 'forced-colors:stroke-[Highlight]');
+        expect(part('envelope-line')).toHaveClass('forced-colors:stroke-[Highlight]');
+        expect(part('playhead')).toHaveClass(
+            'forced-colors:border-[Highlight]',
+            'forced-colors:forced-color-adjust-none'
+        );
     });
 });

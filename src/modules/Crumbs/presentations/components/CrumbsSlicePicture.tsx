@@ -75,12 +75,16 @@ export const CrumbsSlicePicture = ({
                         y={36}
                         width={LANE_WIDTH}
                         height={267}
-                        className="fill-choice-fill"
+                        vectorEffect="non-scaling-stroke"
+                        className="fill-choice-fill forced-colors:fill-none forced-colors:stroke-[Highlight]"
                     />
                 )}
-                <path d={picture.recorded} className="fill-screen-crumbs-rest" />
-                <path d={picture.even} className="fill-screen-crumbs" />
-                <path d={picture.odd} className="fill-screen-crumbs-alt" />
+                <path d={picture.recorded} className="fill-screen-crumbs-rest forced-colors:fill-[GrayText]" />
+                <path d={picture.even} className="fill-screen-crumbs forced-colors:fill-[CanvasText]" />
+                <path
+                    d={picture.odd}
+                    className="fill-screen-crumbs-alt forced-colors:fill-[CanvasText] forced-colors:opacity-80"
+                />
                 {envelopeLine === null ? null : (
                     <path
                         data-slot="envelope-line"
@@ -88,7 +92,7 @@ export const CrumbsSlicePicture = ({
                         fill="none"
                         strokeWidth={1.5}
                         vectorEffect="non-scaling-stroke"
-                        className="stroke-part-coral"
+                        className="stroke-part-coral forced-colors:stroke-[Highlight]"
                     />
                 )}
             </svg>
@@ -111,7 +115,7 @@ export const CrumbsSlicePicture = ({
                 ref={playheadRef}
                 aria-hidden="true"
                 data-slot="playhead"
-                className="pointer-events-none absolute top-16 h-[224px] border-l border-text-primary ring-1 ring-screen"
+                className="pointer-events-none absolute top-16 h-[224px] border-l border-text-primary ring-1 ring-screen forced-colors:border-[Highlight] forced-colors:forced-color-adjust-none"
                 style={{ display: 'none' }}
             />
             <CrumbsKeyboard litKey={playingSlice} />
