@@ -100,7 +100,9 @@ function ensureHeldPreviewEntry(input: {
 function preview({ deviceId, groupKey, writes, patchDelta }: PreviewProofParamsInput): void {
     const captured = proofParamOrigin.capture(deviceId);
     if (!captured) {
-        proofParamOrigin.restoreHeld(deviceId, takeHeldGroup(deviceId, groupKey), undefined);
+        const heldGroup = takeHeldGroup(deviceId, groupKey);
+        proofParamOrigin.restoreHeld(deviceId, heldGroup, undefined);
+        proofParamOrigin.retireLatestTokens(deviceId, heldGroup.values());
         return;
     }
     proofPatchProjection.ensure(deviceId);
@@ -311,6 +313,20 @@ async function dispatchCommitActions(input: {
     });
 }
 
+function syncSupersededCommittedAudio(
+    deviceId: string,
+    takenHeld: ReadonlyMap<string, HeldPreview>,
+    actions: readonly SetDeviceParameterAction[]
+): void {
+    for (const action of actions) {
+        const { paramId, value } = action.payload;
+        const held = takenHeld.get(paramId);
+        if (held && !proofPatchProjection.isPreviewHeld(deviceId, paramId) && !held.runtime.canCommit()) {
+            sendProofParam(deviceId, paramId, value);
+        }
+    }
+}
+
 async function executeCommitPlan(input: {
     origin: ParamOrigin;
     actions: readonly SetDeviceParameterAction[];
@@ -324,9 +340,7 @@ async function executeCommitPlan(input: {
     const { deviceId, trackId } = origin;
     const receipt = { committed: false };
     const allHeldValid = () =>
-        Array.from(takenHeld.values()).every(
-            (held) => proofParamOrigin.isSupersededLocally(deviceId, held) || held.runtime.canCommit()
-        );
+        Array.from(takenHeld.values()).every((held) => proofParamOrigin.isSupersededLocally(held) || held.runtime.canCommit());
     const shouldExecute = () => {
         const liveDevice = proofParamOrigin.matchesCurrent(origin);
         if (!liveDevice || !allHeldValid()) {
@@ -372,6 +386,7 @@ async function executeCommitPlan(input: {
                 proofParamOrigin.releaseHeld(deviceId, takenHeld.values());
                 proofParamOrigin.retireLatestTokens(deviceId, takenHeld.values());
                 applyCommittedPatchToStore({ origin, actions, chainOrder });
+                syncSupersededCommittedAudio(deviceId, takenHeld, actions);
                 onCommitted?.();
             },
         });

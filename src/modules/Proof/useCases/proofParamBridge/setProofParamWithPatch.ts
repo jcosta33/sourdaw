@@ -337,9 +337,10 @@ function diffSectionWrites(
     committedValues: Readonly<Record<string, number>>
 ): ProofParamWrite[] {
     return writes.filter(({ paramId, value }) => {
-        const baseline = Object.hasOwn(committedValues, paramId)
-            ? committedValues[paramId]
-            : DEFAULT_PARAMETER_VALUES[paramId];
+        let baseline = DEFAULT_PARAMETER_VALUES[paramId];
+        if (Object.hasOwn(committedValues, paramId)) {
+            baseline = committedValues[paramId];
+        }
         return !Object.is(baseline, value) || proofParamCommit.heldRuntimeOwner(deviceId, paramId) !== undefined;
     });
 }
@@ -398,9 +399,10 @@ function dispatchFullSectionOrScalarEdit(
     const fullWrites = mappedParam ? [{ paramId: mappedParam.name, value: mappedParam.value }] : getSectionParams(input);
 
     if (input.isTransient) {
-        const previewWrites = mappedParam
-            ? fullWrites
-            : diffSectionWrites(deviceId, fullWrites, readCommittedParameterValues(deviceId, trackId));
+        let previewWrites = fullWrites;
+        if (!mappedParam) {
+            previewWrites = diffSectionWrites(deviceId, fullWrites, readCommittedParameterValues(deviceId, trackId));
+        }
         proofParamCommit.preview({ deviceId, groupKey: key, writes: previewWrites, patchDelta: { [key]: value } });
         return;
     }

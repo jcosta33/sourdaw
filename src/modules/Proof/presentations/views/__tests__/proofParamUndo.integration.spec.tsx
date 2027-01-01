@@ -93,10 +93,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
             deviceId: string,
             paramId: string,
             owner?: symbol
-        ) =>
-            audioEngine.captureAuthority
-                ? audioEngine.captureAuthority(trackId, deviceId, paramId, owner)
-                : actual.captureDeviceParameterRuntimeWriteAuthority(trackId, deviceId, paramId, owner),
+        ) => {
+            if (audioEngine.captureAuthority) {
+                return audioEngine.captureAuthority(trackId, deviceId, paramId, owner);
+            }
+            return actual.captureDeviceParameterRuntimeWriteAuthority(trackId, deviceId, paramId, owner);
+        },
         mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped' as const, reason: 'test' })),
         updateDeviceParam: audioEngine.updateDeviceParam,
         updateDevicePatch: audioEngine.updateDevicePatch,
@@ -157,6 +159,47 @@ function beginPointerDrag(element: HTMLElement, clientY = 100, pointerId = 1): v
         releasePointerCapture: { configurable: true, value: vi.fn() },
     });
     fireEvent.pointerDown(element, { button: 0, pointerId, clientY });
+}
+
+function installRuntimeAuthorityTracker(): () => void {
+    const writeOwners = new Map<string, symbol | undefined>();
+    const writeSequences = new Map<string, number>();
+    let nextSequence = 1;
+    const originalUpdate = audioEngine.updateDeviceParam.getMockImplementation();
+    audioEngine.updateDeviceParam.mockImplementation(
+        (trackId: string, deviceId: string, paramId: string, _value: number, owner?: symbol) => {
+            const key = JSON.stringify([trackId, deviceId, paramId]);
+            writeOwners.set(key, owner);
+            writeSequences.set(key, nextSequence++);
+        }
+    );
+    audioEngine.captureAuthority = (
+        trackId: string,
+        deviceId: string,
+        paramId: string,
+        owner: symbol = Symbol('test-runtime-write')
+    ) => {
+        const key = JSON.stringify([trackId, deviceId, paramId]);
+        const capturedSequence = writeSequences.get(key);
+        return {
+            owner,
+            isCurrent: () => writeOwners.get(key) === owner,
+            canCommit: () => writeOwners.get(key) === owner || writeSequences.get(key) === capturedSequence,
+            release: () => {
+                if (writeOwners.get(key) === owner) {
+                    writeOwners.delete(key);
+                }
+            },
+        };
+    };
+    return () => {
+        audioEngine.captureAuthority = null;
+        if (originalUpdate) {
+            audioEngine.updateDeviceParam.mockImplementation(originalUpdate);
+        } else {
+            audioEngine.updateDeviceParam.mockReset();
+        }
+    };
 }
 
 describe('Proof parameter undoable edits through real Command and CRDT', () => {
@@ -944,37 +987,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         selectSection('Signal Chain');
         const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
         const baseHistory = historyLength();
-
-        const writeOwners = new Map<string, symbol | undefined>();
-        const writeSequences = new Map<string, number>();
-        let nextSequence = 1;
-        const originalUpdate = audioEngine.updateDeviceParam.getMockImplementation();
-        audioEngine.updateDeviceParam.mockImplementation(
-            (trackId: string, deviceId: string, paramId: string, _value: number, owner?: symbol) => {
-                const key = JSON.stringify([trackId, deviceId, paramId]);
-                writeOwners.set(key, owner);
-                writeSequences.set(key, nextSequence++);
-            }
-        );
-        audioEngine.captureAuthority = (
-            trackId: string,
-            deviceId: string,
-            paramId: string,
-            owner: symbol = Symbol('test-runtime-write')
-        ) => {
-            const key = JSON.stringify([trackId, deviceId, paramId]);
-            const capturedSequence = writeSequences.get(key);
-            return {
-                owner,
-                isCurrent: () => writeOwners.get(key) === owner,
-                canCommit: () => writeOwners.get(key) === owner || writeSequences.get(key) === capturedSequence,
-                release: () => {
-                    if (writeOwners.get(key) === owner) {
-                        writeOwners.delete(key);
-                    }
-                },
-            };
-        };
+        const restoreRuntimeTracker = installRuntimeAuthorityTracker();
 
         const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
         const firstStarted = Promise.withResolvers<void>();
@@ -1026,12 +1039,59 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         } finally {
             releaseFirst.resolve();
             waitSpy.mockRestore();
-            audioEngine.captureAuthority = null;
-            if (originalUpdate) {
-                audioEngine.updateDeviceParam.mockImplementation(originalUpdate);
-            } else {
-                audioEngine.updateDeviceParam.mockReset();
-            }
+            restoreRuntimeTracker();
+        }
+    });
+
+    it('commits earlier edit and updates engine when a superseding drag preview is cancelled mid-flight', async () => {
+        await addProofDevice('a');
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Signal Chain');
+        const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
+        const baseHistory = historyLength();
+        const restoreRuntimeTracker = installRuntimeAuthorityTracker();
+
+        const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        const firstStarted = Promise.withResolvers<void>();
+        const releaseFirst = Promise.withResolvers<void>();
+        const waitSpy = vi
+            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+            .mockImplementationOnce(async (transaction) => {
+                firstStarted.resolve();
+                await releaseFirst.promise;
+                return originalWait(transaction);
+            });
+
+        try {
+            beginPointerDrag(inputGainKnob, 100, 1);
+            fireEvent.pointerMove(inputGainKnob, { pointerId: 1, clientY: 85 });
+            const firstCommitValue = getProofState('a').patch.inputGain;
+            expect(firstCommitValue).toBeGreaterThan(0);
+
+            fireEvent.pointerUp(inputGainKnob, { pointerId: 1 });
+            await firstStarted.promise;
+
+            act(() => {
+                setProofParamWithPatch({ deviceId: 'a', key: 'inputGain', value: 6, isTransient: true });
+            });
+            expect(getProofState('a').patch.inputGain).toBe(6);
+            expect(enginePlays('a', 'input_gain')).toBe(6);
+
+            act(() => {
+                proofParamCommit.cancelHeld('a');
+            });
+
+            releaseFirst.resolve();
+            await waitFor(() => expect(historyLength()).toBe(baseHistory + 1));
+
+            expect(rawParameter('a', 'input_gain')).toBe(firstCommitValue);
+            expect(getProofState('a').patch.inputGain).toBe(firstCommitValue);
+            expect(inputGainKnob).toHaveAttribute('aria-valuenow', String(firstCommitValue));
+            expect(enginePlays('a', 'input_gain')).toBe(firstCommitValue);
+        } finally {
+            releaseFirst.resolve();
+            waitSpy.mockRestore();
+            restoreRuntimeTracker();
         }
     });
 

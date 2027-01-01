@@ -47,6 +47,7 @@ export type HeldPreview = {
 
 const DEFAULT_PARAMETER_VALUES = getProofPatchParameterValues(DEFAULT_PATCH);
 const latestPreviewTokenByDevice = new Map<string, Map<string, symbol>>();
+const supersededLocallyTokens = new Set<symbol>();
 const queuedHeldByDevice = new Map<string, Set<ReadonlyMap<string, HeldPreview>>>();
 
 function findOwner(trackId: string, deviceId: string): { track: Track; device: Device } | undefined {
@@ -59,15 +60,16 @@ function capture(deviceId: string): { origin: ParamOrigin; device: Device } | un
     const root = captureProjectRootIdentity();
     const target = resolveEligibleDeviceWriteTarget(deviceId);
     const found = target.status === 'eligible' ? findOwner(target.trackId, deviceId) : undefined;
-    const authority = found
-        ? captureDevicePatchCommitValidation({
-              trackId: found.track.id,
-              deviceId,
-              parameterIds: [],
-              requireCurrentProjection: true,
-          })
-        : null;
-    if (!found || !authority) {
+    if (!found) {
+        return undefined;
+    }
+    const authority = captureDevicePatchCommitValidation({
+        trackId: found.track.id,
+        deviceId,
+        parameterIds: [],
+        requireCurrentProjection: true,
+    });
+    if (!authority) {
         return undefined;
     }
     return {
@@ -88,10 +90,10 @@ function matchesCurrent(origin: ParamOrigin): Device | undefined {
         return undefined;
     }
     const target = resolveEligibleDeviceWriteTarget(origin.deviceId);
-    const found =
-        target.status === 'eligible' && target.trackId === origin.trackId
-            ? findOwner(origin.trackId, origin.deviceId)
-            : undefined;
+    if (target.status !== 'eligible' || target.trackId !== origin.trackId) {
+        return undefined;
+    }
+    const found = findOwner(origin.trackId, origin.deviceId);
     if (!found || found.track.frozen !== origin.frozen) {
         return undefined;
     }
@@ -142,6 +144,10 @@ function setLatestPreviewToken(deviceId: string, paramId: string, token: symbol)
         deviceTokens = new Map();
         latestPreviewTokenByDevice.set(deviceId, deviceTokens);
     }
+    const existingToken = deviceTokens.get(paramId);
+    if (existingToken && existingToken !== token) {
+        supersededLocallyTokens.add(existingToken);
+    }
     deviceTokens.set(paramId, token);
 }
 
@@ -160,9 +166,8 @@ function retireLatestTokens(deviceId: string, entries: Iterable<HeldPreview>): v
     }
 }
 
-function isSupersededLocally(deviceId: string, held: HeldPreview): boolean {
-    const latest = latestPreviewTokenByDevice.get(deviceId)?.get(held.paramId);
-    return latest !== undefined && latest !== held.token;
+function isSupersededLocally(held: HeldPreview): boolean {
+    return supersededLocallyTokens.has(held.token);
 }
 
 function registerQueuedHeld(deviceId: string, takenHeld: ReadonlyMap<string, HeldPreview>): void {
@@ -244,11 +249,13 @@ function restoreOrReleaseForOrigin(origin: ParamOrigin, entries: ReadonlyMap<str
 
 function resetTracking(): void {
     latestPreviewTokenByDevice.clear();
+    supersededLocallyTokens.clear();
     queuedHeldByDevice.clear();
 }
 
 function releaseHeld(deviceId: string, entries: Iterable<HeldPreview>): void {
     for (const held of entries) {
+        supersededLocallyTokens.delete(held.token);
         proofPatchProjection.releasePreview(deviceId, held.paramId, held.token);
         held.runtime.release();
     }
@@ -260,8 +267,10 @@ function restoreSingleHeldEntry(
     device: Device | undefined,
     saved: Readonly<Record<string, number>>
 ): boolean {
+    supersededLocallyTokens.delete(held.token);
+    const ownsLiveRuntime = held.runtime.isCurrent();
     proofPatchProjection.releasePreview(deviceId, held.paramId, held.token);
-    if (proofPatchProjection.isPreviewHeld(deviceId, held.paramId)) {
+    if (!ownsLiveRuntime && proofPatchProjection.isPreviewHeld(deviceId, held.paramId)) {
         held.runtime.release();
         return false;
     }

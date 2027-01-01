@@ -429,11 +429,12 @@ function recordCommittedParam(deviceId: string, paramId: string, value: number):
         ...current,
         tracks: current.tracks.map((track) => ({
             ...track,
-            devices: track.devices.map((device) =>
-                device.id === deviceId
-                    ? { ...device, parameterValues: { ...device.parameterValues, [paramId]: value } }
-                    : device
-            ),
+            devices: track.devices.map((device) => {
+                if (device.id !== deviceId) {
+                    return device;
+                }
+                return { ...device, parameterValues: { ...device.parameterValues, [paramId]: value } };
+            }),
         })),
     });
 }
